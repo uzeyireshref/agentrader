@@ -84,7 +84,66 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.report['hardening_scope']=True
         self.report['frontend']=dict(result='OK',build='OK',skipped=1)
         self.save()
+        self.add_indicator_reference_source()
+        self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
         self.assertEqual(self.result()['error'],'FRONTEND_ACCEPTANCE_INCOMPLETE')
+
+
+    def add_indicator_reference_source(self):
+        path = self.root / 'scripts/chart/generate_indicator_reference.py'
+        path.parent.mkdir(parents=True)
+        path.write_text('# deterministic fixture generator\n', encoding='utf-8')
+        self.report['source_sha256'][path.relative_to(self.root).as_posix()] = hashlib.sha256(path.read_bytes()).hexdigest()
+        return path
+
+    def frontend_report(self):
+        self.report['hardening_scope'] = True
+        self.report['frontend'] = dict(result='OK', build='OK', skipped=0)
+
+    def test_hardening_accepts_the_exact_indicator_reference_generator(self):
+        self.frontend_report()
+        self.add_indicator_reference_source()
+        self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
+        result = self.result()
+        self.assertEqual(result['status'], 'LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING')
+        self.assertFalse(result['financial_execution_authorized'])
+
+    def test_hardening_rejects_missing_indicator_reference_source(self):
+        self.frontend_report()
+        path = self.add_indicator_reference_source()
+        name = path.relative_to(self.root).as_posix()
+        digest = self.report['source_sha256'].pop(name)
+        self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
+        self.assertEqual(self.result()['error'], 'FRONTEND_SOURCE_COVERAGE_INCOMPLETE')
+        self.report['source_sha256'][name] = digest
+        path.unlink()
+        self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
+        self.assertEqual(self.result()['error'], 'EVIDENCE_UNAVAILABLE_OR_INVALID')
+
+    def test_hardening_rejects_a_changed_indicator_reference_generator(self):
+        self.frontend_report()
+        path = self.add_indicator_reference_source()
+        self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
+        path.write_text('# changed generator\n', encoding='utf-8')
+        self.assertEqual(self.result()['error'], 'SOURCE_EVIDENCE_STALE')
+
+    def test_generator_exception_cannot_cover_other_paths_or_scopes(self):
+        path = self.add_indicator_reference_source()
+        self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
+        self.assertEqual(self.result()['error'], 'SOURCE_PATH_NOT_ALLOWED')
+
+        self.frontend_report()
+        sibling = path.with_name('other.py')
+        sibling.write_bytes(path.read_bytes())
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        for name in ('scripts/chart/other.py',
+                     'scripts/chart/../chart/generate_indicator_reference.py',
+                     '../outside.py'):
+            with self.subTest(name=name):
+                self.report['source_sha256'][name] = digest
+                self.report_path.write_text(json.dumps(self.report), encoding='utf-8')
+                self.assertEqual(self.result()['status'], 'BLOCKED')
+                del self.report['source_sha256'][name]
 
     def test_beta_release_must_cover_deployment_templates_and_dependencies(self):
         self.report['beta_release_scope']=True

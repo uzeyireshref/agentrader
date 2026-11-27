@@ -5,6 +5,7 @@ from pathlib import Path
 
 from agentrader.chart.replay_report import PACKAGED_INPUTS
 
+INDICATOR_REFERENCE_GENERATOR = 'scripts/chart/generate_indicator_reference.py'
 CAPABILITY_CATALOG = 'agentrader/data/usdm_capabilities.json'
 REQUIRED_PACKAGE_INPUTS = PACKAGED_INPUTS | {CAPABILITY_CATALOG}
 
@@ -38,6 +39,7 @@ def verify(root,report_path):
                                 for p in (root/directory).rglob('*') if p.is_file()}
             frontend_sources |= {str(p.relative_to(root).as_posix()) for name in ('package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html')
                                  if (p := root/'frontend'/name).is_file()}
+            frontend_sources.add(INDICATOR_REFERENCE_GENERATOR)
             frontend = report.get('frontend',{})
             if not frontend_sources<=set(hashes):return blocked('FRONTEND_SOURCE_COVERAGE_INCOMPLETE')
             if frontend.get('result')!='OK' or frontend.get('skipped')!=0 or frontend.get('build')!='OK':
@@ -50,7 +52,8 @@ def verify(root,report_path):
         for name,expected in hashes.items():
             p=(root/name).resolve();rel=p.relative_to(root).as_posix()
             beta_path = bool(report.get('beta_release_scope')) and (rel.startswith('deploy/beta/') or rel == 'pyproject.toml' or rel in REQUIRED_PACKAGE_INPUTS)
-            if ((not rel.startswith(('agentrader/','tests/','scripts/acceptance/','scripts/maintenance/','docs/development/exchange-operations-20261115/','reports/exchange-development-20261115/','reports/hardening-20261117/','docs/development/hardening-20261117/','frontend/')) and not beta_path)
+            frontend_input = bool(report.get('hardening_scope')) and name == rel == INDICATOR_REFERENCE_GENERATOR
+            if ((not rel.startswith(('agentrader/','tests/','scripts/acceptance/','scripts/maintenance/','docs/development/exchange-operations-20261115/','reports/exchange-development-20261115/','reports/hardening-20261117/','docs/development/hardening-20261117/','frontend/')) and not beta_path and not frontend_input)
                     or (p.suffix not in ('.py','.md','.json','.txt','.ts','.tsx','.css','.html','.js') and p.name not in ('LICENSE','NOTICE') and not beta_path) or len(expected)!=64 or p.stat().st_size>20*1024*1024):
                 return blocked('SOURCE_PATH_NOT_ALLOWED')
             if hashlib.sha256(p.read_bytes()).hexdigest()!=expected:return blocked('SOURCE_EVIDENCE_STALE')

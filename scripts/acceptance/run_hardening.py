@@ -11,6 +11,7 @@ import uuid
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
+from agentrader.acceptance.release import INDICATOR_REFERENCE_GENERATOR, REQUIRED_PACKAGE_INPUTS, verify
 from scripts.acceptance.pytest_runner import run_pytest
 
 OUT=ROOT/'reports/hardening-20261117'
@@ -22,11 +23,10 @@ def source_paths():
         for path in (ROOT/directory).rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts and (path.suffix in ('.py','.ts','.tsx','.json','.css','.md') or directory.startswith(('frontend/','deploy/'))):
                 result.add(path)
-    result.add(ROOT/'scripts/chart/generate_indicator_reference.py')
+    result.add(ROOT/INDICATOR_REFERENCE_GENERATOR)
     for name in ('package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html'):
         result.add(ROOT/'frontend'/name)
     result.update(ROOT/p for p in ('scripts/maintenance/benchmark_hardening.py','scripts/maintenance/attest_execution_context.py'))
-    from agentrader.acceptance.release import REQUIRED_PACKAGE_INPUTS
     result.update(ROOT/p for p in REQUIRED_PACKAGE_INPUTS | {'pyproject.toml'})
     result.update(p for p in (ROOT/'agentrader/web_assets').rglob('*') if p.is_file())
     result.update(ROOT/p for p in ('docs/development/exchange-operations-20261115/packages.json','docs/development/exchange-operations-20261115/G23-scope.json'))
@@ -56,7 +56,7 @@ def main():
     run('chart-replay',[sys.executable,'-c',
         "import json; from scripts.chart.run_chart_p7 import run_suite; from pathlib import Path; r=run_suite(); Path('reports/hardening-20261117/chart-replay.json').write_text(json.dumps(r,indent=2),encoding='utf-8'); assert r['passed']; Path('agentrader/replay_validation.json').write_text(json.dumps(r,indent=2)+'\\n',encoding='utf-8'); print(r['passed_count'])"])
     npm=['cmd.exe','/d','/c','npm'] if os.name=='nt' else ['npm']
-    run('frontend-fixture',[sys.executable,'scripts/chart/generate_indicator_reference.py'])
+    run('frontend-fixture',[sys.executable,INDICATOR_REFERENCE_GENERATOR])
     run('frontend-build',npm+['run','build'],ROOT/'frontend')
     before=hashes()
     started = time.monotonic()
@@ -66,7 +66,7 @@ def main():
     if regression.returncode or regression.skipped or not regression.tests:
         raise RuntimeError('PYTHON_ACCEPTANCE_INCOMPLETE')
     tests = regression.tests
-    output,front_seconds=run('frontend-tests',npm+['test'],ROOT/'frontend')
+    output,front_seconds=run('frontend-tests',npm+['--node-options=--test-reporter=tap','test'],ROOT/'frontend')
     front_tests=int(re.search(r'# tests (\d+)',output).group(1))
     if not re.search(r'# fail 0\b',output) or not re.search(r'# skipped 0\b',output):raise RuntimeError('FRONTEND_ACCEPTANCE_INCOMPLETE')
     run('reliability',[sys.executable,'scripts/acceptance/run_reliability.py','--output',str(OUT/'reliability.json')])
@@ -83,7 +83,6 @@ def main():
         authenticated_exchange_acceptance='NOT_RUN',financial_exchange_actions_performed=False,
         browser_physical_acceptance='NOT_RUN',source_sha256=after)
     (OUT/'release-validation.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf-8')
-    from agentrader.acceptance.release import verify
     result=verify(ROOT,OUT/'release-validation.json');print(json.dumps(result),flush=True)
     return 0 if result['status']=='LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING' else 1
 

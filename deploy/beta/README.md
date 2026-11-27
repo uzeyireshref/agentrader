@@ -91,6 +91,14 @@ Hazırlanan release dizini kurulumdan önce `beta_ops.py verify-release` ile do�
 
 Piyasa WSS kapanışları API servis günlüğünde `market_stream_closed` veya `market_stream_ended` olarak görünür. Sabit neden kodları oturum reddini, SQLite erişimini, doğrulama zaman aşımını ve bağlantı/akış sonlanmasını ayırır. Restore işareti, eksik oturum satırına bağlam sağlar.
 
+### Linux wheel kaynağı ve yeniden üretim
+
+Yayın wheel'inin kaynak otoritesi onaylanmış Git commit'idir. Commit'i boş bir dizine `git -c core.autocrlf=false archive --format=tar <revizyon>` ile dışa aktar. Windows çalışma ağacındaki satır sonu dönüşümleriyle üretilen dosyalar export'un yerine kullanılmaz. `.gitattributes` içindeki byte koruma kuralları replay ve binding kanıtı için geçerlidir.
+
+Gösterge referansını ve frontend çıktısını temiz kaynakta, kilitli npm bağımlılıklarıyla üret. Nihai kaynak ve üretilmiş girdi SHA-256 kayıtlarını wheel derlemesinden önce al. Kaynak commit'ini, Node/npm sürümlerini, onaylı Linux lock ve wheelhouse SHA-256 kayıtlarını, CPython ABI'sini, setuptools/wheel sürümlerini ve sabit `SOURCE_DATE_EPOCH` değerini birlikte kaydet. Yeni yayınlarda epoch olarak commit'in `git show -s --format=%ct <revizyon>` çıktısını kullan.
+
+Aynı girdileri Ubuntu 24.04 x86_64 üzerinde iki ayrı temiz dizinde, ağsız ve kilitli build ortamında derle. İki wheel SHA-256 değerini ve ZIP üye listesini karşılaştır. Hash ayrışırsa üye byte'larını, zaman damgasını ve ZIP niteliklerini incele. İki temiz kurulumda kurulu dosyaları o wheel'in RECORD kaydına bağla. Gerçek VPS ve Binance Demo kanıtları ayrı kabul edilir.
+
 ### Linux wheel kabulü
 
 Ubuntu 24.04 x86_64, CPython 3.12 ve mevcut `requirements-linux.lock` ile
