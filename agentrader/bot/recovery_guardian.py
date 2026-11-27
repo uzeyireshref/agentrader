@@ -23,6 +23,7 @@ from agentrader.shared.locking import execution_lock, execution_lock_path, Execu
 from agentrader.shared.restore_fence import check_dispatch, review_required
 from agentrader.shared.execution_owner import execution_owner
 from agentrader.shared.transport import request_budget,remaining_budget,RequestBudgetExpired
+from agentrader.bot.single_recovery import ProtectionBudgetDeferred
 from agentrader.bot.risk import number
 
 MAX_LEASE_AGE = 5
@@ -146,6 +147,9 @@ class RecoveryExchange:
     @property
     def supports_trade_cursor(self):return getattr(self._exchange,'supports_trade_cursor',False)
 
+    @property
+    def mutation_sequence(self):return getattr(self._exchange,'mutation_sequence',None)
+
     def sync_time(self):return self._exchange.sync_time()
     def get(self,path,params=None):return self.request('GET',path,params)
 
@@ -247,6 +251,11 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
             result=runner.manage(s['id'],execute=True) if execute and active else barrier
             store.runtime_health(s['id'],result,time.time())
             rows.append(dict(session_id=s['id'],state=result['state'],executed=execute))
+        except ProtectionBudgetDeferred:
+            report = dict(session_id=s['id'], state='MONITOR_BUDGET_DEFERRED',
+                          executed=False, delivery_status='NOT_SENT', automatic_resend=False)
+            store.runtime_health(s['id'],report,time.time())
+            rows.append(report)
         except Exception:
             # Never export signed URLs, credentials or raw account payloads.
             if execute:store.halt('Guardian doğrulaması eksik; yeni giriş kapalı, yerel inceleme gerekiyor.')

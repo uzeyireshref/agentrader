@@ -32,8 +32,10 @@ class ChartBotFixture:
 
     def start(self):
         self.log=(self.folder/'server.log').open('a',encoding='utf-8')
-        self.server=subprocess.Popen([sys.executable,'-m','uvicorn','scripts.integration.g8_fixture_server:create','--factory','--host','127.0.0.1','--port',str(self.port),'--log-level','warning'],
-                     cwd=ROOT,env=self.env,stdout=self.log,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        self.server = subprocess.Popen(
+            [sys.executable, '-m', 'scripts.integration.g8_fixture_server', str(self.port)],
+            cwd=ROOT, env=self.env, stdin=subprocess.PIPE, stdout=self.log,
+            stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         for _ in range(100):
             if self.server.poll() is not None:break
             try:
@@ -43,8 +45,15 @@ class ChartBotFixture:
         raise RuntimeError('Isolated chart bot fixture failed to start')
 
     def stop(self):
-        if self.server is not None and self.server.poll() is None:self.server.terminate();self.server.wait(timeout=10)
-        if self.log is not None:self.log.close()
+        try:
+            if self.server is not None:
+                # EOF lets the real server exit before its Python launcher
+                # returns. Terminating only the launcher races temporary DB cleanup.
+                self.server.stdin.close()
+                self.server.wait(timeout=10)
+        finally:
+            if self.log is not None:
+                self.log.close()
 
     def close(self):
         self.stop();self.human.close();self.temp.cleanup()

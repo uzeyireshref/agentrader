@@ -12,7 +12,7 @@ dependencies = ["tzdata>=2025.3"]
 [project.optional-dependencies]
 streams = ["websocket-client>=1.9,<2"]
 web = ["fastapi>=0.142,<1", "uvicorn>=0.54,<1", "wsproto>=1.2,<2", "websocket-client>=1.9,<2"]
-web-test = ["fastapi>=0.142,<1", "uvicorn>=0.54,<1", "wsproto>=1.2,<2", "httpx>=0.28,<1", "websocket-client>=1.9,<2"]
+web-test = ["pytest>=8.4,<9", "fastapi>=0.142,<1", "uvicorn>=0.54,<1", "wsproto>=1.2,<2", "httpx>=0.28,<1", "websocket-client>=1.9,<2"]
 
 [project.scripts]
 agentrader = "agentrader.__main__:main"
@@ -21,7 +21,7 @@ agentrader = "agentrader.__main__:main"
 include = ["agentrader*"]
 
 [tool.setuptools.package-data]
-agentrader = ["binding_evidence.json", "replay_validation.json", "data/*.json", "web_assets/*.html", "web_assets/assets/*", "web_assets/licenses/*"]
+agentrader = ["binding_evidence.json", "replay_validation.json", "data/usdm_capabilities.json", "web_assets/*.html", "web_assets/assets/*", "web_assets/licenses/*"]
 
 [tool.setuptools.data-files]
 "share/agentrader/replay-inputs/scripts/chart" = ["scripts/chart/run_chart_p7.py"]

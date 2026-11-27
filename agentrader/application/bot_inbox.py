@@ -5,7 +5,14 @@ import re
 import time
 from contextlib import closing
 
-from agentrader.migrations import connect
+from agentrader.migrations import connect as application_connect
+from agentrader.shared.transport import remaining_budget
+
+
+def connect(path):
+    db = application_connect(path)
+    db.execute(f"PRAGMA busy_timeout={int(1000 * remaining_budget(10))}")
+    return db
 
 ACTIONS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','COMMAND_DETAIL','READ_COMMAND','SAVE_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_PLAN','PREVIEW_COMMAND','PREVIEW_CONTROL','CONFIRM','RECONCILE'}
 READS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','RECONCILE'}

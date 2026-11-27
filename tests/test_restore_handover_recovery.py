@@ -136,6 +136,9 @@ def test_restore_reconciles_explicit_operator_close(fixture):
             reconcile_operator_close(case.runner, sid, [observed['orderId'] + 100])
         assert case.runner.book.state(sid) == 'COMMITTED'
         case.x.calls.clear()
+        case.x.supports_trade_cursor = True
+        journal = [tuple(row) for row in case.store.db.execute(
+            'SELECT client_id,state,response FROM intents ORDER BY client_id')]
         with case.store.db:
             case.store.db.execute("""CREATE TRIGGER fail_manual_audit BEFORE INSERT ON events
                 WHEN NEW.event='restore_operator_close_verified'
@@ -143,10 +146,16 @@ def test_restore_reconciles_explicit_operator_close(fixture):
         with pytest.raises(sqlite3.IntegrityError, match='simulated failure'):
             reconcile_operator_close(case.runner, sid, [observed['orderId']])
         assert case.store.active_session(sid) and case.runner.book.state(sid) == 'COMMITTED'
+        assert case.store.db.execute(
+            'SELECT 1 FROM session_trade_checkpoints WHERE session_id=?', (sid,)).fetchone() is None
+        assert [tuple(row) for row in case.store.db.execute(
+            'SELECT client_id,state,response FROM intents ORDER BY client_id')] == journal
         case.store.db.execute('DROP TRIGGER fail_manual_audit')
         result = reconcile_operator_close(case.runner, sid, [observed['orderId']])
         assert result['state'] == 'CLOSED'
         assert case.runner.book.state(sid) == 'RELEASED'
+        assert case.store.db.execute(
+            'SELECT digest FROM session_trade_checkpoints WHERE session_id=?', (sid,)).fetchone()
         assert reconcile_operator_close(case.runner, sid, [observed['orderId']])['state'] == 'CLOSED'
         assert not case.x.calls
     finally:

@@ -28,27 +28,31 @@ python -m agentrader web --help
 python -m agentrader web serve
 ```
 
-Arayüz geliştirme için ayrı terminalde:
+Arayüz geliştirme için Python ortamı etkin olan ayrı terminalde:
 
 ```powershell
+python scripts/chart/generate_indicator_reference.py
 cd frontend
 npm ci
 npm run dev
 ```
 
-Üretim arayüzü `frontend` içinde `npm run build` ile `agentrader/web_assets` dizinine derlenir. Python paket verileri ve API'nin bu dizini kullanması korunmuştur. Çalışma verileri `data/`, yerel kanıtlar `reports/`, günlükler `logs/` altında kalır. Yerel risk profili `risk-demo.json` ve `.env` kökteki mevcut yollarını kullanır.
+Temiz kaynakta önce `python scripts/chart/generate_indicator_reference.py` komutu bağımsız gösterge referansını üretir. Ardından üretim arayüzü `frontend` içinde `npm run build` ile `agentrader/web_assets` dizinine derlenir. Python paket verileri ve API'nin bu dizini kullanması korunmuştur. Çalışma verileri `data/`, yerel kanıtlar `reports/`, günlükler `logs/` altında kalır. Yerel risk profili `risk-demo.json` ve `.env` kökteki mevcut yollarını kullanır.
 
 ## Doğrulama
 
 ```powershell
-python -m unittest discover -s tests
+python -m pytest
 python scripts/maintenance/check_project_layout.py
 python scripts/chart/build_binding_evidence.py
 python scripts/chart/run_chart_p7.py
+python scripts/chart/generate_indicator_reference.py
 cd frontend
 npm test
 npm run build
 ```
+
+Python regresyonu ve kabul betikleri pytest kullanır. Eski `unittest discover` komutu kullanımdan kalktı. Pytest, finansal testler için depodan ayrı geçici yürütme yetkisi fixture’ını yükler.
 
 ## Belgeler
 

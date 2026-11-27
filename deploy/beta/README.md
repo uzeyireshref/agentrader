@@ -57,7 +57,7 @@ B iş paketi mevcut `status` ve `operations` çıktılarındaki yerel depolama d
 
 1. Bölgeden Binance Demo erişimini doğrula; alan adı/DNS ve TLS sertifikası hazırla.
 2. Linux üzerinde Python >=3.12 ve frontend packageManager'a uygun Node/npm kur.
-   Kaynaktan hazırlık için frontend içinde `npm ci` ve `npm run build` kullanılır.
+   Kaynaktan hazırlıkta önce repo kökünde `python scripts/chart/generate_indicator_reference.py` çalıştırılır. Ardından frontend içinde `npm ci` ve `npm run build` kullanılır. `npm test` de aynı üretilmiş referansı kullanır.
    Hazır beta paketi derlenmiş frontend içerir; sunucuda Node gerekli değildir.
    Paket dizininde `python -m venv .venv`, venv ile
    `python -m pip install -r deploy/beta/requirements-linux.lock`, ardından
@@ -88,6 +88,8 @@ B iş paketi mevcut `status` ve `operations` çıktılarındaki yerel depolama d
 
 Sunucu öncesi kabul (kaynak checkout'ta): `python scripts/acceptance/run_beta_preflight.py`.
 Hazırlanan release dizini kurulumdan önce `beta_ops.py verify-release` ile doğrulanır.
+
+Piyasa WSS kapanışları API servis günlüğünde `market_stream_closed` veya `market_stream_ended` olarak görünür. Sabit neden kodları oturum reddini, SQLite erişimini, doğrulama zaman aşımını ve bağlantı/akış sonlanmasını ayırır. Restore işareti, eksik oturum satırına bağlam sağlar.
 
 ### Linux wheel kabulü
 
@@ -122,10 +124,12 @@ Migration 18 tarayıcı oturumlarının kimlik özetini, süresini ve iptal duru
 uygulama DB'sinde tutar. Yükseltme sonrasında eski stateless cookie'ler için
 tarayıcı yeniden eşleştirilmelidir. Aynı web token'ıyla bearer erişimi sürer.
 Logout sonraki korumalı HTTP isteklerini ve yeni korumalı WSS bağlantılarını
-engeller. Kurulmuş salt okunur piyasa akışında yetki bağlantı açılışında
-değerlendirilir. Eski bir uygulama yedeği geri yüklenirse daha yeni oturum
-iptallerini korumak için servisi açmadan web token'ını değiştir ve tarayıcıları
-yeniden eşleştir.
+engeller. Cookie ile açılmış piyasa akışı yetkiyi saniyede bir yeniden denetler.
+Desteklenen çevrimdışı restore'da API'yi durdur. Restore hedefi yayımlanmadan
+önce hedef uygulama veritabanındaki tarayıcı oturumları geçersizleştirilir.
+Servis açılınca tarayıcıları yeniden eşleştir. Bu çözüm servis dışından
+yapılan keyfi dosya geri almalarını kapsamaz. Böyle bir işlem yapıldıysa
+API'yi açmadan web token'ını değiştir ve tarayıcıları yeniden eşleştir.
 
 Mevcut sürümlü uygulama DB'sinin her yükseltme denemesinde, ilk bekleyen
 migration öncesinde tek bir SQLite kopyası yayınlanır. Örneğin

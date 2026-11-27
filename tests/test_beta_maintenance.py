@@ -225,6 +225,11 @@ class BetaMaintenanceTests(unittest.TestCase):
         for name,content in {
             'agentrader/web_assets/index.html':'<html>built</html>',
             'agentrader/app.py':'# runtime', 'pyproject.toml':'# config','README.md':'# docs',
+            'agentrader/data/usdm_capabilities.json':'{"operations":[]}',
+            'agentrader/data/local.json':'{"local":true}',
+            'scripts/chart/run_chart_p7.py':'# replay',
+            'docs/chart/contracts/chart-dry-run-v1.json':'{}',
+            'docs/chart/contracts/chart-bot-input-v1.json':'{}',
             'scripts/maintenance/beta_ops.py':'# ops','scripts/maintenance/beta_notify.py':'# notify',
             'deploy/beta/requirements-linux.lock':'package==1.0',
             '.env':'secret-canary','data/execution.sqlite3':'private data',
@@ -235,10 +240,19 @@ class BetaMaintenanceTests(unittest.TestCase):
         with patch('agentrader.acceptance.release.verify',return_value={'status':'LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING'}), \
                 patch('agentrader.maintenance.release.metadata.version',return_value='1.0'):
             create_release(root,destination)
-        verify_release(destination)
+        files=verify_release(destination)['files']
+        from agentrader.acceptance.release import REQUIRED_PACKAGE_INPUTS
+        self.assertTrue(REQUIRED_PACKAGE_INPUTS <= files.keys())
+        self.assertFalse((destination/'agentrader/data/local.json').exists())
         self.assertFalse((destination/'.env').exists())
         self.assertFalse((destination/'data').exists())
         self.assertTrue((destination/'acceptance/local-validation.json').exists())
+        (root/'agentrader/data/usdm_capabilities.json').unlink()
+        missing_catalog = self.root/'missing-catalog'
+        with patch('agentrader.acceptance.release.verify',return_value={'status':'LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING'}):
+            with self.assertRaisesRegex(ValueError,'RELEASE_PACKAGE_INPUT_MISSING'):
+                create_release(root,missing_catalog)
+        self.assertFalse(missing_catalog.exists())
 
     def release_fixture(self):
         folder = self.root/'release'

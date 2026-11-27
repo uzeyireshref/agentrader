@@ -9,6 +9,9 @@ build/
 dist/
 logs/
 data/
+!/agentrader/data/
+/agentrader/data/*
+!/agentrader/data/usdm_capabilities.json
 reports/
 
 frontend/node_modules/

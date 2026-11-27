@@ -58,7 +58,7 @@ python scripts/acceptance/run_hardening.py
 python scripts/acceptance/verify_local_release.py
 ```
 
-İlk komut etkilenen binding/replay kanıtlarını üretir, frontend build ve testlerini, tam Python regresyonunu, geniş güvenilirlik paketini ve izole performans ölçümlerini çalıştırır. Kabul boyunca kaynak değişirse rapor üretmez. Başarısız komut başarılı rapor olarak kaydedilmez. Eski kabul raporları güncel sürüm için yeniden etiketlenmez.
+İlk komut etkilenen binding/replay kanıtlarını ve deterministik frontend gösterge referansını üretir, frontend build ve testlerini, tam Python regresyonunu pytest ile, geniş güvenilirlik paketini aynı fixture’larla ve izole performans ölçümlerini çalıştırır. Kabul boyunca kaynak değişirse rapor üretmez. Başarısız komut başarılı rapor olarak kaydedilmez. Eski kabul raporları güncel sürüm için yeniden etiketlenmez.
 
 Fiziksel tarayıcı/trackpad ve gerçek Binance Demo kabulü bu otomatik kabulün parçası değildir; NOT_RUN olarak açık tutulur. İkinci turda yardımcı diyaloglar ihtiyaç anında yüklenerek ana grafik bundle yaklaşık 753 kB’den 642 kB’ye indirildi. 500 kB uyarısı hâlâ sürüyor; eşik yükseltilerek gizlenmedi.
 

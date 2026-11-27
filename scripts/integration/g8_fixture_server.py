@@ -31,3 +31,23 @@ def create():
     source=SimpleNamespace(catalog=lambda:dict(source=SOURCE,environment=ENVIRONMENT,product='USD-M',price_type='LAST_PRICE',markets=[market]),history=no_network)
     proxy=SimpleNamespace(binding_context=hub.binding_context,close=lambda:None,acquire=no_network)
     return create_app(settings,market=source,hub=proxy)
+
+
+def serve_until_input_closes(port):
+    from threading import Thread
+
+    import uvicorn
+
+    server = uvicorn.Server(uvicorn.Config(
+        create(), host='127.0.0.1', port=port, log_level='warning'))
+
+    def stop_on_eof():
+        _sys.stdin.read()
+        server.should_exit = True
+
+    Thread(target=stop_on_eof, daemon=True).start()
+    server.run()
+
+
+if __name__ == '__main__':
+    serve_until_input_closes(int(_sys.argv[1]))

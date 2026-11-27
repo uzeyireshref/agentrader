@@ -92,6 +92,22 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.assertEqual(self.result()['error'],'BETA_SOURCE_COVERAGE_INCOMPLETE')
         config=self.root/'pyproject.toml';config.write_text('# dependencies')
         self.report['source_sha256']['pyproject.toml']=hashlib.sha256(config.read_bytes()).hexdigest()
+        required_package_files = (
+            'agentrader/data/usdm_capabilities.json',
+            'scripts/chart/run_chart_p7.py',
+            'docs/chart/contracts/chart-dry-run-v1.json',
+            'docs/chart/contracts/chart-bot-input-v1.json',
+        )
+        for name in required_package_files:
+            path=self.root/name
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text('fixture package content',encoding='utf-8')
+            self.report['source_sha256'][name]=hashlib.sha256(path.read_bytes()).hexdigest()
+        for name in required_package_files:
+            digest=self.report['source_sha256'].pop(name)
+            self.report_path.write_text(json.dumps(self.report),encoding='utf-8')
+            self.assertEqual(self.result()['error'],'BETA_SOURCE_COVERAGE_INCOMPLETE',name)
+            self.report['source_sha256'][name]=digest
         self.report_path.write_text(json.dumps(self.report),encoding='utf-8')
         self.assertEqual(self.result()['status'],'LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING')
         template=self.root/'deploy/beta/api.service';template.parent.mkdir(parents=True)

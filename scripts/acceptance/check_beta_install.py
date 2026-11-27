@@ -31,8 +31,8 @@ def main():
                 financial_exchange_actions_performed=False,binance_requests_performed=False)
     stage_name='wheelhouse'
     try:
-        call([sys.executable,'-m','pip','download','-r',str(ROOT/'deploy/beta/requirements-linux.lock'),'--dest',str(CACHE)])
         if len(sys.argv)<2:
+            call([sys.executable,'-m','pip','download','-r',str(ROOT/'deploy/beta/requirements-linux.lock'),'--dest',str(CACHE)])
             result.update(status='DEPENDENCIES_CACHED',passed=True)
         else:
             release=ROOT/sys.argv[1]
@@ -47,13 +47,16 @@ def main():
                 pip=[sys.executable,'-m','pip','--python',python]
                 stage_name='dependency_install'
                 call(pip+['install','--no-index','--find-links',str(CACHE),'-r',str(stage/'deploy/beta/requirements-linux.lock')],cwd=folder)
+                stage_name='release_manifest'
+                call([python,str(stage/'scripts/maintenance/beta_ops.py'),'verify-release',str(stage)],cwd=folder)
                 stage_name='application_install'
-                call(pip+['install','--no-index','--no-deps','--no-build-isolation','-e',str(stage)],cwd=folder)
+                wheels=folder/'wheel'
+                call(pip+['wheel','--no-index','--no-deps','--no-build-isolation','--wheel-dir',str(wheels),str(stage)],cwd=folder)
+                wheel,=wheels.glob('agentrader-*.whl')
+                call(pip+['install','--no-index','--no-deps',str(wheel)],cwd=folder)
                 call(pip+['check'],cwd=folder)
                 call([python,'-m','agentrader','--help'],cwd=folder)
-                call([python,'-c','import agentrader; from pathlib import Path; assert Path(agentrader.__file__).is_relative_to(Path('+repr(str(stage))+'))'],cwd=folder)
-                stage_name='installed_manifest'
-                call([python,str(stage/'scripts/maintenance/beta_ops.py'),'verify-release',str(stage)],cwd=folder)
+                call([python,'-c','import agentrader; from pathlib import Path; assert Path(agentrader.__file__).is_relative_to(Path('+repr(str(environment))+'))'],cwd=folder)
                 stage_name='installed_api'
                 with socket.socket() as sock:
                     sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
@@ -86,6 +89,14 @@ def main():
                     status,body,_=get('/api/health')
                     assert status==200 and json.loads(body)['status']=='OK'
                     assert json.loads(body)['trading_commands_enabled'] is False
+                    stage_name='installed_capabilities'
+                    status,body,_=get('/api/capabilities')
+                    capabilities=json.loads(body)
+                    assert status==200 and capabilities['count']>0
+                    assert capabilities['count']==len(capabilities['operations'])
+                    status,body,_=get('/api/replay-validation')
+                    assert status==200 and json.loads(body)['state']=='VERIFIED_ISOLATED'
+                    stage_name='installed_api'
                     status,body,_=get('/')
                     assert status==200
                     assets=re.findall(r'(?:src|href)="(/assets/[^"]+)"',body.decode())
@@ -96,6 +107,7 @@ def main():
                     assert not (data/'execution.sqlite3').exists()
                     result.update(passed=True,status='CLEAN_LINUX_INSTALL_PASSED',dependency_check='PASSED',
                                   installed_manifest='VERIFIED',api='PASSED',bundled_assets=len(assets),
+                                  capability_count=capabilities['count'],
                                   auth_and_cookie='PASSED',execution_database_created=False)
                 finally:
                     server.terminate()

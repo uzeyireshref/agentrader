@@ -23,7 +23,7 @@ def storage_contract(root):
 
 
 def create_release(root, destination):
-    from agentrader.acceptance.release import verify
+    from agentrader.acceptance.release import CAPABILITY_CATALOG, REQUIRED_PACKAGE_INPUTS, verify
     root, destination = Path(root).resolve(), Path(destination).resolve()
     report = root/'reports/hardening-20261117/release-validation.json'
     if verify(root, report)['status'] != 'LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING':
@@ -36,11 +36,17 @@ def create_release(root, destination):
         raise ValueError('RELEASE_FRONTEND_MISSING')
     if not (root/'deploy/beta/requirements-linux.lock').is_file():
         raise ValueError('RELEASE_LINUX_DEPENDENCY_LOCK_REQUIRED')
+    if any(not (root/name).is_file() for name in REQUIRED_PACKAGE_INPUTS):
+        raise ValueError('RELEASE_PACKAGE_INPUT_MISSING')
     selected = []
     for base in ('agentrader', 'deploy/beta', 'docs/development/customer-beta-20261121'):
         for path in (root/base).rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts and path.suffix != '.pyc':
+                name = path.relative_to(root).as_posix()
+                if name.startswith('agentrader/data/') and name != CAPABILITY_CATALOG:
+                    continue
                 selected.append(path)
+    selected.extend(root/name for name in sorted(REQUIRED_PACKAGE_INPUTS - {CAPABILITY_CATALOG}))
     selected += [root/'pyproject.toml', root/'README.md',
                  root/'scripts/maintenance/beta_ops.py',root/'scripts/maintenance/beta_notify.py']
     # Packaging allowlist: do not include runtime data, .env, risk profile, logs,

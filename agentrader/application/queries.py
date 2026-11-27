@@ -53,6 +53,11 @@ def execution_status(database, owner, clock=time.time):
                         from agentrader.shared.monitor_health import monitor_health
                         item['monitor'] = {'health': monitor_health(health,clock()),
                                            'observed_at': health['observed_at']}
+                        diagnostic = health.get('diagnostic')
+                        if owner_row and isinstance(diagnostic, dict) and diagnostic.get('category')=='TRADE_HISTORY_COVERAGE':
+                            affected = diagnostic.get('affected_session_id')
+                            if isinstance(affected, str):
+                                item['trade_history_review'] = _history_review(db, tables, affected, diagnostic)
                     else:
                         item['monitor'] = {'health': 'NOT_OBSERVED'}
                     sessions.append(item)
@@ -64,6 +69,25 @@ def execution_status(database, owner, clock=time.time):
                     'entry_halted': halted, 'active_sessions': sessions, 'intent_counts': counts}
     except (sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         raise StorageUnavailable('Yerel işlem durumu okunamadı.') from None
+
+
+def _history_review(db, tables, affected, diagnostic):
+    row = db.execute('SELECT body FROM managed_sessions WHERE session_id=?', (affected,)).fetchone()
+    saved = json.loads(row['body']) if row else {}
+    account = saved.get('account_ref')
+    reservation = db.execute(
+        'SELECT state FROM risk_reservations WHERE reservation_id=? AND account_ref=?',
+        (affected,account)).fetchone() if account and 'risk_reservations' in tables else None
+    return {
+        **{key:diagnostic[key] for key in (
+            'category','code','window_start_ms','window_end_ms',
+            'checkpoint_covered_through_ms','checkpoint_digest') if key in diagnostic},
+        'affected_session_id': affected, 'account_ref': account,
+        'plan_digest': saved.get('plan_ref',{}).get('digest'),
+        'reservation_state': reservation['state'] if reservation else None,
+        'observation': 'LOCAL_ONLY', 'broker_evidence_verified': False,
+        'next_review': 'VERIFY_ACCOUNT_ORDER_CHILD_AND_COMPLETE_FILL_HISTORY',
+    }
 
 
 def capabilities():

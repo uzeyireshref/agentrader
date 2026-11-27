@@ -1,3 +1,5 @@
+/agentrader/data/usdm_capabilities.json -text whitespace=cr-at-eol
+
 # Keep the exact bytes used by the chart binding and replay SHA-256 records.
 /agentrader/__main__.py -text whitespace=cr-at-eol
 /agentrader/api/app.py -text whitespace=cr-at-eol

@@ -3,6 +3,11 @@ import hashlib
 import json
 from pathlib import Path
 
+from agentrader.chart.replay_report import PACKAGED_INPUTS
+
+CAPABILITY_CATALOG = 'agentrader/data/usdm_capabilities.json'
+REQUIRED_PACKAGE_INPUTS = PACKAGED_INPUTS | {CAPABILITY_CATALOG}
+
 DEFERRED=tuple(f'G{i:02d}' for i in range(14,22))
 
 
@@ -40,11 +45,11 @@ def verify(root,report_path):
         if report.get('beta_release_scope'):
             beta_sources = {p.relative_to(root).as_posix() for directory in ('deploy/beta','scripts/maintenance','scripts/acceptance')
                             for p in (root/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'}
-            beta_sources.add('pyproject.toml')
+            beta_sources.update(REQUIRED_PACKAGE_INPUTS | {'pyproject.toml'})
             if not beta_sources <= set(hashes):return blocked('BETA_SOURCE_COVERAGE_INCOMPLETE')
         for name,expected in hashes.items():
             p=(root/name).resolve();rel=p.relative_to(root).as_posix()
-            beta_path = bool(report.get('beta_release_scope')) and (rel.startswith('deploy/beta/') or rel == 'pyproject.toml')
+            beta_path = bool(report.get('beta_release_scope')) and (rel.startswith('deploy/beta/') or rel == 'pyproject.toml' or rel in REQUIRED_PACKAGE_INPUTS)
             if ((not rel.startswith(('agentrader/','tests/','scripts/acceptance/','scripts/maintenance/','docs/development/exchange-operations-20261115/','reports/exchange-development-20261115/','reports/hardening-20261117/','docs/development/hardening-20261117/','frontend/')) and not beta_path)
                     or (p.suffix not in ('.py','.md','.json','.txt','.ts','.tsx','.css','.html','.js') and p.name not in ('LICENSE','NOTICE') and not beta_path) or len(expected)!=64 or p.stat().st_size>20*1024*1024):
                 return blocked('SOURCE_PATH_NOT_ALLOWED')

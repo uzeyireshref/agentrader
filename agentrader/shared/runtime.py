@@ -1,6 +1,8 @@
 """Foreground session monitor. Restart resumes a session; it never opens one."""
 import time
 from agentrader.shared.exchange import ExchangeError
+from agentrader.bot.single_recovery import ProtectionBudgetDeferred
+from agentrader.bot.history import TradeHistoryCoverage
 
 
 def monitor_session(runner, session_id, *, execute=False, iterations=1, interval=5,
@@ -17,12 +19,20 @@ def monitor_session(runner, session_id, *, execute=False, iterations=1, interval
             return
         # Exceptions are deliberate stop conditions: do not turn an uncertain
         # mutation into an automatic retry loop. The saved session survives.
-        result = runner.manage(session_id, execute=execute)
+        result = _manage_turn(runner, session_id, execute)
         turn += 1
         yield result | {'monitor_turn': turn, 'observed_at_ms': int(time.time()*1000)}
         if result['state'] == 'CLOSED' or (iterations and turn >= iterations):
             return
         sleep(interval)
+
+
+def _manage_turn(runner, session_id, execute):
+    try:
+        return runner.manage(session_id, execute=execute)
+    except ProtectionBudgetDeferred:
+        return dict(state='MONITOR_BUDGET_DEFERRED', session_id=session_id,
+                    executed=False, delivery_status='NOT_SENT', automatic_resend=False)
 
 
 def supervise_session(runner, session_id, *, emit, execute=False, iterations=1,
@@ -53,6 +63,10 @@ def supervise_session(runner, session_id, *, emit, execute=False, iterations=1,
         for result in monitor(runner,session_id,execute=execute,iterations=iterations,
                               interval=interval,sleep=sleep,**stream_options):
             last=result;emit(result)
+    except TradeHistoryCoverage as error:
+        emit(dict(state='SESSION_REVIEW_REQUIRED', session_id=session_id, service_stopped=True,
+                  automatic_resend=False, diagnostic=error.diagnostic))
+        raise
     except KeyboardInterrupt:
         if execute and drain_on_exit:
             try:emit(runner.stop(session_id,close_position=False,execute=True))
@@ -60,7 +74,8 @@ def supervise_session(runner, session_id, *, emit, execute=False, iterations=1,
                 emit({'state':'ENTRY_STOP_INCOMPLETE' if type(runner).__name__=='V2Runner' else 'GRID_STOP_INCOMPLETE','session_id':session_id,
                       'message':'Giriş iptalleri doğrulanamadı; mevcut oturumu devralın.'})
         raise
-    if execute and drain_on_exit and last and last['state']!='CLOSED' and not last.get('service_stopped'):
+    if (execute and drain_on_exit and last and last['state'] not in ('CLOSED','MONITOR_BUDGET_DEFERRED')
+            and not last.get('service_stopped')):
         last=runner.stop(session_id,close_position=False,execute=True)
         emit(last)
     return last
@@ -138,7 +153,7 @@ def stream_monitor_session(runner, session_id, *, stream, execute=False,
                     return
             # All runner mutations still perform their existing REST ownership,
             # risk, native protection and approval checks.
-            result = runner.manage(session_id, execute=execute)
+            result = _manage_turn(runner, session_id, execute)
             turn += 1
             yield result | {'monitor_turn': turn, 'stream_generation': stream.generation,
                             'observed_at_ms': int(time.time()*1000)}

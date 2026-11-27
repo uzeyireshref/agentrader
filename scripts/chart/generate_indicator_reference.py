@@ -57,6 +57,7 @@ def main():
         report = {'date': '2026-11-09', 'reference': 'Python Decimal precision 50; SMA EMA seed, Wilder RSI; flat RSI=50',
                   'network_requests': 0, 'cases': result}
     path = ROOT/'reports/indicator-reference-20261109.json'
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, indent=2)+'\n', encoding='utf-8')
     print(json.dumps({'cases': len(result), 'reference_values': sum(len(c[k]) for c in result for k in ('ema20','ema50','rsi14')), 'path': str(path)}))
 

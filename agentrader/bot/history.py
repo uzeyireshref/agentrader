@@ -8,6 +8,18 @@ class IncompleteHistory(ValueError):
     pass
 
 
+class TradeHistoryCoverage(IncompleteHistory):
+    """A local coverage boundary prevented ownership verification."""
+    def __init__(self, message, code, start_ms, end_ms):
+        super().__init__(message)
+        self.diagnostic = dict(category='TRADE_HISTORY_COVERAGE', code=code,
+                               window_start_ms=start_ms, window_end_ms=end_ms)
+
+    def bind(self, session_id, checkpoint):
+        self.diagnostic.update(affected_session_id=session_id, **checkpoint)
+        return self
+
+
 class PendingTradeHistory(IncompleteHistory):
     """Broker orders prove more fills than the current REST history contains."""
 
@@ -174,9 +186,11 @@ def account_trades(exchange, symbol, start_ms, end_ms=None, *, page_size=1000, m
             if (not isinstance(row, dict) or row.get('symbol') != symbol or
                     type(row.get('id')) is not int or row['id'] < 0 or
                     type(row.get('orderId')) is not int or row['orderId'] < 0 or
-                    type(row.get('time')) is not int or row['time'] < start_ms or
+                    type(row.get('time')) is not int or
                     row.get('side') not in ('BUY', 'SELL')):
                 raise IncompleteHistory('Geçersiz gerçekleşme kaydı.')
+            if row['time'] < start_ms:
+                raise TradeHistoryCoverage('Geçersiz gerçekleşme kaydı.', 'TRADE_BEFORE_WINDOW', start_ms, end_ms)
             try:
                 qty = Decimal(str(row['qty']))
                 if not qty.is_finite() or qty <= 0:
@@ -213,8 +227,14 @@ def session_trades(runner,session,*,known_orders=None,recheck=False):
     end=int(time.time()*1000)+getattr(runner.x,'offset_ms',0)
     start=session['started_ms'];window=6*86400000
     if not getattr(runner.x,'supports_trade_cursor',False):
-        if end-start>window:raise IncompleteHistory('Oturum geçmişi doğrulanmış devralma sınırını aştı.')
-        rows=account_trades(runner.x,session['symbol'],start,end)
+        if end-start>window:
+            raise TradeHistoryCoverage('Oturum geçmişi doğrulanmış devralma sınırını aştı.',
+                                       'SESSION_EXCEEDS_WINDOW', end-window, end).bind(session['id'], {})
+        try:
+            rows=account_trades(runner.x,session['symbol'],start,end)
+        except TradeHistoryCoverage as error:
+            error.bind(session['id'], {})
+            raise
         return (rows if known_orders is None else _exclude_closed_trades(runner,session,rows,known_orders)), None
     db=runner.store.db
     db.execute('CREATE TABLE IF NOT EXISTS session_trade_checkpoints (session_id TEXT PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)')
@@ -222,18 +242,26 @@ def session_trades(runner,session,*,known_orders=None,recheck=False):
     binding=dict(session_id=session['id'],account_ref=runner.account_ref,symbol=session['symbol'],
                  plan_digest=session['plan_ref']['digest'],started_ms=start)
     previous=None
+    checkpoint_context = {}
     if row:
         previous=json.loads(row['body'])
         if digest(previous)!=row['digest'] or any(previous.get(k)!=v for k,v in binding.items()):
             raise IncompleteHistory('Oturum fill checkpoint kimliği/bütünlüğü uyuşmuyor.')
-        if not 0<=end-previous['covered_through_ms']<=window:
-            raise IncompleteHistory('Oturum fill checkpoint boşluğu güvenli pencereyi aştı.')
+        covered = previous['covered_through_ms']
+        checkpoint_context = dict(checkpoint_covered_through_ms=covered, checkpoint_digest=row['digest'])
+        if not 0<=end-covered<=window:
+            error = TradeHistoryCoverage('Oturum fill checkpoint boşluğu güvenli pencereyi aştı.',
+                                         'CHECKPOINT_IN_FUTURE' if covered>end else 'CHECKPOINT_COVERAGE_GAP',
+                                         max(start,end-window), end)
+            raise error.bind(session['id'], checkpoint_context)
         # Older checkpoints were published before verification. Rebuild once
         # while the complete session still fits the bounded history window.
         if previous.get('version') != 2 and 0 <= end-start <= window:
             previous = None
     elif not 0<=end-start<=window:
-        raise IncompleteHistory('Eski oturum için doğrulanmış fill checkpoint gerekli.')
+        raise TradeHistoryCoverage('Eski oturum için doğrulanmış fill checkpoint gerekli.',
+                                   'CHECKPOINT_REQUIRED' if end>=start else 'SESSION_IN_FUTURE',
+                                   max(start,end-window), end).bind(session['id'], {})
     retained=previous['trades'] if previous else []
     last_id=max((t['id'] for t in retained),default=None)
     # Empty, continuously checked sessions can move the empty boundary forward;
@@ -241,9 +269,13 @@ def session_trades(runner,session,*,known_orders=None,recheck=False):
     low=max(start,end-window) if previous else start
     if recheck and last_id is None:
         raise PendingTradeHistory('Gerçekleşme geçmişi henüz eksik.')
-    rows=account_trades(runner.x,session['symbol'],low,end,
-                        from_id=None if recheck or last_id is None else last_id+1,
-                        max_requests=8 if recheck else 100)
+    try:
+        rows=account_trades(runner.x,session['symbol'],low,end,
+                            from_id=None if recheck or last_id is None else last_id+1,
+                            max_requests=8 if recheck else 100)
+    except TradeHistoryCoverage as error:
+        error.bind(session['id'], checkpoint_context)
+        raise
     combined=retained+rows
     if recheck:
         by_id = {t['id']: t for t in retained}

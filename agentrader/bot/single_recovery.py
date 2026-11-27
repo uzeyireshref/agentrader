@@ -6,6 +6,13 @@ from decimal import Decimal, InvalidOperation
 from agentrader.shared.errors import ExchangeError
 
 
+class ProtectionBudgetDeferred(ExchangeError):
+    """A saved SINGLE protection intent was stopped before REST dispatch."""
+
+    def __init__(self, error):
+        super().__init__(str(error), delivery_status='NOT_SENT')
+
+
 _DECIMALS = frozenset('price triggerPrice stopPrice quantity origQty executedQty actualQty remainingQty '
                       'cumQty cumQuote cumBase baseQty quoteQty avgPrice actualPrice activatePrice callbackRate icebergQty'.split())
 _FLAGS = {'reduceOnly', 'closePosition', 'priceProtect'}

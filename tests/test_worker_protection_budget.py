@@ -1,0 +1,328 @@
+"""Worker/transport acceptance for the SINGLE protection budget boundary."""
+from contextlib import closing, contextmanager
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.parse import parse_qsl, urlsplit
+from unittest.mock import Mock, patch
+
+import pytest
+
+from agentrader.application.bot_inbox import BotInbox
+from agentrader.application.bot_worker import run_bot_worker
+from agentrader.application.service import ApplicationService
+from agentrader.application.settings import WebSettings
+from agentrader.bot.risk import RiskLimits, number
+from agentrader.bot.v2_runner import validate_before_send
+from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.shared.execution_owner import initialize_authority
+from agentrader.shared.state import StateStore
+from agentrader.shared.transport import JsonTransport, remaining_budget
+import test_v2_runner as single_fixture
+
+
+class LocalExchange(DemoExchange):
+    # Use the short-window broker fixture, which has no fromId implementation.
+    supports_trade_cursor = False
+
+
+def worker_turn(database, broker, clock, phase, *, after_job=None, sleep=time.sleep, read_delay=14):
+    folder = database.parent
+    settings = WebSettings(application_database=folder/'app.db', execution_database=database,
+                           market_database=folder/'market.db', owner='local:test',
+                           token='x'*48, bot_enabled=True)
+    with closing(StateStore(database)) as store:
+        governor = Mock()
+        transport = JsonTransport(governor=governor, sleep=lambda delay: clock.__setitem__(0, clock[0]+delay))
+        exchange = LocalExchange(broker.config, store=store, transport=transport)
+        original_perform = transport.perform
+
+        def read(path, params=None):
+            if path == '/fapi/v1/accountConfig':
+                return {'canTrade': True}
+            return broker.get(path, params)
+
+        exchange.get = read
+        exchange.sync_time = broker.sync_time
+        attempts = []
+        opens = []
+
+        def request_wire(request, timeout):
+            method, route = request.get_method(), urlsplit(request.full_url)
+            if method == 'GET':
+                if after_job:
+                    after_job()
+                clock[0] += min(read_delay, timeout)
+                if timeout < read_delay:
+                    raise TimeoutError('fixture read timeout')
+                return io.BytesIO(b'{"serverTime":1700000000000}')
+            params = {k:v for k,v in parse_qsl(route.query) if k not in ('timestamp','recvWindow','signature')}
+            opens.append((method, route.path, params, clock[0]))
+            response = broker.request(method, route.path, params)
+            if phase == 'unknown':
+                raise TimeoutError('fixture lost acknowledgement')
+            return io.BytesIO(json.dumps(response).encode())
+
+        exchange.opener = Mock(open=request_wire)
+        exchange.public_query = lambda *_: transport.perform(exchange.opener,
+            lambda: exchange._signed_request('GET', '/fapi/v1/time', None), 'GET', 'https://fixture.invalid')
+
+        class Interrupted(BaseException):
+            pass
+
+        def perform(opener, factory, method, url, **options):
+            if method != 'GET':
+                attempts.append(method)
+                if phase == 'expire':
+                    clock[0] += remaining_budget(12)
+                elif phase == 'interrupted':
+                    raise Interrupted()
+            return original_perform(opener, factory, method, url, **options)
+
+        transport.perform = perform
+
+        @contextmanager
+        def factory(settings):
+            from agentrader.application.bot_engine import BotEngine
+            yield BotEngine(settings, exchange, store, RiskLimits())
+
+        with patch('time.monotonic', side_effect=lambda:clock[0]):
+            try:
+                result = run_bot_worker(settings, execute=True, once=sleep is time.sleep,
+                                        factory=factory, sleep=sleep)
+            except Interrupted:
+                assert phase == 'interrupted'
+                result = None
+        return result, attempts, opens
+
+
+def seed(case, kind):
+    if kind == 'target':
+        def temporarily_unavailable(exchange, proposals, *args):
+            if proposals[0]['params']['type'] == 'TAKE_PROFIT_MARKET':
+                raise ExchangeError('fixture read unavailable', delivery_status='READ_FAILED', retryable=True)
+            return validate_before_send(exchange, proposals, *args)
+
+        case.authorize()
+        with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=temporarily_unavailable):
+            with pytest.raises(ExchangeError):
+                case.open()
+        sid = case.store.sessions()[0]['id']
+    else:
+        sid = case.break_even_plan()
+        assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
+        session = case.store.active_session(sid)
+        stop = session['stop_transitions'][-1]['proposal']['params']['clientAlgoId']
+        if kind != 'timing':
+            case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+        if kind == 'exit':
+            case.x.price = '79999'
+    case.x.calls.clear()
+    initialize_authority(case.path)
+    return sid
+
+
+def health(store, sid):
+    row = store.db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:'+sid,)).fetchone()
+    return json.loads(row[0])['state'] if row else None
+
+
+def latest_intent(store):
+    return store.db.execute('SELECT * FROM intents ORDER BY rowid DESC LIMIT 1').fetchone()
+
+
+@pytest.fixture
+def position():
+    case = single_fixture.V2RunnerTests()
+    case.setUp()
+    try:
+        yield case
+    finally:
+        case.tearDown()
+
+
+@pytest.mark.parametrize('kind,expected', [('stop','STOP_MARKET'),('target','TAKE_PROFIT_MARKET'),('exit','MARKET')])
+def test_definite_pre_dispatch_budget_is_recovered_once(position, kind, expected):
+    sid = seed(position, kind)
+    original_halt = position.store.halt_reason()
+    clock = [100.]
+    _, attempts, opened = worker_turn(position.path, position.x, clock, 'expire')
+    assert attempts == ['POST'] and not opened and not position.x.calls
+    failed = latest_intent(position.store)
+    assert failed['state'] == 'REJECTED'
+    assert json.loads(failed['response']) == {
+        'code':None, 'delivery_status':'NOT_SENT', 'reason':'REQUEST_BUDGET_PRE_DISPATCH'}
+    assert health(position.store, sid) == 'MONITOR_BUDGET_DEFERRED'
+    assert position.store.halt_reason() == original_halt
+    assert position.runner.book.state(sid) == 'COMMITTED'
+    clock[0] += 1
+    worker_turn(position.path, position.x, clock, 'healthy')
+    clock[0] += 1
+    worker_turn(position.path, position.x, clock, 'healthy')
+    posts = [params for method, _, params in position.x.calls if method == 'POST']
+    assert [p['type'] for p in posts] == [expected]
+    params = posts[0]
+    assert params.get('clientAlgoId', params.get('newClientOrderId')) != failed['client_id']
+    if kind in ('exit','stop'):
+        assert params['reduceOnly'] == 'true' and params['quantity'] == '0.0004'
+    assert position.store.intent(failed['client_id'])['response'] == failed['response']
+
+
+@pytest.mark.parametrize('phase,broker_count', [('unknown',1),('interrupted',0),('contradiction',0),('quantity_changed',0)])
+def test_uncertain_or_invalid_evidence_keeps_existing_barrier(position, phase, broker_count):
+    sid = seed(position, 'stop')
+    session = position.store.active_session(sid)
+    old = session['stop_transitions'][-1]['proposal']['params']['clientAlgoId']
+    clock = [100.]
+    if phase == 'contradiction':
+        position.x.algos[old]['quantity'] = '0.0001'
+    elif phase == 'quantity_changed':
+        worker_turn(position.path, position.x, clock, 'expire')
+        position.x.amount *= 2
+    worker_turn(position.path, position.x, clock, phase)
+    if phase in ('unknown','interrupted'):
+        assert latest_intent(position.store)['state'] == ('UNKNOWN' if phase=='unknown' else 'SUBMITTING')
+    clock[0] += 1
+    worker_turn(position.path, position.x, clock, 'healthy')
+    assert health(position.store, sid) == 'SESSION_REVIEW_REQUIRED'
+    assert len(position.x.calls) == broker_count
+    assert position.runner.book.state(sid) == 'COMMITTED'
+
+
+@pytest.mark.parametrize('partial', [False, True])
+def test_fresh_owned_fill_changes_stop_repair(position, partial):
+    sid = seed(position, 'stop')
+    clock = [100.]
+    worker_turn(position.path, position.x, clock, 'expire')
+    failed = latest_intent(position.store)
+    session = position.store.active_session(sid)
+    target = session['protections'][1]['params']['clientAlgoId']
+    position.x.partial = partial
+    params = dict(symbol='BTCUSDT',side='SELL',type='MARKET',quantity=str(position.x.amount),
+                  positionSide='BOTH',reduceOnly='true',newClientOrderId='target-child')
+    child = position.x.request('POST','/fapi/v1/order',params)
+    if partial:
+        position.x.orders['target-child']['status'] = 'EXPIRED'
+    position.x.algos[target].update(algoStatus='FINISHED',actualOrderId=str(child['orderId']))
+    position.x.calls.clear()
+    clock[0] += 1
+    worker_turn(position.path, position.x, clock, 'healthy')
+    assert position.store.intent(failed['client_id'])['response'] == failed['response']
+    if partial:
+        assert health(position.store,sid) == 'STOP_MOVED'
+        assert len(position.x.calls) == 1
+        assert position.x.calls[0][2]['quantity'] == str(position.x.amount) == '0.0002'
+        assert position.runner.book.state(sid) == 'COMMITTED'
+    else:
+        assert health(position.store,sid) == 'CLOSED'
+        assert position.x.calls == []
+        assert position.runner.book.state(sid) == 'RELEASED'
+
+
+def test_slow_inbox_read_does_not_delay_required_stop(position):
+    sid = seed(position, 'timing')
+    session = position.store.active_session(sid)
+    old = session['stop_transitions'][-1]['proposal']['params']['clientAlgoId']
+    clock = [100.]
+    settings = WebSettings(application_database=position.path.parent/'app.db',
+                           execution_database=position.path, owner='local:test', token='x'*48, bot_enabled=True)
+    ApplicationService(settings).initialize()
+    BotInbox(settings).accept(dict(request_id='slow',action='READ_COMMAND',
+        payload=dict(operation='PUBLIC_QUERY',scope={'market_wide':True},
+                     parameters={'query':'SERVER_TIME','arguments':{}})))
+    lost = []
+
+    def lose_stop():
+        if not lost:
+            lost.append(clock[0])
+            position.x.algos[old]['algoStatus'] = 'EXPIRED'
+
+    class EndOfFixture(BaseException):
+        pass
+
+    def interval(seconds):
+        clock[0] += seconds
+        if position.x.calls:
+            raise EndOfFixture()
+
+    with pytest.raises(EndOfFixture):
+        worker_turn(position.path, position.x, clock, 'healthy', after_job=lose_stop, sleep=interval)
+    assert 0 < clock[0]-lost[0]-1 <= 6
+    assert clock[0]-lost[0]-1 == 4
+    assert health(position.store, sid) == 'STOP_MOVED'
+    assert len(position.x.calls) == 1
+    assert position.runner.book.state(sid) == 'COMMITTED'
+    job, = BotInbox(settings).recent()
+    assert job['result']['state'] == 'READ_FAILED'
+
+
+def test_ordinary_inbox_read_finishes_while_protection_is_active(position):
+    seed(position, 'timing')
+    clock = [100.]
+    settings = WebSettings(application_database=position.path.parent/'app.db',
+                           execution_database=position.path, owner='local:test', token='x'*48, bot_enabled=True)
+    ApplicationService(settings).initialize()
+    inbox = BotInbox(settings)
+    inbox.accept(dict(request_id='ordinary',action='READ_COMMAND',
+        payload=dict(operation='PUBLIC_QUERY',scope={'market_wide':True},
+                     parameters={'query':'SERVER_TIME','arguments':{}})))
+    result, attempts, opened = worker_turn(position.path, position.x, clock, 'healthy', read_delay=.6)
+    assert result['result']['state'] == 'APPLIED'
+    assert result['result']['result']['data'] == {'serverTime':1700000000000}
+    assert clock[0] == pytest.approx(100.6)
+    assert attempts == opened == position.x.calls == []
+
+
+def save_broker(path, broker):
+    fields = ('orders','algos','trades','calls','price')
+    path.write_text(json.dumps({key:getattr(broker,key) for key in fields} | {'amount':str(broker.amount)}))
+
+
+def test_worker_process_kill_after_not_sent(tmp_path, position):
+    sid = seed(position, 'stop')
+    snapshot = tmp_path/'broker.json'
+    save_broker(snapshot, position.x)
+    argv = [sys.executable, __file__, str(position.path), str(tmp_path)]
+    child = subprocess.Popen(argv+['expire'], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    ready = tmp_path/'ready'
+    try:
+        timeout = time.monotonic()+20
+        while child.poll() is None and not ready.exists() and time.monotonic()<timeout:
+            time.sleep(.02)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        output = child.communicate(timeout=10)
+    assert ready.exists(), output
+    assert health(position.store, sid) == 'MONITOR_BUDGET_DEFERRED'
+    failed = latest_intent(position.store)
+    assert failed['state'] == 'REJECTED' and json.loads(failed['response'])['delivery_status'] == 'NOT_SENT'
+    assert json.loads(snapshot.read_text())['calls'] == []
+    for _ in range(2):
+        child = subprocess.run(argv+['healthy'],capture_output=True,timeout=20)
+        assert child.returncode == 0, child.stderr
+        assert len(json.loads(snapshot.read_text())['calls']) == 1
+    assert position.store.intent(failed['client_id'])['response'] == failed['response']
+    assert position.runner.book.state(sid) == 'COMMITTED'
+
+
+if __name__ == '__main__':
+    database, root = map(Path, sys.argv[1:3])
+    phase = sys.argv[3]
+    snapshot = root/'broker.json'
+    broker = single_fixture.ExecutionExchange()
+    for name,value in json.loads(snapshot.read_text()).items():
+        setattr(broker,name,number(value) if name=='amount' else value)
+
+    def hold(_):
+        save_broker(snapshot,broker)
+        (root/'ready').touch()
+        while True:
+            time.sleep(.05)
+
+    worker_turn(database, broker, [100.], phase, sleep=hold if phase=='expire' else time.sleep)
+    save_broker(snapshot,broker)
+

@@ -5,31 +5,28 @@ import sys as _sys
 from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 
-import io
 import json
 from pathlib import Path
 import sys
-import unittest
 from datetime import datetime,timedelta,timezone
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
+from scripts.acceptance.pytest_runner import run_pytest
 
 
 def main():
-    suite=unittest.defaultTestLoader.discover(str(ROOT/'tests'))
-    output=io.StringIO()
-    result=unittest.TextTestRunner(stream=output,verbosity=1).run(suite)
+    result = run_pytest(ROOT, 'tests')
     date=datetime.now(timezone(timedelta(hours=4))).date().isoformat()
     report_path=ROOT/('reports/development-validation-'+date.replace('-','')+'.json')
     report={'date':date,'test_command':'python scripts/maintenance/validate_development.py',
-            'suite':'complete repository suite','test_count':result.testsRun,
-            'result':'PASSED' if result.wasSuccessful() else 'FAILED',
+            'suite':'complete repository suite','test_count':result.tests,
+            'result':'PASSED' if result.returncode == 0 else 'FAILED',
             'verification':'OFFLINE_AND_FAKE_EXCHANGE','demo_writes_performed':0,
             'background_monitor_started':False,'real_demo_write_verified':False,
             'telegram_messages_sent':0,'scheduled_tasks_registered':0,
-            'failures':[str(case) for case,_ in result.failures+result.errors],
-            'skipped_count':len(result.skipped),
+            'failures':result.failures + result.errors,
+            'skipped_count':result.skipped,
             'details':'docs/bot/history/18-GRID-BORSA-STOP-YENILEME.md',
             'covered_scenarios':['LONG_SHORT_trailing','staged_exit_remaining_quantity',
                 'stop_replacement_before_cancel','restart_and_unknown_delivery',
@@ -51,10 +48,10 @@ def main():
             'real_demo_event_test':'PENDING_CONCRETE_VALID_TRADE_AUTHORIZATION'}
     report_path.write_text(
         json.dumps(report,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    print(output.getvalue(),end='')
+    print(result.output,end='')
     print(json.dumps({'result':report['result'],'test_count':report['test_count'],
                       'report':report_path.relative_to(ROOT).as_posix()}))
-    return 0 if result.wasSuccessful() else 1
+    return 0 if result.returncode == 0 else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

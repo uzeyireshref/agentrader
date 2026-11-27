@@ -45,6 +45,10 @@ class RequestBudgetExpired(ExchangeError):
         super().__init__('Toplam istek bütçesi sona erdi; yeni istek gönderilmedi.',
                          delivery_status='READ_FAILED' if method=='GET' else 'NOT_SENT',retryable=method=='GET')
 
+class PreDispatchBudgetExpired(RequestBudgetExpired):
+    """The REST financial request has not started writing."""
+
+
 @contextmanager
 def request_budget(seconds=None):
     if seconds is None:
@@ -86,7 +90,7 @@ class _AuthorityHTTPSConnection(HTTPSConnection):
             check_mutation_deadline(method)
             budget = _deadline.get()
             if budget is not None and time.monotonic() >= budget:
-                raise RequestBudgetExpired(method)
+                raise PreDispatchBudgetExpired(method)
             self._pending_method = None
         return super().send(data)
 
@@ -170,7 +174,7 @@ class JsonTransport:
             deadline=_deadline.get()
             remaining=deadline-time.monotonic() if deadline is not None else 15
             if remaining<=0:
-                raise RequestBudgetExpired(method)
+                raise RequestBudgetExpired(method) if method=='GET' else PreDispatchBudgetExpired(method)
             try:
                 self.governor.check(host)
             except (sqlite3.Error,OSError):
@@ -184,7 +188,8 @@ class JsonTransport:
             try:
                 if deadline is not None:
                     remaining=deadline-time.monotonic()
-                    if remaining<=0:raise RequestBudgetExpired(method)
+                    if remaining<=0:
+                        raise RequestBudgetExpired(method) if method=='GET' else PreDispatchBudgetExpired(method)
                 check_mutation_deadline(method)
                 with opener.open(request,timeout=min(15,remaining)) as response:
                     headers = getattr(response,'headers',{})

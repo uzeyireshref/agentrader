@@ -148,12 +148,12 @@ def run():
             subprocess.run([rclone,'copy','betabackup:',str(folder/'decrypted'),'--config','/dev/null'],env=env,check=True,capture_output=True,timeout=30)
             if (folder/'decrypted/application.sqlite3').read_bytes()!=content:
                 raise RuntimeError('DECRYPTION_FAILED')
-            maintenance=subprocess.run(['/usr/bin/python3','-m','unittest','discover','-s','tests','-p','test_beta_maintenance.py'],
+            maintenance=subprocess.run([sys.executable,'-m','pytest','-q','tests/test_beta_maintenance.py'],
                                        cwd=ROOT,capture_output=True,text=True)
             (out/'linux-maintenance-tests.txt').write_text(maintenance.stdout+maintenance.stderr)
             if maintenance.returncode:raise RuntimeError('LINUX_MAINTENANCE_TESTS_FAILED')
             for pattern in ('test_beta_boundary.py','test_beta_flow.py','test_web_api.py','test_bot_terminal.py'):
-                checked=subprocess.run([sys.executable,'-m','unittest','discover','-s','tests','-p',pattern],cwd=ROOT,capture_output=True,text=True)
+                checked=subprocess.run([sys.executable,'-m','pytest','-q',str(Path('tests')/pattern)],cwd=ROOT,capture_output=True,text=True)
                 (out/('linux-'+pattern+'.txt')).write_text(checked.stdout+checked.stderr)
                 if checked.returncode:raise RuntimeError('LINUX_API_REGRESSION_FAILED')
             result.update(passed=True,systemd_syntax='PASSED',units=len(units),

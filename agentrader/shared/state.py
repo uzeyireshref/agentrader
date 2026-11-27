@@ -138,6 +138,13 @@ class StateStore:
         diagnostic=report.get('diagnostic')
         if isinstance(diagnostic,dict):
             body['diagnostic']={k:v for k,v in diagnostic.items() if k in ('category','code','http_status','delivery_status','retryable') and isinstance(v,(str,int,bool,type(None)))}
+            if diagnostic.get('category')=='TRADE_HISTORY_COVERAGE':
+                for key in ('window_start_ms','window_end_ms','checkpoint_covered_through_ms'):
+                    if type(diagnostic.get(key)) is int:
+                        body['diagnostic'][key] = diagnostic[key]
+                for key in ('affected_session_id','checkpoint_digest'):
+                    if isinstance(diagnostic.get(key), str):
+                        body['diagnostic'][key] = diagnostic[key]
         if type(report.get('read_attempt')) is int:body['read_attempt']=report['read_attempt']
         with self.db:
             from agentrader.shared.operation_telemetry import runtime_note

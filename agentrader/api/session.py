@@ -10,6 +10,8 @@ from contextlib import closing
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from agentrader.shared.restore_fence import MARKER
+
 COOKIE = 'agentrader_local_session'
 SESSION_SECONDS = 43200
 COOKIE_PATTERN = re.compile(r'v2\.([0-9]{1,12})\.([A-Za-z0-9_-]{43})\.([0-9a-f]{64})',re.ASCII)
@@ -21,25 +23,31 @@ def cookie_value(settings, expires, session_id):
     return f'{payload}.{signature}'
 
 
-def _verified_cookie(request, settings):
+def _cookie_proof(request, settings):
     if not settings.token:
-        return None
-    cookie=request.cookies.get(COOKIE,'')
-    match=COOKIE_PATTERN.fullmatch(cookie)
+        return None, 'session_disabled'
+    cookie = request.cookies.get(COOKIE, '')
+    match = COOKIE_PATTERN.fullmatch(cookie)
     if not match:
-        return None
-    expires=int(match[1])
-    now=time.time()
-    if not now < expires <= now+SESSION_SECONDS+60:
-        return None
-    if not hmac.compare_digest(cookie,cookie_value(settings,expires,match[2])):
-        return None
-    return hashlib.sha256(match[2].encode()).hexdigest(),expires
+        return None, 'cookie_missing_or_malformed'
+    expires = int(match[1])
+    if not hmac.compare_digest(cookie, cookie_value(settings, expires, match[2])):
+        return None, 'cookie_signature_invalid'
+    now = time.time()
+    if expires <= now:
+        return None, 'session_expired'
+    if expires > now + SESSION_SECONDS + 60:
+        return None, 'cookie_expiry_out_of_range'
+    return (hashlib.sha256(match[2].encode()).hexdigest(), expires), None
 
 
-def _open_store(settings,mode):
+def _verified_cookie(request, settings):
+    return _cookie_proof(request, settings)[0]
+
+
+def _open_store(settings,mode,*,timeout=2):
     path=settings.application_database.resolve().as_uri()
-    return sqlite3.connect(f'{path}?mode={mode}',uri=True,timeout=2)
+    return sqlite3.connect(f'{path}?mode={mode}',uri=True,timeout=timeout)
 
 
 def _issue_cookie(settings):
@@ -55,21 +63,38 @@ def _issue_cookie(settings):
     return cookie_value(settings,expires,session_id)
 
 
-def authenticated(request, settings):
+def authentication_failure(request, settings, *, timeout=2):
+    """Return a fixed diagnostic code, or None for an authenticated request."""
     if not settings.token:
-        return False
+        return 'session_disabled'
     supplied = request.headers.get('authorization')
     if supplied is not None:
-        return hmac.compare_digest(supplied.encode('utf-8'), ('Bearer ' + settings.token).encode())
-    proof=_verified_cookie(request,settings)
-    if proof is None:
-        return False
+        if hmac.compare_digest(supplied.encode('utf-8'), ('Bearer ' + settings.token).encode()):
+            return None
+        return 'bearer_invalid'
+    proof, failure = _cookie_proof(request, settings)
+    if failure is not None:
+        return failure
     try:
-        with closing(_open_store(settings,'ro')) as db:
-            return db.execute("""SELECT 1 FROM app_browser_sessions
-                WHERE session_hash=? AND expires_at=? AND revoked_at IS NULL""",proof).fetchone() is not None
-    except (OSError,sqlite3.Error):
-        return False
+        with closing(_open_store(settings, 'ro', timeout=timeout)) as db:
+            row = db.execute("""SELECT revoked_at FROM app_browser_sessions
+                WHERE session_hash=? AND expires_at=?""", proof).fetchone()
+    except (OSError, sqlite3.Error):
+        return 'session_store_unavailable'
+    if row is None:
+        # The restore marker gives context for a missing row without attributing
+        # an individual cookie to a restore or adding a session lookup.
+        try:
+            if settings.application_database.with_name(MARKER).is_file():
+                return 'session_missing_restore_context'
+        except OSError:
+            pass
+        return 'session_missing'
+    return 'session_revoked' if row[0] is not None else None
+
+
+def authenticated(request, settings, *, timeout=2):
+    return authentication_failure(request, settings, timeout=timeout) is None
 
 
 def session_router(settings):

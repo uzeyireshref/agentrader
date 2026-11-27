@@ -1,10 +1,32 @@
+from contextlib import contextmanager
+import logging
+import socket
 import time
 import unittest
+from unittest.mock import Mock, patch
+
+import pytest
+import uvicorn
 from scripts.integration.run_live_chart_entry_acceptance import calibration_geometry,preview_inputs,start_preview_server,chart_session
 from agentrader.bot.risk import RiskLimits
 from agentrader.bot.v2_preflight import prepare_single
 from scripts.bot.run_bounded_demo_acceptance import make_plan
 from test_v2_preflight import snapshot
+
+
+@contextmanager
+def isolated_preview_server(previews, port):
+    # This in-process HTTP fixture shares pytest's loggers. Keep Uvicorn's
+    # logging setup for the real acceptance command, outside this fixture.
+    with patch.object(uvicorn.Config, 'configure_logging', autospec=True):
+        server, thread = start_preview_server(previews, port)
+    try:
+        yield server
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+        if thread.is_alive():
+            raise RuntimeError('Preview fixture server did not stop')
 
 
 class LiveChartEntryAcceptanceTests(unittest.TestCase):
@@ -32,13 +54,10 @@ class LiveChartEntryAcceptanceTests(unittest.TestCase):
         self.assertEqual(prepare_single(plan,s,RiskLimits())['state'],'READY')
 
     def test_temporary_preview_server_has_no_mutation_route_and_checks_host(self):
-        import socket
         import httpx
-        from unittest.mock import Mock
         p=Mock();p.show.return_value=dict(state='PREVIEW_ONLY')
         with socket.socket() as sock:sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
-        server,thread=start_preview_server(p,port)
-        try:
+        with isolated_preview_server(p, port) as server:
             until=time.time()+5
             while not server.started and time.time()<until:time.sleep(.01)
             url=f'http://127.0.0.1:{port}/api/workspaces/main/shadow-events/event/preview?version=1'
@@ -48,4 +67,34 @@ class LiveChartEntryAcceptanceTests(unittest.TestCase):
                 self.assertEqual(client.get(url,headers={'Host':'evil.invalid'}).status_code,403)
                 self.assertEqual(client.get(url,headers={'Origin':'https://evil.invalid'}).status_code,403)
             p.show.assert_called_once_with('main','event',1)
-        finally:server.should_exit=True;thread.join(timeout=5)
+
+
+def test_preview_failure_preserves_logging_and_stops_server(caplog):
+    market_logger = logging.getLogger('uvicorn.error.agentrader.market')
+    caplog.set_level(logging.INFO, logger=market_logger.name)
+    loggers = [logging.getLogger(), logging.getLogger('uvicorn'),
+               logging.getLogger('uvicorn.error'), logging.getLogger('uvicorn.access'),
+               market_logger]
+
+    def logger_state():
+        return [(tuple(logger.handlers), logger.level, logger.propagate, logger.disabled)
+                for logger in loggers]
+
+    before = logger_state()
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = sock.getsockname()[1]
+    with pytest.raises(RuntimeError, match='^preview fixture failure$'):
+        with isolated_preview_server(Mock(), port) as server:
+            until = time.monotonic() + 5
+            while not server.started and time.monotonic() < until:
+                time.sleep(.01)
+            assert server.started
+            assert logger_state() == before
+            raise RuntimeError('preview fixture failure')
+
+    assert server.should_exit
+    assert all(not listener.is_serving() for listener in server.servers)
+    assert logger_state() == before
+    market_logger.info('preview fixture capture intact')
+    assert 'preview fixture capture intact' in caplog.messages

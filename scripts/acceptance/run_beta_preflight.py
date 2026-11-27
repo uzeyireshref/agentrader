@@ -43,9 +43,14 @@ def main():
         active_stage='release_and_restore_drill'
         result['release']=create_release(ROOT,release)
         verify_release(release)
-        active_stage='clean_linux_install'
         linux_python=(['wsl','-d','Ubuntu-24.04','--exec','.tmp/beta-linux-dependencies/venv/bin/python']
                       if os.name=='nt' else [str(ROOT/'.tmp/beta-linux-dependencies/venv/bin/python')])
+        active_stage='prepare_linux_wheelhouse'
+        cached=subprocess.run(linux_python+['scripts/acceptance/check_beta_install.py'],
+                              cwd=ROOT,capture_output=True,text=True,encoding='utf-8',errors='replace')
+        (out/'wheelhouse.txt').write_text(cached.stdout+cached.stderr,encoding='utf-8')
+        if cached.returncode:raise RuntimeError('LINUX_WHEELHOUSE_PREPARATION_FAILED')
+        active_stage='clean_linux_install'
         installed=subprocess.run(linux_python+['scripts/acceptance/check_beta_install.py',release.relative_to(ROOT).as_posix()],
                                  cwd=ROOT,capture_output=True,text=True,encoding='utf-8',errors='replace')
         (out/'fresh-install.txt').write_text(installed.stdout+installed.stderr,encoding='utf-8')

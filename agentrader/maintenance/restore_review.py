@@ -58,6 +58,10 @@ def fence_restored_set(staging):
         retire_execution_authority(db)
     with closing(sqlite3.connect(staging / 'application.sqlite3')) as app, app:
         retire_application_authority(app)
+        # Invalidate only the restored copy before it can serve requests.
+        # The table is absent in backups from before migration 18.
+        if 'app_browser_sessions' in tables(app):
+            app.execute('DELETE FROM app_browser_sessions')
 
 
 def local_blockers(store, account_ref, owner):

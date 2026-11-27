@@ -4,17 +4,16 @@ Only loopback fake exchanges and temporary stores are used. No Config.load,
 authenticated Binance action, cleanup of user journals, or live acceptance.
 """
 import argparse
-from contextlib import redirect_stdout,redirect_stderr
-import io
 import json
 import os
 from pathlib import Path
 import sys
 import time
-import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'tests'))
+sys.path.insert(0,str(ROOT))
+from scripts.acceptance.pytest_runner import run_pytest
+
 FILES=(
     'test_reliability_sequences.py','test_order_journal.py','test_exchange_commands.py',
     'test_shared_rate_ws.py','test_recovery_process.py','test_recovery_guardian.py',
@@ -37,17 +36,13 @@ def main(argv=None):
         print(json.dumps(dict(status='BLOCKED',error='ACCEPTANCE_SUITE_MISSING')));return 2
     keys={'AGENTRADER_ACCEPTANCE_SEED':str(args.seed),'AGENTRADER_ACCEPTANCE_CASES':str(args.cases),'AGENTRADER_ACCEPTANCE_STEPS':str(args.steps)}
     old={k:os.environ.get(k) for k in keys};os.environ.update(keys)
-    started=time.monotonic();capture=io.StringIO()
+    started=time.monotonic()
     try:
-        loader=unittest.TestLoader();suite=unittest.TestSuite()
-        for name in FILES:suite.addTests(loader.discover(str(ROOT/'tests'),pattern=name,top_level_dir=str(ROOT/'tests')))
-        with redirect_stdout(capture),redirect_stderr(capture):
-            result=unittest.TextTestRunner(stream=capture,verbosity=0).run(suite)
-        failures=[test.id() for test,_ in result.failures];errors=[test.id() for test,_ in result.errors]
-        status='PASSED' if result.wasSuccessful() and not result.skipped else 'INCOMPLETE' if result.wasSuccessful() else 'FAILED'
-        report=dict(schema='offline-reliability-acceptance/1',status=status,tests_run=result.testsRun,
+        result = run_pytest(ROOT, *(str(Path('tests') / name) for name in FILES))
+        status = 'FAILED' if result.returncode else 'INCOMPLETE' if result.skipped else 'PASSED'
+        report=dict(schema='offline-reliability-acceptance/1',status=status,tests_run=result.tests,
             seconds=round(time.monotonic()-started,3),seed=args.seed,model_cases=args.cases,steps_per_case=args.steps,
-            modules=list(FILES),failures=failures,errors=errors,skipped=len(result.skipped),
+            modules=list(FILES),failures=result.failures,errors=result.errors,skipped=result.skipped,
             authenticated_exchange_acceptance='NOT_RUN',financial_exchange_actions_performed=False,
             exchange_transport='ISOLATED_FAKE_AND_LOOPBACK',shrinking='BOUNDED_SAME_INVARIANT_DELTA_DEBUGGING',
             failure_details='Use the recorded seed/cases/steps to reproduce locally; raw exception messages are not exported')

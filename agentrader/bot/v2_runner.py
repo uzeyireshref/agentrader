@@ -26,7 +26,7 @@ from agentrader.bot.v2_preflight import collect_flat_snapshot, prepare_single, f
 from agentrader.integration.chart_execution import guard_chart_entry
 from agentrader.bot.recovery_guardian import require_guardian
 from agentrader.bot.entry_options import apply_options,price_in_scope
-from agentrader.bot.single_recovery import (OrderEvidence, broker_id, raw_order, definitely_unsent, intent_for, refresh_normal_views,
+from agentrader.bot.single_recovery import (OrderEvidence, ProtectionBudgetDeferred, broker_id, raw_order, definitely_unsent, intent_for, refresh_normal_views,
                                             refresh_protection_views, require_absent, verify_normal_views,
                                             verify_protection_views)
 
@@ -190,8 +190,10 @@ class V2Runner:
         return row
 
     def _post(self, session, proposal, *, entry=False, deadline=None, recovery_amount=None, absent=(), exit_check=None,
-              protection_evidence=None, normal_evidence=None):
+              protection_evidence=None, normal_evidence=None, defer_budget=False):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
+        from agentrader.shared.transport import PreDispatchBudgetExpired
+
         params, path = proposal['params'], proposal['path']
         cid = params.get('newClientOrderId', params.get('clientAlgoId'))
         row = self._scope(session, entry=entry)
@@ -281,6 +283,9 @@ class V2Runner:
                 if isinstance(exc, MutationDeadlineExpired):
                     self.store.update(cid, 'REJECTED', evidence | {'reason': exc.reason})
                     raise
+                if defer_budget and not entry and delivery_started and isinstance(exc, PreDispatchBudgetExpired):
+                    self.store.update(cid, 'REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
+                    raise ProtectionBudgetDeferred(exc) from exc
                 self.store.update(cid, 'REJECTED' if rejected else 'UNKNOWN', evidence)
                 if not (recovery_amount is not None and not delivery_started
                         and exc.delivery_status == 'READ_FAILED' and exc.retryable):
@@ -592,7 +597,16 @@ class V2Runner:
             # A proven GET-only transient failure is retried through the
             # worker's read-only barrier, without poisoning other sessions.
             from agentrader.bot.uncertainty import uncertain_financial
-            read_only=(not execute or before is not None and before==getattr(self.x,'mutation_sequence',None))
+            after = getattr(self.x, 'mutation_sequence', None)
+            if isinstance(exc, ProtectionBudgetDeferred):
+                if execute and before is not None and after == before + 1 and not uncertain_financial(self.store):
+                    raise
+                # A second mutation in this turn or an unresolved delivery must
+                # keep the existing review barrier.
+                if not self.store.halt_reason():
+                    self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
+                raise exc.__cause__ from None
+            read_only=(not execute or before is not None and before==after)
             safe_read=(isinstance(exc,ExchangeError) and exc.delivery_status=='READ_FAILED' and exc.retryable
                        and read_only and not uncertain_financial(self.store))
             if not safe_read and not self.store.halt_reason():
@@ -1042,7 +1056,7 @@ class V2Runner:
             if actual is None and self.store.intent(params['clientAlgoId']) is None:
                 require_absent(self.store, self.x, proposal)
                 self._post(s, proposal, deadline=deadline, recovery_amount=owned, absent=absent,
-                           protection_evidence=algos, normal_evidence=normal_evidence)
+                           protection_evidence=algos, normal_evidence=normal_evidence, defer_budget=True)
             actual = self._read_order(proposal['path'], {'clientAlgoId':params['clientAlgoId']})
         return self._finish_quantity_transition(s, current, previous_proposal, previous, actual, algos, owned)
 
@@ -1365,7 +1379,7 @@ class V2Runner:
                            protection_evidence=algos, normal_evidence=normal_evidence,
                            recovery_amount=amount if recovering_exit else None,
                            absent=absent_exits + absent_protections,
-                           exit_check=(entry, effective_stop) if recovering_exit else None)
+                           exit_check=(entry, effective_stop) if recovering_exit else None, defer_budget=True)
             return {'state': 'EXIT_SUBMITTED', 'session_id': sid, 'executed': True}
         missing = []
         for index, proposal in enumerate(s['protections']):
@@ -1408,11 +1422,12 @@ class V2Runner:
                             require_absent(self.store, self.x, proposal)
                             self._post(s, proposal, deadline=recovery_deadline, recovery_amount=amount,
                                        protection_evidence=algos, normal_evidence=normal_evidence,
-                                       absent=absent_exits + absent_protections)
+                                       absent=absent_exits + absent_protections, defer_budget=True)
                     else:
                         normal_evidence = {}
                         self._owned(s, self._entry(s), algos, normal_evidence=normal_evidence)
-                        self._post(s, proposal, normal_evidence=normal_evidence, protection_evidence=algos)
+                        self._post(s, proposal, normal_evidence=normal_evidence, protection_evidence=algos,
+                                   defer_budget=True)
                     # A successful HTTP POST is not proof of an active protection.
                     result = self._read_order('/fapi/v1/algoOrder', {'clientAlgoId': cid})
                     algos[cid] = result
