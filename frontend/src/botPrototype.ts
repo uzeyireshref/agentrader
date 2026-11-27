@@ -51,6 +51,11 @@ export function updateBotDraft(draft:BotDraft,patch:Partial<BotDraft>):BotDraft{
  if(next.kind==='SINGLE'&&next.trailing)next.trailing={...next.trailing,nativeStop:false};
  if(patch.orderType==='LIMIT'&&next.execution)next.execution={...next.execution,condition:'IMMEDIATE'};
  if(next.kind!=='SINGLE'||next.orderType==='MARKET')next.options=undefined;
+ if(patch.symbol&&patch.symbol!==draft.symbol){
+  next.entry='';next.stop='';next.target='';next.targets=undefined;next.breakEven='';next.trailing=undefined;
+  if(next.grid)next.grid={...next.grid,lower:'',upper:'',upperStop:''};
+  if(next.execution)next.execution={...next.execution,trigger:''};
+ }
  return next;
 }
 

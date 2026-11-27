@@ -23,6 +23,7 @@ from agentrader.cli.service_cli import request_stop
 from agentrader.shared.runtime import supervise_session
 from agentrader.bot.v2_preflight import collect_flat_snapshot
 from test_multi_session import MultiExchange
+from test_v2_runner import assert_atomic_opening
 from test_plan_v2 import plan_v2
 
 
@@ -86,6 +87,16 @@ class NeutralExchange(MultiExchange):
 
 
 class NeutralTests(unittest.TestCase):
+    def test_opening_rolls_back_all_local_records_and_commits_before_order_work(self):
+        assert_atomic_opening(self)
+
+    def test_changed_final_review_is_rejected_before_claim(self):
+        from agentrader.bot.preflight_identity import PreflightChanged
+        self.authorize()
+        with self.assertRaises(PreflightChanged):
+            self.runner.open(self.plan['plan_id'],1,True,expected_preflight='0'*64)
+        self.assertFalse(self.x.calls);self.assertFalse(self.store.sessions())
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0],0)
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
@@ -169,6 +180,21 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual((reduction['side'],reduction['positionSide']),('BUY','SHORT'))
         self.assertLess(self.x.legs['BTCUSDT','SHORT'],0)
 
+    def test_native_stop_conflicting_fills_fail_neutral_ownership(self):
+        sid=self.start()
+        self.x.fill(self.order(0))
+        self.runner.manage(sid,True)
+        self.x.fire('LONG')
+        fill=self.x.trades[-1]
+        self.x.trades.extend([dict(fill,id=fill['id']+1,side='BUY',qty='.0001'),
+                              dict(fill,id=fill['id']+2,qty='.0001')])
+        before=list(self.x.calls)
+        with self.assertRaisesRegex(ValueError,'gerçekleşme'):
+            self.runner.manage(sid,True)
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertNotIn('closed_trade_proof',self.store.active_session(sid))
+
     def test_partial_open_cancels_remaining_before_reducing_actual_fill(self):
         sid=self.start();cid=self.order(0);self.x.fill(cid,'.0003')
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_PARTIAL_CANCELED')
@@ -184,6 +210,8 @@ class NeutralTests(unittest.TestCase):
         self.assertTrue(all(q==0 for q in self.x.legs.values()))
         self.assertEqual(self.runner.book.state(sid),'RELEASED')
         self.assertEqual(self.store.sessions(),[])
+        closed,=self.store.sessions(False)
+        self.assertEqual(set(closed['closed_trade_proof']['trades']),{str(t['id']) for t in self.x.trades})
 
     def test_restart_never_reposts_existing_cell_orders(self):
         sid=self.start();before=len(self.x.calls)

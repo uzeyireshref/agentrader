@@ -97,31 +97,34 @@ def prepare(commands,request,command_id,ttl):
 
 def _protect_observed(runner,s):
     """Protect this proven filled symbol even if another batch member is unknown."""
-    from agentrader.bot.history import account_trades
+    from agentrader.bot.history import checked_session_trades, save_trade_checkpoints
     entry=runner._entry(s)
     if number(entry['executedQty'])<=0:return
     start=time.time();symbol=s['symbol'];ps=entry['positionSide'];sign=1 if entry['side']=='BUY' else -1
-    trades=account_trades(runner.x,symbol,s['started_ms'])
+    _, checkpoint = checked_session_trades(runner,s,[entry])
     positions=runner.x.get('/fapi/v3/positionRisk',{'symbol':symbol})
     normal=runner.x.get('/fapi/v1/openOrders',{'symbol':symbol});algos=runner.x.get('/fapi/v1/openAlgoOrders',{'symbol':symbol})
-    if (any(str(t['orderId'])!=str(entry['orderId']) or t['side']!=entry['side'] or t.get('positionSide',ps)!=ps for t in trades) or
-            sum((number(t['qty']) for t in trades),number(0))!=number(entry['executedQty']) or
-            any(p['symbol']!=symbol or p['positionSide']!=ps and number(p['positionAmt'])!=0 for p in positions) or
+    if (any(p['symbol']!=symbol or p['positionSide']!=ps and number(p['positionAmt'])!=0 for p in positions) or
             sum((number(p['positionAmt']) for p in positions if p['positionSide']==ps),number(0))!=sign*number(entry['executedQty']) or
             any(o['clientOrderId']!=s['entry_id'] for o in normal) or
             any(o['clientAlgoId'] not in {p['params']['clientAlgoId'] for p in s['protections']} for o in algos)):
         raise ValueError('Toplu gerçekleşen sembol sahipliği doğrulanamadı.')
     if not 0<=time.time()-start<=runner.limits.max_age_seconds:raise ValueError('Toplu koruma görünümü eskidi.')
+    save_trade_checkpoints(runner.store.db, [checkpoint])
     for proposal in s['protections']:runner._post(s,proposal)
 
 
 def _create(commands,body):
     from agentrader.bot.portfolio import Exposure
     from agentrader.bot.batch_create import NativeBatchCreate
+    from agentrader.shared.mutation_deadline import command_deadline, execution_authority
     request=body['request'];sessions=[];runner=None
+    deadline=command_deadline(body)
     try:
         if commands.store.sessions():raise ValueError('Toplu giriş öncesi hesapta oturum oluştu.')
-        service,rows=_plans(commands,request);runner,prepared,snaps=_inputs(commands,request,rows)
+        service,rows=_plans(commands,request)
+        plans_deadlines=[service.entry_deadline(row) for row in rows]
+        runner,prepared,snaps=_inputs(commands,request,rows)
         frozen=body['batch']['members']
         if len(frozen)!=len(rows):raise ValueError('Toplu giriş üyeliği değişti.')
         for r,current,saved in zip(rows,prepared,frozen):
@@ -152,8 +155,11 @@ def _create(commands,body):
             for s in sessions:runner._scope(s,entry=True)
             return True
         for s in sessions:runner.book.mark_submitted(s['id'])
-        NativeBatchCreate(commands.x,commands.store,body['command_id'],max_age_seconds=runner.limits.max_age_seconds,
-            owners={s['entry_id']:s['id'] for s in sessions}).submit([s['prepared']['entry'] for s in sessions],authorize)
+        with execution_authority(deadline,*plans_deadlines):
+            NativeBatchCreate(commands.x,commands.store,body['command_id'],max_age_seconds=runner.limits.max_age_seconds,
+                owners={s['entry_id']:s['id'] for s in sessions}).submit(
+                    [s['prepared']['entry'] for s in sessions],authorize,
+                    deadline=min(plans_deadlines,key=lambda bound:bound.expires_at))
     except (ValueError,ExchangeError):
         # Claims/reservations already persisted are conservative; never start a new batch.
         pass
@@ -176,7 +182,10 @@ def run(commands,body):
         from agentrader.bot.cancel_commands import run as cancel
         return cancel(commands,body,batch=True)
     service=_amend_service(commands);link=body['batch']
-    try:service.apply_batch(link['batch_id'],link['digest'],authorize=lambda:time.time()<body['expires_at'])
+    from agentrader.shared.mutation_deadline import MutationDeadline, execution_authority
+    try:
+        with execution_authority(MutationDeadline(body['expires_at'])):
+            service.apply_batch(link['batch_id'],link['digest'],authorize=lambda:time.time()<body['expires_at'])
     except (ValueError,ExchangeError):pass
     return reconcile(commands,body)
 
@@ -211,7 +220,7 @@ def reconcile(commands,body):
             result=single(Sink(),child|{'command_id':body['command_id']})
             result['result']['risk_profile']='EXPLICIT_BATCH_RISK_LIMITS'
             if result['result'].get('entry_state')=='NO_RECORDED_INTENT':result['state']='NOT_SENT'
-            if result['result'].get('entry_state')=='REJECTED':result['state']='REJECTED'
+            if result['result'].get('entry_state')=='REJECTED' and result['state']!='NOT_SENT':result['state']='REJECTED'
             if observed and observed['state']=='ENTRY_PENDING':
                 result['state']='APPLIED';result['result']['phase']='ENTRY_ACCEPTED_PENDING'
         except (ValueError,ExchangeError):result={'state':'UNKNOWN','result':{'plan_id':ref['plan_id'],'phase':'UNRESOLVED'}}

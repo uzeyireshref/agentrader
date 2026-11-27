@@ -3,41 +3,71 @@ import json
 import sqlite3
 import time
 import threading
-from contextlib import contextmanager,closing
+import logging
+import traceback
+from pathlib import Path
+from agentrader.shared.transport import request_budget,remaining_budget,RequestBudgetExpired
+from contextlib import ExitStack, contextmanager, closing, nullcontext
+from functools import partial
 
 from .bot_inbox import BotInbox,BotError
 from .bot_engine import BotEngine,verified_store
 from agentrader.migrations import connect
-from agentrader.shared.locking import execution_lock,ExecutionBusy
+from agentrader.shared.locking import execution_lock,execution_lock_path,ExecutionBusy
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.restore_fence import REQUIRED, review_required
+from agentrader.shared.execution_owner import execution_owner
 from agentrader.bot.preflight_errors import PreflightRejection
 
 
 @contextmanager
-def engine_for(settings):
+def engine_for(settings, *, store=None):
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
     from agentrader.bot.risk import RiskLimits
-    store=verified_store(settings.execution_database)
-    try:yield BotEngine(settings,DemoExchange(Config.load(),store=store),store,RiskLimits.load(settings.bot_risk_profile))
-    finally:store.close()
+    connection = closing(verified_store(settings.execution_database)) if store is None else nullcontext(store)
+    with connection as active_store:
+        try:
+            yield BotEngine(settings, DemoExchange(Config.load(), store=active_store),
+                            active_store, RiskLimits.load(settings.bot_risk_profile))
+        finally:
+            if active_store.db.in_transaction:
+                active_store.db.rollback()
 
 
-def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None):
-    """Caller holds the existing global execution lock, including during reads."""
+@contextmanager
+def turn_engine_factory(settings, factory, execute):
+    if execute and factory is engine_for:
+        # Keep the verified connection for this locked turn. Each phase still
+        # constructs a fresh adapter and reloads credentials and risk limits.
+        started = time.monotonic()
+        with closing(verified_store(settings.execution_database)) as store:
+            yield partial(engine_for, store=store), time.monotonic() - started
+    else:
+        yield factory, None
+
+
+def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None,readiness=None):
+    """Caller holds the execution lock for financial work."""
     job=inbox.claim()
     if not job:return None
     try:
         with factory(inbox.settings) as engine:
-            if admission is not None:
-                admission(engine,job)
+            budget=admission(engine,job) if admission is not None else None
+            if job['action'] in ('SNAPSHOT','ANALYZE_PLAN'):
+                budget=min(12,budget) if budget is not None else 12
             previous = getattr(engine.commands, 'read_checkpoint', None)
+            previous_gate = getattr(engine,'review_gate',None)
             try:
                 if checkpoint is not None:
                     engine.commands.read_checkpoint = lambda: checkpoint(engine)
-                result=engine.perform(inbox,job,execute)
+                if readiness:
+                    engine.review_gate=lambda review:readiness.admit(engine,review,job['created_at'],inbox)
+                with request_budget(budget):
+                    result=engine.perform(inbox,job,execute)
             finally:
                 engine.commands.read_checkpoint = previous
+                engine.review_gate=previous_gate
     except BotError as exc:return inbox.finish(job['job_id'],error=exc.code)
     except ExchangeError as exc:
         return inbox.finish(job['job_id'],error='BOT_EXCHANGE_UNAVAILABLE',result={
@@ -50,7 +80,10 @@ def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,ad
         result = ({'diagnostic': {'category':'PREFLIGHT','reason':exc.reason,'correlation_id':job['job_id']}}
                   if job['action'] in ('ANALYZE_PLAN','PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_COMMAND') else None)
         return inbox.finish(job['job_id'],error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED',result=result)
-    except (ValueError,KeyError,TypeError,ArithmeticError):return inbox.finish(job['job_id'],error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED')
+    except (ValueError,KeyError,TypeError,ArithmeticError) as exc:
+        frames=[(Path(f.filename).name,f.lineno,f.name) for f in traceback.extract_tb(exc.__traceback__)]
+        logging.getLogger(__name__).warning('Bot validation correlation=%s exception=%s frames=%s',job['job_id'],type(exc).__name__,frames)
+        return inbox.finish(job['job_id'],error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED')
     except (OSError,sqlite3.Error):return inbox.finish(job['job_id'],error='BOT_STORAGE_UNAVAILABLE')
     return inbox.finish(job['job_id'],result=result)
 
@@ -64,7 +97,7 @@ def timer_job_admission(engine,timers,inbox,job,*,now_ms=None,budget_ms=16000):
     if not timers:return
     from agentrader.bot.cancel_timers import load,DISABLE,QUERY
     now=int(time.time()*1000) if now_ms is None else now_ms
-    tight=False
+    tight=False;remaining=[]
     for timer_id,source in timers.items():
         row,body=load(engine.commands,timer_id)
         if source!=body['source_digest']:raise BotError('BOT_TIMER_CONTEXT_CHANGED')
@@ -72,7 +105,8 @@ def timer_job_admission(engine,timers,inbox,job,*,now_ms=None,budget_ms=16000):
                 min(body['lease_until_ms'],row['last_attempt_ms']+body['heartbeat_ms'],
                     row['last_attempt_ms']+body['countdown_ms'])-now<=budget_ms):
             tight=True
-    if not tight:return
+        remaining.append((min(body['lease_until_ms'],row['last_attempt_ms']+body['heartbeat_ms'],row['last_attempt_ms']+body['countdown_ms'])-now-1000)/1000)
+    if not tight:return max(0,min(remaining))
     payload=json.loads(job['payload'])
     if job['action']=='CONTEXT':return
     if job['action'] in ('PREVIEW_COMMAND','READ_COMMAND') and payload['operation'] in (DISABLE,QUERY):return
@@ -87,63 +121,125 @@ def timer_job_admission(engine,timers,inbox,job,*,now_ms=None,budget_ms=16000):
     raise BotError('BOT_TIMER_PRIORITY_REQUIRED',409)
 
 
-def uncertain_financial(store):
-    if store.unresolved_account_command():
-        return True
-    tables = {r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    for table in ('intents','v2_cancellations','batch_cancellations','order_create_batches','ws_deliveries'):
-        if table in tables and store.db.execute(
-                f"SELECT 1 FROM {table} WHERE state IN ('SUBMITTING','UNKNOWN') LIMIT 1").fetchone():
-            return True
-    if 'exchange_commands' in tables:
-        from agentrader.bot.exchange_commands import OPERATIONS
-        for row in store.db.execute("SELECT operation FROM exchange_commands WHERE state IN ('SUBMITTING','UNKNOWN')"):
-            if OPERATIONS.get(row[0],{}).get('mutates', True):
-                return True
-    return False
+from agentrader.bot.uncertainty import uncertain_financial
+
+
+def tick_timers(engine,timers):
+    from agentrader.bot.cancel_timers import tick
+    for tid,source in list(timers.items()):
+        if remaining_budget(12) <= 0:
+            return
+        try:
+            result=tick(engine.commands,tid,source,execute=True)
+        except (ValueError,ExchangeError):result={'worker_state':'STOPPED_UNCERTAIN'}
+        if result['worker_state'] not in ('WAITING','REFRESHED'):timers.pop(tid,None)
 
 
 def monitor(engine,timers):
+    with request_budget(12):
+        db = engine.store.db
+        previous = db.execute('PRAGMA busy_timeout').fetchone()[0]
+        db.execute('PRAGMA busy_timeout=0')
+        try:
+            return _monitor_sessions(engine, timers)
+        finally:
+            db.execute(f'PRAGMA busy_timeout={int(previous)}')
+
+
+def _monitor_sessions(engine,timers):
     from agentrader.bot.account_runtime import runner_for
+    from agentrader.bot.history import PendingTradeHistory
     from agentrader.shared.runtime import monitor_session
-    from agentrader.bot.cancel_timers import tick
-    for tid,source in list(timers.items()):
-        try:result=tick(engine.commands,tid,source,execute=True)
-        except (ValueError,ExchangeError):result={'worker_state':'STOPPED_UNCERTAIN'}
-        if result['worker_state'] not in ('WAITING','REFRESHED'):timers.pop(tid,None)
-    for session in engine.store.sessions():
+    tick_timers(engine,timers)
+    sessions = sorted(engine.store.sessions(),key=lambda session:session['id'])
+    cursor = engine.store.db.execute("SELECT value FROM control WHERE name='monitor_next_session'").fetchone()
+    if cursor:
+        start = next((i for i,s in enumerate(sessions) if s['id'] >= cursor[0]),0)
+        sessions = sessions[start:] + sessions[:start]
+    if sessions:
+        # Rotate the first slot even if the final session consumed the remainder.
+        with engine.store.db:
+            engine.store.db.execute("INSERT OR REPLACE INTO control VALUES('monitor_next_session',?)",(sessions[1%len(sessions)]['id'],))
+    for index,session in enumerate(sessions):
+        if remaining_budget(12) <= 0:
+            for deferred in sessions[index:]:
+                engine.store.runtime_health(deferred['id'],dict(state='MONITOR_BUDGET_DEFERRED'),time.time())
+            break
+        tick_timers(engine,timers)
         sid = session['id']
         pause_key, retry_key = 'bot_monitor_paused:'+sid, 'bot_monitor_retry:'+sid
-        if engine.store.db.execute('SELECT 1 FROM control WHERE name=?',(pause_key,)).fetchone():
+        flags = dict(engine.store.db.execute('SELECT name,value FROM control WHERE name IN (?,?)',
+                                             (pause_key, retry_key)).fetchall())
+        if pause_key in flags:
             continue
-        retry = engine.store.db.execute('SELECT value FROM control WHERE name=?',(retry_key,)).fetchone()
+        retrying = retry_key in flags
         attempts = 0
+        mutation_before=getattr(engine.x,'mutation_sequence',None)
         try:
-            attempts = int(retry[0]) if retry else 0
-            engine.owned_session(sid)
-            runner = runner_for(engine.plans,engine.x,engine.limits,session)
-            baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retry else None
-            report = baseline if baseline and (baseline['state']=='CLOSED' or baseline.get('service_stopped')) else next(monitor_session(runner,sid,execute=True,iterations=1))
-            with engine.store.db:
-                engine.store.db.execute('DELETE FROM control WHERE name=?',(retry_key,))
+            attempts = int(flags[retry_key]) if retrying else 0
+            budget=None
+            if timers:
+                from agentrader.bot.cancel_timers import load
+                deadlines=[]
+                for tid in timers:
+                    timer,body=load(engine.commands,tid)
+                    deadlines.append(min(body['lease_until_ms'],timer['last_attempt_ms']+body['countdown_ms'])/1000-time.time()-1)
+                    if 'heartbeat_ms' in body:
+                        deadlines.append((timer['last_attempt_ms']+body['heartbeat_ms'])/1000-time.time())
+                budget=max(0,min(deadlines))
+            with request_budget(budget):
+                engine.x.sync_time()
+                engine.owned_session(sid)
+                runner = runner_for(engine.plans,engine.x,engine.limits,session)
+                baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retrying else None
+                report = baseline if baseline and (baseline['state']=='CLOSED' or baseline.get('service_stopped')) else next(monitor_session(runner,sid,execute=True,iterations=1))
+            if retrying:
+                with engine.store.db:
+                    engine.store.db.execute('DELETE FROM control WHERE name=?',(retry_key,))
         except (ValueError,ExchangeError,StopIteration) as exc:
+            from agentrader.shared.mutation_deadline import suspend_monitor_entries
+            suspend_monitor_entries()
+            if (isinstance(exc,PendingTradeHistory) and mutation_before is not None
+                    and mutation_before==getattr(engine.x,'mutation_sequence',None)):
+                # An acknowledged order is ahead of REST. Keep observing on
+                # the normal cadence, including after an UNKNOWN composite
+                # command. The next turn must prove ownership before acting.
+                engine.store.runtime_health(sid,dict(state='MONITOR_TRADE_HISTORY_PENDING',
+                    session_id=sid,service_stopped=False,automatic_resend=False),time.time())
+                tick_timers(engine,timers)
+                continue
             uncertain = uncertain_financial(engine.store)
+            if ((isinstance(exc,RequestBudgetExpired) or remaining_budget(12)<=0 and isinstance(exc,ExchangeError)) and mutation_before is not None
+                    and mutation_before==getattr(engine.x,'mutation_sequence',None) and not uncertain):
+                engine.store.runtime_health(sid,dict(state='MONITOR_TIMER_DEFERRED' if timers and remaining_budget(12)>0 else 'MONITOR_BUDGET_DEFERRED',service_stopped=False),time.time())
+                tick_timers(engine,timers)
+                continue
+            diagnostic = ({'category':'EXCHANGE','code':exc.code if type(exc.code) is int else None,
+                           'http_status':exc.http_status,'delivery_status':exc.delivery_status,
+                           'retryable':exc.retryable}
+                          if isinstance(exc,ExchangeError) else {'category':'VALIDATION'})
+            mutation_attempted = (mutation_before is not None
+                                  and mutation_before != getattr(engine.x,'mutation_sequence',None))
             recoverable = (isinstance(exc,ExchangeError) and exc.delivery_status=='READ_FAILED'
-                           and exc.retryable and not uncertain and attempts < 3)
+                           and exc.retryable and not uncertain and not mutation_attempted and attempts < 3)
             if recoverable:
                 with engine.store.db:
                     engine.store.db.execute('INSERT OR REPLACE INTO control VALUES(?,?)',(retry_key,str(attempts+1)))
-                report = dict(state='MONITOR_READ_RETRY',session_id=sid,service_stopped=False,automatic_resend=False)
+                report = dict(state='MONITOR_READ_RETRY',session_id=sid,service_stopped=False,automatic_resend=False,
+                              diagnostic=diagnostic,read_attempt=attempts+1)
             else:
-                reason = 'UNCERTAIN_MUTATION' if uncertain else 'READ_RETRIES_EXHAUSTED' if retry else 'RECONCILIATION_REQUIRED'
+                reason = 'UNCERTAIN_MUTATION' if uncertain else 'READ_RETRIES_EXHAUSTED' if retrying else 'RECONCILIATION_REQUIRED'
                 with engine.store.db:
                     engine.store.db.execute('INSERT OR REPLACE INTO control VALUES(?,?)',
-                        (pause_key,json.dumps(dict(reason=reason,observed_at=time.time()))))
-                report = dict(state='SESSION_REVIEW_REQUIRED',session_id=sid,service_stopped=True,automatic_resend=False)
+                        (pause_key,json.dumps(dict(reason=reason,observed_at=time.time(),diagnostic=diagnostic))))
+                report = dict(state='SESSION_REVIEW_REQUIRED',session_id=sid,service_stopped=True,automatic_resend=False,
+                              diagnostic=diagnostic)
         if report.get('service_stopped') is True:
             with engine.store.db:
                 engine.store.db.execute('INSERT OR IGNORE INTO control VALUES(?,?)',(pause_key,json.dumps({'reason':'SERVICE_STOPPED'})))
         engine.store.runtime_health(sid,report,time.time())
+        tick_timers(engine,timers)
+    return remaining_budget(12) > 0
 
 
 @contextmanager
@@ -171,38 +267,91 @@ def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sle
     from .service import ApplicationService
     if not settings.bot_enabled or not settings.token:raise BotError('BOT_ENABLED_AND_WEB_TOKEN_REQUIRED')
     if type(interval)is not int or not 1<=interval<=10:raise BotError('INVALID_WORKER_INTERVAL')
-    ApplicationService(settings).initialize();inbox=BotInbox(settings)
+    inbox=BotInbox(settings)
     path=settings.application_database.with_suffix(settings.application_database.suffix+'.bot-worker.lock')
     next_cleanup=0
     timers={}  # Only leases explicitly armed in THIS process; never reload on restart.
-    with execution_lock(path), worker_heartbeat(inbox,execute):
+    with ExitStack() as worker:
+        worker.enter_context(execution_lock(path))
+        if execute:
+            worker.enter_context(execution_lock(execution_lock_path(settings.execution_database)))
+            if review_required(settings.execution_database):
+                raise BotError(REQUIRED)
+            with execution_owner(settings.execution_database):
+                pass
+            with closing(sqlite3.connect(settings.execution_database.as_uri()+'?mode=rw',uri=True)) as db,db:
+                if db.execute("SELECT 1 FROM sqlite_schema WHERE name='control'").fetchone():
+                    db.execute("DELETE FROM control WHERE name='worker_readiness'")
+        ApplicationService(settings).initialize()
+        return _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup)
+
+
+def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup):
+    from .worker_readiness import WorkerReadiness
+    readiness = WorkerReadiness()
+    def observe(engine):
+        from agentrader.shared.mutation_deadline import monitor_entry_window
+        window=readiness.deadline if readiness.account==engine.account_ref and not readiness.reasons else None
+        with request_budget(max(0,turn_end-time.monotonic())):
+            delayed=inbox.queue_delayed()
+            if delayed or window is not None and readiness.financial_blockers(engine,time.time()):
+                window=None
+            with monitor_entry_window(window):
+                completed=monitor(engine,timers)
+            if engine.store.db.in_transaction:
+                engine.store.db.rollback()
+            readiness.observe(engine,completed,delayed=delayed)
+    with worker_heartbeat(inbox,execute):
         inbox.recover()
         try:
             while True:
                 result=None
                 inbox.pulse(execute)
                 if time.monotonic()>=next_cleanup:
-                    inbox.prune_readings()
-                    next_cleanup=time.monotonic()+3600
+                    removed = inbox.prune_readings(batch_size=200)
+                    next_cleanup = time.monotonic() + (60 if removed == 200 else 3600)
                 try:
-                    with execution_lock():
+                    with ExitStack() as turn:
                         if execute:
-                            with factory(settings) as engine:monitor(engine,timers)
-                        result=process_bot_once(inbox,execute=execute,factory=factory,
-                            checkpoint=(lambda engine: monitor(engine,timers)) if execute else None,
+                            if review_required(settings.execution_database):
+                                raise BotError(REQUIRED)
+                            inbox.progress('MONITORING')
+                        turn_end=time.monotonic()+12
+                        with request_budget(12 if execute else None):
+                            phase_factory, store_seconds = turn.enter_context(turn_engine_factory(settings, factory, execute))
+                        monitor_seconds = 0
+                        if execute:
+                            started = time.monotonic()
+                            with phase_factory(settings) as engine:observe(engine)
+                            monitor_seconds = time.monotonic() - started
+                        inbox.progress('JOB')
+                        result=process_bot_once(inbox,execute=execute,factory=phase_factory,
+                            checkpoint=observe if execute else None,readiness=readiness if execute else None,
                             admission=(lambda engine,job: timer_job_admission(engine,timers,inbox,job)) if execute else None)
-                        if result and emit:emit(result)
+                        if result and emit:
+                            timing = result.get('timing')
+                            if timing:
+                                timing = timing | {'monitor_before_seconds': monitor_seconds,
+                                                   'execution_store_open_seconds': store_seconds}
+                                emit(result | {'timing': timing})
+                            else:
+                                emit(result)
                         r=result.get('result') if result else None
                         if execute and r and r.get('state')=='APPLIED' and r.get('request',{}).get('operation')=='SET_CANCEL_TIMER':
                             tid=r.get('result',{}).get('timer_id')
                             if tid:timers[tid]=r['digest']
-                        if execute:
-                            with factory(settings) as engine:monitor(engine,timers)
+                        if execute and result is not None:
+                            inbox.progress('MONITORING')
+                            with phase_factory(settings) as engine:observe(engine)
+                        inbox.progress('IDLE')
                 except ExecutionBusy:inbox.pulse(execute,'EXECUTION_BUSY')
                 except BotError as exc:inbox.pulse(execute,exc.code)
-                except (ValueError,ExchangeError,OSError,sqlite3.Error):inbox.pulse(execute,'BOT_MONITOR_UNAVAILABLE')
+                except (ValueError,AttributeError,ExchangeError,OSError,sqlite3.Error):
+                    readiness.reasons=['BOT_MONITOR_UNAVAILABLE']
+                    inbox.pulse(execute,'BOT_MONITOR_UNAVAILABLE')
                 if once:return result
                 sleep(interval)
         finally:
+            inbox.progress('STOPPED')
             with closing(connect(settings.application_database)) as db,db:
                 db.execute("UPDATE app_bot_worker SET mode='STOPPED',updated_at=? WHERE owner=?",(time.time(),settings.owner))

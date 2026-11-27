@@ -11,6 +11,8 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.bot.v2_runner import V2Runner
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared import mutation_deadline as clocks
+from agentrader.bot import cancel_commands
 from agentrader.shared.state import StateStore
 from test_multi_session import MultiExchange
 from test_plan_v2 import plan_v2
@@ -104,6 +106,49 @@ class CancelScopeTests(unittest.TestCase):
         _,r=self.execute(request);self.assertEqual(r['state'],'APPLIED')
         self.assertIsNotNone(self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone())
         self.assertEqual(runner.manage(s['id'],True)['state'],'CLOSED')
+
+    def test_expired_owned_cancel_cannot_defer_a_delete_to_monitor(self):
+        runner,session=self.managed(True)
+        entry=session['entry_id']
+        prepared=self.commands.prepare(self.request(foreign=False,targets=[{'namespace':'NORMAL','client_id':entry}]),ttl=2)
+        uptime=[clocks.continuous_time()]
+        read=cancel_commands.read
+
+        def read_after_deadline(*args):
+            result=read(*args)
+            uptime[0]+=3
+            return result
+
+        with patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]):
+            with patch.object(cancel_commands,'read',side_effect=read_after_deadline):
+                result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+            self.assertEqual(self.deletes(),[])
+            report=runner.manage(session['id'],True)
+        self.assertEqual(self.deletes(),[])
+        self.assertEqual(result['state'],'NOT_SENT')
+        self.assertEqual(report['state'],'ENTRY_PENDING')
+        self.assertEqual(self.x.orders[entry]['status'],'NEW')
+        self.assertIsNone(self.store.db.execute('SELECT value FROM control WHERE name=?',('entry_revoked:'+entry,)).fetchone())
+
+    def test_validly_committed_entry_revocation_survives_later_command_expiry(self):
+        runner,session=self.managed(True)
+        entry=session['entry_id']
+        prepared=self.commands.prepare(self.request(foreign=False,targets=[{'namespace':'NORMAL','client_id':entry}]),ttl=10)
+        uptime=[clocks.continuous_time()]
+        send=clocks.send_mutation
+
+        def send_after_expiry(*args):
+            uptime[0]+=11
+            return send(*args)
+
+        with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
+              patch('agentrader.shared.mutation_deadline.send_mutation',side_effect=send_after_expiry)):
+            result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(result['state'],'UNKNOWN')
+        self.assertEqual(self.deletes(),[])
+        self.assertIsNotNone(self.store.db.execute('SELECT value FROM control WHERE name=?',('entry_revoked:'+entry,)).fetchone())
+        self.assertEqual(runner.manage(session['id'],True)['state'],'CLOSED')
+        self.assertEqual(len(self.deletes()),1)
     def test_managed_core_protections_cannot_be_selected_or_wide_canceled(self):
         runner,s=self.managed();cid=s['protections'][0]['params']['clientAlgoId']
         with self.assertRaises(ValueError):self.commands.prepare(self.request(targets=[{'namespace':'ALGO','client_id':cid}]))
@@ -130,6 +175,32 @@ class CancelScopeTests(unittest.TestCase):
     def test_lost_response_reconciles_without_another_delete(self):
         self.x.add_normal('manual');self.x.lost_ids={'manual'};p,r=self.execute();self.assertEqual(r['state'],'APPLIED')
         self.commands.apply(p['command_id'],p['digest'],execute=True);self.assertEqual(len(self.deletes()),1)
+
+    def test_lost_response_terminal_observation_resolves_persistent_cancel_aliases(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+        self.x.add_normal('manual');self.x.lost_ids={'manual'}
+        prepared,result=self.execute()
+        self.assertEqual(result['state'],'APPLIED')
+        self.store.close();self.store=StateStore(self.path)
+        self.commands=ExchangeCommands(self.x,self.store,self.owner)
+        self.assertEqual(self.commands.reconcile(prepared['command_id'])['state'],'APPLIED')
+        self.assertEqual(len(self.deletes()),1)
+        self.assertFalse(uncertain_financial(self.store))
+
+    def test_terminal_command_reconciles_legacy_unknown_aliases_without_resending(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+        self.x.add_normal('manual');self.x.lost_ids={'manual'}
+        prepared,result=self.execute()
+        self.assertEqual(result['state'],'APPLIED')
+        with self.store.db:
+            self.store.db.execute("UPDATE v2_cancellations SET state='UNKNOWN'")
+        self.store.close();self.store=StateStore(self.path)
+        self.commands=ExchangeCommands(self.x,self.store,self.owner)
+        self.assertTrue(uncertain_financial(self.store))
+        before=list(self.x.calls)
+        self.assertEqual(self.commands.reconcile(prepared['command_id'])['state'],'APPLIED')
+        self.assertEqual(self.x.calls,before)
+        self.assertFalse(uncertain_financial(self.store))
     def test_uncertain_cancel_cannot_be_retried_with_new_key(self):
         self.x.add_normal('manual');self.x.no_effect_ids={'manual'};_,r=self.execute();self.assertEqual(r['state'],'UNKNOWN')
         _,r=self.execute(self.request(key='new-key'));self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(len(self.deletes()),1)
@@ -156,9 +227,6 @@ class CancelScopeTests(unittest.TestCase):
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(self.deletes(),[])
         self.assertEqual(r['result']['orders'][0]['child']['client_id'],'trigger-child')
     def test_cli_frozen_cancel_preview_apply_show_and_reconcile(self):
-        from agentrader.shared.locking import execution_lock
-        lock_patch=patch('agentrader.cli.exchange_command_cli.execution_lock',side_effect=lambda:execution_lock(self.path.with_suffix('.test.lock')))
-        lock_patch.start();self.addCleanup(lock_patch.stop)
         import io,json
         from contextlib import redirect_stdout
         from agentrader.cli.exchange_command_cli import main

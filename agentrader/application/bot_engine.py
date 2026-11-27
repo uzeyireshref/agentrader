@@ -17,6 +17,8 @@ from agentrader.bot.exchange_commands import ExchangeCommands,OPERATIONS
 from agentrader.bot.account_runtime import plan_runner,compile_plan,monitor_account,runner_for
 from agentrader.shared.state import StateStore
 from agentrader.shared.product_registry import EXECUTION_CONTEXT
+from agentrader.shared.mutation_deadline import (MutationDeadlineExpired, capture_authority,
+    command_deadline, execution_authority, sample_authority_clock)
 
 
 def verified_store(path):
@@ -78,7 +80,8 @@ def make_plan(draft,identity,now):
 
 
 def fingerprint(compiled):
-    return checksum({k:compiled[k] for k in ('quantity','entry','targets','protections','stop','slots','seed_quantity','notional_ceiling','exposures','compiled_digest') if k in compiled})
+    from agentrader.bot.preflight_identity import preflight_fingerprint
+    return preflight_fingerprint(compiled)
 
 
 class BotEngine:
@@ -109,7 +112,17 @@ class BotEngine:
 
     def snapshot(self,symbol):
         started=self.clock()
-        self.x.sync_time();account=self.read('ACCOUNT_V3');positions=self.read('POSITIONS_V3');orders=self.read('OPEN_ORDERS');algos=self.read('OPEN_ALGO_ORDERS')
+        self.x.sync_time()
+        from agentrader.bot.v2_preflight import read_many
+        from agentrader.shared.query_routes import QUERIES,arguments
+        from agentrader.bot.query_commands import _snapshot
+        reads=[]
+        for name in ('ACCOUNT_V3','POSITIONS_V3','OPEN_ORDERS','OPEN_ALGO_ORDERS'):
+            spec=QUERIES[name];scope={'account_wide':True};params=arguments(spec,scope,{})
+            reads.append((name,spec,scope,params))
+        values=read_many(self.x,tuple((spec['path'],params) for _,spec,_,params in reads))
+        account,positions,orders,algos=(_snapshot(spec,value,scope,name,params)
+            for (name,spec,scope,params),value in zip(reads,values))
         from .bot_analytics import position_metrics
         positions=[dict(p,analytics=position_metrics(p)) for p in positions]
         mark=None
@@ -127,17 +140,28 @@ class BotEngine:
             ref=s.get('plan_ref',{});row=self.plans.show(ref['plan_id'],ref['version'])
             if row['owner']!=self.settings.owner or s.get('account_ref')!=self.account_ref or row['digest']!=ref.get('digest'):raise BotError('SESSION_OWNERSHIP_UNVERIFIED')
             health=self.store.db.execute('SELECT value FROM control WHERE name=?',('runtime_health:'+s['id'],)).fetchone()
-            paused=bool(self.store.db.execute('SELECT 1 FROM control WHERE name=?',('bot_monitor_paused:'+s['id'],)).fetchone())
-            sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=s.get('status'),plan_ref=ref,plan=row['plan'],monitor_paused=paused,runtime_health=json.loads(health[0]) if health else None))
-        plan_rows=self.store.db.execute('SELECT plan_id,version FROM plan_versions WHERE owner=? ORDER BY rowid DESC LIMIT 100',(self.settings.owner,)).fetchall()
-        plans=[self.plans.show(r[0],r[1]) for r in plan_rows]
-        return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,atomic_snapshot=False,symbol=symbol,
+            pause=self.store.db.execute('SELECT value FROM control WHERE name=?',('bot_monitor_paused:'+s['id'],)).fetchone()
+            pause_data=json.loads(pause[0]) if pause else None
+            pause_data={k:v for k,v in pause_data.items() if k in ('reason','observed_at','diagnostic')} if isinstance(pause_data,dict) else None
+            sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=s.get('status'),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
+        plans=self.plans.recent()
+        return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,finished_at=self.clock(),atomic_snapshot=False,symbol=symbol,
                     account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,
-                    commands=self.commands.list()['commands'],entry_halted=bool(self.store.halt_reason()),risk_limits=self.risk())
+                    commands=self.commands.list(summary=True)['commands'],entry_halted=bool(self.store.halt_reason()),risk_limits=self.risk())
 
-    def review(self,kind,payload,data):
-        result=dict(kind=kind,account_ref=self.account_ref,expires_at=self.clock()+60,payload=payload,data=data,risk_limits=self.risk())
-        return result|{'review_digest':checksum(result)}
+    def review(self,kind,payload,data,job_id):
+        sample=sample_authority_clock()
+        now=self.clock()
+        result=dict(kind=kind,account_ref=self.account_ref,expires_at=now+60,payload=payload,data=data,
+                    risk_limits=self.risk(),authority_clock=capture_authority(sample,now,now+60))
+        review_digest = checksum(result)
+        with transaction(self.store) as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS terminal_review_receipts (
+                job_id TEXT PRIMARY KEY, digest TEXT NOT NULL, expires_at REAL NOT NULL)''')
+            db.execute('DELETE FROM terminal_review_receipts WHERE expires_at <= ?', (now,))
+            db.execute('INSERT INTO terminal_review_receipts VALUES(?,?,?)',
+                       (job_id, review_digest, now+60))
+        return result|{'review_digest':review_digest}
 
     def save_plan(self,draft,jid):
         self.check_source(draft);plan=make_plan(draft,jid,self.clock())
@@ -148,7 +172,7 @@ class BotEngine:
         self.check_source(draft);plan=make_plan(draft,jid,self.clock())
         runner=plan_runner(self.plans,self.x,self.limits,plan);compiled=compile_plan(plan,runner._snapshot(plan['symbol']),self.limits)
         self.plans.create(plan,self.settings.owner)  # plaintext local approval token is intentionally discarded
-        return self.review('PLAN',dict(plan_id=plan['plan_id'],version=1,plan_digest=digest(plan),draft=draft,authorize_only=authorize_only),dict(plan=plan,preflight=compiled,fingerprint=fingerprint(compiled)))
+        return self.review('PLAN',dict(plan_id=plan['plan_id'],version=1,plan_digest=digest(plan),draft=draft,authorize_only=authorize_only),dict(plan=plan,preflight=compiled,fingerprint=fingerprint(compiled)),jid)
 
     def analyze_plan(self,draft,jid):
         from .bot_analytics import scenario,collect_snapshot
@@ -170,74 +194,125 @@ class BotEngine:
                 refs.append(dict(ref,entry_options=row['plan']['entry'].get('order_options',{})))
             params['plans']=refs
         request=dict(schema_version=1,client_command_id=jid,environment='demo',exchange='binance',product='USD-M',account_ref=self.account_ref,operation=op,scope=p['scope'],parameters=params)
-        prepared=self.commands.prepare(request,ttl=120)
-        return self.review('COMMAND',dict(command_id=prepared['command_id'],digest=prepared['digest']),prepared)
+        return self.commands.prepare(request,ttl=120)
 
     def owned_session(self,sid):
-        s=next((s for s in self.store.sessions() if s['id']==sid),None)
-        if not s:raise BotError('SESSION_NOT_ACTIVE')
+        s = self.store.active_session(sid)
+        if s is None:raise BotError('SESSION_NOT_ACTIVE')
+        if s.get('id') != sid:raise BotError('SESSION_OWNERSHIP_UNVERIFIED')
         ref=s['plan_ref'];row=self.plans.show(ref['plan_id'],ref['version'])
         if row['digest']!=ref['digest'] or s.get('account_ref')!=self.account_ref:raise BotError('SESSION_OWNERSHIP_UNVERIFIED')
         return s
 
+    def _confirm_control(self,payload,deadline):
+        s=self.owned_session(payload['session_id'])
+        if payload['kind']=='RESUME_MONITOR':
+            from agentrader.bot.uncertainty import uncertain_financial
+            if uncertain_financial(self.store):raise BotError('MONITOR_UNCERTAIN_MUTATION',409)
+            self.x.sync_time()
+            runner=runner_for(self.plans,self.x,self.limits,s)
+            from agentrader.shared.runtime import monitor_session
+            baseline=next(monitor_session(runner,s['id'],execute=False,iterations=1))
+            if baseline.get('service_stopped') or baseline['state'] in ('SESSION_REVIEW_REQUIRED','CLOSED'):
+                raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
+            with transaction(self.store) as db:
+                deadline.check()
+                db.execute('DELETE FROM control WHERE name IN (?,?)',('bot_monitor_paused:'+s['id'],'bot_monitor_retry:'+s['id']))
+                # Only this monitor's halt can be released, after an exact
+                # protected baseline for the sole active session.
+                active=self.store.sessions()
+                cleared=False
+                if (len(active)==1 and active[0]['id']==s['id'] and baseline.get('status')=='protected'
+                        and baseline.get('protections_verified',0)>=2 and not uncertain_financial(self.store)):
+                    cleared=db.execute('DELETE FROM control WHERE name=? AND value=?',
+                        ('halt','V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')).rowcount==1
+                deadline.check()
+            return dict(state='MONITOR_RESUMED',session_id=s['id'],reconciled_state=baseline['state'],order_sent=False,entry_halt_cleared=cleared)
+        if payload['kind']=='HALT_ENTRY':
+            return self.plans.cancel(s['plan_ref']['plan_id'],s['plan_ref']['version'],self.settings.owner,deadline=deadline)
+        return runner_for(self.plans,self.x,self.limits,s).stop(s['id'],close_position=payload['close_position'],
+                                                               execute=True,deadline=deadline)
+
     def confirm(self,inbox,p,execute):
+        from agentrader.shared.restore_fence import REQUIRED, review_required
+        if review_required(self.store.path, self.store.db):raise BotError(REQUIRED,409)
         if not execute:raise BotError('BOT_WORKER_READ_ONLY',409)
         job=inbox.row(p['review_id']);r=json.loads(job['result']) if job['result'] else None
         if job['state']!='SUCCEEDED' or job['action'] not in ('PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_COMMAND','PREVIEW_CONTROL') or not r:raise BotError('REVIEW_NOT_READY')
         core={k:v for k,v in r.items() if k!='review_digest'}
         if r['review_digest']!=checksum(core) or p['review_digest']!=r['review_digest'] or p['account_ref']!=self.account_ref or r['account_ref']!=self.account_ref:raise BotError('REVIEW_SCOPE_CHANGED',409)
-        if self.clock()>=r['expires_at'] or r['risk_limits']!=self.risk():raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409)
+        deadline = command_deadline(r, self.clock)
+        if deadline.remaining()<=0 or r['risk_limits']!=self.risk():raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409)
+        if getattr(self,'review_gate',None):
+            bound=self.review_gate(r)
+            if bound is not None:
+                deadline.monotonic_until=min(deadline.monotonic_until,bound.monotonic_until)
+                deadline.expires_at=min(deadline.expires_at,bound.expires_at)
+        # Consume the worker's receipt before any action. Losing this transaction's
+        # subsequent result requires a fresh preview; replay cannot authorize it.
+        with transaction(self.store) as db:
+            if (not db.execute("SELECT 1 FROM sqlite_schema WHERE name='terminal_review_receipts'").fetchone()
+                    or db.execute('DELETE FROM terminal_review_receipts WHERE job_id=? AND digest=?',
+                                  (p['review_id'], r['review_digest'])).rowcount != 1):
+                raise BotError('REVIEW_NOT_OUTSTANDING',409)
         payload=r['payload']
-        if r['kind']=='COMMAND':return self.commands.apply(payload['command_id'],payload['digest'],execute=True)
+        if r['kind']=='COMMAND':
+            with execution_authority(deadline):
+                return self.commands.apply(payload['command_id'],payload['digest'],execute=True)
         if r['kind']=='CONTROL':
-            s=self.owned_session(payload['session_id'])
-            if payload['kind']=='RESUME_MONITOR':
-                from .bot_worker import uncertain_financial
-                if uncertain_financial(self.store):raise BotError('MONITOR_UNCERTAIN_MUTATION',409)
-                runner=runner_for(self.plans,self.x,self.limits,s)
-                from agentrader.shared.runtime import monitor_session
-                baseline=next(monitor_session(runner,s['id'],execute=False,iterations=1))
-                if baseline.get('service_stopped') or baseline['state'] in ('SESSION_REVIEW_REQUIRED','CLOSED'):
-                    raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-                with self.store.db:
-                    self.store.db.execute('DELETE FROM control WHERE name IN (?,?)',('bot_monitor_paused:'+s['id'],'bot_monitor_retry:'+s['id']))
-                return dict(state='MONITOR_RESUMED',session_id=s['id'],reconciled_state=baseline['state'],order_sent=False)
-            if payload['kind']=='HALT_ENTRY':return self.plans.cancel(s['plan_ref']['plan_id'],s['plan_ref']['version'],self.settings.owner)
-            return runner_for(self.plans,self.x,self.limits,s).stop(s['id'],close_position=payload['close_position'],execute=True)
+            try:return self._confirm_control(payload,deadline)
+            except MutationDeadlineExpired:
+                raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409) from None
         self.check_source(payload['draft'])
         row=self.plans.show(payload['plan_id'],payload['version']);plan=row['plan']
         if row['digest']!=payload['plan_digest'] or row['state']!='PENDING_APPROVAL':raise BotError('PLAN_AUTHORITY_CHANGED',409)
         runner=plan_runner(self.plans,self.x,self.limits,plan);compiled=compile_plan(plan,runner._snapshot(plan['symbol']),self.limits)
         if compiled['state']!='READY' or fingerprint(compiled)!=r['data']['fingerprint']:raise BotError('PLAN_PREFLIGHT_CHANGED',409)
         token=secrets.token_urlsafe(32)
-        with transaction(self.store) as db:
-            current=self.plans.row(db,plan['plan_id'],plan['version'])
-            if current['state']!='PENDING_APPROVAL' or current['digest']!=row['digest']:raise BotError('PLAN_AUTHORITY_CHANGED',409)
-            db.execute('UPDATE plan_versions SET token_hash=? WHERE plan_id=? AND version=?',(hashlib.sha256(token.encode()).hexdigest(),plan['plan_id'],plan['version']))
-            self.plans.event(db,'authenticated_terminal_consent',dict(review_id=p['review_id'],review_digest=p['review_digest'],account_ref=self.account_ref))
-        authorization=self.plans.authorize(plan['plan_id'],plan['version'],token,'approve',self.settings.owner,ttl=max(1,min(60,int(r['expires_at']-self.clock()))))
+        try:
+            with transaction(self.store) as db:
+                deadline.check()
+                current=self.plans.row(db,plan['plan_id'],plan['version'])
+                if current['state']!='PENDING_APPROVAL' or current['digest']!=row['digest']:raise BotError('PLAN_AUTHORITY_CHANGED',409)
+                db.execute('UPDATE plan_versions SET token_hash=? WHERE plan_id=? AND version=?',(hashlib.sha256(token.encode()).hexdigest(),plan['plan_id'],plan['version']))
+                self.plans.event(db,'authenticated_terminal_consent',dict(review_id=p['review_id'],review_digest=p['review_digest'],account_ref=self.account_ref))
+                authorization=self.plans.authorize(plan['plan_id'],plan['version'],token,'approve',self.settings.owner,
+                                                   ttl=60, deadline=deadline, _db=db)
+        except MutationDeadlineExpired:
+            raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409) from None
         if payload.get('authorize_only'):return authorization|{'plan_id':plan['plan_id'],'version':plan['version'],'order_sent':False}
-        return runner.open(plan['plan_id'],plan['version'],execute=True)
+        from agentrader.bot.preflight_identity import PreflightChanged
+        try:
+            return runner.open(plan['plan_id'],plan['version'],execute=True,
+                               expected_preflight=r['data']['fingerprint'], entry_deadline=deadline)
+        except PreflightChanged:
+            # This exception is guaranteed before reserve/claim/POST. Revoke
+            # the unused authority so a fresh preview is not blocked by its slot.
+            self.plans.cancel(plan['plan_id'],plan['version'],self.settings.owner)
+            raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
 
     def perform(self,inbox,job,execute=False):
         p=json.loads(job['payload']);action=job['action']
         if action=='CONTEXT':
             return dict(account_ref=self.account_ref,environment='demo',product='USD-M',risk_limits=self.risk(),operations=[op for op in OPERATIONS if op not in ('EXECUTE_V1_PLAN','RUN_SINGLE_PLAN')])
         if action=='SNAPSHOT':return self.snapshot(p['symbol'])
+        if action=='COMMAND_DETAIL':return self.commands.show(p['command_id'])
         if action=='ANALYZE_PLAN':return self.analyze_plan(p['draft'],job['job_id'])
         if action=='SAVE_PLAN':return self.save_plan(p['draft'],job['job_id'])
         if action=='PREVIEW_PLAN_AUTHORIZATION':return self.prepare_plan(p['draft'],job['job_id'],authorize_only=True)
         if action=='PREVIEW_PLAN':return self.prepare_plan(p['draft'],job['job_id'])
-        if action=='PREVIEW_COMMAND':return self.prepare_command(p,job['job_id'])
+        if action=='PREVIEW_COMMAND':
+            prepared=self.prepare_command(p,job['job_id'])
+            return self.review('COMMAND',dict(command_id=prepared['command_id'],digest=prepared['digest']),prepared,job['job_id'])
         if action=='READ_COMMAND':
             if p['operation'] not in OPERATIONS or OPERATIONS[p['operation']]['mutates']:raise BotError('READ_ONLY_OPERATION_REQUIRED')
             r=self.prepare_command(p,job['job_id'])
-            return self.commands.apply(r['payload']['command_id'],r['payload']['digest'],execute=False)
+            return self.commands.apply(r['command_id'],r['digest'],execute=False)
         if action=='CONFIRM':return self.confirm(inbox,p,execute)
         if action=='RECONCILE':return self.commands.reconcile(p['command_id'])
         if action=='PREVIEW_CONTROL':
             if p['kind'] not in ('HALT_ENTRY','STOP_GRID','RESUME_MONITOR') or type(p['close_position']) is not bool:raise BotError('INVALID_CONTROL')
             s=self.owned_session(p['session_id'])
             if p['kind']=='STOP_GRID' and s.get('engine') not in ('grid-v2','neutral-v2'):raise BotError('GRID_SESSION_REQUIRED')
-            return self.review('CONTROL',p,dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=s.get('status')))
+            return self.review('CONTROL',p,dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=s.get('status')),job['job_id'])
         raise BotError('INVALID_BOT_JOB')

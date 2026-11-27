@@ -4,7 +4,8 @@ One new cell order per management turn limits bursts. No order is resent after a
 uncertain delivery. Exchange stops do not cancel normal grid orders by themselves;
 the monitor must remain running to perform stop cleanup and handle late fills.
 """
-from agentrader.bot.history import account_trades, income_history
+from agentrader.bot.history import (PendingTradeHistory, checked_session_trades, conditional_child, income_history,
+                                   record_closed_trade_proof, save_trade_checkpoints)
 from agentrader.bot.brackets import select_bracket
 import json
 import time
@@ -14,6 +15,7 @@ from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.bot.batch_create import NativeBatchCreate
 from agentrader.bot.grid_plan import compile_grid
+from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest, timestamp
@@ -95,41 +97,58 @@ class GridRunner(V2Runner):
         if trigger is not None:s['grid_trailing_stop']=str(trigger)
         self._save(s)
 
-    def stop(self,sid,*,close_position=False,execute=False):
+    def stop(self,sid,*,close_position=False,execute=False,deadline=None):
+        if execute:
+            from agentrader.shared.restore_fence import require_reviewed
+            require_reviewed(self.store)
         s=self._session(sid)
         phase='STOPPING'if close_position else'DRAINING'
         if not execute:return {'state':'GRID_STOP_PREVIEW','next_phase':phase,'session_id':sid,'executed':False}
-        if s['phase']!='STOPPING':s.update(phase=phase,stop_reason='Kullanıcı grid yeni girişlerini durdurdu.');self._save(s)
+        if s['phase']!='STOPPING':
+            s.update(phase=phase,stop_reason='Kullanıcı grid yeni girişlerini durdurdu.')
+            self.store.save_session(s,deadline=deadline)
         return self.manage(sid,execute=True)
 
-    def open(self, plan_id, version, execute=False):
+    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None):
+        if execute:
+            from agentrader.shared.restore_fence import require_reviewed
+            require_reviewed(self.store)
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired, execution_authority
+        row=self.service.show(plan_id,version)
         if execute:
             from agentrader.bot.cancel_timers import assert_entry_allowed
-            assert_entry_allowed(self.store,self.service.show(plan_id,version)['plan']['symbol'],self.account_ref)
-        row=self.service.show(plan_id,version)
+            assert_entry_allowed(self.store,row['plan']['symbol'],self.account_ref)
         if row['state']!='AUTHORIZED':raise ValueError('Grid başlangıcı için geçerli plan yetkisi gerekli.')
         if self.store.halt_reason() or self.store.unresolved_account_command():
             raise ValueError('Grid için aktif oturum/durdurma/belirsiz ayar çözülmeli.')
+        deadline = self.service.entry_deadline(row)
         snap=self._snapshot(row['plan']['symbol'])
         compiled=compile_grid(row['plan'],snap,self.limits)
+        if execute and expected_preflight is not None:
+            from agentrader.bot.preflight_identity import preflight_fingerprint,PreflightChanged
+            if compiled['state']!='READY' or preflight_fingerprint(compiled)!=expected_preflight:
+                raise PreflightChanged('Reviewed grid changed before reservation')
         if not execute or compiled['state']!='READY':
             if compiled['state']=='READY':compiled['portfolio_risk']=self._joint_risk(snap,[Exposure(**e) for e in compiled['exposures']])
             return compiled|{'executed':False}
         sid='grid-'+digest([plan_id,version,row['digest']])[:27]
-        self.book.reserve(sid,self.service.owner,row['digest'],[Exposure(**e) for e in compiled['exposures']],snap,self.limits)
-        try:entry_id=self.service.claim(plan_id,version,sid)
-        except Exception:
-            # A raced/uncertain claim must not release another worker's live envelope.
-            raise
-        s={'id':sid,'engine':'grid-v2','active':True,'status':'OPENING','phase':'ACTIVE',
-           'entry_id':entry_id,'symbol':row['plan']['symbol'],'account_ref':self.account_ref,
-           'plan':row['plan'],'plan_ref':{'plan_id':plan_id,'version':version,'digest':row['digest']},
-           'compiled':compiled,'orders':[],'protections':[],'started_ms':int(time.time()*1000)+getattr(self.x,'offset_ms',0)}
-        self._save(s)
+        with self._claim_opening(row, sid, compiled, snap) as (db, entry_id):
+            s={'id':sid,'engine':'grid-v2','active':True,'status':'OPENING','phase':'ACTIVE',
+               'entry_id':entry_id,'symbol':row['plan']['symbol'],'account_ref':self.account_ref,
+               'plan':row['plan'],'plan_ref':{'plan_id':plan_id,'version':version,'digest':row['digest']},
+               'compiled':compiled,'orders':[],'protections':[],'started_ms':int(time.time()*1000)+getattr(self.x,'offset_ms',0)}
+            self.store.create_session(s, _db=db)
         try:
             if number(compiled['seed_quantity']):
-                self._new_order(s,'SEED',None,compiled['seed_quantity'],snap['mark'],snap['symbol_info'])
-            return self.manage(sid,execute=True)
+                try:
+                    with execution_authority(deadline, entry_deadline):
+                        self._new_order(s,'SEED',None,compiled['seed_quantity'],snap['mark'],snap['symbol_info'])
+                except MutationDeadlineExpired:
+                    self._drain_expired_entries(s)
+                    return self.manage(sid,execute=False)
+                return self.manage(sid,execute=True)
+            with execution_authority(deadline, entry_deadline):
+                return self.manage(sid,execute=True)
         except Exception:
             self.service.outcome(plan_id,version,'NEEDS_REVIEW')
             self.store.halt('Grid başlangıcı uzlaştırılmalı; aynı giriş tekrar gönderilmez.')
@@ -139,8 +158,11 @@ class GridRunner(V2Runner):
         sign=1 if s['plan']['direction']=='LONG' else -1
         opening=kind in ('OPEN','SEED')
         first_send=not s['orders']
+        deadline = None
         if opening:
             row=self._scope(s)
+            from agentrader.shared.mutation_deadline import limit_monitor_entry
+            deadline = limit_monitor_entry(self.service.entry_deadline(row, first=first_send))
             if (s['phase']!='ACTIVE' or self.store.halt_reason() or self.store.unresolved_account_command()
                     or time.time()>=timestamp(s['plan']['expires_at'])
                     or self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):
@@ -165,7 +187,8 @@ class GridRunner(V2Runner):
                     raise ValueError('Grid koruması tüketilmiş veya iptal edilmiş.')
                 current=self._results(s);self._owned_grid(s,current,algos)
                 if cell is not None:
-                    if self._inventory(s,current,cell)!=0 or any(r['cell']==cell and current[r['proposal']['params']['newClientOrderId']]['status']not in NORMAL_TERMINAL for r in s['orders']):
+                    cells = CellOrders(s['orders'], current)
+                    if self._inventory(s,cells,cell)!=0 or cells.active(cell):
                         raise ValueError('Grid hücresi yeni alış için boş değil.')
         p=self._proposal(s,kind,cell,quantity,mark,info,len(s['orders']));params=p['params']
         record={'proposal':p,'kind':kind,'cell':cell}
@@ -178,7 +201,7 @@ class GridRunner(V2Runner):
                     or self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):
                 raise ValueError('Gönderimden önce grid giriş yetkisi değişti.')
         self.book.mark_submitted(s['id'])
-        self._post(s,p)
+        self._post(s,p,deadline=deadline)
         return record
 
     def _proposal(self,s,kind,cell,quantity,mark,info,seq):
@@ -194,15 +217,15 @@ class GridRunner(V2Runner):
         if not opening and s['plan']['position_mode']=='one-way':params['reduceOnly']='true'
         return validate_order(params,info,s['plan']['position_mode'],'OPEN' if opening else 'REDUCE',mark['markPrice'],int(time.time()*1000))
 
-    def _ready_actions(self,s,results,price):
+    def _ready_actions(self,s,cells,price):
         slots=s['compiled']['slots'];cursor=s.get('cursor',0);ready=[]
         for slot in slots[cursor:]+slots[:cursor]:
-            active=[r for r in s['orders']if r['cell']==slot['index']and results[r['proposal']['params']['newClientOrderId']]['status']not in NORMAL_TERMINAL]
+            active = cells.active(slot['index'])
             if len(active)>1:raise ValueError('Hücrede birden fazla aktif grid emri var.')
             if active:
-                if number(results[active[0]['proposal']['params']['newClientOrderId']]['executedQty']):return []
+                if number(active[0][1]['executedQty']):return []
                 continue
-            inventory=self._inventory(s,results,slot['index']);kind='REDUCE'if inventory else'OPEN'
+            inventory=self._inventory(s,cells,slot['index']);kind='REDUCE'if inventory else'OPEN'
             if slot['index']in s.get('manual_cells',[]):continue
             if kind=='OPEN'and(s['phase']!='ACTIVE'or not number(s['plan']['grid']['lower'])<=price<number(s['plan']['grid']['upper'])):continue
             ready.append((kind,slot['index'],str(inventory)if inventory else slot['quantity']))
@@ -212,7 +235,10 @@ class GridRunner(V2Runner):
     def _new_batch(self,s,actions,mark,info,results,algos):
         import copy
         base=copy.deepcopy(s);start=time.time();opening=any(k=='OPEN'for k,_,_ in actions)
+        deadline = None
         if opening:
+            from agentrader.shared.mutation_deadline import limit_monitor_entry
+            deadline = limit_monitor_entry(self.service.entry_deadline(self._scope(s), first=not base['orders']))
             try:self._refill_risk(s)
             except ValueError as exc:
                 self._stop(s,'Grid toplu yenileme risk denetimi reddetti: '+str(exc))
@@ -232,10 +258,11 @@ class GridRunner(V2Runner):
                 raise ValueError('Toplu grid gönderiminden önce stop/son hedef aşıldı.')
             current=self._results(base);protection=self._algos(base);amount=self._owned_grid(base,current,protection)
             if self._bad_grid_algos(s,protection):raise ValueError('Toplu grid koruması tüketilmiş.')
+            cells = CellOrders(base['orders'], current)
             reducing=number(0)
             for kind,index,q in actions:
-                inventory=self._inventory(base,current,index)
-                if any(r['cell']==index and current[r['proposal']['params']['newClientOrderId']]['status']not in NORMAL_TERMINAL for r in base['orders']):raise ValueError('Toplu grid hücresinde aktif emir var.')
+                inventory=self._inventory(base,cells,index)
+                if cells.active(index):raise ValueError('Toplu grid hücresinde aktif emir var.')
                 if (kind=='OPEN'and inventory!=0)or(kind=='REDUCE'and inventory!=number(q)):raise ValueError('Toplu grid hücre envanteri değişti.')
                 if kind=='REDUCE':reducing+=number(q)
             if reducing>abs(amount):raise ValueError('Toplu azaltma sahip olunan pozisyonu aşıyor.')
@@ -247,7 +274,12 @@ class GridRunner(V2Runner):
             if not 0<=time.time()-start<=self.limits.max_age_seconds:raise ValueError('Toplu grid son gönderim görünümü eskidi.')
             return True
         self.book.mark_submitted(s['id'])
-        report=NativeBatchCreate(self.x,self.store,s['id'],max_age_seconds=self.limits.max_age_seconds).submit([r['proposal']for r in records],authorize)
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired
+        try:
+            report=NativeBatchCreate(self.x,self.store,s['id'],max_age_seconds=self.limits.max_age_seconds).submit(
+                [r['proposal']for r in records],authorize,deadline=deadline)
+        except MutationDeadlineExpired:
+            return self._drain_expired_entries(s)
         if report['state']=='UNKNOWN':raise ExchangeError('Toplu grid alt emri belirsiz; tekrar gönderilmez.',delivery_status='UNKNOWN')
         current=self._results(s);protection=self._algos(s);amount=self._owned_grid(s,current,protection)
         if report['state']=='FINAL_WITH_ERRORS':
@@ -271,6 +303,8 @@ class GridRunner(V2Runner):
                 value=p|{'clientOrderId':cid,'origQty':p['quantity'],'executedQty':'0','status':'REJECTED'}
                 cached=json.loads(saved['response'])if saved['response']else{}
                 if cached.get('status')=='REJECTED'and cached.get('orderId')is not None:value=cached
+                elif cached.get('reason')=='AUTHORITY_EXPIRED' and cached.get('delivery_status')=='NOT_SENT':
+                    value.update(reason='AUTHORITY_EXPIRED',delivery_status='NOT_SENT')
             elif saved['state']=='FILLED'and saved['response']:
                 # A fully executed owned order cannot acquire another fill.
                 # Keep its authoritative identity after exchange history retention.
@@ -319,19 +353,19 @@ class GridRunner(V2Runner):
                 result[cid]=a
         return result
 
-    def _owned_grid(self,s,results,algos):
+    def _owned_grid(self,s,results,algos,*,verified_trades=None):
         observed=time.time()
-        if time.time()*1000-s['started_ms']>6*86400000:raise ValueError('Grid geçmişi otomatik devralma sınırını aştı.')
         if self.x.get('/fapi/v1/positionSide/dual')['dualSidePosition']!=(s['plan']['position_mode']=='hedge'):
             raise ValueError('Grid pozisyon modu değişti.')
         setting=next((r for r in self.x.get('/fapi/v1/symbolConfig',{'symbol':s['symbol']}) if r['symbol']==s['symbol']),None)
         if setting is None or int(setting['leverage'])!=s['plan']['execution']['leverage'] or setting['marginType']!=s['plan']['execution']['margin_mode']:
             raise ValueError('Grid kaldıraç/teminat ayarı değişti.')
-        normal_ids={str(v['orderId']) for v in results.values() if 'orderId'in v}
-        algo_ids={str(a['actualOrderId']) for a in algos.values() if a.get('actualOrderId')not in (None,'',0,'0')}
-        trades=account_trades(self.x,s['symbol'],s['started_ms'])
-        if any(str(t['orderId'])not in normal_ids|algo_ids for t in trades):
-            raise ValueError('Grid geçmişi eksik veya yabancı işlem içeriyor.')
+        normal_orders = [order for order in results.values() if 'orderId' in order]
+        children = [child for algo in algos.values()
+                    if (child := conditional_child(self, algo, terminal=verified_trades is not None)) is not None]
+        normal_ids={str(v['orderId']) for v in normal_orders}
+        algo_ids={str(child['orderId']) for child in children}
+        trades, checkpoint = checked_session_trades(self,s,normal_orders + children)
         def total(rows):return sum((number(t['qty'])*(1 if t['side']=='BUY' else -1) for t in rows),number(0))
         if total(t for t in trades if str(t['orderId'])in normal_ids)!=self.journal.inventory(s['id'],s['symbol']):
             raise ValueError('Grid kümülatif gerçekleşme ve işlem geçmişi uyuşmuyor.')
@@ -349,6 +383,7 @@ class GridRunner(V2Runner):
             AccountOwnership(self,session_views={s['id']:s}).verify(positions=positions)
             if not 0<=time.time()-observed<=self.limits.max_age_seconds:
                 raise ValueError('Çoklu grid sahiplik görünümü eskidi.')
+            if verified_trades is not None:verified_trades.extend(trades)
             return amount
         for o in self.x.get('/fapi/v1/openOrders'):
             if o.get('symbol')!=s['symbol'] or (o['clientOrderId']not in results and str(o.get('orderId'))not in algo_ids):
@@ -358,15 +393,14 @@ class GridRunner(V2Runner):
             raise ValueError('Yabancı açık koşullu grid emri var.')
         if not 0<=time.time()-observed<=self.limits.max_age_seconds:
             raise ValueError('Grid sahiplik görünümü eskidi.')
+        save_trade_checkpoints(self.store.db, [checkpoint])
+        if verified_trades is not None:verified_trades.extend(trades)
         return amount
 
-    def _inventory(self,s,results,index):
+    def _inventory(self,s,cells,index):
         slot=s['compiled']['slots'][index]
-        seed=next((r for r in s['orders']if r['kind']=='SEED'),None)
-        inventory=number(slot['quantity'])if slot['seed']and seed and results[seed['proposal']['params']['newClientOrderId']]['status']=='FILLED' else number(0)
-        for r in s['orders']:
-            if r['cell']==index:
-                inventory+=number(results[r['proposal']['params']['newClientOrderId']]['executedQty'])*(1 if r['kind']=='OPEN'else -1)
+        seeded = slot['seed'] and cells.seed is not None and cells.seed['status'] == 'FILLED'
+        inventory = cells.inventory(index, number(slot['quantity']) if seeded else number(0))
         if not 0<=inventory<=number(slot['quantity']):raise ValueError('Grid hücre envanteri sınırı aşıldı.')
         return inventory
 
@@ -449,8 +483,10 @@ class GridRunner(V2Runner):
                 if self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid}).get('algoStatus')not in ALGO_TERMINAL:
                     raise ValueError('Grid koşullu iptali terminal değil.')
         own_open=[o for o in self.x.get('/fapi/v1/openOrders')+self.x.get('/fapi/v1/openAlgoOrders') if o['symbol']==s['symbol']]
-        if own_open or self._owned_grid(s,self._results(s),self._algos(s)):
+        verified_trades=[]
+        if own_open or self._owned_grid(s,self._results(s),self._algos(s),verified_trades=verified_trades):
             raise ValueError('Grid temizliği henüz boş hesapla doğrulanmadı.')
+        record_closed_trade_proof(s,verified_trades)
         s.update(active=False,status='CLOSED',phase='CLOSED')
         self.book.close_session(s,flat_verified=True,orders_terminal=True)
         self.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])
@@ -467,10 +503,31 @@ class GridRunner(V2Runner):
                 report=OwnedBatchCancel(self.x,self.store).cancel(s['symbol'],chunk,owned_client_ids=owned)
                 if report['unresolved']:raise ValueError('Toplu grid iptalinde sonlanmamış alt emir var.')
 
+    def _drain_expired_entries(self,s):
+        s.update(phase='DRAINING',stop_reason='Grid giriş yetkisi gönderimden önce sona erdi.')
+        self._save(s)
+        return {'state':'GRID_DRAINING','session_id':s['id'],'executed':False}
+
     def _manage(self,sid,execute=False):
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired
         s=self._session(sid);self.x.sync_time()
         results=self._results(s);algos=self._algos(s)
-        amount=self._owned_grid(s,results,algos)
+        from agentrader.shared.restore_fence import review_required
+        if review_required(self.store.path, self.store.db):
+            amount = self._owned_grid(s,results,algos)
+            # An absent intent in a backup cannot prove that an order was never sent.
+            if (not amount and results and all(
+                    order['status'] in NORMAL_TERMINAL and order.get('orderId')
+                    for order in results.values())):
+                return self._cleanup(s, results, algos, None, None, False)
+            return {'state': 'RESTORE_RECONCILIATION_REQUIRED', 'session_id': sid, 'executed': False}
+        try:
+            amount=self._owned_grid(s,results,algos)
+        except PendingTradeHistory:
+            if not self._bad_grid_algos(s,algos):
+                raise
+            self._stop(s,'Grid koruma emrinin gerçekleşme kanıtı bekleniyor; yeni girişler kapalı.')
+            return {'state':'GRID_NATIVE_CHILD_PENDING','session_id':sid,'executed':False}
         mark=self.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
         fresh(mark,s['symbol'],int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
         info=next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols']if i['symbol']==s['symbol'])
@@ -480,10 +537,15 @@ class GridRunner(V2Runner):
                 or self.store.halt_reason()
                 or self._bad_grid_algos(s,algos)):
             self._stop(s,'Stop/hedef/süre/yetki veya koruma durumu grid girişlerini durdurdu.')
-        if (time.time()>=timestamp(s['plan']['expires_at'])or self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone())and s['phase']=='ACTIVE':
+        if s['phase']=='ACTIVE' and (self.service.entry_deadline(self._scope(s), first=False).remaining()<=0
+                or self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):
             s.update(phase='DRAINING',stop_reason='Yeni giriş yetkisi sona erdi; mevcut pozisyon korumayla yönetiliyor.');self._save(s)
         for r in s['orders']:
             a=results[r['proposal']['params']['newClientOrderId']]
+            if a.get('reason')=='AUTHORITY_EXPIRED' and a.get('delivery_status')=='NOT_SENT':
+                if s['phase']=='ACTIVE':
+                    self._drain_expired_entries(s)
+                continue
             if a['status']=='REJECTED':self._stop(s,'Gönderilmeyen/reddedilen grid niyeti uzlaştırılıyor.')
             if r['kind']=='SEED'and a['status']!='FILLED':self._stop(s,'Kısmi/bekleyen başlangıç envanteri; güvenli kapanış.')
             if r['kind']=='SEED'and a['status']=='FILLED':
@@ -511,23 +573,28 @@ class GridRunner(V2Runner):
         from agentrader.bot.grid_native_stop import move_stop
         moved=move_stop(self,s,amount,mark,info,execute,results,algos)
         if moved is not None:return moved
+        cells = CellOrders(s['orders'], results)
+        from agentrader.shared.mutation_deadline import monitor_entry_allowed
         if execute:
-            ready=self._ready_actions(s,results,price)
+            ready=self._ready_actions(s,cells,price)
+            if not monitor_entry_allowed():
+                ready=[action for action in ready if action[0]!='OPEN']
             if len(ready)>1:return self._new_batch(s,ready,mark,info,results,algos)
         slots=s['compiled']['slots'];cursor=s.get('cursor',0)
         for slot in slots[cursor:]+slots[:cursor]:
-            active=[r for r in s['orders']if r['cell']==slot['index']and results[r['proposal']['params']['newClientOrderId']]['status']not in NORMAL_TERMINAL]
+            active = cells.active(slot['index'])
             if len(active)>1:raise ValueError('Hücrede birden fazla aktif grid emri var.')
             if active:
-                p=active[0]['proposal']['params'];a=results[p['newClientOrderId']]
+                client_id, a = active[0]
                 if number(a['executedQty']):
                     if not execute:return {'state':'GRID_PARTIAL_CANCEL_REQUIRED','session_id':sid,'executed':False}
-                    self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':p['newClientOrderId']})
+                    self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':client_id})
                     s['cursor']=(slot['index']+1)%len(slots);self._save(s)
                     return {'state':'GRID_PARTIAL_CANCELED','session_id':sid,'executed':True}
                 continue
-            inventory=self._inventory(s,results,slot['index']);kind='REDUCE'if inventory else'OPEN'
+            inventory=self._inventory(s,cells,slot['index']);kind='REDUCE'if inventory else'OPEN'
             if kind=='OPEN'and s['phase']=='DRAINING':continue
+            if kind=='OPEN' and not monitor_entry_allowed():continue
             if slot['index']in s.get('manual_cells',[]):continue
             if kind=='OPEN'and not number(s['plan']['grid']['lower'])<=price<number(s['plan']['grid']['upper']):continue
             if not execute:return {'state':'GRID_ACTION_REQUIRED','kind':kind,'cell':slot['index'],'session_id':sid,'executed':False}
@@ -541,10 +608,13 @@ class GridRunner(V2Runner):
                 fresh(latest,s['symbol'],int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
                 if sign*(number(latest['markPrice'])-self._grid_stop(s))<=0:
                     self._stop(s,'Gönderim öncesi stop aşıldı.');return {'state':'GRID_STOPPING','session_id':sid,'executed':False}
-                if not s['orders']and time.time()>=self._scope(s)['approval_until']:
+                if not s['orders'] and self.service.entry_deadline(self._scope(s)).remaining()<=0:
                     self._stop(s,'İlk emirden önce onay süresi doldu.');return {'state':'GRID_STOPPING','session_id':sid,'executed':False}
                 self._owned_grid(s,self._results(s),self._algos(s))
-            self._new_order(s,kind,slot['index'],str(inventory)if inventory else slot['quantity'],mark,info)
+            try:
+                self._new_order(s,kind,slot['index'],str(inventory)if inventory else slot['quantity'],mark,info)
+            except MutationDeadlineExpired:
+                return self._drain_expired_entries(s)
             s['cursor']=(slot['index']+1)%len(slots)
             s['status']='PROTECTED' if amount else 'RUNNING';self._save(s)
             self.service.outcome(s['plan_ref']['plan_id'],s['plan_ref']['version'],'MANAGING')

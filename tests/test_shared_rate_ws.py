@@ -308,6 +308,14 @@ class WsExecutionIntegrationTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name);self.store=StateStore(self.root/'execution.db');self.addCleanup(lambda:self.store.close())
         self.service=PlanService(self.store,'owner');self.backend=AmendExchange();self.backend.price='80000'
+        # Parallel reads construct another DemoExchange, so patch the class for this fixture.
+        def get(_exchange, path, params=None):
+            return self.backend.get(path, params)
+
+        self.enterContext(patch.object(DemoExchange, 'get', get))
+        self.enterContext(patch('agentrader.shared.exchange.build_opener', side_effect=lambda *_: Mock(
+            open=Mock(side_effect=AssertionError('Unexpected HTTP request in local WebSocket test')),
+        )))
         self.x=self.exchange()
         self.plan=plan_v2();self.plan['entry'].update(condition='IMMEDIATE',trigger_price=None)
         self.snap=snapshot();self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
@@ -316,7 +324,8 @@ class WsExecutionIntegrationTests(unittest.TestCase):
 
     def exchange(self, channel='ws'):
         x=DemoExchange(self.backend.config,transport=JsonTransport(RequestGovernor(self.root/'rate.db')),order_transport=channel,store=self.store,ws_connector=lambda _:Socket(self.dispatch))
-        x.get=self.backend.get;x.sync_time=self.backend.sync_time;x.opener=Mock();return x
+        x.supports_trade_cursor = False  # This fixture supplies time-window trade history.
+        x.sync_time=self.backend.sync_time;return x
 
     def dispatch(self, req):
         from agentrader.shared.ws_orders import ROUTES

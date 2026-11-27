@@ -3,20 +3,20 @@ import argparse
 import getpass
 import json
 import time
-import os
 import sqlite3
 from pathlib import Path
 
 from agentrader.shared.state import StateStore
+from agentrader.shared.locking import execution_database
+from agentrader.shared.monitor_health import monitor_health
 
 
 def service_status(store,session_id,clock=time.time):
     row=store.db.execute('SELECT value FROM control WHERE name=?',('runtime_health:'+session_id,)).fetchone()
     if row is None:return {'state':'NOT_OBSERVED','session_id':session_id}
-    body=json.loads(row[0]);age=clock()-body['observed_at']
-    stopped=body['state'] in ('CLOSED','MONITOR_STOPPED') or body.get('service_stopped') is True
-    return body|{'health':'STOPPED' if stopped else ('FRESH' if 0<=age<=90 else 'STALE'),
-                 'age_seconds':round(age,1),'stop_requested':store.service_stop_request(session_id) is not None}
+    body=json.loads(row[0]);now=clock()
+    return body|{'health':monitor_health(body,now),
+                 'age_seconds':round(now-body['observed_at'],1),'stop_requested':store.service_stop_request(session_id) is not None}
 
 
 def request_stop(store,session_id,owner):
@@ -37,7 +37,7 @@ def main(argv=None):
     parser=argparse.ArgumentParser(prog='agentrader service')
     sub=parser.add_subparsers(dest='command',required=True)
     operations=sub.add_parser('operations',help='Yerel emir/toparlanma/WS/kota durumunu salt oku; borsa isteği yapmaz')
-    operations.add_argument('--database',default='data/execution.sqlite3')
+    operations.add_argument('--database',default=execution_database())
     operations.add_argument('--governor-database',default='data/request-governor.sqlite3')
     operations.add_argument('--format',choices=('json','prometheus'),default='json')
     sub.add_parser('acceptance-check',help='Demo hesabı ve yerel kabul engellerini salt okunur raporla; emir veya temizlik yapmaz')
@@ -47,13 +47,13 @@ def main(argv=None):
     test_draft.add_argument('--symbol',default='BTCUSDT')
     test_draft.add_argument('--direction',required=True,choices=('LONG','SHORT'))
     guardian=sub.add_parser('guardian',help='Bağımsız süreçte yalnız kayıtlı grafik oturumunu uzlaştır ve koru; yeni giriş açmaz')
-    guardian.add_argument('--database',default=os.environ.get('AGENTRADER_EXECUTION_DATABASE','data/execution.sqlite3'))
+    guardian.add_argument('--database',default=execution_database())
     guardian.add_argument('--execute-demo',action='store_true')
     guardian.add_argument('--risk-profile',default='risk-demo.json')
     guardian.add_argument('--interval',type=int,default=1)
     guardian.add_argument('--iterations',type=int,default=0)
     guardian_status=sub.add_parser('guardian-status',help='Ağ isteği yapmadan bağımsız izleyici durumunu oku')
-    guardian_status.add_argument('--database',default=os.environ.get('AGENTRADER_EXECUTION_DATABASE','data/execution.sqlite3'))
+    guardian_status.add_argument('--database',default=execution_database())
     for name in ('run','run-all'):
         run=sub.add_parser(name,help='Mevcut oturumları sürekli izle; varsayılan salt okunur')
         if name=='run':
@@ -62,7 +62,7 @@ def main(argv=None):
         run.add_argument('--risk-profile',default='risk-demo.json');run.add_argument('--interval',type=int,default=5)
         run.add_argument('--notify-chat-id')
     for command in ('status','request-stop'):
-        p=sub.add_parser(command);p.add_argument('session_id');p.add_argument('--database',default='data/execution.sqlite3')
+        p=sub.add_parser(command);p.add_argument('session_id');p.add_argument('--database',default=execution_database())
     args=parser.parse_args(argv)
     if args.command=='operations':
         from agentrader.application.operations import operation_status,prometheus
@@ -108,7 +108,7 @@ def main(argv=None):
         from agentrader.bot.risk import RiskLimits
         if not 1<=args.interval<=2 or args.iterations<0:parser.error('interval 1–2 ve iterations >=0 olmalı.')
         try:
-            run_guardian(Path(args.database),'local:'+getpass.getuser(),lambda:DemoExchange(Config.load()),
+            run_guardian(Path(args.database),'local:'+getpass.getuser(),lambda:DemoExchange(Config.load(), database=args.database),
                          RiskLimits.load(args.risk_profile),execute=args.execute_demo,interval=args.interval,iterations=args.iterations,
                          emit=lambda r:print(json.dumps(r,ensure_ascii=False),flush=True))
             return 0

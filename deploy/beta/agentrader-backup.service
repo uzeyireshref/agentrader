@@ -1,0 +1,20 @@
+[Unit]
+RequiresMountsFor=/var/lib/agentrader-web
+Description=Agentrader per-database online backup
+OnFailure=agentrader-alert@%n.service
+OnSuccess=agentrader-offsite.service
+
+[Service]
+ExecStartPre=/usr/bin/findmnt --noheadings --mountpoint /var/lib/agentrader-web --options nosymfollow
+Type=oneshot
+User=agentrader
+Group=agentrader
+WorkingDirectory=/opt/agentrader/current
+EnvironmentFile=/etc/agentrader/web.env
+ExecStart=/opt/agentrader/current/.venv/bin/python scripts/maintenance/beta_ops.py scheduled-backup --directory /var/lib/agentrader-backups
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agentrader /var/lib/agentrader-web /var/lib/agentrader-backups

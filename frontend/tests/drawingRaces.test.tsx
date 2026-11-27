@@ -4,6 +4,7 @@ import {JSDOM} from 'jsdom';
 import {act} from 'react';
 import {useDrawings} from '../src/useDrawings.ts';
 import type {Drawing,Workspace} from '../src/drawings.ts';
+import type {DrawingPackage} from '../src/drawingPackage.ts';
 import type {Interval} from '../src/types.ts';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
@@ -40,3 +41,84 @@ test('atomic group response loss retries identical payload and one undo restores
 });
 test('group conflict keeps all local heads unchanged and refresh clears stale history',async()=>{const a={...item(),management:drawingManagement()},b={...a,drawing_id:'second'};let fresh=false;const f=await harness(async(path,options)=>{if(path.includes('drawing-operations'))return new Response('{}',{status:409});if(path==='/api/workspaces/main')return Response.json(workspace());return Response.json({drawings:[{...a,revision:fresh?3:1},b]});});try{await act(async()=>f.api().changeMany([a,b].map(d=>({id:d.drawing_id,geometry:{...d.geometry,label:'move'}}))));assert.equal(f.api().retryable,true);assert.deepEqual(f.api().items.map(d=>d.revision),[1,1]);assert.equal(f.api().canUndo,false);fresh=true;await act(async()=>f.api().refresh());assert.equal(f.api().items[0].revision,3);assert.equal(f.api().retryable,false);}finally{await f.close();}});
 test('late group save after market switch cannot select old drawings or add history to new market',async()=>{const pending=deferred<Response>();const a={...item(),management:drawingManagement()};const f=await harness(async(path,options)=>path.includes('drawing-operations')?pending.promise:path==='/api/workspaces/main'?Response.json(workspace()):Response.json({drawings:[path.includes('ETHUSDT')?item('ETHUSDT'):a]}));try{let save!:Promise<void>;await act(async()=>{save=f.api().properties(a.drawing_id,{...drawingManagement(a),hidden:true});});await f.render('ETHUSDT');await act(async()=>{pending.resolve(Response.json({drawings:[{...a,revision:2,management:{...drawingManagement(a),hidden:true}}]}));await save;});assert.equal(f.api().items[0].geometry.symbol,'ETHUSDT');assert.equal(f.api().selected,null);assert.equal(f.api().canUndo,false);}finally{await f.close();}});
+
+test('package paste only retries uncertain failures and reuses the original request', async () => {
+ const imported = {...item(), drawing_id: 'imported', management: drawingManagement()};
+ const drawingPackage: DrawingPackage = {
+  schema: 'chart-drawing-package/1',
+  market: {source: 'binance_usdm_demo_trade_price', environment: 'demo_public', product: 'USD-M',
+   price_type: 'LAST_PRICE', symbol: 'BTCUSDT', interval: '15m'},
+  items: [{geometry: imported.geometry, management: imported.management, linked_note: null}],
+ };
+ const writes: string[] = [];
+ const f = await harness(async (path, options) => {
+  if (path.endsWith('/drawing-packages/paste')) {
+   writes.push(String(options?.body));
+   if (writes.length === 1) return Response.json({}, {status: 422});
+   if (writes.length === 2) return Response.json({}, {status: 429});
+   return Response.json({drawings: [imported]});
+  }
+  if (path === '/api/workspaces/main') return Response.json(workspace());
+  return Response.json({drawings: []});
+ });
+ try {
+  await act(async () => { assert.equal(await f.api().pastePackage(drawingPackage), false); });
+  assert.equal(f.api().retryable, false);
+  await act(async () => { await f.api().retry(); });
+  assert.equal(writes.length, 1);
+  await act(async () => { assert.equal(await f.api().pastePackage(drawingPackage), false); });
+  assert.equal(f.api().retryable, true);
+  assert.deepEqual(f.api().items, []);
+  await act(async () => { assert.equal(await f.api().retry(), true); });
+  assert.equal(writes[2], writes[1]);
+  assert.notEqual(JSON.parse(writes[1]).request_id, JSON.parse(writes[0]).request_id);
+  assert.deepEqual(f.api().items, [imported]);
+  assert.equal(f.api().retryable, false);
+  assert.equal(f.api().canUndo, true);
+ } finally {
+  await f.close();
+ }
+});
+
+test('drawing save locks immediately but shows feedback only for a slow request', async t => {
+ t.mock.timers.enable({apis: ['setTimeout']});
+ let response = deferred<Response>();
+ let writes = 0;
+ const f = await harness(async (path, options) => {
+  if (options?.method === 'PATCH') {
+   writes++;
+   return response.promise;
+  }
+  if (path === '/api/workspaces/main') return Response.json(workspace());
+  return Response.json({drawings: [item()]});
+ });
+ try {
+  let saving!: Promise<void>;
+  await act(async () => { saving = f.api().change('BTCUSDT', item().geometry); });
+  assert.equal(f.api().busy, true);
+  assert.equal(f.api().showSaving, false);
+  await act(async () => { await f.api().change('BTCUSDT', item().geometry); });
+  assert.equal(writes, 1);
+  await act(async () => {
+   t.mock.timers.tick(80);
+   response.resolve(Response.json(item('BTCUSDT', 2)));
+   await saving;
+  });
+  await act(async () => { t.mock.timers.tick(300); });
+  assert.equal(f.api().showSaving, false);
+
+  response = deferred<Response>();
+  await act(async () => { saving = f.api().change('BTCUSDT', item().geometry); });
+  await act(async () => { t.mock.timers.tick(360); });
+  assert.equal(f.api().showSaving, true);
+  await act(async () => {
+   response.resolve(Response.json({}, {status: 409}));
+   await saving;
+  });
+  assert.equal(f.api().busy, false);
+  assert.equal(f.api().showSaving, false);
+  assert.match(f.api().message, /başka bir ekranda/);
+ } finally {
+  await f.close();
+ }
+});

@@ -25,8 +25,56 @@ async function fixture(drawing:Drawing=item){
  const close=async()=>{await act(async()=>root.unmount());host.remove();};
  return {host,group,applied,original,changes,groupChanges,render,begin,close,invalidate:()=>primitive?.updateAllViews?.(),hasPrimitive:()=>primitive!==null};
 }
+test('release coordinates are committed even without a final pointermove',async()=>{
+ const f=await fixture();try{await f.begin();await act(async()=>pointer(f.group,'pointerup',370));
+ assert.equal(f.changes.length,1);assert.equal(f.changes[0].anchors[0].price,'130.0');
+ }finally{await f.close();}
+});
+test('unchanged chart invalidations skip label geometry measurements',async()=>{
+ const f=await fixture();try{
+  let measurements=0;const svg=f.host.querySelector('svg')!;
+  svg.getBoundingClientRect=()=>{measurements++;return {x:0,y:0,width:800,height:500} as DOMRect;};
+  await act(async()=>{for(let i=0;i<20;i++)f.invalidate();});
+  assert.equal(measurements,0);
+ }finally{await f.close();}
+});
 for(const reason of ['escape','blur','pointercancel','capture-loss','symbol','interval','scale','disabled','unmount'])test('React drawing cancellation: '+reason,async()=>{const f=await fixture();await f.begin();assert.equal(f.applied.length,1);await act(async()=>{if(reason==='escape')window.dispatchEvent(new dom.window.KeyboardEvent('keydown',{key:'Escape'}));if(reason==='blur')window.dispatchEvent(new dom.window.Event('blur'));if(reason==='pointercancel')pointer(f.group,'pointercancel',380);if(reason==='capture-loss')pointer(f.group,'lostpointercapture',380);});if(reason==='symbol')await f.render({symbol:'ETHUSDT'});if(reason==='interval')await f.render({interval:'1h' as '15m'});if(reason==='scale')await f.render({viewScale:'LOG'});if(reason==='disabled')await f.render({disabled:true});if(reason==='unmount')await f.close();await act(async()=>pointer(f.group,'pointerup',380));assert.equal(f.changes.length,0);assert.equal(f.applied.length,2);assert.deepEqual(f.applied[1],f.original);if(reason!=='unmount')await f.close();});
 test('React completed drag saves exactly once and capture cleanup does not cancel the save',async()=>{const f=await fixture();await f.begin();await act(async()=>pointer(f.group,'pointerup',380));assert.equal(f.changes.length,1);assert.equal(f.changes[0].anchors[0].price,'120.0');assert.equal(f.applied.length,2);await f.close();assert.equal(f.hasPrimitive(),false);});
+for (const succeeds of [true, false]) {
+ test('released drag holds its position until a delayed save ' + (succeeds ? 'succeeds' : 'fails'), async () => {
+  const f = await fixture();
+  const saves: Geometry[] = [];
+  let finish!: () => void;
+  const result = new Promise<void>(resolve => { finish = resolve; });
+  const change = (_id: string, geometry: Geometry) => {
+   saves.push(geometry);
+   return result;
+  };
+  const position = () => Number(f.group.querySelector('.shape-line')!.getAttribute('y1'));
+  try {
+   await f.render({change});
+   assert.equal(position(), 400);
+   await f.begin();
+   await act(async () => pointer(f.group, 'pointerup', 380));
+   assert.equal(saves.length, 1);
+   await f.render({change, disabled: true});
+   assert.equal(position(), 380);
+   await f.begin();
+   await act(async () => pointer(f.group, 'pointerup', 360));
+   assert.equal(saves.length, 1);
+   assert.equal(position(), 380);
+
+   const items = succeeds ? [{...item, revision: 2, geometry: saves[0]}] : [item];
+   await act(async () => {
+    await f.render({change, items});
+    finish();
+   });
+   assert.equal(position(), succeeds ? 380 : 400);
+  } finally {
+   await f.close();
+  }
+ });
+}
 test('React second pointer cannot move or complete first pointer gesture',async()=>{const f=await fixture();await f.begin();await act(async()=>{pointer(f.group,'pointerdown',200,2,false);pointer(f.group,'pointermove',150,2,false);pointer(f.group,'pointerup',150,2,false);});assert.equal(f.changes.length,0);await act(async()=>pointer(f.group,'pointerup',380));assert.equal(f.changes[0].anchors[0].price,'120.0');await f.close();});
 test('React drag can return to original point before release',async()=>{const f=await fixture();await f.begin();await act(async()=>{pointer(f.group,'pointermove',400);pointer(f.group,'pointerup',400);});assert.equal(f.changes[0].anchors[0].price,'100.0');await f.close();});
 

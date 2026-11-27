@@ -7,6 +7,7 @@ import BotLiveReview from "./BotLiveReview";
 import BotLiveCommands from "./BotLiveCommands";
 import {
   botRequest,
+  BotApiError,
   runBotJob,
   draftForServer,
   type BotJob,
@@ -14,15 +15,17 @@ import {
   type BotSnapshot,
   type BotReviewResult,
   type CommandInput,
+  type CommandResult,
 } from "./botApi";
 import { jobOutcome } from "./botOutcome";
-import {workerCanRead,workerIssue} from "./botConnection";
-import { draftError, type BotDraft } from "./botPrototype";
+import {workerCanRead,workerIssue,monitorIsStale} from "./botConnection";
+import { draftError, updateBotDraft, defaultExecution, type BotDraft } from "./botPrototype";
 type Props = {
   draft: BotDraft;
   onDraft: (d: BotDraft) => void;
   onChart: (s: string) => void;
   symbols?: string[];
+  priceTick?: string;
   sourceChanged?: boolean;
   compact?: boolean;
   onTerminal?: () => void;
@@ -33,6 +36,7 @@ export default function BotConnected({
   onDraft,
   onChart,
   symbols,
+  priceTick,
   sourceChanged,
   compact,
   onTerminal,
@@ -70,6 +74,7 @@ export default function BotConnected({
       value: BotReviewResult;
     } | null>(null),
     [now, setNow] = useState(Date.now());
+  const [confirmationAttempt,setConfirmationAttempt] = useState<{reviewId:string;jobId?:string}|null>(null);
   const gate = useRef(false);
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const live = useRef(true);
@@ -78,6 +83,11 @@ export default function BotConnected({
   const analyticsReading = useRef(false);
   const nextAccountRead = useRef(0);
   const accountSerial = useRef(0);
+  useEffect(() => {
+    accountSerial.current++;
+    nextAccountRead.current=0;
+    setSnapshot(null);
+  },[draft.symbol]);
   const fail = (e: unknown) => {
     if (live.current)
       setError(
@@ -156,7 +166,7 @@ export default function BotConnected({
     }
   }, fail, 5000, active);
 
-  async function refreshAccount() {
+  async function refreshAccount(force = false) {
     if (!active || !live.current || accountReading.current || gate.current ||
         document.visibilityState === "hidden") return;
     accountReading.current = true;
@@ -164,13 +174,21 @@ export default function BotConnected({
     nextAccountRead.current = Date.now() + 10000;
     setRefreshing(true);
     try {
+      const cached=force?{snapshot:null}:await botRequest<{snapshot?:BotSnapshot|null}>('/api/bot/snapshot?symbol='+encodeURIComponent(draft.symbol),undefined,1500)
+        .catch((error:unknown)=>{if(error instanceof BotApiError&&error.code==='UNAUTHORIZED')throw error;return {snapshot:null};});
+      if (!live.current || generation !== accountSerial.current) return;
+      if(cached.snapshot){
+        const age=Date.now()/1000-cached.snapshot.observed_at;
+        if(age>=0&&age<=60){setSnapshot(cached.snapshot);setNow(Date.now());}
+        if(age>=0&&age<5){nextAccountRead.current=cached.snapshot.observed_at*1000+5000;return;}
+      }
       const job = await runBotJob<BotSnapshot>("SNAPSHOT", { symbol: draft.symbol });
       if (!live.current || generation !== accountSerial.current) return;
       if (job.state !== "SUCCEEDED" || !job.result)
         throw Error("Hesap görünümü henüz doğrulanamadı. Hesabı yenileyin.");
       setSnapshot(job.result);
       setNow(Date.now());
-      nextAccountRead.current = job.result.observed_at * 1000 + 10000;
+      nextAccountRead.current = Math.max(job.result.observed_at * 1000 + 5000,Date.now()+1000);
     } catch (error) {
       nextAccountRead.current = Date.now() + 30000;
       fail(error);
@@ -190,9 +208,12 @@ export default function BotConnected({
     setBusy(true);
     setError("");
     try {
-      const j = await runBotJob<T>(action, payload, (j) =>
-        setJobs((prev) => [j, ...prev.filter((x) => x.job_id !== j.job_id)]),
-      );
+      const j = await runBotJob<T>(action, payload, (j) => {
+        if (!live.current) return;
+        setJobs((prev) => [j, ...prev.filter((x) => x.job_id !== j.job_id)]);
+        if (action === "CONFIRM" && typeof payload.review_id === "string")
+          setConfirmationAttempt({reviewId:payload.review_id,jobId:j.job_id});
+      });
       if (live.current) {
         setJobs((prev) => [j, ...prev.filter((x) => x.job_id !== j.job_id)]);
         if (j.state === "SUCCEEDED" && j.result !== null)
@@ -213,13 +234,36 @@ export default function BotConnected({
       if (live.current) setBusy(false);
     }
   }
-  const refresh = () => { void refreshAccount(); };
+  async function checkConfirmation(reviewId: string) {
+    if (gate.current) return;
+    gate.current = true;
+    setBusy(true);
+    try {
+      const job = await botRequest<BotJob>('/api/bot/reviews/' + encodeURIComponent(reviewId) + '/confirmation');
+      if (!live.current) return;
+      setConfirmationAttempt({reviewId, jobId: job.job_id});
+      setJobs(previous => [job, ...previous.filter(row => row.job_id !== job.job_id)]);
+      setError('');
+    } catch (error) {
+      if (!live.current) return;
+      if (error instanceof BotApiError && error.code === 'BOT_JOB_NOT_FOUND' && !confirmationAttempt?.jobId) {
+        setConfirmationAttempt(null);
+        setError('Bu önizleme için kayıtlı onay bulunamadı. Süresi geçerliyse aynı önizlemeyi tekrar onaylayabilirsiniz.');
+      } else fail(error);
+    } finally {
+      gate.current = false;
+      if (live.current) setBusy(false);
+    }
+  }
+
+  const refresh = () => { void refreshAccount(true); };
   const preview = (command: CommandInput) =>
     task<BotReviewResult>("PREVIEW_COMMAND", command, (j) =>
       setReview({ job: j, value: j.result }),
     );
   const read = (command: CommandInput) => task("READ_COMMAND", command);
-  const stale = !snapshot || now / 1000 - snapshot.observed_at > 15;
+  const snapshotAge=snapshot?now/1000-snapshot.observed_at:Infinity;
+  const stale = !snapshot || snapshotAge<0 || snapshotAge>15;
   const workerReady = workerCanRead(status);
   async function pair(e: React.FormEvent) {
     e.preventDefault();
@@ -307,12 +351,17 @@ export default function BotConnected({
               ? status.worker === "FRESH"
                 ? status.execution_enabled
                   ? "Demo işlemleri açık"
-                  : "Demo hesabı · salt okunur"
+                  : status.readiness && !status.readiness.reasons.includes("READ_ONLY")
+                    ? "Yeni risk beklemede · " + status.readiness.reasons.join(", ")
+                    : "Demo hesabı · salt okunur"
                 : "Hesap bağlantısı kapalı"
               : "Bağlantı kontrol ediliyor"}
         </span>
       </header>
       {session?.authenticated&&status?.queue&&status.queue.pending+status.queue.running>0&&<p className="bot-queue-status" role="status">Kuyrukta {status.queue.pending} talep · İşleniyor {status.queue.running}{(status.queue.oldest_pending_age_seconds??0)>30&&<> · En eski talep {status.queue.oldest_pending_age_seconds} saniyedir bekliyor</>}</p>}
+      {status?.worker==='FRESH'&&status.progress&&now/1000-status.progress.updated_at>30&&<p role="alert" className="bot-live-notice">Worker bağlantısı canlı; {status.progress.phase==='MONITORING'?'oturum uzlaştırması':'mevcut iş'} {Math.floor(now/1000-status.progress.updated_at)} saniyedir tamamlanmadı. Talep yeniden gönderilmedi.</p>}
+      {snapshot?.sessions.some(s=>s.monitor_paused)&&<p role="alert" className="bot-live-notice">Bir bot oturumunun otomatik takibi duraklatılmış. Worker bağlantısının hazır olması bu oturumun izlendiği anlamına gelmez. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.<button onClick={()=>setTab("Hesap")}>Oturumu incele</button></p>}
+      {snapshot?.sessions.some(s=>!s.monitor_paused&&monitorIsStale(s.runtime_health,now))&&<p role="alert" className="bot-live-notice">Oturumun başarılı izleme kaydı güncel değil. Worker bağlantısı tek başına korumaların yeniden doğrulandığını göstermez.<button onClick={()=>setTab('Hesap')}>İzleme zamanını incele</button></p>}
       {error && (
         <p ref={noticeRef} tabIndex={-1} role="alert" className="bot-live-notice">
           {error}
@@ -595,6 +644,8 @@ export default function BotConnected({
                       )}
                       {s.runtime_health && (
                         <small>
+                          {s.monitor_pause&&<>Duraklama: {s.monitor_pause.reason??'REVIEW_REQUIRED'} · Borsa kodu: {s.monitor_pause.diagnostic?.code??'—'}<br/></>}
+                          {s.runtime_health.read_attempt!=null&&<>Okuma denemesi: {s.runtime_health.read_attempt} · Borsa kodu: {s.runtime_health.diagnostic?.code??'—'}<br/></>}
                           Son izleme: {s.runtime_health.state} ·{" "}
                           {new Date(
                             s.runtime_health.observed_at * 1000,
@@ -783,7 +834,8 @@ export default function BotConnected({
                       <time>
                         {new Date(j.updated_at * 1000).toLocaleString("tr-TR")}
                       </time>
-                      {j.error_code && <p>{j.error_code}</p>}
+                      {j.error_code && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic).message}</p>}
+                      {j.timing&&<small>Kuyruk: {j.timing.queue_seconds.toFixed(1)} sn · Yürütme: {j.timing.run_seconds.toFixed(1)} sn</small>}
                       <details>
                         <summary
                           onClick={() => {
@@ -828,6 +880,7 @@ export default function BotConnected({
                       </button>
                       <details>
                         <summary>Komut ayrıntısı</summary>
+                        {c.result_loaded===false&&<button disabled={busy||!workerReady} onClick={()=>void task<CommandResult>('COMMAND_DETAIL',{command_id:c.command_id},j=>setSnapshot(previous=>previous?{...previous,commands:previous.commands.map(item=>item.command_id===c.command_id?j.result:item)}:previous))}>Kayıtlı ayrıntıyı yükle</button>}
                         <pre>{JSON.stringify(c, null, 2)}</pre>
                       </details>
                     </article>
@@ -840,6 +893,7 @@ export default function BotConnected({
                 draft={draft}
                 onDraft={onDraft}
                 symbols={symbols}
+                priceTick={priceTick}
                 pending={busy}
                 marketPrice={snapshot?.mark?.symbol===draft.symbol&&now/1000-snapshot.mark.observed_at<=15?snapshot.mark.price:undefined}
                 canSave={workerReady && !busy}
@@ -861,7 +915,7 @@ export default function BotConnected({
                     },
                   );
                 }}
-              ><BotPlanAnalytics draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { analyticsReading.current = pending; }}/></BotPlanForm>
+              ><BotPlanAnalytics draft={draft} onApplyAccountSettings={settings=>onDraft(updateBotDraft(draft,{execution:{...(draft.execution??defaultExecution),leverage:String(settings.leverage),margin:settings.margin,positionMode:settings.positionMode}}))} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { analyticsReading.current = pending; }}/></BotPlanForm>
             )}
           </div>
           {sourceChanged && (
@@ -884,14 +938,30 @@ export default function BotConnected({
         <BotLiveReview
           key={review.job.job_id}
           review={review.value}
+          error={error}
+          confirmationAttempted={confirmationAttempt?.reviewId===review.job.job_id}
+          confirmation={confirmationAttempt?.reviewId===review.job.job_id ? jobs.find(j=>j.job_id===confirmationAttempt.jobId) : undefined}
+          onCheckConfirmation={() => void checkConfirmation(review.job.job_id)}
+          onShowRecords={()=>{setReview(null);setTab("Kayıtlar");}}
           pending={busy}
           canExecute={
-            Boolean(status?.execution_enabled) &&
+            (Boolean(status?.execution_enabled) || Boolean(status?.protection_enabled &&
+              (review.value.kind === "CONTROL" || (review.value.kind === "COMMAND" &&
+               ["REDUCE_POSITION","CLOSE_POSITION","CREATE_NATIVE_TRAILING","DISABLE_CANCEL_TIMER","REFRESH_CANCEL_TIMER","CANCEL_SELECTED_ORDERS","BATCH_CANCEL_ORDERS"].includes(review.value.data.request?.operation ?? ""))))) &&
             !(review.value.kind === "PLAN" && sourceChanged)
           }
+          onRepreview={review.value.kind === "PLAN" && !sourceChanged ? () => {
+            const previous = review.value;
+            if (previous.kind !== "PLAN") return;
+            task<BotReviewResult>(previous.payload.authorize_only ? "PREVIEW_PLAN_AUTHORIZATION" : "PREVIEW_PLAN",
+              {draft: draftForServer(previous.payload.draft)},
+              (j) => {setConfirmationAttempt(null);setReview({job:j,value:j.result});});
+          } : undefined}
           onClose={() => setReview(null)}
-          onConfirm={() =>
-            task(
+          onConfirm={() => {
+            if (gate.current || confirmationAttempt?.reviewId===review.job.job_id) return;
+            setConfirmationAttempt({reviewId:review.job.job_id});
+            void task(
               "CONFIRM",
               {
                 review_id: review.job.job_id,
@@ -901,11 +971,13 @@ export default function BotConnected({
               },
               () => {
                 setReview(null);
+                accountSerial.current++;
+                nextAccountRead.current=0;
                 setSnapshot(null);
                 setTab("Kayıtlar");
               },
-            )
-          }
+            );
+          }}
         />
       )}
     </section>

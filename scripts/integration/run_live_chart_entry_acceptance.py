@@ -41,7 +41,7 @@ from agentrader.shared.config import Config
 from agentrader.chart.drawings.service import DrawingService
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.execution import TERMINAL
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_lock, execution_lock_path
 from agentrader.shared.market_feed import MarketFeedHub
 from agentrader.bot.plans import PlanService
 from agentrader.integration.preview_preflight import local_preview_provider,preflight_preview
@@ -100,7 +100,7 @@ def main():
     r=dict(schema='live-chart-entry-acceptance/1',run_id=run_id,started_at=time.time(),state='PREPARING',
            environment='demo',new_loss_allowance='0',autonomous_strategy=False,default_risk_changed=False)
     def save():path.write_text(json.dumps(r,indent=2,ensure_ascii=False),encoding='utf-8')
-    save();settings=WebSettings.load();x=DemoExchange(Config.load());guardian=None;guardian_log=None
+    save();settings=WebSettings.load();x=DemoExchange(Config.load(), database=settings.execution_database);guardian=None;guardian_log=None
     hub=None;feed=None;server=None;server_thread=None;binding=None;runner=None;store=None;old_halt=None;profile=None
     settings_owner=settings.owner;deadline=time.time()+900
     try:
@@ -110,7 +110,7 @@ def main():
             health=client.get('/api/health').json()
         if not health['shadow_tracking']['worker_running'] or health['market_environment']!='demo_public':
             raise ValueError('REAL_DEMO_CHART_WORKER_REQUIRED')
-        with execution_lock():
+        with execution_lock(execution_lock_path(settings.execution_database)):
             store=StateStore(settings.execution_database);old_halt=store.halt_reason()
             if store.sessions() or store.unresolved_account_command() or any(v['state'] not in TERMINAL for v in store.intents()):
                 raise ValueError('IDLE_TERMINAL_HISTORY_REQUIRED')
@@ -164,7 +164,7 @@ def main():
         while not server.started and time.time()<until:time.sleep(.1)
         if not server.started:raise ValueError('SCOPED_PREVIEW_SERVER_UNAVAILABLE')
         r['preview_port']=port
-        with execution_lock():
+        with execution_lock(execution_lock_path(settings.execution_database)):
             store=StateStore(settings.execution_database);service=PlanService(store,settings_owner);runner=AcceptanceRunner(service,x,limits)
             require_guardian(store.path,settings_owner,x,limits)
             snapshot=fresh_snapshot(x,'BTCUSDT',limits);inputs=preview_inputs(snapshot,run_id)
@@ -195,7 +195,7 @@ def main():
         # The main execution lease must cover both cleanup and halt restoration.
         if store:store.close();store=None
         try:
-            with execution_lock():
+            with execution_lock(execution_lock_path(settings.execution_database)):
                 store=StateStore(settings.execution_database);service=PlanService(store,settings_owner)
                 if 'limits' in locals():
                     runner=AcceptanceRunner(service,x,limits)

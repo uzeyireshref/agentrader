@@ -143,7 +143,6 @@ class UISessionTests(unittest.TestCase):
     def test_http_auth_cookie_origin_bounds_and_context_cannot_bypass_auth(self):
         from fastapi.testclient import TestClient
         from agentrader.api.app import create_app
-        from agentrader.api.session import cookie_value, COOKIE
         from agentrader.application.settings import WebSettings
         settings=WebSettings(self.database,Path(self.temp.name)/'execution.db','test-secret-123456789012345678901234','owner',market_database=Path(self.temp.name)/'market.db')
         app=create_app(settings,hub=SimpleNamespace(binding_context=lambda *args:None,close=lambda:None))
@@ -162,7 +161,7 @@ class UISessionTests(unittest.TestCase):
             self.assertEqual(client.get(path,headers={**auth,'Host':'foreign.invalid'}).status_code,400)
             self.assertEqual(client.put(path,content=' '*32769,headers={**auth,'Content-Type':'application/json'}).status_code,422)
             self.assertEqual(client.put(path,content=json.dumps(value).replace('1800000000000','NaN'),headers={**auth,'Content-Type':'application/json'}).status_code,422)
-            client.cookies.set(COOKIE,cookie_value(settings))
+            self.assertEqual(client.post('/api/session',headers=auth).status_code,200)
             self.assertEqual(client.get(path).status_code,200)
             self.assertEqual(client.get('/api/workspaces/main/chart-context?ui_session_id=tab-a').json()['ui']['state'],'READY')
         self.assertFalse(settings.execution_database.exists())

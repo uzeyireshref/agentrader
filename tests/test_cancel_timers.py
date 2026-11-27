@@ -144,7 +144,7 @@ class CancelTimerTests(unittest.TestCase):
         from agentrader.cli.exchange_command_cli import main
         p,_,tid=self.arm();held=[False]
         @contextmanager
-        def lock():
+        def lock(path):
             self.assertFalse(held[0]);held[0]=True
             try:yield
             finally:held[0]=False

@@ -1,14 +1,14 @@
 """Yerel kullanıcı için plan hazırlama, açık yetkilendirme ve demo yürütme komutları."""
+from contextlib import nullcontext
 import argparse
 import getpass
 import json
 import logging
-import os
 from pathlib import Path
 
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange, ExchangeError
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_database, execution_lock
 from agentrader.bot.plans import PlanService, example_plan
 from agentrader.bot.plan_execution import run_plan
 from agentrader.bot.risk import RiskLimits
@@ -85,14 +85,14 @@ def main(argv=None):
                 raise ValueError('Plan dosyası 32 KB sınırını aşıyor.')
             plan = validate_v2(json.loads(text))
             limits = RiskLimits.load(args.risk_profile)
-            with execution_lock():
-                snapshot = collect_flat_snapshot(DemoExchange(Config.load()), plan['symbol'], limits)
-                from agentrader.bot.account_runtime import compile_plan
+            snapshot = collect_flat_snapshot(DemoExchange(Config.load()), plan['symbol'], limits)
+            from agentrader.bot.account_runtime import compile_plan
             report=compile_plan(plan,snapshot,limits)
             report.update(read_only=True, executed=False)
         else:
-            with execution_lock():
-                store = StateStore(Path(os.environ.get('AGENTRADER_EXECUTION_DATABASE', 'data/execution.sqlite3')))
+            lock = nullcontext() if args.command in ('list','show','reservations') else execution_lock()
+            with lock:
+                store = StateStore(execution_database())
                 try:
                     # CLI yerel oturumu güvenilir sınır kabul eder. Ağdan gelen actor burada kabul edilmez.
                     owner = 'local:' + getpass.getuser()
@@ -111,18 +111,18 @@ def main(argv=None):
                         plan = service.show(args.plan_id, args.version)['plan']
                         if plan.get('analysis_ref', '').startswith('shadow-event:'):
                             from agentrader.integration.chart_execution import guard_chart_entry
-                            guard_chart_entry(service, DemoExchange(Config.load()), RiskLimits.load('risk-demo.json'), plan)
+                            guard_chart_entry(service, DemoExchange(Config.load(), store=store), RiskLimits.load('risk-demo.json'), plan)
                         report = service.authorize(args.plan_id, args.version, args.token, args.command, owner, getattr(args, 'ttl', 120))
                     elif args.command in ('reject', 'cancel'):
                         report = service.cancel(args.plan_id, args.version, owner, reject=args.command == 'reject')
                     elif args.command == 'reservations':
                         from agentrader.bot.v2_runner import V2Runner
-                        runner=V2Runner(service,DemoExchange(Config.load()),RiskLimits())
+                        runner=V2Runner(service,DemoExchange(Config.load(), store=store),RiskLimits())
                         report=runner.book.list_reservations(owner)
                     elif args.command == 'release-unused':
                         from agentrader.bot.v2_runner import V2Runner
                         from agentrader.bot.account_ownership import AccountOwnership
-                        runner=V2Runner(service,DemoExchange(Config.load()),RiskLimits())
+                        runner=V2Runner(service,DemoExchange(Config.load(), store=store),RiskLimits())
                         report=runner.book.release_unused(args.reservation_id,owner,AccountOwnership(runner))
                     elif args.command in ('stop-grid','stop-neutral'):
                         from agentrader.bot.grid_runner import GridRunner
@@ -130,11 +130,11 @@ def main(argv=None):
                         session=next((s for s in store.sessions() if s['id']==args.session_id),None)
                         if session is None:raise ValueError('Etkin grid oturumu bulunamadı.')
                         if session.get('engine') not in ('grid-v2','neutral-v2'):raise ValueError('Grid durdurma için grid/neutral oturumu gerekli.')
-                        report=runner_for(service,DemoExchange(Config.load()),RiskLimits.load(args.risk_profile),session).stop(
+                        report=runner_for(service,DemoExchange(Config.load(), store=store),RiskLimits.load(args.risk_profile),session).stop(
                             args.session_id,close_position=args.close_position,execute=args.execute_demo)
                     elif args.command in ('manage-all','run-many'):
                         from agentrader.bot.account_runtime import start_many,supervise_account
-                        exchange=DemoExchange(Config.load());limits=RiskLimits.load(args.risk_profile)
+                        exchange=DemoExchange(Config.load(), store=store);limits=RiskLimits.load(args.risk_profile)
                         if args.command=='run-many':
                             references=[]
                             for value in args.plan:
@@ -164,7 +164,7 @@ def main(argv=None):
                         session=next((s for s in store.sessions() if s['id']==args.session_id),None)
                         if session is None:raise ValueError('Etkin oturum bulunamadı.')
                         from agentrader.bot.account_runtime import runner_for
-                        runner=runner_for(service,DemoExchange(Config.load()),RiskLimits.load(args.risk_profile),session)
+                        runner=runner_for(service,DemoExchange(Config.load(), store=store),RiskLimits.load(args.risk_profile),session)
                         is_grid=session.get('engine') in ('grid-v2','neutral-v2')
                         is_chart=session.get('engine')=='v2' and session['plan'].get('analysis_ref','').startswith('shadow-event:')
                         iterations=args.iterations if args.iterations is not None else (0 if (is_grid or is_chart) and args.execute_demo else 1)
@@ -179,7 +179,7 @@ def main(argv=None):
                                           emit=lambda r:print(json.dumps(r,ensure_ascii=False),flush=True))
                         return 0
                     else:
-                        report = run_plan(service, DemoExchange(Config.load()), RiskLimits.load(args.risk_profile),
+                        report = run_plan(service, DemoExchange(Config.load(), store=store), RiskLimits.load(args.risk_profile),
                                           args.plan_id, args.version, args.execute_demo)
                         session=next((s for s in store.sessions()if s.get('plan_ref',{}).get('plan_id')==args.plan_id
                                       and s.get('plan_ref',{}).get('version')==args.version),None)
@@ -192,7 +192,7 @@ def main(argv=None):
                             print(json.dumps(report,ensure_ascii=False),flush=True)
                             is_grid=session['engine'] in ('grid-v2','neutral-v2')
                             from agentrader.bot.account_runtime import runner_for
-                            runner=runner_for(service,DemoExchange(Config.load()),RiskLimits.load(args.risk_profile),session)
+                            runner=runner_for(service,DemoExchange(Config.load(), store=store),RiskLimits.load(args.risk_profile),session)
                             supervise_session(runner,session['id'],execute=True,
                                               iterations=args.iterations if args.iterations is not None else 0,
                                               interval=args.interval,drain_on_exit=is_grid or is_chart,

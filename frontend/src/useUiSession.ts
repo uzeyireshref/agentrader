@@ -2,7 +2,8 @@ import {useEffect,useRef} from 'react';
 import type {IChartApi,ISeriesApi,MouseEventParams,Time} from 'lightweight-charts';
 import type {Candle} from './types';
 import {UiPublisher,chartUiVisibility,type UiPolicy,type UiSnapshot,type UiEnvelope} from './uiSession';
-import {emptyCrosshair,currentUiCrosshair,type UiCrosshair} from './uiCrosshair';
+import {emptyCrosshair,currentUiCrosshair,hoverCandle,type UiCrosshair} from './uiCrosshair';
+import {candleAt, matchesCandle} from './chartReadiness';
 export function useUiSession(policy:UiPolicy|null,options:{visible?:boolean;chart:()=>IChartApi|null;series:()=>ISeriesApi<'Candlestick'>|null;rows:Candle[];marketKey:string;collect:(hover:UiCrosshair)=>UiSnapshot}){
  const latest=useRef(options);latest.current=options;const publisher=useRef<UiPublisher|null>(null),hover=useRef(emptyCrosshair()),market=useRef(options.marketKey);
  if(market.current!==options.marketKey){market.current=options.marketKey;hover.current=emptyCrosshair();}
@@ -21,12 +22,11 @@ export function useUiSession(policy:UiPolicy|null,options:{visible?:boolean;char
   publisher.current=client;
   const chart=latest.current.chart(),series=latest.current.series();
   const move=(event:MouseEventParams<Time>)=>{
-   const row=typeof event.time==='number'?latest.current.rows.find(r=>r.time===Number(event.time)):undefined;
+   const row=typeof event.time==='number'?candleAt(latest.current.rows,event.time):undefined;
    const rendered=series?event.seriesData.get(series):undefined;
-   const matches=event.point&&row&&rendered&&'open'in rendered&&'high'in rendered&&'low'in rendered&&'close'in rendered&&rendered.open===row.open&&rendered.high===row.high&&rendered.low===row.low&&rendered.close===row.close;
+   const matches=event.point&&row&&matchesCandle(row,rendered);
    const price=series&&event.point&&event.paneIndex===0?series.coordinateToPrice(event.point.y):null;
-   const candle:Record<string,unknown>|null=matches?{time:row.time,closed:row.closed}:null;
-   if(candle&&row)for(const field of ['open','high','low','close','volume','quote_volume'] as const)candle[field]=typeof row.exact?.[field]==='string'?row.exact[field]:String(row[field]);
+   const candle=matches?hoverCandle(row):null;
    hover.current={time:matches?row.time:null,price:price!==null&&Number.isFinite(price)?String(price):null,pane:event.point?event.paneIndex??0:null,hover_candle:candle};client.markDirty();
   };
   const changed=()=>client.markDirty(),visibility=()=>{void client.restrict(performance.now());},offline=()=>{void client.restrict(performance.now(),'OFFLINE');},close=()=>{void client.restrict(performance.now(),'CLOSED');};

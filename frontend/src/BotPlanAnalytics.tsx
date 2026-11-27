@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {useVisiblePolling} from './useVisiblePolling';
-import {runBotJob,draftForServer,preflightDiagnosticMessage,type BotAnalytics} from './botApi';
+import {runBotJob,draftForServer,preflightDiagnosticMessage,type BotAnalytics,type BotAccountSettings} from './botApi';
 import {draftError,type BotDraft} from './botPrototype';
 
 function constraintLabel(code:string):string{
@@ -14,7 +14,7 @@ function constraintLabel(code:string):string{
  return Object.hasOwn(labels,code)?labels[code]:preflightDiagnosticMessage({category:'PREFLIGHT',reason:code})??'Bu senaryo işleme uygunluk onayı değildir. Borsa filtreleri ve risk koşulları ayrı ön kontrolde denetlenecek.';
 }
 
-export default function BotPlanAnalytics({draft,active,enabled,readGate,onPending}:{draft:BotDraft;active:boolean;enabled:boolean;readGate?:{current:boolean};onPending?:(pending:boolean)=>void}){
+export default function BotPlanAnalytics({draft,active,enabled,readGate,onPending,onApplyAccountSettings}:{draft:BotDraft;active:boolean;enabled:boolean;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
  const key=JSON.stringify(draftForServer(draft)),valid=!draftError(draft);
  const latest=useRef(key),inFlight=useRef(false),next=useRef(0),mounted=useRef(true);
  latest.current=key;
@@ -40,6 +40,8 @@ export default function BotPlanAnalytics({draft,active,enabled,readGate,onPendin
  const age=data?Math.max(now,Date.now())/1000-Math.min(data.observed_at,(data.mark_local_time??data.mark_time)/1000):Infinity;
  const fresh=Boolean(data&&age>=0&&age<=15);
  const available=Boolean(data&&age>=0&&age<=60);
+ const accountSettings:BotAccountSettings|null=data&&Number.isSafeInteger(data.account_leverage)&&Number(data.account_leverage)>0&&['ISOLATED','CROSSED'].includes(data.account_margin??'')&&['one-way','hedge'].includes(data.account_position_mode??'')
+  ?{leverage:data.account_leverage!,margin:data.account_margin as BotAccountSettings['margin'],positionMode:data.account_position_mode as BotAccountSettings['positionMode']}:null;
  const format=(v:string|undefined|null)=>v==null||!Number.isFinite(Number(v))?'—':new Intl.NumberFormat('tr-TR',{maximumFractionDigits:8,...(Number(v)!==0&&Math.abs(Number(v))<1e-8?{notation:'scientific' as const}:{})}).format(Number(v));
  const show=(v:string|undefined|null)=>available&&enabled?format(v):'—';
  const facts:[string,string|null|undefined][]=[[fresh?'Mark fiyatı · USDT':'Son hesaptaki Mark · USDT',data?.mark_price],['Seçilen bütçe · USDT',data?.requested_budget],['Nominal üst sınır · USDT',data?.notional_ceiling],['Başlangıç teminatı · USDT',data?.initial_margin],['İki yön masraf rezervi · USDT',data?.fee_reserve],['Stop risk rezervi · USDT',data?.stop_risk]];
@@ -49,9 +51,10 @@ export default function BotPlanAnalytics({draft,active,enabled,readGate,onPendin
  {!valid?<p>Fiyat, bütçe ve risk alanlarını doldurun. Hesaplama otomatik başlayacak.</p>:!enabled?<p>Hesap bağlantısı hazır olduğunda hesaplama güncellenecek.</p>:data?.state==='WAITING_CONDITION'?<p>Başlatma koşulu henüz sağlanmadı; miktar ve risk sonucu hazır değil.</p>:<>
  {error?.key===key&&<p role="status" className="bot-field-error">{error.text}</p>}
  {available&&!fresh&&enabled&&<p role="status" className="bot-warning">Son hesap {Math.floor(age)} saniye önce. Aşağıdaki değerler güncel piyasa fiyatı değildir; yeni veri bekleniyor.</p>}
+ {accountSettings&&<div className="bot-note"><p>Hesaptaki ayarlar: {accountSettings.leverage}x · {accountSettings.margin} · {accountSettings.positionMode}. Hesap ayarı değiştirilmez.</p>{onApplyAccountSettings&&<button type="button" disabled={!fresh||!enabled||(draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge')} onClick={()=>onApplyAccountSettings(accountSettings)}>Hesaptaki ayarları taslağa aktar</button>}</div>}
  {data?.state==='SCENARIO'&&<p className="bot-note">Taslak senaryosudur; işlem uygunluğu ayrı ön kontrolde belirlenir.</p>}
  {Boolean(data?.constraints?.length)&&<details className="bot-calculation-constraints"><summary>İşlem koşulları · {data?.constraints?.length} uyarı</summary>{data?.constraints?.map(code=><p className="bot-warning" key={code}>{constraintLabel(code)}</p>)}</details>}
- {data?.estimate_unavailable&&<p role="status">Neutral grid için miktar ve risk hesaplanamadı. İşlem koşullarını inceleyin.</p>}
+ {data?.estimate_unavailable&&<p role="status">Bu grid için miktar ve risk hesaplanamadı. İşlem koşullarını inceleyin.</p>}
  {data?.theoretical&&!data.estimate_unavailable&&<p className="bot-warning">Bu değerler teoriktir. Lot/minimum tutar veya risk koşulları geçilmeden emir miktarı olarak kullanılamaz.</p>}
  <dl>{facts.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{show(value)}</dd></div>)}{data?.liquidation?.map(p=><div key={p.direction}><dt>{p.direction} tahmini likidasyon · USDT</dt><dd>{show(p.estimated_liquidation)}</dd></div>)}</dl>
  {data?.pnl_unavailable&&<p>priceMatch giriş fiyatı emir defterinde belirlenecek; kesin kâr ve ROE hesaplanamaz.</p>}{data&&data.strategy!=='SINGLE'&&<p>Grid için teminat ve likidasyon tam envanter senaryosudur. Kâr ve miktar, hücrelerin dolum yoluna bağlıdır; tek bir hedef kârı gösterilmez.</p>}

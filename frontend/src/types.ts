@@ -1,5 +1,5 @@
 import {marketSource,marketEnvironment} from './marketEnvironment';
-import {verifyEvidence,type DataProof} from './evidence';
+import {canonical,verifyEvidence,type DataProof} from './evidence';
 import {validTiming,type TimeProof} from './timing';
 export type Interval = '1m' | '5m' | '30m' | '15m' | '1h' | '4h' | '1d' | '1w';
 export type Candle = {exact?:Record<string,unknown>;time:number; open:number; high:number; low:number; close:number; volume:number; quote_volume:number; close_time:number; closed:boolean};
@@ -12,6 +12,10 @@ export function initialState(symbol:string, interval:Interval):ChartState { retu
 export function beginStream(state:ChartState):ChartState{return {...state,status:'RECONNECTING',snapshot_required:true,...(!state.stream_epoch?{generation:-1,sequence:-1}:{})};}
 export function validCandle(c:Candle):boolean { return Boolean(c && typeof c==='object') && Number.isSafeInteger(c.time) && c.time>0 && c.time<=32503680000 && typeof c.closed==='boolean' && Number.isSafeInteger(c.close_time) && c.close_time>=c.time*1000 && [c.open,c.high,c.low,c.close,c.volume,c.quote_volume].every(Number.isFinite) && Math.min(c.open,c.high,c.low,c.close)>0 && c.low<=Math.min(c.open,c.close) && c.high>=Math.max(c.open,c.close) && c.volume>=0 && c.quote_volume>=0; }
 export function mergeHistory(current:Candle[], incoming:Candle[]):Candle[] { const byTime = new Map<number,Candle>(); for (const c of incoming) if(validCandle(c)) byTime.set(c.time,c); for(const c of current) byTime.set(c.time,c); return [...byTime.values()].sort((a,b)=>a.time-b.time).slice(-4000); }
+
+// Published candle arrays are replaced on data changes. Never reuse evidence for a different array.
+const verifiedEvidence = new WeakMap<Candle[], string>();
+
 export function applyPacket(state:ChartState,p:Packet,mono=performance.now(),wall=Date.now()):ChartState {
   if(!p||typeof p!=='object'||!['snapshot','update'].includes(p.type))return state;
   if(!['CONNECTING','SYNCING','LIVE','RECONNECTING','STALE','GAP','STOPPED','ERROR'].includes(p.status))return state;
@@ -46,22 +50,49 @@ export function applyPacket(state:ChartState,p:Packet,mono=performance.now(),wal
   let candles=state.candles;
   if(!heartbeat&&p.type==='snapshot' && p.candles?.length) {
     if(!p.candles.every(validCandle) || p.candles.some((c,i,a)=>i>0 && c.time<=a[i-1].time)) return state;
-    const closed=new Set(state.candles.filter(c=>c.closed).map(c=>c.time));
+    const closedTimes = state.candles.filter(c => c.closed).map(c => c.time);
+    const lastClosed = closedTimes.at(-1);
+    if (lastClosed !== undefined && p.candles.at(-1)!.time < lastClosed) return state;
+    const closed = new Set(closedTimes);
     if(p.candles.some(c=>closed.has(c.time)&&!c.closed))return state;
     const older=state.candles.filter(c=>c.time<p.candles![0].time);
     candles=[...older,...p.candles].slice(-4000);
   } else if(!heartbeat&&(p.tail?.length || p.candle)) {
     const tail=p.tail?.length?p.tail:[p.candle!];
     if(!tail.every(validCandle) || tail.some((c,i)=>i>0&&c.time<=tail[i-1].time))return state;
-    const byTime=new Map(state.candles.map(c=>[c.time,c]));
-    for(const c of tail){const previous=byTime.get(c.time);if(previous?.closed&&!c.closed)return state;byTime.set(c.time,c);}
-    candles=[...byTime.values()].sort((a,b)=>a.time-b.time).slice(-4000);
+    const current = state.candles;
+    let index = current.length;
+    while (index > 0 && current[index - 1].time >= tail[0].time) index--;
+    candles = current.slice(0, index);
+    for (const candle of tail) {
+      while (index < current.length && current[index].time < candle.time) {
+        candles.push(current[index++]);
+      }
+      if (current[index]?.time === candle.time) {
+        if (current[index].closed && !candle.closed) return state;
+        index++;
+      }
+      candles.push(candle);
+    }
+    while (index < current.length) candles.push(current[index++]);
+    if (candles.length > 4000) candles = candles.slice(-4000);
   }
   let evidenceFields={};
   if(strict){
     const proof=p.data_proof!;
     if(sameEpoch&&state.data_proof&&(proof.data_revision<state.data_proof.data_revision||(proof.data_revision===state.data_proof.data_revision&&proof.snapshot_hash!==state.data_proof.snapshot_hash)||heartbeat&&proof.data_revision!==state.data_proof.data_revision))return state;
-    if(!p.quality||!verifyEvidence(candles,p.market??state.market,p.quality,p.symbol,p.interval,p.stream_epoch!,p.generation,proof))return state;
+    if (!p.quality) return state;
+    const market = p.market ?? state.market;
+    let key: string;
+    try {
+      key = canonical([p.symbol, p.interval, p.stream_epoch, p.generation, market, p.quality, proof]);
+    } catch {
+      return state;
+    }
+    if (!heartbeat || verifiedEvidence.get(candles) !== key) {
+      if (!verifyEvidence(candles, market, p.quality, p.symbol, p.interval, p.stream_epoch!, p.generation, proof)) return state;
+      verifiedEvidence.set(candles, key);
+    }
     evidenceFields={stream_epoch:p.stream_epoch,retired_epochs:!sameEpoch&&state.stream_epoch?[...(state.retired_epochs??[]),state.stream_epoch]:state.retired_epochs??[],snapshot_required:false,data_proof:proof,data_quality:p.quality};
   }
   return {...state,...clockFields,...evidenceFields,candles,generation:p.generation,sequence:p.sequence,status:p.status,received_at:p.received_at,quality:p.quality?.state??state.quality,market:p.market??state.market};

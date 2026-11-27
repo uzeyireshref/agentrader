@@ -222,6 +222,12 @@ def _result(commands,body):
             with commands.store.db:
                 commands.store.db.execute("UPDATE cancellation_members SET state=CASE WHEN ? THEN 'TERMINAL' WHEN state='PREPARED' THEN 'PREPARED' ELSE 'UNKNOWN' END,result=? WHERE member_id=?",
                     (observed['terminal'],canonical(observed),mid))
+                if observed['terminal']:
+                    for key,value in _aliases(target):
+                        commands.store.db.execute("""UPDATE v2_cancellations SET state='TERMINAL_OBSERVED'
+                            WHERE command_id=? AND body=? AND state IN ('SUBMITTING','UNKNOWN')
+                            AND NOT EXISTS (SELECT 1 FROM control WHERE name=? AND value!=?)""",
+                            (key,value,'cancel_account:'+key,commands.account_ref))
             if target['owned']:
                 commands.store.update(target['client_id'],observed['status'],actual)
             complete=complete and observed['terminal']
@@ -234,6 +240,8 @@ def _result(commands,body):
 
 
 def run(commands,body,*,batch=False):
+    from agentrader.shared.mutation_deadline import MutationDeadlineExpired, check_execution_authority, command_deadline, send_mutation
+    deadline=command_deadline(body)
     targets=body['cancellation']['targets']
     try:
         index=owned_index(commands)
@@ -243,14 +251,19 @@ def run(commands,body,*,batch=False):
             if target['owned'] and now_owned is None:raise ValueError('İptal sahipliği değişti.')
         if time.time()>=body['expires_at']:raise ValueError('İptal talimatı sona erdi.')
     except (ValueError,ExchangeError):return commands._finish(body['command_id'],'NOT_SENT',{'reason':'SCOPE_CHANGED','automatic_resend':False})
-    with transaction(commands.store) as db:
-        for target in targets:
-            mid,member=_member(commands,target);old=db.execute('SELECT * FROM cancellation_members WHERE member_id=?',(mid,)).fetchone()
-            if old:
-                if digest(json.loads(old['body']))!=old['digest']:raise ValueError('İptal üye günlüğü bozuk.')
-            else:db.execute('INSERT INTO cancellation_members VALUES(?,?,?,?,NULL)',(mid,canonical(member),digest(member),'PREPARED'))
-            if target['owned']:
-                db.execute('INSERT OR REPLACE INTO control VALUES(?,?)',('entry_revoked:'+target['entry_id'],'g07:'+body['command_id']))
+    try:
+        with transaction(commands.store) as db:
+            check_execution_authority(deadline)
+            for target in targets:
+                mid,member=_member(commands,target);old=db.execute('SELECT * FROM cancellation_members WHERE member_id=?',(mid,)).fetchone()
+                if old:
+                    if digest(json.loads(old['body']))!=old['digest']:raise ValueError('İptal üye günlüğü bozuk.')
+                else:db.execute('INSERT INTO cancellation_members VALUES(?,?,?,?,NULL)',(mid,canonical(member),digest(member),'PREPARED'))
+                if target['owned']:
+                    db.execute('INSERT OR REPLACE INTO control VALUES(?,?)',('entry_revoked:'+target['entry_id'],'g07:'+body['command_id']))
+            check_execution_authority(deadline)
+    except MutationDeadlineExpired as exc:
+        return commands._finish(body['command_id'],'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
     pending=[]
     for target in targets:
         try:
@@ -267,13 +280,15 @@ def run(commands,body,*,batch=False):
                 if member['state']=='PREPARED' and not any(db.execute("SELECT 1 FROM v2_cancellations WHERE command_id=? AND state!='NOT_SENT'",(key,)).fetchone() for key,_ in aliases):
                     claimed=db.execute("UPDATE cancellation_members SET state='SUBMITTING' WHERE member_id=? AND state='PREPARED'",(mid,)).rowcount==1
                     if claimed:
-                        for key,value in aliases:db.execute("INSERT INTO v2_cancellations VALUES(?,?,?) ON CONFLICT(command_id) DO UPDATE SET state='SUBMITTING' WHERE state='NOT_SENT'",(key,value,'SUBMITTING'))
+                        for key,value in aliases:
+                            db.execute("INSERT INTO v2_cancellations VALUES(?,?,?) ON CONFLICT(command_id) DO UPDATE SET state='SUBMITTING' WHERE state='NOT_SENT'",(key,value,'SUBMITTING'))
+                            db.execute('INSERT OR IGNORE INTO control VALUES (?,?)',('cancel_account:'+key,commands.account_ref))
             if not claimed:continue
             if batch:
                 pending.append(target);continue
             path,params=_params(target)
             try:
-                commands.x.request('DELETE',path,params);state='RESPONSE_RECEIVED'
+                send_mutation(commands.x,'DELETE',path,params,deadline);state='RESPONSE_RECEIVED'
             except ExchangeError as exc:state='NOT_SENT' if exc.delivery_status=='NOT_SENT' else 'REJECTED' if exc.delivery_status=='REJECTED' else 'UNKNOWN'
             with commands.store.db:
                 commands.store.db.execute('UPDATE cancellation_members SET state=? WHERE member_id=?',('PREPARED' if state=='NOT_SENT' else state,mid))
@@ -284,7 +299,8 @@ def run(commands,body,*,batch=False):
         state='NOT_SENT'
         if time.time()<body['expires_at']:
             try:
-                commands.x.request('DELETE','/fapi/v1/batchOrders',{'symbol':pending[0]['symbol'],'orderIdList':json.dumps([t['broker_id'] for t in pending],separators=(',',':'))})
+                send_mutation(commands.x,'DELETE','/fapi/v1/batchOrders',
+                              {'symbol':pending[0]['symbol'],'orderIdList':json.dumps([t['broker_id'] for t in pending],separators=(',',':'))},deadline)
                 state='RESPONSE_RECEIVED'
             except ExchangeError as exc:state='NOT_SENT' if exc.delivery_status=='NOT_SENT' else 'REJECTED' if exc.delivery_status=='REJECTED' else 'UNKNOWN'
         with commands.store.db:

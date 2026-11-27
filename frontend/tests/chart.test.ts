@@ -4,6 +4,14 @@ import {initialState,applyPacket,mergeHistory,type Candle,type Packet} from '../
 import {timeToLogical,roundPrice,pricePrecision} from '../src/drawings.ts';
 const c=(time:number,closed=false):Candle=>({time,open:100,high:110,low:90,close:105,volume:10,quote_volume:1050,close_time:time*1000+899999,closed});
 const packet=(overrides:Partial<Packet>={}):Packet=>({type:'snapshot',symbol:'BTCUSDT',interval:'15m',status:'LIVE',sequence:1,generation:1,received_at:1,candles:[c(1800000000)],...overrides});
+test('interleaved corrections retain untouched bars and enforce the rolling limit', () => {
+  const rows = Array.from({length: 4000}, (_, i) => c(1800000000 + i * 900));
+  const state = applyPacket(initialState('BTCUSDT', '15m'), packet({candles: rows}));
+  const tail = [c(rows[1].time, true), c(rows[2].time + 60), c(rows[3999].time + 900)];
+  const next = applyPacket(state, packet({type: 'update', sequence: 2, tail}));
+  assert.deepEqual(next.candles, [rows[2], tail[1], ...rows.slice(3), tail[2]]);
+  assert.equal(state.candles[1].closed, false);
+});
 test('old symbol and timeframe responses never enter current chart',()=>{const s=initialState('ETHUSDT','4h');assert.equal(applyPacket(s,packet()),s);});
 test('stale generations and out-of-order packets cannot overwrite data',()=>{const s=applyPacket(initialState('BTCUSDT','15m'),packet({sequence:10}));assert.equal(applyPacket(s,packet({sequence:9})),s);assert.equal(applyPacket(s,packet({generation:0,sequence:100})),s);});
 test('two-bar tail retains final close when next bar arrives in the same UI update',()=>{const s=applyPacket(initialState('BTCUSDT','15m'),packet());const next=applyPacket(s,packet({type:'update',sequence:2,tail:[c(1800000000,true),c(1800000900)]}));assert.equal(next.candles.length,2);assert.equal(next.candles[0].closed,true);});

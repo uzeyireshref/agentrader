@@ -146,6 +146,9 @@ class ExchangeCommands:
                 state TEXT NOT NULL,result TEXT)''')
             db.execute('''CREATE TABLE IF NOT EXISTS position_actions (
                 command_id TEXT PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS position_source_cancellations (
+                command_id TEXT PRIMARY KEY,cancellation_id TEXT NOT NULL,
+                broker_order_id TEXT NOT NULL,delivery_state TEXT NOT NULL)''')
             from agentrader.bot.cancel_commands import schema as cancel_schema
             from agentrader.bot.cancel_timers import schema as timer_schema
             cancel_schema(db);timer_schema(db)
@@ -165,8 +168,9 @@ class ExchangeCommands:
         return 'cmd-'+digest([request['environment'],request['exchange'],request['product'],
                               self.account_ref,self.owner,request['client_command_id']])[:40]
 
-    def _row(self,command_id):
-        row=self.store.db.execute('SELECT * FROM exchange_commands WHERE command_id=?',(command_id,)).fetchone()
+    def _row(self,command_id,*,include_result=True):
+        columns='*' if include_result else 'command_id,account_ref,owner,operation,body,digest,state'
+        row=self.store.db.execute(f'SELECT {columns} FROM exchange_commands WHERE command_id=?',(command_id,)).fetchone()
         if row is None:raise ValueError('Borsa komutu bulunamadı.')
         body=json.loads(row['body']);request=validate_command(body['request'])
         if (digest(body)!=row['digest'] or body['owner']!=self.owner or body['account_ref']!=self.account_ref or
@@ -185,12 +189,19 @@ class ExchangeCommands:
         if details:result['prepared_details']=details
         return result
 
-    def list(self):
+    def list(self,*,summary=False):
         rows=self.store.db.execute('SELECT command_id FROM exchange_commands WHERE account_ref=? AND owner=? ORDER BY rowid DESC LIMIT 200',
                                    (self.account_ref,self.owner)).fetchall()
-        return {'commands':[self.show(row['command_id']) for row in rows],'limit':200}
+        if not summary:return {'commands':[self.show(row['command_id']) for row in rows],'limit':200}
+        commands=[]
+        for ref in rows:
+            row,body=self._row(ref['command_id'],include_result=False)
+            commands.append(dict(command_id=row['command_id'],state=row['state'],operation=row['operation'],
+                                 request=body['request'],digest=row['digest'],result=None,result_loaded=False,automatic_resend=False))
+        return {'commands':commands,'limit':200}
 
     def prepare(self,request,ttl=300):
+        from agentrader.shared.mutation_deadline import capture_authority, sample_authority_clock
         request=validate_command(request)
         if request['account_ref']!=self.account_ref:raise ValueError('Komut etkin hesap kapsamıyla uyuşmuyor.')
         if type(ttl) is not int or not 1<=ttl<=600:raise ValueError('Komut geçerliliği 1–600 saniye.')
@@ -203,7 +214,9 @@ class ExchangeCommands:
         if request['operation']=='RUN_SINGLE_PLAN':
             from agentrader.bot.plans import PlanService
             plan_service=PlanService(self.store,self.owner)
-        command_id=self._id(request);now=time.time()
+        command_id=self._id(request)
+        sample=sample_authority_clock() if spec['mutates'] else None
+        now=time.time()
         preview=None
         existing=self.store.db.execute('SELECT 1 FROM exchange_commands WHERE command_id=?',(command_id,)).fetchone()
         if not existing:
@@ -215,7 +228,7 @@ class ExchangeCommands:
                 preview=prepare(self,request)
             elif request['operation'] in ('SET_CANCEL_TIMER','REFRESH_CANCEL_TIMER','DISABLE_CANCEL_TIMER','QUERY_CANCEL_TIMER'):
                 from agentrader.bot.cancel_timers import prepare
-                preview=prepare(self,request,command_id,now)
+                preview=prepare(self,request,command_id,now,clock_sample=sample)
         with transaction(self.store) as db:
             old=db.execute('SELECT command_id FROM exchange_commands WHERE command_id=?',(command_id,)).fetchone()
             if old:
@@ -229,11 +242,13 @@ class ExchangeCommands:
                     p=request['parameters'];plan=row['plan']
                     if (row['owner']!=self.owner or row['state']!='AUTHORIZED' or row['digest']!=p['plan_digest'] or
                             row['approval_until']<=now or timestamp(plan['expires_at'])<=now or
+                            not plan_service.authority_valid(row) or
                             plan['schema_version']!=2 or plan['execution']['strategy']!='SINGLE' or
                             plan['symbol']!=request['scope']['symbol'] or plan['entry'].get('order_options',{})!=p['entry_options']):
                         raise ValueError('Genel SINGLE komutu için aynı kapsamda yetkili plan gerekli.')
                 body={'command_id':command_id,'request':request,'owner':self.owner,'account_ref':self.account_ref,
                       'created_at':now,'expires_at':now+ttl,'handler_version':spec['version'],'delegate':None}
+                if spec['mutates']:body['authority_clock']=capture_authority(sample,now,now+ttl)
                 if request['operation'] in ('BATCH_CREATE_ORDERS','BATCH_AMEND_ORDERS'):body['batch']=preview
                 if request['operation']=='BATCH_CANCEL_ORDERS':body['cancellation']=preview
                 if request['operation'] in ('CANCEL_SELECTED_ORDERS','CANCEL_SYMBOL_ORDERS','CANCEL_ACCOUNT_ORDERS'):body['cancellation']=preview
@@ -247,7 +262,8 @@ class ExchangeCommands:
                 if request['operation'] in SETTINGS:
                     kind,field=SETTINGS[request['operation']]
                     delegate=account_command_body(kind,request['parameters'][field],request['scope'].get('symbol'),
-                                                  self.owner,self.account_ref,ttl,command_id=digest(['setting',command_id])[:32],now=now)
+                                                  self.owner,self.account_ref,ttl,command_id=digest(['setting',command_id])[:32],
+                                                  now=now,clock_sample=sample)
                     delegate_digest=digest(delegate)
                     db.execute('INSERT INTO account_commands(command_id,body,digest,state,result) VALUES(?,?,?,?,NULL)',
                                (delegate['command_id'],canonical(delegate),delegate_digest,'PREPARED'))
@@ -293,6 +309,8 @@ class ExchangeCommands:
         return self._finish(body['command_id'],mapping.get(state,'UNKNOWN'),result)
 
     def apply(self,command_id,confirmed_digest,*,execute=False):
+        from agentrader.shared.mutation_deadline import command_deadline, execution_authority
+
         row,body=self._row(command_id)
         if OPERATIONS[body['request']['operation']].get('internal'):
             raise ValueError('Eski plan yeniden gönderilemez; mevcut plans yönetim/uzlaştırma yolunu kullanın.')
@@ -300,8 +318,12 @@ class ExchangeCommands:
         mutates=OPERATIONS[body['request']['operation']]['mutates']
         if mutates and execute is not True:raise ValueError('Finansal komutu uygulamak için açık execute-demo bayrağı gerekli.')
         if row['state']!='PREPARED':return self.show(command_id)|{'duplicate':True}
+        deadline=command_deadline(body) if mutates else None
         with transaction(self.store) as db:
-            if time.time()>=body['expires_at']:
+            if mutates:
+                from agentrader.shared.restore_fence import require_reviewed
+                require_reviewed(self.store)
+            if time.time()>=body['expires_at'] or (deadline is not None and deadline.remaining()<=0):
                 db.execute("UPDATE exchange_commands SET state='EXPIRED' WHERE command_id=? AND state='PREPARED'",(command_id,))
                 if body['delegate']:db.execute("UPDATE account_commands SET state='CANCELED' WHERE command_id=? AND state='PREPARED'",(body['delegate']['command_id'],))
                 claimed=False
@@ -315,6 +337,10 @@ class ExchangeCommands:
                 from agentrader.bot.batch_commands import cancel_prepared
                 cancel_prepared(self,body)
             return self.show(command_id)|{'duplicate':True}
+        with execution_authority(deadline):
+            return self._apply_claimed(body,mutates)
+
+    def _apply_claimed(self,body,mutates):
         if body['request']['operation'] in QUERIES:
             from agentrader.bot.query_commands import run
             return run(self,body)
@@ -362,6 +388,13 @@ class ExchangeCommands:
 
     def reconcile(self,command_id):
         row,body=self._row(command_id)
+        if row['state']=='NOT_SENT' and body['request']['operation']=='REVERSE_POSITION':
+            from agentrader.bot.position_commands import reconcile_legacy_source_cancel
+            return reconcile_legacy_source_cancel(self,body)
+        if (row['state'] in FINAL and body['request']['operation'] in
+                ('CANCEL_SELECTED_ORDERS','CANCEL_SYMBOL_ORDERS','CANCEL_ACCOUNT_ORDERS','BATCH_CANCEL_ORDERS')):
+            from agentrader.bot.cancel_commands import reconcile
+            return reconcile(self,body)
         if row['state'] not in INCOMPLETE:return self.show(command_id)
         if body['request']['operation'] in QUERIES:
             from agentrader.bot.query_commands import reconcile

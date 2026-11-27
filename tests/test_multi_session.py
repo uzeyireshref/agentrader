@@ -58,9 +58,10 @@ class MultiExchange:
             return [copy.deepcopy(o) for o in self.algos.values() if o['algoStatus']=='NEW' and (not symbol or o['symbol']==symbol)]
         if path.endswith('/algoOrder'):return copy.deepcopy(self.algos[params['clientAlgoId']])
         if path.endswith('/order'):
-            cid=params['origClientOrderId']
-            if cid not in self.orders or self.orders[cid]['symbol']!=symbol:raise ExchangeError('missing',-2013)
-            return copy.deepcopy(self.orders[cid])
+            order=(self.orders.get(params['origClientOrderId']) if 'origClientOrderId' in params else
+                   next((o for o in self.orders.values() if o['symbol']==symbol and o['orderId']==params['orderId']),None))
+            if order is None or order['symbol']!=symbol:raise ExchangeError('missing',-2013)
+            return copy.deepcopy(order)
         raise AssertionError(path)
     def request(self,method,path,params):
         self.calls.append((method,path,copy.deepcopy(params)))
@@ -88,7 +89,7 @@ class MultiExchange:
         o.update(status='FILLED',executedQty=o['origQty'],avgPrice=self.prices[symbol],updateTime=int(time.time()*1000))
         self.amounts[symbol]+=delta*(1 if o['side']=='BUY' else -1)
         if delta:self.trades.append({'symbol':symbol,'id':1+sum(t['symbol']==symbol for t in self.trades),
-            'orderId':o['orderId'],'time':int(time.time()*1000),'side':o['side'],'qty':str(delta)})
+            'orderId':o['orderId'],'time':int(time.time()*1000),'side':o['side'],'positionSide':o['positionSide'],'qty':str(delta)})
 
 
 class MultiSessionTests(unittest.TestCase):

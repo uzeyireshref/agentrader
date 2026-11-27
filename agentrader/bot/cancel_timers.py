@@ -6,6 +6,8 @@ import time
 from agentrader.bot.plans import canonical,digest,exact_fields,transaction
 from agentrader.bot.risk import number
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
+    authority_valid, capture_authority, sample_authority_clock, send_mutation)
 
 SET='SET_CANCEL_TIMER';REFRESH='REFRESH_CANCEL_TIMER';DISABLE='DISABLE_CANCEL_TIMER';QUERY='QUERY_CANCEL_TIMER'
 OPERATIONS={SET,REFRESH,DISABLE,QUERY}
@@ -94,14 +96,17 @@ def load(commands,timer_id,symbol=None):
             proof['purpose'] not in ('ARM','REFRESH','HEARTBEAT','DISABLE') or
             proof['countdown_ms']!=(0 if proof['purpose']=='DISABLE' else body['countdown_ms'])):
         raise ValueError('Timer deneme günlüğü bozuk.')
-    return dict(row),body
+    return dict(row),body|{'lease_clock':original['timer'].get('lease_clock'),
+                           'attempt_clock':proof.get('authority_clock')}
 
 
-def prepare(commands,request,command_id,now):
+def prepare(commands,request,command_id,now,*,clock_sample):
     p=request['parameters'];symbol=request['scope']['symbol']
     if request['operation']==SET:
+        lease_until=int(now*1000)+p['lease_ms']
+        proof=capture_authority(clock_sample,now,lease_until/1000)
         safe=_safe(commands,symbol)
-        return safe|{'timer_id':'tmr-'+digest(command_id)[:40],'lease_until_ms':int(now*1000)+p['lease_ms']}
+        return safe|{'timer_id':'tmr-'+digest(command_id)[:40],'lease_until_ms':lease_until,'lease_clock':proof}
     load(commands,p['timer_id'],symbol)
     return {'timer_id':p['timer_id']}
 
@@ -109,31 +114,46 @@ def prepare(commands,request,command_id,now):
 def view(commands,timer_id):
     row,body=load(commands,timer_id);now=int(time.time()*1000)
     ack=commands.store.db.execute("SELECT body,digest FROM cancel_timer_attempts WHERE timer_id=? AND state='ACK' ORDER BY seq DESC LIMIT 1",(timer_id,)).fetchone()
-    if ack and digest(json.loads(ack['body']))!=ack['digest']:raise ValueError('Timer ACK kaydı bozuk.')
-    earliest=json.loads(ack['body'])['sent_at_ms']+body['countdown_ms'] if ack and row['expected_deadline_ms'] is not None else None
+    evidence=json.loads(ack['body']) if ack else None
+    if ack and digest(evidence)!=ack['digest']:raise ValueError('Timer ACK kaydı bozuk.')
+    earliest=evidence['sent_at_ms']+body['countdown_ms'] if ack and row['expected_deadline_ms'] is not None else None
     return {'timer_id':timer_id,'state':row['state'],'symbol':row['symbol'],'sequence':row['seq'],
             'lease_until_ms':body['lease_until_ms'],'expected_deadline_ms':row['expected_deadline_ms'],
-            'earliest_deadline_ms':earliest,'deadline_may_have_passed':earliest is not None and now>=earliest,
-            'lease_expired':now>=body['lease_until_ms'],'remote_status_get_available':False,
+            'earliest_deadline_ms':earliest,'deadline_may_have_passed':earliest is not None and (
+                now>=earliest or not authority_valid(evidence.get('authority_clock'))),
+            'lease_expired':now>=body['lease_until_ms'] or not authority_valid(body['lease_clock']),
+            'remote_status_get_available':False,
             'remote_expiry_proven':False,'new_entries_blocked':row['state'] not in ('DISABLED','REJECTED'),
             'source_digest':body['source_digest'],'automatic_resend':False}
 
 
 def _send(commands,timer_id,purpose,*,arm_body=None,valid_until_ms=None):
-    commands.x.sync_time()
-    now=int(time.time()*1000)
+    cutoffs = [valid_until_ms] if valid_until_ms is not None else []
+    proofs = ()
     if arm_body is not None:
         request=arm_body['request'];p=request['parameters'];symbol=request['scope']['symbol']
         timer_body={'account_ref':commands.account_ref,'owner':commands.owner,'symbol':symbol,
                     'source_command_id':arm_body['command_id'],'source_digest':digest(arm_body),
                     'lease_until_ms':arm_body['timer']['lease_until_ms'],'countdown_ms':p['countdown_ms'],'heartbeat_ms':p['heartbeat_ms']}
-        if now>=timer_body['lease_until_ms'] or time.time()>=arm_body['expires_at']:raise ValueError('Timer ilk yetkisi sona erdi.')
-        _safe(commands,symbol)
+        cutoffs.append(int(arm_body['expires_at'] * 1000))
+        proofs = (arm_body['timer'].get('lease_clock'),)
     else:
         row,timer_body=load(commands,timer_id);symbol=timer_body['symbol']
         if purpose!='DISABLE':
-            if (row['state']!='ACTIVE' or now>=timer_body['lease_until_ms'] or now<row['last_attempt_ms'] or
-                    now>=row['last_attempt_ms']+timer_body['countdown_ms']):
+            cutoffs.append(row['last_attempt_ms']+timer_body['countdown_ms'])
+            proofs = (timer_body['lease_clock'],timer_body['attempt_clock'])
+    if purpose!='DISABLE':
+        cutoffs.append(timer_body['lease_until_ms'])
+    authority = MutationDeadline(min(cutoffs)/1000,proofs=proofs) if cutoffs else None
+    if authority is not None:
+        authority.check()
+    commands.x.sync_time()
+    now=int(time.time()*1000)
+    if arm_body is not None:
+        _safe(commands,symbol)
+    else:
+        if purpose!='DISABLE':
+            if row['state']!='ACTIVE' or now<row['last_attempt_ms']:
                 raise ValueError('Timer yenilenebilir durumda değil; restart/belirsizlik/süreyi aşamaz.')
             try:_safe(commands,symbol)
             except (ValueError,ExchangeError):
@@ -142,12 +162,14 @@ def _send(commands,timer_id,purpose,*,arm_body=None,valid_until_ms=None):
         elif row['state'] in ('SUBMITTING','UNKNOWN') and now<row['settle_until_ms']:
             raise ValueError('Önce önceki belirsiz timer isteğinin kabul penceresinin bitmesi beklenmeli.')
     countdown=0 if purpose=='DISABLE' else timer_body['countdown_ms']
-    now=int(time.time()*1000)
-    if (valid_until_ms is not None and now>=valid_until_ms) or purpose!='DISABLE' and now>=timer_body['lease_until_ms']:
-        raise ValueError('Timer yetkisi gönderim öncesi sona erdi.')
-    if arm_body is None and purpose!='DISABLE' and now>=row['last_attempt_ms']+timer_body['countdown_ms']:
-        raise ValueError('Gecikmiş heartbeat timerı yeniden kuramaz.')
+    if authority is not None:
+        authority.check()
     with transaction(commands.store) as db:
+        if authority is not None:
+            authority.check()
+        sample=sample_authority_clock() if countdown else None
+        observed=time.time()
+        now=int(observed*1000)
         if arm_body is not None:
             if db.execute("SELECT 1 FROM cancel_timers WHERE account_ref=? AND symbol=? AND state NOT IN ('DISABLED','REJECTED')",(commands.account_ref,symbol)).fetchone():
                 raise ValueError('Bu sembolde önceki timer kapatılmalı.')
@@ -157,23 +179,24 @@ def _send(commands,timer_id,purpose,*,arm_body=None,valid_until_ms=None):
         if arm_body is None and (current['seq']!=row['seq'] or current['state']=='SUBMITTING' and now<current['settle_until_ms']):
             raise ValueError('Timer başka süreçte değişti veya önceki kabul penceresi açık.')
         if purpose!='DISABLE' and current['state']!='ACTIVE':raise ValueError('Timer başka işlemde veya belirsiz.')
-        seq=current['seq']+1;before=current['state']
+        seq=current['seq']+1
         attempt={'purpose':purpose,'countdown_ms':countdown,'sent_at_ms':now,'source_digest':timer_body['source_digest']}
+        if countdown:
+            attempt['authority_clock']=capture_authority(sample,observed,(now+countdown)/1000)
         db.execute('INSERT INTO cancel_timer_attempts VALUES(?,?,?,?,?)',(timer_id,seq,canonical(attempt),digest(attempt),'SUBMITTING'))
         db.execute("UPDATE cancel_timers SET state='SUBMITTING',seq=?,last_attempt_ms=?,settle_until_ms=? WHERE timer_id=?",
                    (seq,now,now+15000,timer_id))
     try:
-        if ((valid_until_ms is not None and int(time.time()*1000)>=valid_until_ms) or
-                purpose!='DISABLE' and int(time.time()*1000)>=timer_body['lease_until_ms']):
-            raise ExchangeError('Timer yetkisi gönderim öncesi sona erdi.',delivery_status='NOT_SENT')
-        reply=commands.x.request('POST',PATH,{'symbol':symbol,'countdownTime':countdown})
+        reply=send_mutation(commands.x,'POST',PATH,{'symbol':symbol,'countdownTime':countdown},authority)
         if (not isinstance(reply,dict) or reply.get('symbol')!=symbol or not re.fullmatch('[0-9]+',str(reply.get('countdownTime'))) or
                 int(reply['countdownTime'])!=countdown or int(time.time()*1000)<now):raise ValueError('Timer ACK doğrulanamadı.')
         state='DISABLED' if countdown==0 else 'ACTIVE';delivery='ACK';outcome='APPLIED'
     except (ValueError,ExchangeError) as exc:
         definite=isinstance(exc,ExchangeError) and exc.delivery_status in ('NOT_SENT','REJECTED')
         state=('REJECTED' if arm_body is not None else 'REFRESH_FAILED' if purpose!='DISABLE' else 'DISABLE_FAILED') if definite else 'UNKNOWN'
-        delivery='REJECTED' if definite else 'UNKNOWN';outcome='REJECTED' if definite else 'UNKNOWN'
+        delivery=('NOT_SENT' if isinstance(exc,MutationDeadlineExpired) else
+                  'REJECTED' if definite else 'UNKNOWN')
+        outcome=delivery
     end=int(time.time()*1000)
     with transaction(commands.store) as db:
         db.execute('UPDATE cancel_timer_attempts SET state=? WHERE timer_id=? AND seq=?',(delivery,timer_id,seq))
@@ -198,13 +221,17 @@ def reconcile(commands,body):
 
 
 def tick(commands,timer_id,source_digest,*,execute=False):
+    from agentrader.shared.restore_fence import require_reviewed
+    require_reviewed(commands.store)
     row,body=load(commands,timer_id)
     if source_digest!=body['source_digest'] or execute is not True:raise ValueError('Timer çalışanı somut ilk digest ve execute-demo gerektirir.')
     now=int(time.time()*1000)
     if row['state']!='ACTIVE':return {'worker_state':'STOPPED_UNCERTAIN','timer':view(commands,timer_id)}
-    if now>=body['lease_until_ms']:return {'worker_state':'LEASE_ENDED','timer':view(commands,timer_id)}
+    if now>=body['lease_until_ms'] or not authority_valid(body['lease_clock']):
+        return {'worker_state':'LEASE_ENDED','timer':view(commands,timer_id)}
     if now<row['last_attempt_ms']:return {'worker_state':'CLOCK_ROLLBACK','timer':view(commands,timer_id)}
-    if now>=row['last_attempt_ms']+body['countdown_ms']:return {'worker_state':'DEADLINE_PASSED','timer':view(commands,timer_id)}
+    if now>=row['last_attempt_ms']+body['countdown_ms'] or not authority_valid(body['attempt_clock']):
+        return {'worker_state':'DEADLINE_PASSED','timer':view(commands,timer_id)}
     if now-row['last_attempt_ms']<body['heartbeat_ms']:return {'worker_state':'WAITING','timer':view(commands,timer_id)}
     try:outcome,result=_send(commands,timer_id,'HEARTBEAT')
     except (ValueError,ExchangeError):return {'worker_state':'STOPPED_UNSAFE','timer':view(commands,timer_id)}

@@ -53,8 +53,10 @@ def compile_neutral(plan,snapshot,limits,now=None):
     now=time.time() if now is None else now
     if not (snapshot.get('flat_verified') is True or
             snapshot.get('target_flat_verified') is True and snapshot.get('ownership_verified') is True):
-        raise ValueError('Neutral için sembolün boş ve hesabın sahipliğinin doğrulanmış olması gerekli.')
-    if not 0<=now-snapshot['observed_at']<=limits.max_age_seconds or snapshot['position_mode']!='hedge':
+        raise PreflightRejection('ACCOUNT_NOT_FLAT', 'Neutral için sembolün boş ve hesabın sahipliğinin doğrulanmış olması gerekli.')
+    if not 0<=now-snapshot['observed_at']<=limits.max_age_seconds:
+        raise PreflightRejection('SNAPSHOT_STALE', 'Neutral hesap görünümü güncel olmalı.')
+    if snapshot['position_mode']!='hedge':
         raise PreflightRejection('ACCOUNT_MODE_MISMATCH','Taze hedge hesap görünümü gerekli; hesap modu otomatik değiştirilmez.')
     settings=snapshot['settings'];execution=plan['execution']
     if int(settings['leverage'])!=execution['leverage'] or settings['marginType']!=execution['margin_mode']:
@@ -69,11 +71,13 @@ def compile_neutral(plan,snapshot,limits,now=None):
             entry['condition']=='MARK_AT_OR_ABOVE' and price<trigger):
         return {'state':'WAITING_CONDITION','execution_authorized':False}
     g=plan['grid'];lo,hi,anchor=map(number,(g['lower'],g['upper'],g['anchor_price']))
-    if not lo<price<hi or abs(price-anchor)/anchor*10000>number(entry['max_drift_bps']):
-        raise ValueError('Neutral başlangıç fiyatı bant veya onaylı tolerans dışında.')
+    if not lo<price<hi:
+        raise PreflightRejection('GRID_PRICE_OUTSIDE_BAND', 'Neutral başlangıç fiyatı bandın dışında.')
+    if abs(price-anchor)/anchor*10000>number(entry['max_drift_bps']):
+        raise PreflightRejection('PRICE_DRIFT_EXCEEDED', 'Neutral başlangıç fiyatı onaylı tolerans dışında.')
     from agentrader.bot.order_rules import symbol_filters
     filters=symbol_filters(info,'OPEN');pf=filters['PRICE_FILTER'];tick=number(pf['tickSize'])
-    if tick<=0:raise ValueError('Neutral seviye hesabı için pozitif fiyat adımı gerekli.')
+    if tick<=0:raise PreflightRejection('PRICE_FILTER_REJECTED', 'Neutral seviye hesabı için pozitif fiyat adımı gerekli.')
     lot=filters['LOT_SIZE'];market=filters.get('MARKET_LOT_SIZE',lot);step=joint_step(lot['stepSize'],market['stepSize'])
     count=g['intervals']
     if g['spacing']=='ARITHMETIC':levels=arithmetic_levels(lo,hi,count)
@@ -83,9 +87,9 @@ def compile_neutral(plan,snapshot,limits,now=None):
             levels=[lo]+[(lo*(hi/lo)**(Decimal(i)/count)/tick).to_integral_value(rounding=ROUND_FLOOR)*tick for i in range(1,count)]+[hi]
     for p in [*levels,number(plan['stop']['lower']),number(plan['stop']['upper'])]:
         if p%tick or not number(pf['minPrice'])<=p<=number(pf['maxPrice']):
-            raise ValueError('Neutral fiyat adımı/aralığı geçersiz.')
+            raise PreflightRejection('PRICE_FILTER_REJECTED', 'Neutral fiyat adımı/aralığı geçersiz.')
     if anchor not in levels[1:-1] or any(a>=b for a,b in zip(levels,levels[1:])):
-        raise ValueError('Neutral merkez iç grid seviyelerinden biri olmalı; yuvarlama seviyeleri birleştiremez.')
+        raise PreflightRejection('PRICE_FILTER_REJECTED', 'Neutral merkez iç grid seviyelerinden biri olmalı; yuvarlama seviyeleri birleştiremez.')
     slots=[{'index':i,'lower':str(a),'upper':str(b),'position_side':'LONG' if b<=anchor else 'SHORT'}
            for i,(a,b) in enumerate(zip(levels,levels[1:]))]
     valuation=number(plan['stop']['upper']);fee=number('.001');quantities={};budgets={}
@@ -101,11 +105,11 @@ def compile_neutral(plan,snapshot,limits,now=None):
         for rule in (lot,market):
             rule_step=number(rule['stepSize'])
             if q<=0 or not number(rule['minQty'])<=q<=number(rule['maxQty']) or rule_step>0 and q%rule_step:
-                raise ValueError('Neutral taraf bütçesi geçerli hücre lotuna yetmiyor.')
+                raise PreflightRejection('GRID_BUDGET_TOO_SMALL', 'Neutral taraf bütçesi geçerli hücre lotuna yetmiyor.')
         if q*n>number(market['maxQty']):
-            raise ValueError('Neutral tarafın toplam kapanış miktarı MARKET lotunu aşıyor.')
+            raise PreflightRejection('LOT_SIZE_REJECTED', 'Neutral tarafın toplam kapanış miktarı MARKET lotunu aşıyor.')
         if any(q*number(c['lower' if side=='LONG' else 'upper'])<number(filters['MIN_NOTIONAL']['notional']) for c in side_slots):
-            raise ValueError('Neutral bütçe hücre başına minimum nominali karşılamıyor; bütçe artırılmadı.')
+            raise PreflightRejection('GRID_BUDGET_TOO_SMALL', 'Neutral bütçe hücre başına minimum nominali karşılamıyor; bütçe artırılmadı.')
         quantities[side]=q
     for c in slots:c['quantity']=str(quantities[c['position_side']])
     total=sum((number(c['quantity'])*valuation for c in slots),number(0))
@@ -116,7 +120,7 @@ def compile_neutral(plan,snapshot,limits,now=None):
     risk=evaluate_portfolio(exposures,snapshot['collateral'],snapshot['daily_loss'],snapshot['observed_at'],now,
                             limits,collateral_valuation_verified=True)
     if number(risk['risk_with_fee_reserve'])>limits.max_trade_loss:
-        raise ValueError('Neutral planın iki tarafının toplam stop/masraf riski işlem sınırını aşıyor.')
+        raise PreflightRejection('TRADE_RISK_LIMIT', 'Neutral planın iki tarafının toplam stop/masraf riski işlem sınırını aşıyor.')
     core={'plan_digest':digest(plan),'slots':slots,'notional_ceiling':str(total),
           'exposures':[asdict(e) for e in exposures],'budgets':budgets,'anchor_price':str(anchor)}
     return core|{'state':'READY','compiled_digest':digest(core),'risk':risk,'execution_authorized':False}

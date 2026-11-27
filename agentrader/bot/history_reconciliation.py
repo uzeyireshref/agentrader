@@ -66,7 +66,8 @@ def local_snapshot(db,owner):
 
 def terminal_response(row,result):
     if not isinstance(result,dict):raise ValueError('INVALID_HISTORY_RESPONSE')
-    p=json.loads(row['params']);old=json.loads(row['response']) if row['response'] else {}
+    p=json.loads(row['params']);old=(json.loads(row['response']) or {}) if row['response'] else {}
+    if not isinstance(old,dict):raise ValueError('INVALID_PRIOR_HISTORY_RESPONSE')
     algo=row['path']=='/fapi/v1/algoOrder'
     if row['path'] not in ('/fapi/v1/order','/fapi/v1/algoOrder'):raise ValueError('UNSUPPORTED_INTENT_PATH')
     cid='clientAlgoId' if algo else 'clientOrderId';broker='algoId' if algo else 'orderId'
@@ -153,7 +154,7 @@ def reconcile_terminal_history(settings,exchange,*,apply=False,backup_path=None,
 def local_reconciliation(settings,*,apply=False):
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
-    from agentrader.shared.locking import execution_lock
+    from agentrader.shared.locking import execution_lock, execution_lock_path
     root=Path(__file__).resolve().parents[2]
     backup=root/'reports'/('history-reconcile-before-'+uuid.uuid4().hex+'.sqlite3') if apply else None
-    with execution_lock():return reconcile_terminal_history(settings,DemoExchange(Config.load()),apply=apply,backup_path=backup)
+    with execution_lock(execution_lock_path(settings.execution_database)):return reconcile_terminal_history(settings,DemoExchange(Config.load()),apply=apply,backup_path=backup)

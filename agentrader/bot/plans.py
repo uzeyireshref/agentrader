@@ -1,4 +1,6 @@
 """Sürümlü demo planları ve tek kullanımlık, kapsamı belirli yerel yetkilendirme."""
+from agentrader.shared.restore_fence import require_reviewed
+
 import hashlib
 import hmac
 import json
@@ -8,6 +10,8 @@ import time
 from contextlib import contextmanager,nullcontext
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
+    authority_valid, bounded_expiry, capture_authority, sample_authority_clock)
 
 FINAL = {'REJECTED', 'CANCELED', 'EXPIRED', 'SUPERSEDED', 'CLOSED'}
 PENDING = {'PENDING_APPROVAL', 'PENDING_ACTIVATION'}
@@ -141,6 +145,15 @@ def transaction(store):
         raise
 
 
+def plan_authority_proof(db, plan_id, version, kind):
+    key = f'plan_clock:{kind}:{plan_id}:{version}'
+    record = db.execute('SELECT value FROM control WHERE name=?', (key,)).fetchone()
+    try:
+        return json.loads(record[0]) if record is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 class PlanService:
     def __init__(self, store, owner):
         if not owner or not isinstance(owner, str):
@@ -163,6 +176,10 @@ class PlanService:
         row = db.execute('SELECT * FROM plan_versions WHERE plan_id=? AND version=?', (plan_id, version)).fetchone()
         if not row:
             raise ValueError('Plan/sürüm bulunamadı.')
+        return self._validated_row(row)
+
+    @staticmethod
+    def _validated_row(row):
         result = dict(row)
         body = validate_plan(json.loads(result['body']))
         if digest(body) != result['digest']:
@@ -174,9 +191,28 @@ class PlanService:
         for record in db.execute('SELECT plan_id,version FROM plan_versions WHERE state IN (?,?,?)',
                                  ('PENDING_APPROVAL', 'PENDING_ACTIVATION', 'AUTHORIZED')).fetchall():
             row = self.row(db, record['plan_id'], record['version'])
-            if timestamp(row['plan']['expires_at']) <= now or (row['state'] == 'AUTHORIZED' and row['approval_until'] <= now):
+            if timestamp(row['plan']['expires_at']) <= now or not self.authority_valid(row, first=False) or (
+                    row['state'] == 'AUTHORIZED' and (row['approval_until'] <= now or not self.authority_valid(row))):
                 db.execute("UPDATE plan_versions SET state='EXPIRED' WHERE plan_id=? AND version=?", (row['plan_id'], row['version']))
                 db.execute('DELETE FROM plan_slots WHERE plan_id=? AND version=?', (row['plan_id'], row['version']))
+
+    def _save_authority(self, db, plan_id, version, kind, proof):
+        key = f'plan_clock:{kind}:{plan_id}:{version}'
+        db.execute('INSERT INTO control VALUES (?,?)', (key, json.dumps(proof)))
+
+    def _entry_proofs(self, row, first):
+        ref = (self.store.db, row['plan_id'], row['version'])
+        proofs = (plan_authority_proof(*ref, 'plan'),)
+        return (*proofs, plan_authority_proof(*ref, 'approval')) if first else proofs
+
+    def authority_valid(self, row, *, first=True):
+        return all(authority_valid(proof) for proof in self._entry_proofs(row, first))
+
+    def entry_deadline(self, row, *, first=True, clock=None):
+        expiry = timestamp(row['plan']['expires_at'])
+        if first:
+            expiry = min(expiry, row['approval_until'])
+        return MutationDeadline(expiry, clock, proofs=self._entry_proofs(row, first))
 
     def sync(self, db):
         # Watchdog CLOSED kaydı yalnızca borsada sıfır pozisyon doğrulandıktan sonra oluşur.
@@ -196,12 +232,14 @@ class PlanService:
 
     def create(self, plan, actor, now=None):
         self.actor(actor)
+        sample=sample_authority_clock()
         now = time.time() if now is None else now
         validate_plan(plan)
         if not timestamp(plan['created_at']) <= now < timestamp(plan['expires_at']):
             raise ValueError('Plan zamanı geçersiz veya süresi dolmuş.')
         token = secrets.token_urlsafe(24)
         state = 'PENDING_APPROVAL' if plan['mode'] == 'A' else 'PENDING_ACTIVATION'
+        proof = capture_authority(sample, now, timestamp(plan['expires_at']))
         with transaction(self.store) as db:
             self.sync(db)
             self.expire(db, now)
@@ -216,6 +254,7 @@ class PlanService:
                 db.execute('DELETE FROM plan_slots WHERE plan_id=?', (plan['plan_id'],))
             db.execute('INSERT INTO plan_versions(plan_id,version,body,digest,state,owner,token_hash) VALUES (?,?,?,?,?,?,?)',
                        (plan['plan_id'], plan['version'], canonical(plan), digest(plan), state, self.owner, hashlib.sha256(token.encode()).hexdigest()))
+            self._save_authority(db, plan['plan_id'], plan['version'], 'plan', proof)
             self.event(db, 'plan_created', {'plan_id': plan['plan_id'], 'version': plan['version'], 'digest': digest(plan)})
         return {'state': state, 'plan': plan, 'digest': digest(plan), 'authorization_token': token,
                 'warning': 'Bu kayıt emir göndermez; belirli sürüm için ayrıca approve/activate gerekir.'}
@@ -228,14 +267,30 @@ class PlanService:
             row = self.row(db, plan_id, version)
         return {k: v for k, v in row.items() if k not in ('body', 'token_hash')}
 
-    def authorize(self, plan_id, version, token, action, actor, ttl=120, now=None):
+    def recent(self,limit=100):
+        """One synchronization barrier for a bounded, verified list."""
+        if type(limit) is not int or not 1<=limit<=100:raise ValueError('Invalid plan list limit')
+        with transaction(self.store) as db:
+            self.sync(db);self.expire(db,time.time())
+            rows=[self._validated_row(row) for row in db.execute(
+                'SELECT * FROM plan_versions WHERE owner=? ORDER BY rowid DESC LIMIT ?', (self.owner,limit))]
+        return [{k:v for k,v in row.items() if k not in ('body','token_hash')} for row in rows]
+
+    def authorize(self, plan_id, version, token, action, actor, ttl=120, now=None, *, deadline=None, _db=None):
         self.actor(actor)
-        now = time.time() if now is None else now
         if type(ttl) is not int or not 1 <= ttl <= 86400:
             raise ValueError('Onay süresi 1–86400 saniye olmalı.')
         # Süre sonu kayıtlarını hatalı onay girişiminde de kalıcılaştır.
-        self.show(plan_id, version, now)
-        with transaction(self.store) as db:
+        clock = deadline.clock if deadline is not None else time.time
+        if _db is None:
+            self.show(plan_id, version, clock() if now is None else now)
+        elif _db is not self.store.db or not _db.in_transaction:
+            raise ValueError('Plan yetkisi etkin depo transaction gerektirir.')
+        with (transaction(self.store) if _db is None else nullcontext(_db)) as db:
+            require_reviewed(self.store)
+            if _db is not None:
+                self.sync(db)
+                self.expire(db, clock() if now is None else now)
             row = self.row(db, plan_id, version)
             if not isinstance(token, str) or not hmac.compare_digest(row['token_hash'], hashlib.sha256(token.encode()).hexdigest()):
                 raise ValueError('Onay kimliği geçersiz.')
@@ -243,8 +298,9 @@ class PlanService:
             if action != expected:
                 raise ValueError('Onay eylemi planın yetki moduyla uyuşmuyor.')
             if row['state'] == 'AUTHORIZED':
+                self.entry_deadline(row, clock=clock if now is None else lambda:now).check()
                 return {'state': 'AUTHORIZED', 'duplicate': True, 'approval_until': row['approval_until']}
-            if row['state'] not in PENDING:
+            if row['state'] not in PENDING or not self.authority_valid(row, first=False):
                 raise ValueError('Plan bu durumda yetkilendirilemez: ' + row['state'])
             conflict = db.execute('SELECT * FROM plan_slots WHERE symbol=?', (row['plan']['symbol'],)).fetchone()
             if conflict:
@@ -254,18 +310,34 @@ class PlanService:
                     s.get('engine') not in ('v2','grid-v2','neutral-v2') or s['symbol']==row['plan']['symbol'] or
                     s['plan']['position_mode']!=row['plan']['position_mode'] for s in sessions)):
                 raise ValueError('Etkin oturumlarla uyumlu, farklı sembollü v2 planı gerekli.')
-            until = min(timestamp(row['plan']['expires_at']), now + ttl) if action == 'approve' else timestamp(row['plan']['expires_at'])
+            # Sample after acquiring SQLite's writer lock and validating the row.
+            sample=sample_authority_clock()
+            authorized_at = clock() if now is None else now
+            until = timestamp(row['plan']['expires_at'])
+            if action == 'approve':
+                until = min(until, authorized_at + ttl)
+            if deadline is not None:
+                until = bounded_expiry(until, authorized_at, deadline)
+                if until <= authorized_at:
+                    raise MutationDeadlineExpired()
+            if until <= authorized_at:
+                raise ValueError('Plan yetkisi sona erdi.')
             db.execute("UPDATE plan_versions SET state='AUTHORIZED',authorized_by=?,authorized_at=?,approval_until=? WHERE plan_id=? AND version=?",
-                       (actor, now, until, plan_id, version))
+                       (actor, authorized_at, until, plan_id, version))
+            self._save_authority(db, plan_id, version, 'approval', capture_authority(sample, authorized_at, until))
             db.execute('INSERT INTO plan_slots VALUES (?,?,?)', (row['plan']['symbol'], plan_id, version))
             self.event(db, 'plan_authorized', {'plan_id': plan_id, 'version': version, 'mode': row['plan']['mode'], 'until': until, 'actor': actor})
+            if deadline is not None:
+                deadline.check()
         return {'state': 'AUTHORIZED', 'duplicate': False, 'approval_until': until}
 
-    def cancel(self, plan_id, version, actor, reject=False):
+    def cancel(self, plan_id, version, actor, reject=False, *, deadline=None):
         self.actor(actor)
         with transaction(self.store) as db:
             self.sync(db)
             row = self.row(db, plan_id, version)
+            if deadline is not None:
+                deadline.check()
             if row['state'] in BUSY:
                 intent = db.execute('SELECT 1 FROM intents WHERE client_id=?', (row['action_id'],)).fetchone()
                 session = db.execute('SELECT 1 FROM managed_sessions WHERE session_id=?', (row['session_id'],)).fetchone()
@@ -274,11 +346,15 @@ class PlanService:
                     db.execute('DELETE FROM plan_slots WHERE plan_id=? AND version=?', (plan_id, version))
                     db.execute("UPDATE plan_actions SET state='CANCELED' WHERE plan_id=? AND version=?", (plan_id, version))
                     self.event(db, 'unsubmitted_plan_canceled', {'plan_id': plan_id, 'version': version})
+                    if deadline is not None:
+                        deadline.check()
                     return {'state': 'CANCELED', 'submitted': False}
                 # Yetki zaten tek giriş içindi. Açık pozisyonu ve korumasını değiştirme.
                 db.execute('INSERT OR REPLACE INTO control VALUES (?,?)',
                            ('entry_revoked:'+row['action_id'], 'true'))
                 self.event(db, 'plan_entry_revoked', {'plan_id': plan_id, 'version': version})
+                if deadline is not None:
+                    deadline.check()
                 return {'state': row['state'], 'entry_revoked': True, 'message': 'Yeni giriş yok; mevcut koruma sürer. Kapatma ayrı komuttur.'}
             if row['state'] in FINAL:
                 return {'state': row['state'], 'duplicate': True}
@@ -286,21 +362,26 @@ class PlanService:
             db.execute('UPDATE plan_versions SET state=? WHERE plan_id=? AND version=?', (state, plan_id, version))
             db.execute('DELETE FROM plan_slots WHERE plan_id=? AND version=?', (plan_id, version))
             self.event(db, 'plan_' + state.lower(), {'plan_id': plan_id, 'version': version})
+            if deadline is not None:
+                deadline.check()
         return {'state': state}
 
-    def authorize_position_command(self,plan_id,version,actor,command_id):
+    def authorize_position_command(self,plan_id,version,actor,command_id,*,deadline=None):
         """Explicit reversal authority after the old session is proven closed."""
-        self.actor(actor);now=time.time();self.show(plan_id,version)
+        self.actor(actor);self.show(plan_id,version)
         with transaction(self.store) as db:
+            require_reviewed(self.store)
             command=db.execute('SELECT * FROM exchange_commands WHERE command_id=?',(command_id,)).fetchone()
             if command is None:raise ValueError('Yön değiştirme talimatı yok.')
             body=json.loads(command['body']);request=body['request'];p=request['parameters']
             old=db.execute('SELECT body,active FROM managed_sessions WHERE session_id=?',(p['session_id'],)).fetchone()
             row=self.row(db,plan_id,version)
+            now=time.time()
             if (digest(body)!=command['digest'] or command['owner']!=actor or body['owner']!=actor or
                     request['operation']!='REVERSE_POSITION' or command['state']!='SUBMITTING' or now>=body['expires_at'] or
                     (p['next_plan_id'],p['next_version'],p['next_digest'])!=(plan_id,version,row['digest']) or
-                    row['owner']!=actor or row['state'] not in PENDING or old is None or old['active'] or
+                    row['owner']!=actor or row['state'] not in PENDING or not self.authority_valid(row, first=False) or
+                    old is None or old['active'] or
                     json.loads(old['body'])['status']!='CLOSED' or self.store.sessions()):
                 raise ValueError('Ters yön için kapanmış kaynak ve somut yeni yetki gerekli.')
             source=json.loads(old['body'])
@@ -309,20 +390,31 @@ class PlanService:
                     source['plan']['direction']==row['plan']['direction'] or request['scope']['symbol']!=row['plan']['symbol'] or
                     source['symbol']!=row['plan']['symbol'] or db.execute('SELECT 1 FROM plan_slots WHERE symbol=?',(source['symbol'],)).fetchone()):
                 raise ValueError('Ters yön öncesi risk/pozisyon/simge temizliği gerekli.')
+            sample=sample_authority_clock()
+            now=time.time()
             until=min(body['expires_at'],timestamp(row['plan']['expires_at']))
+            if deadline is not None:
+                until=bounded_expiry(until,now,deadline)
             if until<=now:raise ValueError('Ters yön yetkisi sona erdi.')
             db.execute("UPDATE plan_versions SET state='AUTHORIZED',authorized_by=?,authorized_at=?,approval_until=? WHERE plan_id=? AND version=?",
                        (actor,now,until,plan_id,version))
+            self._save_authority(db, plan_id, version, 'approval', capture_authority(sample, now, until))
             db.execute('INSERT INTO plan_slots VALUES(?,?,?)',(row['plan']['symbol'],plan_id,version))
             self.event(db,'plan_authorized_by_position_command',{'command_id':command_id,'plan_id':plan_id,'version':version,'digest':row['digest'],'until':until})
+            if deadline is not None:
+                checked_at=time.time()
+                if bounded_expiry(until,checked_at,deadline)<=checked_at:
+                    raise MutationDeadlineExpired()
 
     def claim(self, plan_id, version, session_id, now=None, *, _on_claim=None,_db=None):
-        now = time.time() if now is None else now
         if _db is not None and (_db is not self.store.db or not _db.in_transaction):raise ValueError('Plan claim etkin depo transaction gerektirir.')
         if _db is None:self.show(plan_id, version, now)
         with (transaction(self.store) if _db is None else nullcontext(_db)) as db:
+            require_reviewed(self.store)
             row = self.row(db, plan_id, version)
-            if row['state'] != 'AUTHORIZED' or row['approval_until'] <= now or timestamp(row['plan']['expires_at'])<=now:
+            now = time.time() if now is None else now
+            if (row['state'] != 'AUTHORIZED' or row['approval_until'] <= now
+                    or timestamp(row['plan']['expires_at'])<=now or not self.authority_valid(row)):
                 raise ValueError('Yeni giriş için geçerli yetki yok: ' + row['state'])
             slot = db.execute('SELECT * FROM plan_slots WHERE symbol=?', (row['plan']['symbol'],)).fetchone()
             if not slot or (slot['plan_id'], slot['version']) != (plan_id, version):

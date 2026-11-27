@@ -41,6 +41,7 @@ class PlanCLITests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=root) as folder:
             env = os.environ.copy()
             env['PYTHONPATH'] = str(root)
+            env['AGENTRADER_EXECUTION_DATABASE'] = str(Path(folder) / 'execution.sqlite3')
             def cli(*args, success=True):
                 result = subprocess.run([sys.executable, '-m', 'agentrader', *args],
                                         cwd=folder, env=env, capture_output=True, text=True,

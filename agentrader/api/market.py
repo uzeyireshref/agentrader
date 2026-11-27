@@ -1,16 +1,17 @@
 """Public market HTTP/WebSocket endpoints; same local boundary as the API."""
 import asyncio
 import contextlib
-import re
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from agentrader.chart.chart_market import InvalidMarket, MarketUnavailable
 from agentrader.shared.market_feed import FeedUnavailable
 from agentrader.chart.higher_timeframe import higher_context
+from .boundary import boundary_error
+from .session import authenticated
 
 
-def market_router(market, hub, ui_policy=None):
+def market_router(market, hub, ui_policy=None, settings=None):
     router = APIRouter()
 
     @router.get('/api/markets')
@@ -29,10 +30,8 @@ def market_router(market, hub, ui_policy=None):
 
     @router.websocket('/api/market-stream')
     async def stream(ws: WebSocket):
-        host = ws.headers.get('host', '')
-        origin = ws.headers.get('origin')
-        if (not re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?', host)
-                or origin is None or origin != 'http://' + host):
+        if (boundary_error(ws, settings, websocket=True)
+                or getattr(settings, 'public_origin', '') and not await asyncio.to_thread(authenticated,ws,settings)):
             await ws.close(code=1008)
             return
         symbol, interval = ws.query_params.get('symbol', ''), ws.query_params.get('interval', '')
@@ -43,16 +42,26 @@ def market_router(market, hub, ui_policy=None):
             feed = await asyncio.to_thread(hub.acquire, symbol, interval)
 
             async def send():
+                loop = asyncio.get_running_loop()
+                changed = asyncio.Event()
+                unsubscribe = feed.state.subscribe(lambda: loop.call_soon_threadsafe(changed.set))
                 generation, sequence, status, sent_at, epoch = -1, -1, None, 0, None
-                while True:
-                    packet = feed.state.packet(generation, epoch)
-                    now = asyncio.get_running_loop().time()
-                    if packet.get('stream_epoch') != epoch or packet['sequence'] != sequence or packet['status'] != status or now - sent_at >= 2:
-                        await ws.send_json(packet)
-                        generation, sequence, status = packet['generation'], packet['sequence'], packet['status']
-                        epoch = packet.get('stream_epoch')
-                        sent_at = now
-                    await asyncio.sleep(.25)
+                try:
+                    while True:
+                        changed.clear()
+                        now = loop.time()
+                        cursor = None if now - sent_at >= 2 else (epoch, generation, sequence, status)
+                        packet = feed.state.packet(generation, epoch, unchanged=cursor)
+                        if packet is not None:
+                            await ws.send_json(packet)
+                            generation, sequence, status = packet['generation'], packet['sequence'], packet['status']
+                            epoch = packet['stream_epoch']
+                            sent_at = now
+                        # Recheck wall-time staleness even when the feed has gone silent.
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(changed.wait(), timeout=.25)
+                finally:
+                    unsubscribe()
 
             async def receive():
                 while True:

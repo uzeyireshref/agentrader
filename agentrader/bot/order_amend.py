@@ -3,6 +3,8 @@
 Original plan/creation parameters remain immutable. Only verified revisions are
 visible to runners. Caller holds execution_lock; a PUT is never blindly resent.
 """
+from agentrader.shared.restore_fence import require_reviewed
+
 import hashlib
 import json
 import time
@@ -10,6 +12,8 @@ import uuid
 import re
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
+    capture_authority, command_deadline, execution_authority, sample_authority_clock, send_mutation)
 from agentrader.bot.management import split_targets
 from agentrader.bot.order_revisions import effective_params,commit_projection
 from agentrader.bot.order_rules import validate_order
@@ -128,7 +132,7 @@ class OrderAmendments:
         for old in self.store.db.execute("SELECT command_id,body,digest FROM order_modifications WHERE client_id=? AND state='PREPARED'",(cid,)).fetchall():
             body=json.loads(old['body'])
             if digest(body)!=old['digest']:raise ValueError('Bekleyen amend özeti uyuşmuyor.')
-            if self.clock()>=body['expires_at']:self._state(old['command_id'],'EXPIRED')
+            if command_deadline(body,self.clock).remaining()<=0:self._state(old['command_id'],'EXPIRED')
         if self.store.db.execute("SELECT 1 FROM order_modifications WHERE client_id=? AND state IN ('PREPARED','SUBMITTING','UNKNOWN','ACKNOWLEDGED')",(cid,)).fetchone():
             raise ValueError('Bu emrin bekleyen amend komutu önce tamamlanmalı/iptal edilmeli.')
         start=self.clock();self.x.sync_time();s,runner=self._session(sid)
@@ -137,10 +141,13 @@ class OrderAmendments:
             raise ValueError('Amend parametreleri mevcut emirle aynı.')
         if not 0<=self.clock()-start<=self.limits.max_age_seconds:raise ValueError('Amend hazırlık görünümü eskidi.')
         mid=int(uuid.uuid4().hex[:15],16)
+        sample=sample_authority_clock()
+        now=self.clock()
         b={'command_id':uuid.uuid4().hex,'account_ref':self.account_ref,'owner':self.service.owner,
            'environment':'demo','session_id':sid,'plan_ref':s['plan_ref'],'client_id':cid,'order_id':a['orderId'],
            'before_params':before,'quantity':desired['quantity'],'price':desired['price'],'modify_id':mid,
-           'created_ms':int(self.clock()*1000)+getattr(self.x,'offset_ms',0),'expires_at':self.clock()+ttl}
+           'created_ms':int(now*1000)+getattr(self.x,'offset_ms',0),'expires_at':now+ttl,
+           'authority_clock':capture_authority(sample,now,now+ttl)}
         h=digest(b)
         with self.store.db:self.store.db.execute('INSERT INTO order_modifications(command_id,client_id,modify_id,body,digest,state)VALUES(?,?,?,?,?,?)',
                                                 (b['command_id'],cid,mid,canonical(b),h,'PREPARED'))
@@ -168,7 +175,12 @@ class OrderAmendments:
         return dict(row),b,s,runner
 
     def _state(self,cid,state,response=None):
-        with self.store.db:self.store.db.execute('UPDATE order_modifications SET state=?,response=?WHERE command_id=?',(state,json.dumps(response),cid))
+        with self.store.db:
+            changed=self.store.db.execute("""UPDATE order_modifications SET state=?,response=? WHERE command_id=?
+                AND (?!='EXPIRED' OR state='PREPARED')""",(state,json.dumps(response),cid,state))
+            if not changed.rowcount and state=='EXPIRED':
+                row=self.store.db.execute('SELECT state FROM order_modifications WHERE command_id=?',(cid,)).fetchone()
+                return {'command_id':cid,'state':row['state'],'duplicate':True}
         return {'command_id':cid,'state':state,'result':response,'automatic_resend':False}
 
     def cancel(self,cid,confirmed_digest):
@@ -210,25 +222,29 @@ class OrderAmendments:
         return self._state(cid,'ACKNOWLEDGED'if row['state']=='ACKNOWLEDGED'else'UNKNOWN',{'history_matches':len(matches)})
 
     def apply(self,cid,confirmed_digest):
+        require_reviewed(self.store)
         row,b,s,runner=self._row(cid)
         if row['digest']!=confirmed_digest:raise ValueError('Somut amend komutu onayı uyuşmuyor.')
         if row['batch_id']:raise ValueError('Toplu amend alt komutu tek başına gönderilemez.')
         if row['state']in BUSY:return self.reconcile(cid)
         if row['state']!='PREPARED':return {'command_id':cid,'state':row['state'],'duplicate':True}
         if runner is None:return self._state(cid,'SUPERSEDED',{'reason':'Oturum kapanmış; PUT gönderilmedi.'})
-        if self.clock()>=b['expires_at']:return self._state(cid,'EXPIRED')
+        if command_deadline(b,self.clock).remaining()<=0:return self._state(cid,'EXPIRED')
         start=self.clock();self.x.sync_time()
         before,a,_=self._validate(s,runner,b['client_id'],b['quantity'],b['price'])
         if before!=b['before_params']or str(a['orderId'])!=str(b['order_id']):raise ValueError('Amend öncesi emir sürümü değişti.')
-        if self.clock()>=b['expires_at']:return self._state(cid,'EXPIRED')
+        if command_deadline(b,self.clock).remaining()<=0:return self._state(cid,'EXPIRED')
         if not 0<=self.clock()-start<=self.limits.max_age_seconds:raise ValueError('Amend gönderim görünümü eskidi.')
         p=self._wire(b)
         with transaction(self.store)as db:
             if db.execute("UPDATE order_modifications SET state='SUBMITTING'WHERE command_id=?AND state='PREPARED'",(cid,)).rowcount!=1:
                 raise ValueError('Amend komutu başka süreçte kullanıldı.')
-        if not self._final_guard(b,s)or not 0<=self.clock()-start<=self.limits.max_age_seconds:
+        deadline=self._final_guard(b,s)
+        if not deadline or not 0<=self.clock()-start<=self.limits.max_age_seconds:
             return self._state(cid,'NOT_SENT',{'reason':'Gönderim öncesi amend yetkisi/görünümü sona erdi.'})
-        try:self.x.request('PUT','/fapi/v1/order',p)
+        try:send_mutation(self.x,'PUT','/fapi/v1/order',p,deadline)
+        except MutationDeadlineExpired as exc:
+            return self._state(cid,'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
         except ExchangeError as exc:
             if exc.delivery_status in('REJECTED','NOT_SENT'):return self._state(cid,'REJECTED',{'code':exc.code})
             self._state(cid,'UNKNOWN',{'code':exc.code});return self.reconcile(cid)
@@ -243,16 +259,23 @@ class OrderAmendments:
         return p
 
     def _final_guard(self,b,s):
-        if self.clock()>=b['expires_at']:return False
+        cutoff=b['expires_at']
+        if self.clock()>=cutoff:return None
         side=b['before_params']['side'];ps=b['before_params']['positionSide']
         opening=(s['engine']=='v2'or(ps=='BOTH'and str(b['before_params'].get('reduceOnly')).lower()!='true')
                  or(ps=='LONG'and side=='BUY')or(ps=='SHORT'and side=='SELL'))
         if opening:
             row=self.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])
-            if (self.clock()>=timestamp(s['plan']['expires_at'])or self.store.halt_reason()
-                    or(s['engine']=='v2'and self.clock()>=row['approval_until'])
-                    or self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):return False
-        return True
+            cutoff=min(cutoff,timestamp(s['plan']['expires_at']))
+            if s['engine']=='v2':
+                cutoff=min(cutoff,row['approval_until'])
+            if (self.store.halt_reason() or self.store.db.execute(
+                    'SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):return None
+        proofs=(b.get('authority_clock'),)
+        if opening:
+            proofs+=self.service.entry_deadline(row, first=s['engine']=='v2').proofs
+        deadline=MutationDeadline(cutoff,self.clock,proofs=proofs)
+        return deadline if deadline.remaining()>0 else None
 
     def prepare_batch(self,sid,changes,ttl=120):
         if not isinstance(changes,list)or not 1<=len(changes)<=5:raise ValueError('Toplu amend 1–5 alt emir gerektirir.')
@@ -302,13 +325,14 @@ class OrderAmendments:
         return {'batch_id':bid,'state':state,'commands':outcomes,'session_id':b['session_id'],'automatic_resend':False}
 
     def apply_batch(self,bid,confirmed_digest,*,authorize=lambda:True):
+        require_reviewed(self.store)
         row,b,members=self._batch(bid)
         if row['digest']!=confirmed_digest:raise ValueError('Somut toplu amend özeti uyuşmuyor.')
         if row['state']!='PREPARED':return self.reconcile_batch(bid)
-        if self.clock()>=b['expires_at']:
+        if self.clock()>=b['expires_at'] or any(command_deadline(c,self.clock).remaining()<=0 for _,c,_,_ in members):
             with transaction(self.store)as db:
                 for r,c,_,_ in members:db.execute("UPDATE order_modifications SET state='EXPIRED'WHERE command_id=?AND state='PREPARED'",(c['command_id'],))
-                db.execute("UPDATE order_modify_batches SET state='EXPIRED'WHERE batch_id=?",(bid,))
+                db.execute("UPDATE order_modify_batches SET state='EXPIRED'WHERE batch_id=? AND state='PREPARED'",(bid,))
             return self.reconcile_batch(bid)
         start=self.clock();self.x.sync_time()
         for r,c,s,runner in members:
@@ -320,10 +344,18 @@ class OrderAmendments:
             for r,c,_,_ in members:
                 if db.execute("UPDATE order_modifications SET state='SUBMITTING'WHERE command_id=?AND state='PREPARED'",(c['command_id'],)).rowcount!=1:raise ValueError('Toplu amend başka süreçte kullanıldı.')
             if db.execute("UPDATE order_modify_batches SET state='SUBMITTING'WHERE batch_id=?AND state='PREPARED'",(bid,)).rowcount!=1:raise ValueError('Toplu amend başka süreçte kullanıldı.')
-        if any(not self._final_guard(c,s)for _,c,s,_ in members)or not 0<=self.clock()-start<=self.limits.max_age_seconds or authorize() is not True:
+        deadlines=[self._final_guard(c,s) for _,c,s,_ in members]
+        if not all(deadlines) or not 0<=self.clock()-start<=self.limits.max_age_seconds or authorize() is not True:
             for r,c,_,_ in members:self._state(c['command_id'],'NOT_SENT')
             return self.reconcile_batch(bid)
-        try:reply=self.x.request('PUT','/fapi/v1/batchOrders',{'batchOrders':json.dumps([self._wire(c)for _,c,_,_ in members],separators=(',',':'))})
+        try:
+            with execution_authority(*deadlines):
+                reply=send_mutation(self.x,'PUT','/fapi/v1/batchOrders',
+                                    {'batchOrders':json.dumps([self._wire(c)for _,c,_,_ in members],separators=(',',':'))},None)
+        except MutationDeadlineExpired as exc:
+            for _,c,_,_ in members:
+                self._state(c['command_id'],'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
+            return self.reconcile_batch(bid)
         except ExchangeError as exc:
             for r,c,_,_ in members:self._state(c['command_id'],'REJECTED'if exc.delivery_status in('REJECTED','NOT_SENT')else'UNKNOWN',{'code':exc.code})
             return self.reconcile_batch(bid)

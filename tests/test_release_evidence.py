@@ -85,3 +85,15 @@ class ReleaseEvidenceTests(unittest.TestCase):
         self.report['frontend']=dict(result='OK',build='OK',skipped=1)
         self.save()
         self.assertEqual(self.result()['error'],'FRONTEND_ACCEPTANCE_INCOMPLETE')
+
+    def test_beta_release_must_cover_deployment_templates_and_dependencies(self):
+        self.report['beta_release_scope']=True
+        self.save()
+        self.assertEqual(self.result()['error'],'BETA_SOURCE_COVERAGE_INCOMPLETE')
+        config=self.root/'pyproject.toml';config.write_text('# dependencies')
+        self.report['source_sha256']['pyproject.toml']=hashlib.sha256(config.read_bytes()).hexdigest()
+        self.report_path.write_text(json.dumps(self.report),encoding='utf-8')
+        self.assertEqual(self.result()['status'],'LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING')
+        template=self.root/'deploy/beta/api.service';template.parent.mkdir(parents=True)
+        template.write_text('[Service]')
+        self.assertEqual(self.result()['error'],'BETA_SOURCE_COVERAGE_INCOMPLETE')

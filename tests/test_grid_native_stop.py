@@ -70,8 +70,11 @@ class GridNativeStopTests(unittest.TestCase):
         sid=self.first();self.x.price='79000';self.runner.manage(sid,True)
         old=self.transitions()[0]['proposal']['params']['clientAlgoId']
         self.x.algos[old]['actualOrderId']='999'
-        self.runner.manage(sid,False)
+        before=list(self.x.calls)
+        self.assertEqual(self.runner.manage(sid,False)['state'],'GRID_NATIVE_CHILD_PENDING')
         self.assertEqual(self.store.sessions()[0]['phase'],'STOPPING')
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertEqual(self.x.calls,before)
     def test_triggered_without_child_waits_instead_of_market_close(self):
         sid=self.first();cid=self.transitions()[0]['proposal']['params']['clientAlgoId']
         self.x.algos[cid]['algoStatus']='TRIGGERING';before=len([c for c in self.x.calls if c[0]=='POST'])

@@ -8,6 +8,7 @@ from agentrader.bot.capabilities import list_capabilities, probe_capabilities, s
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange
 from agentrader.shared.state import StateStore
+from agentrader.shared.locking import execution_database
 
 
 def main(argv=None):
@@ -20,12 +21,12 @@ def main(argv=None):
     probe.add_argument('--symbol',default='BTCUSDT')
     probe.add_argument('--account',action='store_true',help='Özel hesap okuma kontrollerini de çalıştır')
     probe.add_argument('--output')
-    probe.add_argument('--database',default='data/execution.sqlite3')
+    probe.add_argument('--database',default=execution_database())
     latest = sub.add_parser('latest',help='Aynı anahtar ve sembol için son yerel kanıt; ağ çağrısı yapmaz')
     latest.add_argument('--symbol',default='BTCUSDT')
     latest.add_argument('--account',action='store_true',help='Mevcut anahtar kimliğiyle eşleşen özel hesap kanıtı')
     latest.add_argument('--max-age',type=int,default=300)
-    latest.add_argument('--database',default='data/execution.sqlite3')
+    latest.add_argument('--database',default=execution_database())
     latest.add_argument('--output')
     args = parser.parse_args(argv)
     try:

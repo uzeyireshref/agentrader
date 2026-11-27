@@ -10,7 +10,7 @@ export class RenderRecovery {
 }
 export function applyRenderedPacket(state:ChartState,packet:Packet,recovery:RenderRecovery,paint:(next:ChartState,full:boolean)=>void):ChartState{
  const next=applyPacket(state,packet);if(next===state)return state;
- const changed=next.generation!==state.generation||next.sequence!==state.sequence;
+ const changed=next.candles!==state.candles||next.generation!==state.generation||next.sequence!==state.sequence;
  if((changed||recovery.pending)&&!recovery.run(packet.type==='snapshot',full=>paint(next,full)))return {...next,status:'RENDER_ERROR'};
  return next;
 }

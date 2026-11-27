@@ -118,7 +118,7 @@ def main():
             with execution_lock():
                 store = StateStore()
                 try:
-                    exchange = DemoExchange(config)
+                    exchange = DemoExchange(config, store=store)
                     watchdog = Watchdog(exchange, store, RiskLimits.load(args.risk_profile))
                     watchdog.engine.test_only = args.test_only
                     if args.command == 'managed-finalize':
@@ -143,7 +143,7 @@ def main():
             with execution_lock():
                 store = StateStore()
                 try:
-                    exchange = DemoExchange(config)
+                    exchange = DemoExchange(config, store=store)
                     recovery = reconcile(exchange, store, args.clear_halt if args.command == 'recover' else False)
                     if args.command == 'recover':
                         report = recovery

@@ -6,10 +6,13 @@ No prefix-based adoption, no mutation, and no same-symbol position splitting.
 import json
 import time
 
-from agentrader.bot.history import account_trades
+from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_session_trades, conditional_child,
+                                   save_trade_checkpoints)
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest
 from agentrader.bot.risk import number
+from agentrader.bot.single_recovery import (OrderEvidence, broker_id, definitely_unsent, raw_order,
+                                            require_absent, verify_normal_views, verify_protection_views)
 
 
 class AccountOwnership:
@@ -19,7 +22,11 @@ class AccountOwnership:
         self.exclude_session=exclude_session
         self.session_views=session_views or {}
 
-    def verify(self,*,positions=None,normal=None,algos=None,account_positions=None):
+    def verify(self,*,positions=None,normal=None,algos=None,account_positions=None,verified_trades=None,
+               closing_session=None, operator_orders=()):
+        observed_trades={}
+        checkpoints=[]
+        terminal_intents=[]
         started=time.time()
         from agentrader.bot.v2_runner import V2Runner
         from agentrader.bot.grid_runner import GridRunner
@@ -27,6 +34,7 @@ class AccountOwnership:
         sessions=[s for s in self.store.sessions() if s['id']!=self.exclude_session]
         symbols=set();normal_ids=set();algo_clients=set();broker_ids=set();expected={}
         proofs=[];normal_map={};algo_map={};child_ids=set();isolated={}
+        single_symbols = {s['symbol'] for s in sessions if s['engine'] == 'v2'}
         for s in sessions:
             if (s.get('engine') not in ('v2','grid-v2','neutral-v2') or s.get('account_ref')!=self.runner.account_ref
                     or s['symbol'] in symbols):
@@ -37,8 +45,6 @@ class AccountOwnership:
             if s['id'] in self.session_views:
                 s=self.session_views[s['id']]
                 peer._scope(s)
-            if time.time()*1000+getattr(self.x,'offset_ms',0)-s['started_ms']>6*86400000:
-                raise ValueError('Oturum sahipliği geçmiş penceresi aşıldı.')
             mode=self.x.get('/fapi/v1/positionSide/dual').get('dualSidePosition')
             settings=self.x.get('/fapi/v1/symbolConfig',{'symbol':s['symbol']})
             setting=[r for r in settings if r['symbol']==s['symbol']]
@@ -61,21 +67,39 @@ class AccountOwnership:
             from agentrader.bot.position_commands import session_actions,INCREASE
             changes=session_actions(self.store,s,self.runner.account_ref,self.runner.service.owner)
             proposals=proposals+[a['proposal'] for a in changes]
-            own_orders={};own_algos={};own_brokers=set();broker_sides={}
+            own_orders={};own_algos={};own_brokers=set();broker_sides={};children=[]
+            closing = s['id'] == closing_session
+            external = bool(operator_orders and closing)
+            single_exits = {}
+            if s['engine'] == 'v2':
+                observed, _ = peer._exit_orders(s)
+                single_exits = {p['params']['newClientOrderId']: observed.get(p['params']['newClientOrderId'])
+                                for p in s['exits']}
             for proposal in proposals:
                 p=proposal['params'];cid=p['newClientOrderId'];saved=self.store.intent(cid)
+                if cid in single_exits and single_exits[cid] is None:
+                    continue
                 if saved is None:
+                    if external:
+                        raise ValueError('RESTORE_ORDER_INTENT_MISSING')
                     continue
                 if saved['path']!=proposal['path'] or json.loads(saved['params'])!=p:
                     raise ValueError('Eş oturum emir niyeti planla uyuşmuyor.')
-                if saved['state']=='REJECTED':continue
+                if saved['state']=='REJECTED' and cid not in single_exits:
+                    if external and (json.loads(saved['response'] or 'null') or {}).get('delivery_status') != 'NOT_SENT':
+                        raise ValueError('RESTORE_ORDER_DELIVERY_UNPROVEN')
+                    continue
                 effective=effective_params(self.store,cid)
-                if s['engine'] in ('grid-v2','neutral-v2') and saved['state']=='FILLED' and saved.get('response'):
+                if cid in single_exits:
+                    actual = single_exits[cid]
+                elif s['engine'] in ('grid-v2','neutral-v2') and saved['state']=='FILLED' and saved.get('response'):
                     actual=json.loads(saved['response'])
                     if actual.get('status')!='FILLED' or number(actual.get('executedQty',0))!=number(effective['quantity']):
                         raise ValueError('Eş grid tam gerçekleşme kaydı uyuşmuyor.')
                 else:
                     actual=self.x.get('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})
+                if s['engine'] == 'v2' and cid not in single_exits:
+                    actual = OrderEvidence(actual, algo=False)
                 if (any(actual.get(k)!=effective[k] for k in ('symbol','side','positionSide','type')) or
                         actual.get('clientOrderId')!=cid or
                         type(actual.get('orderId'))is not int or actual['orderId']<0 or
@@ -95,18 +119,40 @@ class AccountOwnership:
                         or not 0<=filled<=quantity or (status=='FILLED' and filled!=quantity) or (status=='REJECTED' and filled)):
                     raise ValueError('Eş oturum normal emir durumu/gerçekleşmesi geçersiz.')
                 previous=(json.loads(saved['response']) or {}) if saved.get('response') else {}
-                if previous.get('orderId') is not None and str(previous['orderId'])!=str(actual.get('orderId')):
+                if isinstance(actual, OrderEvidence) and 'orderId' in previous:
+                    previous['orderId'] = broker_id(previous, 'orderId')
+                if previous.get('orderId') is not None and str(previous['orderId']) != str(actual['orderId']):
                     raise ValueError('Eş oturum istemci kimliği başka borsa emrinde kullanılmış.')
                 bid=str(actual['orderId'])
                 if bid in own_brokers:raise ValueError('Aynı sembolde tekrarlanan borsa emir kimliği.')
+                if external:
+                    if status not in TERMINAL_ORDER_STATES:
+                        raise ValueError('RESTORE_OWNED_ORDER_NOT_TERMINAL')
+                    terminal_intents.append((cid, status, raw_order(actual)))
                 own_orders[cid]=actual;own_brokers.add(bid);broker_sides[bid]=actual['positionSide']
-            for proposal in s['protections']+[t['proposal'] for t in s.get('stop_transitions',[])]:
+            retired = [item['proposal'] for item in s.get('restore_retired_protections', [])]
+            for proposal in s['protections']+retired+[t['proposal'] for t in s.get('stop_transitions',[])]:
                 p=proposal['params'];cid=p['clientAlgoId'];saved=self.store.intent(cid)
-                if saved is None:continue
+                if saved is None:
+                    if external and any((o.get('clientAlgoId') == cid) for o in self.x.get('/fapi/v1/openAlgoOrders')):
+                        raise ValueError('RESTORE_ALGO_INTENT_MISSING')
+                    continue
                 if saved['path']!=proposal['path'] or json.loads(saved['params'])!=p:
                     raise ValueError('Eş oturum koşullu niyeti planla uyuşmuyor.')
-                if saved['state']=='REJECTED':continue
+                if saved['state']=='REJECTED':
+                    if s['engine'] == 'v2' and definitely_unsent(saved):
+                        require_absent(self.store, self.x, proposal)
+                        continue
+                    evidence = json.loads(saved['response'] or 'null') or {}
+                    if s['engine'] == 'v2' and 'algoId' not in evidence:
+                        raise ValueError('RESTORE_ALGO_DELIVERY_UNPROVEN')
+                    if external and s['engine'] != 'v2' and evidence.get('delivery_status') != 'NOT_SENT':
+                        raise ValueError('RESTORE_ALGO_DELIVERY_UNPROVEN')
+                    if s['engine'] != 'v2':
+                        continue
                 actual=self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid})
+                if s['engine'] == 'v2':
+                    actual = OrderEvidence(actual, algo=True)
                 if s['engine']=='neutral-v2' and proposal.get('retired_flat') and (
                         actual.get('algoStatus') not in ('CANCELED','EXPIRED') or actual.get('actualOrderId') not in (None,'','0',0)):
                     raise ValueError('Neutral emekli koruma sahipliği/durumu uyuşmuyor.')
@@ -119,37 +165,42 @@ class AccountOwnership:
                         ('reduceOnly' in p and str(actual.get('reduceOnly')).lower()!=str(p['reduceOnly']).lower())):
                     raise ValueError('Eş oturum koşullu emir kimliği uyuşmuyor.')
                 previous=json.loads(saved['response']) if saved.get('response') else {}
-                if previous.get('algoId') is not None and previous['algoId']!=actual.get('algoId'):
+                if isinstance(actual, OrderEvidence) and 'algoId' in previous:
+                    previous['algoId'] = broker_id(previous, 'algoId')
+                if previous.get('algoId') is not None and previous['algoId'] != actual.get('algoId'):
                     raise ValueError('Eş oturum koşullu istemci kimliği yeniden kullanılmış.')
+                if external:
+                    if actual.get('algoStatus') not in ('CANCELED','EXPIRED','FINISHED','REJECTED'):
+                        raise ValueError('RESTORE_OWNED_ALGO_NOT_TERMINAL')
+                    terminal_intents.append((cid, actual['algoStatus'], raw_order(actual)))
                 own_algos[cid]=actual
-                child=actual.get('actualOrderId')
-                if child not in (None,'','0',0):
-                    own_brokers.add(str(child));child_ids.add((s['symbol'],str(child)))
-                    if str(child) in broker_sides and broker_sides[str(child)]!=p['positionSide']:
-                        raise ValueError('Koşullu alt emir farklı pozisyon tarafına bağlanamaz.')
-                    broker_sides[str(child)]=p['positionSide']
+                child=conditional_child(peer,actual,terminal=closing)
+                if child is not None:children.append(child)
+            if s['engine'] == 'v2':
+                normal_map.update({(s['symbol'], row['clientOrderId']): row for row in children})
             from agentrader.bot.native_trailing import session_proposals,read as read_native
-            native_children=[]
             for proposal in session_proposals(self.store,s,self.runner.account_ref,self.runner.service.owner):
                 p=proposal['params'];actual=read_native(self.x,self.store,p);own_algos[p['clientAlgoId']]=actual
-                if actual['child'] is not None:native_children.append(actual['child'])
-                child=actual.get('actualOrderId')
-                if child not in (None,'','0',0):
-                    own_brokers.add(str(child));child_ids.add((s['symbol'],str(child)));broker_sides[str(child)]=p['positionSide']
-            trades=account_trades(self.x,s['symbol'],s['started_ms'])
-            for child in native_children:
-                fills=[t for t in trades if str(t['orderId'])==str(child['orderId'])]
-                if (sum((number(t['qty']) for t in fills),number(0))!=number(child['executedQty']) or
-                        any(t['side']!=child['side'] or t.get('positionSide',child['positionSide'])!=child['positionSide'] for t in fills)):
-                    raise ValueError('Eş oturum trailing alt emri gerçekleşmelerle uyuşmuyor.')
-            if any(str(t['orderId']) not in own_brokers for t in trades):
-                raise ValueError('Eş oturumda sahiplenilemeyen gerçekleşme var.')
+                child=actual['child']
+                if child is None and closing:
+                    conditional_child(peer,actual,terminal=True)
+                elif child is not None:
+                    if closing and child['status'] not in TERMINAL_ORDER_STATES:
+                        raise ValueError('Trailing alt emir terminal değil; kapanış kanıtı oluşturulamaz.')
+                    children.append(child)
+            for child in children:
+                bid=str(child['orderId'])
+                own_brokers.add(bid);child_ids.add((s['symbol'],bid));broker_sides[bid]=child['positionSide']
+            additional = list(operator_orders) if external else []
+            trades, checkpoint=checked_session_trades(peer,s,[*own_orders.values(), *children, *additional])
+            if external:
+                from agentrader.bot.restore_close import verify_operator_fills
+                external_ids = {order['orderId'] for order in additional}
+                verify_operator_fills(trades, external_ids)
+                broker_sides.update((str(order['orderId']), order['positionSide']) for order in additional)
+            checkpoints.append(checkpoint)
+            if verified_trades is not None:observed_trades[s['id']]=trades
             signed=lambda rows:sum((number(t['qty'])*(1 if t['side']=='BUY' else -1) for t in rows),number(0))
-            for o in own_orders.values():
-                fills=[t for t in trades if str(t['orderId'])==str(o['orderId'])]
-                if (sum((number(t['qty']) for t in fills),number(0))!=number(o['executedQty']) or
-                        any(t['side']!=o['side'] or t.get('positionSide',o['positionSide'])!=o['positionSide'] for t in fills)):
-                    raise ValueError('Eş oturum gerçekleşmesi emir miktarı/tarafıyla uyuşmuyor.')
             if s['engine']=='neutral-v2':
                 if any(t.get('positionSide') not in ('LONG','SHORT') or
                        broker_sides[str(t['orderId'])]!=t['positionSide'] for t in trades):
@@ -214,9 +265,19 @@ class AccountOwnership:
                 raise ValueError('Hesap görünümü sahip olunan pozisyonları eksik gösteriyor.')
         normal=self.x.get('/fapi/v1/openOrders') if normal is None else normal
         algos=self.x.get('/fapi/v1/openAlgoOrders') if algos is None else algos
+        for session in sessions:
+            if session['engine'] == 'v2':
+                symbol = session['symbol']
+                verify_normal_views({cid: row for (sym, cid), row in normal_map.items() if sym == symbol},
+                                    (o for o in normal if o['symbol'] == symbol))
+                details = {cid: row for (sym, cid), row in algo_map.items() if sym == symbol
+                           and row.get('orderType', row.get('type')) in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')}
+                verify_protection_views(details, (o for o in algos if o['symbol'] == symbol))
         for o in normal:
             owned=normal_map.get((o['symbol'],o['clientOrderId']))
             if owned is not None:
+                if o['symbol'] in single_symbols:
+                    o = OrderEvidence(o, algo=False)
                 if (str(o.get('orderId'))!=str(owned['orderId']) or
                         owned['status'] not in ('NEW','PARTIALLY_FILLED','PENDING_CANCEL')):
                     raise ValueError('Açık normal emir sahipliğinin borsa kimliği/durumu uyuşmuyor.')
@@ -224,10 +285,16 @@ class AccountOwnership:
                 raise ValueError('Hesapta sahiplenilemeyen açık normal emir var.')
         for o in algos:
             owned=algo_map.get((o['symbol'],o['clientAlgoId']))
+            if isinstance(owned, OrderEvidence):
+                o = OrderEvidence(o, algo=True)
             if (owned is None or owned.get('algoStatus')!='NEW' or
                     (owned.get('algoId') is not None and o.get('algoId')!=owned['algoId'])):
                 raise ValueError('Hesapta sahiplenilemeyen açık koşullu emir var.')
         if not 0<=time.time()-started<=self.runner.limits.max_age_seconds:
             raise ValueError('Ortak hesap sahipliği görünümü toplanırken eskidi.')
+        if not operator_orders:
+            save_trade_checkpoints(self.store.db, checkpoints)
+        if verified_trades is not None:verified_trades.update(observed_trades)
         return {'sessions':proofs,'normal_ids':normal_ids,'algo_ids':algo_clients,
-                'broker_ids':broker_ids,'positions':expected,'digest':digest(proofs)}
+                'broker_ids':broker_ids,'positions':expected,'digest':digest(proofs),
+                **({'terminal_intents':terminal_intents,'checkpoints':checkpoints} if operator_orders else {})}

@@ -11,8 +11,8 @@ dependencies = ["tzdata>=2025.3"]
 
 [project.optional-dependencies]
 streams = ["websocket-client>=1.9,<2"]
-web = ["fastapi>=0.142,<1", "uvicorn>=0.54,<1", "websocket-client>=1.9,<2"]
-web-test = ["fastapi>=0.142,<1", "uvicorn>=0.54,<1", "httpx>=0.28,<1", "websocket-client>=1.9,<2"]
+web = ["fastapi>=0.142,<1", "uvicorn>=0.54,<1", "wsproto>=1.2,<2", "websocket-client>=1.9,<2"]
+web-test = ["fastapi>=0.142,<1", "uvicorn>=0.54,<1", "wsproto>=1.2,<2", "httpx>=0.28,<1", "websocket-client>=1.9,<2"]
 
 [project.scripts]
 agentrader = "agentrader.__main__:main"
@@ -22,6 +22,10 @@ include = ["agentrader*"]
 
 [tool.setuptools.package-data]
 agentrader = ["binding_evidence.json", "replay_validation.json", "data/*.json", "web_assets/*.html", "web_assets/assets/*", "web_assets/licenses/*"]
+
+[tool.setuptools.data-files]
+"share/agentrader/replay-inputs/scripts/chart" = ["scripts/chart/run_chart_p7.py"]
+"share/agentrader/replay-inputs/docs/chart/contracts" = ["docs/chart/contracts/chart-dry-run-v1.json", "docs/chart/contracts/chart-bot-input-v1.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

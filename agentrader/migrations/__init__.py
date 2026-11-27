@@ -2,8 +2,10 @@
 from contextlib import closing
 import hashlib
 import json
+import os
 from pathlib import Path
 import sqlite3
+import tempfile
 import uuid
 
 
@@ -158,6 +160,24 @@ MIGRATIONS = (
             (SELECT job_id,CASE WHEN json_valid(result) THEN json_extract(result,'$.state') END AS outcome FROM app_bot_jobs)
             WHERE typeof(outcome)='text' AND length(outcome)<=64""",
     )),
+    (16, 'bot_execution_timing', (
+        "CREATE TABLE app_bot_job_timing (job_id TEXT PRIMARY KEY,started_at REAL NOT NULL,finished_at REAL)",
+        "CREATE TABLE app_bot_progress (owner TEXT PRIMARY KEY,phase TEXT NOT NULL,updated_at REAL NOT NULL)",
+    )),
+    (17, 'bot_snapshot_lookup', (
+        """CREATE INDEX app_bot_snapshot_lookup ON app_bot_jobs(
+            owner, (CASE WHEN json_valid(payload) THEN json_extract(payload,'$.symbol') ELSE '' END),
+            updated_at DESC,job_id DESC) WHERE action='SNAPSHOT' AND state='SUCCEEDED'""",
+        """CREATE INDEX app_bot_snapshot_changes ON app_bot_jobs(owner,updated_at DESC)
+            WHERE action IN ('CONFIRM','RECONCILE') AND state!='PENDING'""",
+    )),
+    (18, 'revocable_browser_sessions', (
+        """CREATE TABLE app_browser_sessions (
+            session_hash TEXT PRIMARY KEY NOT NULL,
+            expires_at INTEGER NOT NULL CHECK(typeof(expires_at)='integer'),
+            revoked_at INTEGER CHECK(revoked_at IS NULL OR typeof(revoked_at)='integer'))""",
+        "CREATE INDEX app_browser_sessions_expiry ON app_browser_sessions(expires_at,session_hash)",
+    )),
 )
 
 
@@ -166,6 +186,22 @@ def connect(path):
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA synchronous=FULL")
     return db
+
+
+def _backup_before_upgrade(path, starting_version):
+    backup=path.with_name(f'{path.name}.before-v{starting_version+1}-from-v{starting_version}-{uuid.uuid4().hex}.bak')
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=path.name+'.backup-', suffix='.tmp', delete=False) as file:
+        temporary=Path(file.name)
+    try:
+        # The writer's IMMEDIATE transaction freezes the committed baseline.
+        with closing(sqlite3.connect(path.resolve().as_uri()+'?mode=ro',uri=True)) as source:
+            with closing(sqlite3.connect(temporary)) as destination:
+                source.backup(destination)
+                if destination.execute('SELECT MAX(version) FROM app_schema_migrations').fetchone()!=(starting_version,):
+                    raise ValueError('APPLICATION_BACKUP_SCHEMA_MISMATCH')
+        os.replace(temporary,backup)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def migrate(path):
@@ -188,19 +224,15 @@ def migrate(path):
             expected_prefix = list(range(1, len(applied) + 1))
             if sorted(applied) != expected_prefix:
                 raise ValueError('Uygulama şema geçiş sırası geçersiz.')
+            starting_version=len(applied)
             for version, name, statements in MIGRATIONS:
                 checksum = hashlib.sha256(json.dumps(statements).encode()).hexdigest()
                 if version in applied:
                     if (applied[version]['name'], applied[version]['digest']) != (name, checksum):
                         raise ValueError('Uygulanmış şema geçişi değişmiş.')
                     continue
-                if applied:
-                    # The IMMEDIATE transaction blocks concurrent writers while a
-                    # separate read connection takes the last committed snapshot.
-                    backup = path.with_name(path.name + '.before-v' + str(version) + '-' + uuid.uuid4().hex[:12] + '.bak')
-                    with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as source:
-                        with closing(sqlite3.connect(backup)) as destination:
-                            source.backup(destination)
+                if starting_version and version==starting_version+1:
+                    _backup_before_upgrade(path,starting_version)
                 if version == 14:
                     expected = {
                         'app_bot_jobs': ('job_id','owner','action','payload','payload_hash','state','created_at','updated_at','result','result_hash','error_code'),

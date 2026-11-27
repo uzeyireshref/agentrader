@@ -107,7 +107,8 @@ def reserve(governor, rows):
     now = governor.clock()
     if not math.isfinite(now) or now < 0: raise ValueError('RATE_CLOCK_INVALID')
     governor.path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(governor.path, timeout=10)) as db:
+    from .transport import remaining_budget
+    with closing(sqlite3.connect(governor.path, timeout=remaining_budget(10))) as db:
         with db:
             db.execute('BEGIN IMMEDIATE'); schema(db)
             now = governor.clock()  # Sample after acquiring the cross-process lock.
@@ -149,7 +150,8 @@ def observe(governor, host, limits=(), retry=None):
     if scope is None: return
     env, channel = scope; now = governor.clock()
     governor.path.parent.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(governor.path, timeout=10)) as db:
+    from .transport import remaining_budget
+    with closing(sqlite3.connect(governor.path, timeout=remaining_budget(10))) as db:
         with db:
             db.execute('BEGIN IMMEDIATE'); schema(db)
             now = governor.clock()

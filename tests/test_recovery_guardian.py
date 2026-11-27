@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 import test_v2_runner as fixtures
 from agentrader.shared.config import Config
 from agentrader.shared.locking import ExecutionBusy
+from agentrader.shared.locking import execution_lock_path
 from agentrader.bot.recovery_guardian import paths,require_guardian,status,recover_once,RecoveryExchange,profile_hash,run_guardian,lease_signature,replace_lease
 from agentrader.bot.risk import RiskLimits,number
 
@@ -20,7 +21,7 @@ from agentrader.bot.risk import RiskLimits,number
 class GuardianLeaseTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.db=Path(self.temp.name)/'execution.db';self.runtime=Path(self.temp.name)/'runtime.lock'
+        self.db=Path(self.temp.name)/'execution.db';self.runtime=execution_lock_path(self.db)
         self.x=fixtures.ExecutionExchange();self.limits=RiskLimits()
         database,lock,lease=paths(self.db);self.lease=lease
         body=dict(schema='demo-recovery-guardian/1',instance='a'*32,owner='owner',database=str(database),
@@ -53,7 +54,7 @@ with execution_lock(Path(sys.argv[1])):
         if self.child.poll() is None:self.child.kill()
         self.child.wait(timeout=10)
 
-    def check(self):return require_guardian(self.db,'owner',self.x,self.limits,runtime_lock=self.runtime,clock=self.clock)
+    def check(self):return require_guardian(self.db,'owner',self.x,self.limits,clock=self.clock)
 
     def test_independent_live_lock_and_matching_scope_are_required(self):
         self.assertEqual(self.check(),'a'*32)
@@ -74,7 +75,7 @@ with execution_lock(Path(sys.argv[1])):
 
     def test_second_guardian_never_loads_credentials_or_mutates(self):
         factory=Mock(side_effect=AssertionError('must not load credentials'))
-        with self.assertRaises(ExecutionBusy):run_guardian(self.db,'owner',factory,self.limits,iterations=1,runtime_lock=self.runtime)
+        with self.assertRaises(ExecutionBusy):run_guardian(self.db,'owner',factory,self.limits,iterations=1)
         factory.assert_not_called()
 
     def test_same_key_with_rotated_or_wrong_secret_cannot_use_lease(self):
@@ -139,6 +140,24 @@ class GuardianRecoveryTests(unittest.TestCase):
         self.assertEqual(len([c for c in self.f.x.calls if c[0]=='POST' and c[1].endswith('/order')]),1)
         self.assertEqual(len(self.f.x.algos),2)
 
+    def test_unverifiable_entry_authority_does_not_block_guardian_protection(self):
+        from agentrader.shared.errors import ExchangeError
+
+        self.f.authorize()
+        self.f.x.timeout=True
+        with self.assertRaises(ExchangeError):
+            self.f.open()
+        session=self.f.store.sessions()[0]
+        before=self.f.runner.book.state(session['id'])
+        self.assertNotEqual(before,'RELEASED')
+        self.assertEqual(self.f.store.intent(session['entry_id'])['state'],'UNKNOWN')
+        with patch('agentrader.shared.mutation_deadline._boot_clock',side_effect=OSError):
+            self.assertEqual(self.recover()['sessions'][0]['state'],'MANAGING')
+        self.assertEqual(len([c for c in self.f.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']),1)
+        self.assertEqual(len(self.f.x.algos),2)
+        self.assertTrue(self.f.store.sessions())
+        self.assertNotEqual(self.f.runner.book.state(session['id']),'RELEASED')
+
     def test_foreign_position_blocks_all_exchange_mutations(self):
         self.opened();before=copy.deepcopy(self.f.x.calls);self.f.x.amount+=number(1)
         self.assertEqual(self.recover()['state'],'NEEDS_REVIEW')
@@ -164,6 +183,19 @@ class GuardianRecoveryTests(unittest.TestCase):
         before=copy.deepcopy(self.f.x.calls)
         self.assertEqual(self.recover()['state'],'ORPHAN_PLAN_REVIEW_REQUIRED')
         self.assertEqual(self.f.x.calls,before)
+
+    def test_legacy_unclaimed_reservation_is_kept_for_review(self):
+        from agentrader.bot.portfolio import Exposure
+
+        self.f.authorize()
+        plan = self.f.service.show(self.f.plan['plan_id'], 1)
+        prepared = self.f.open(execute=False)
+        self.f.runner.book.reserve('legacy-reservation', 'local:test', plan['digest'],
+                                   [Exposure(**item) for item in prepared['exposures']],
+                                   self.f.snap, self.f.runner.limits)
+        self.assertEqual(self.recover()['state'], 'ORPHAN_RESERVATION_REVIEW_REQUIRED')
+        self.assertEqual(self.f.runner.book.state('legacy-reservation'), 'RESERVED')
+        self.assertEqual(self.f.x.calls, [])
 
     def test_new_chart_entry_cannot_start_without_live_guardian(self):
         self.f.authorize()
@@ -191,7 +223,7 @@ class GuardianStartupTests(unittest.TestCase):
     def test_failed_account_probe_never_arms_or_initializes_execution_store(self):
         with tempfile.TemporaryDirectory() as folder:
             db=Path(folder)/'execution.db';x=Mock(config=Config('key','secret'));x.get.return_value={'canTrade':False}
-            with self.assertRaises(ValueError):run_guardian(db,'owner',lambda:x,RiskLimits(),iterations=1,runtime_lock=Path(folder)/'runtime.lock')
+            with self.assertRaises(ValueError):run_guardian(db,'owner',lambda:x,RiskLimits(),iterations=1)
             self.assertEqual(status(db)['state'],'STOPPED');self.assertFalse(db.exists())
             x.request.assert_not_called()
 

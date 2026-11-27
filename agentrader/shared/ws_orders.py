@@ -12,6 +12,7 @@ import uuid
 from urllib.parse import urlencode
 
 from agentrader.shared.errors import ExchangeError
+from agentrader.shared.mutation_deadline import MutationDeadlineExpired, check_mutation_deadline
 from agentrader.shared.rate_budget import charges, reserve, observe
 
 WS_URL = 'wss://testnet.binancefuture.com/ws-fapi/v1'
@@ -71,7 +72,8 @@ def guard_rest(store, account_ref, method, path, params):
 def connect(url):
     import websocket
     websocket.enableTrace(False)
-    return websocket.create_connection(url, timeout=15, redirect_limit=0)
+    from .transport import remaining_budget
+    return websocket.create_connection(url, timeout=remaining_budget(15), redirect_limit=0)
 
 
 class WsOrders:
@@ -126,8 +128,15 @@ class WsOrders:
             values.update(apiKey=self._config.api_key, timestamp=int(time.time()*1000)+self.exchange.offset_ms, recvWindow=5000)
             payload = urlencode(sorted(values.items()))
             values['signature'] = hmac.new(self._config.api_secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
+            frame = json.dumps(dict(id=rid, method=name, params=values), separators=(',', ':'), allow_nan=False)
+            check_mutation_deadline(method)
+            from .transport import remaining_budget
+            if remaining_budget(15) <= 0:
+                raise MutationDeadlineExpired()
             started = True  # send() may fail after writing part/all of the frame.
-            socket.send(json.dumps(dict(id=rid, method=name, params=values), separators=(',', ':'), allow_nan=False))
+            socket.send(frame)
+            if hasattr(socket,'settimeout'):
+                socket.settimeout(remaining_budget(15))
             raw = socket.recv()
             if not isinstance(raw, str) or len(raw) > 1024*1024: raise ValueError('WS_FRAME_INVALID')
             body = json.loads(raw)
@@ -161,6 +170,8 @@ class WsOrders:
             delivery = (exc.delivery_status or 'UNKNOWN') if started else 'NOT_SENT'
             if started and delivery == 'NOT_SENT': delivery = 'UNKNOWN' if mutation else 'READ_FAILED'
             if mutation: self._state(ident, delivery, delivery, fault=started and exc.http_status is None)
+            if not started and isinstance(exc, MutationDeadlineExpired):
+                raise
             raise ExchangeError('WS isteği tamamlanamadı; gönderim kaydıyla doğrulanmalı.',
                                 exc.code,exc.http_status,delivery_status=delivery,retry_after=exc.retry_after) from None
         except Exception:

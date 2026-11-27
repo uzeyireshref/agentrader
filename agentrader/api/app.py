@@ -11,8 +11,9 @@ import re
 import sqlite3
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, FileResponse, PlainTextResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from agentrader.chart.chart_market import ChartMarket, InvalidMarket, MarketUnavailable
 from agentrader.shared.market_feed import MarketFeedHub
@@ -34,6 +35,7 @@ from agentrader.chart.ui_sessions import UISessions
 from agentrader.chart.indicator_config import IndicatorService
 from .drawings import drawing_router
 from .session import authenticated, session_router
+from .boundary import boundary_error
 from agentrader.chart.drawings.service import DrawingError, DrawingService
 from agentrader.chart.drawings.actors import DrawingActor
 
@@ -98,7 +100,7 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
     app.state.market_hub = hub
     app.state.ui_sessions = UISessions(settings.application_database, settings.owner)
     app.include_router(ui_session_router(app.state.ui_sessions, settings))
-    app.include_router(market_router(market, hub, ui_policy=app.state.ui_sessions.policy(bool(settings.token))))
+    app.include_router(market_router(market, hub, ui_policy=app.state.ui_sessions.policy(bool(settings.token)), settings=settings))
     app.include_router(session_router(settings))
     app.include_router(drawing_router(DrawingService(settings.application_database, settings.owner)))
     app.include_router(indicator_router(IndicatorService(settings.application_database, settings.owner)))
@@ -116,15 +118,9 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
 
     @app.middleware('http')
     async def local_boundary(request, call_next):
-        # Host validation also prevents a hostile DNS name reaching localhost.
-        authority = request.headers.get('host', '')
-        if not re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?', authority):
-            return _error('INVALID_HOST', 400)
-        if request.url.scheme != 'http':
-            return _error('LOCAL_HTTP_REQUIRED', 400)
-        origin = request.headers.get('origin')
-        if origin is not None and origin != 'http://' + authority:
-            return _error('CROSS_ORIGIN_DENIED', 403)
+        error = boundary_error(request, settings)
+        if error:
+            return _error(error, 403 if error == 'CROSS_ORIGIN_DENIED' else 400)
         request.state.drawing_actor=DrawingActor('manual',settings.owner)
         supplied=request.headers.get('authorization','')
         is_bot=bool(settings.bot_token) and hmac.compare_digest(supplied.encode(),('Bearer '+settings.bot_token).encode())
@@ -132,6 +128,7 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
         expected_actor=DrawingActor('bot','bot:'+settings.bot_id,settings.bot_id,settings.strategy_id) if is_bot else None
         if claimed_namespace is not None and (expected_actor is None or not hmac.compare_digest(claimed_namespace.encode(),expected_actor.namespace.encode())):
             return _error('BOT_NAMESPACE_MISMATCH',403)
+        verified=False
         if is_bot:
             request.state.drawing_actor=DrawingActor('bot','bot:'+settings.bot_id,settings.bot_id,settings.strategy_id)
             path=request.url.path;method=request.method
@@ -140,8 +137,11 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
                            or method in ('PUT','DELETE') and bool(re.fullmatch(r'/api/drawings/[A-Za-z0-9_-]+/notes',path))
                            or method=='POST' and bool(re.fullmatch(r'/api/(?:workspaces/[A-Za-z0-9_-]+/(?:drawings|drawing-operations|drawing-packages/(?:export|paste)|chart-queries|indicator-queries)|drawings/[A-Za-z0-9_-]+/queries)',path)))
             if not (read_allowed or write_allowed):return _error('BOT_ROUTE_FORBIDDEN',403)
-        elif settings.bot_token and request.method not in ('GET','HEAD','OPTIONS') and request.url.path.startswith('/api/') and request.url.path!='/api/session' and not authenticated(request,settings):
-            return _error('UNAUTHORIZED',401)
+        elif (request.url.path.startswith('/api/') and request.url.path!='/api/session'
+              and (settings.public_origin or settings.bot_token and request.method not in ('GET','HEAD','OPTIONS'))):
+            verified=await run_in_threadpool(authenticated,request,settings)
+            if not verified:
+                return _error('UNAUTHORIZED',401)
         private = (request.url.path.startswith('/api/commands')
                    or request.url.path.startswith('/api/bot/')
                    or request.url.path.startswith('/api/chart-plans')
@@ -151,7 +151,7 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
         if private:
             if not settings.token:
                 return _error('PRIVATE_API_DISABLED', 503)
-            if not authenticated(request, settings):
+            if not verified and not await run_in_threadpool(authenticated,request,settings):
                 response = _error('UNAUTHORIZED', 401)
                 response.headers['WWW-Authenticate'] = 'Bearer'
                 return response
@@ -179,9 +179,22 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
                     market=dict(source=SOURCE,environment=ENVIRONMENT,product='USD-M',price_type='LAST_PRICE'),
                     manual_writes_allowed=actor.kind=='manual',order_authority=False)
 
+    def operational_health(*, execution=None):
+        from agentrader.application.bot_inbox import BotInbox
+        import time
+        feed = hub.health() if hasattr(hub,'health') else {'active':0,'subscriptions':[]}
+        now=time.time()
+        feed['unserved']=[dict(item,consumer=consumer,age_seconds=max(0,now-item['since']))
+            for consumer,worker in (('alert',alert_worker),('shadow',shadow_worker)) for item in worker.missing.values()]
+        feed['waiting_data_alerts']=sum(item['state']=='ACTIVE' and item['readiness']=='WAITING_DATA' for item in alerts.list())
+        states={item['state'] for item in feed['subscriptions']}
+        state=('ATTENTION_REQUIRED' if feed['unserved'] or states-{'LIVE'} else 'LIVE' if states else 'IDLE')
+        return dict(market_feed=state,feed_health=feed,worker_readiness=BotInbox(settings).status(execution=execution)['readiness'])
+
+    service.operational_observer=operational_health
     @app.get('/api/health')
     def health():
-        return service.health() | {'market_feed': 'AVAILABLE_ON_DEMAND', 'web_chart_available': (settings.frontend_directory / 'index.html').is_file(), 'signal_previews': {'mode': 'PREVIEW_ONLY', 'order_authority': False}, 'shadow_tracking': {'mode': 'SHADOW_ONLY', 'worker_running': bool(shadow_worker.thread and shadow_worker.thread.is_alive()), 'worker_error': shadow_worker.error, 'order_authority': False}}
+        return service.health() | operational_health() | {'web_chart_available': (settings.frontend_directory / 'index.html').is_file(), 'signal_previews': {'mode': 'PREVIEW_ONLY', 'order_authority': False}, 'shadow_tracking': {'mode': 'SHADOW_ONLY', 'worker_running': bool(shadow_worker.thread and shadow_worker.thread.is_alive()), 'worker_error': shadow_worker.error, 'order_authority': False}}
 
     @app.get('/api/capabilities')
     def capabilities():
@@ -189,7 +202,8 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
 
     @app.get('/api/status')
     def status():
-        return service.status()
+        snapshot=service.status()
+        return snapshot | operational_health(execution=snapshot['execution'])
 
     @app.get('/api/operations')
     def operations():
@@ -211,7 +225,7 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
                 return _error('BODY_TOO_LARGE', 413)
         try:
             command = json.loads(bytes(data).decode('utf-8'), object_pairs_hook=_object, parse_constant=_constant)
-            result = service.accept_command(command)
+            result = await run_in_threadpool(service.accept_command, command)
         except (ValueError, UnicodeError, RecursionError) as exc:
             return _error('COMMAND_CONFLICT' if isinstance(exc, CommandConflict) else 'INVALID_COMMAND',
                           409 if isinstance(exc, CommandConflict) else 422)
@@ -227,7 +241,10 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
             return _error('COMMAND_NOT_FOUND', 404)
 
     @app.get('/')
-    def terminal():
+    def terminal(request: Request):
+        if settings.public_origin and not authenticated(request, settings):
+            from .beta_login import LOGIN_HTML
+            return HTMLResponse(LOGIN_HTML)
         index = settings.frontend_directory / 'index.html'
         if not index.is_file():
             return _error('FRONTEND_NOT_BUILT', 503)

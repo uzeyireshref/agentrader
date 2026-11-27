@@ -7,12 +7,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.grid_runner import GridRunner
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import number
 from agentrader.shared.state import StateStore
 from test_grid_plan import grid_plan, grid_snapshot, limits
-from test_v2_runner import ExecutionExchange
+from test_v2_runner import ExecutionExchange, assert_atomic_opening
 
 
 class GridExchange(ExecutionExchange):
@@ -61,6 +62,45 @@ class GridExchange(ExecutionExchange):
 
 
 class GridRunnerTests(unittest.TestCase):
+    def test_long_cell_history_preserves_seed_and_uses_new_partial_fill(self):
+        slots = [{'index': 0, 'quantity': '1', 'seed': True},
+                 {'index': 1, 'quantity': '1', 'seed': False}]
+        orders, results = [], {}
+
+        def order(kind, cell, quantity, status='FILLED'):
+            client_id = str(len(orders))
+            orders.append(dict(kind=kind, cell=cell, proposal={'params': {'newClientOrderId': client_id}}))
+            results[client_id] = dict(executedQty=quantity, status=status)
+            return client_id
+
+        order('SEED', None, '1')
+        order('REDUCE', 0, '.2', 'CANCELED')
+        for _ in range(1000):
+            order('OPEN', 1, '.3')
+            order('REDUCE', 1, '.3')
+        partial = order('OPEN', 1, '.1', 'PARTIALLY_FILLED')
+        session = {'compiled': {'slots': slots}}
+        cells = CellOrders(orders, results)
+        self.assertEqual(self.runner._inventory(session, cells, 0), number('.8'))
+        self.assertEqual(self.runner._inventory(session, cells, 1), number('.1'))
+        self.assertEqual([client_id for client_id, _ in cells.active(1)], [partial])
+
+        refreshed = {**results, partial: dict(executedQty='.15', status='CANCELED')}
+        current = CellOrders(orders, refreshed)
+        self.assertFalse(current.active(1))
+        self.assertEqual(self.runner._inventory(session, current, 1), number('.15'))
+
+    def test_opening_rolls_back_all_local_records_and_commits_before_order_work(self):
+        assert_atomic_opening(self)
+
+    def test_reviewed_seed_change_is_rejected_before_reservation_or_post(self):
+        from agentrader.bot.preflight_identity import preflight_fingerprint,PreflightChanged
+        self.authorize();review=self.runner.open(self.plan['plan_id'],1,False)
+        self.snap['mark']['markPrice']='75490';self.x.price='75490'
+        with self.assertRaises(PreflightChanged):
+            self.runner.open(self.plan['plan_id'],1,True,expected_preflight=preflight_fingerprint(review))
+        self.assertFalse(self.x.calls);self.assertFalse(self.store.sessions())
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0],0)
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
@@ -216,6 +256,9 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.stop(sid,close_position=True,execute=True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
         self.assertEqual(self.x.amount,0)
+        closed,=self.store.sessions(False)
+        self.assertEqual(len(closed['closed_trade_proof']['trades']),2)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
 
     def test_external_cancel_does_not_silently_recreate_order(self):
         sid=self.start();cid=self.cell(1,'OPEN');self.x.orders[cid]['status']='CANCELED'
@@ -290,6 +333,17 @@ class GridRunnerTests(unittest.TestCase):
         before=len([c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['type']=='MARKET'])
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['type']=='MARKET']),before)
+
+    def test_native_stop_conflicting_fills_cannot_certify_grid_closure(self):
+        sid=self.start();self.native_stop('.0009','FINISHED')
+        fill=self.x.trades[-1]
+        self.x.trades.extend([dict(fill,qty='.0001',side='BUY'),dict(fill,qty='.0001')])
+        before=list(self.x.calls)
+        with self.assertRaisesRegex(ValueError,'gerçekleşme'):
+            self.runner.manage(sid,True)
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertNotIn('closed_trade_proof',self.store.active_session(sid))
 
     def test_restart_after_native_stop_and_offline_entry_fill(self):
         sid=self.start()

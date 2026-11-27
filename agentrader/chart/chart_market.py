@@ -2,6 +2,7 @@
 from agentrader.shared.market_environment import ENVIRONMENT
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 import copy
 import math
 from pathlib import Path
@@ -45,10 +46,11 @@ class ChartMarket:
         self.database, self.client_factory, self.clock = Path(database), client_factory, clock
         self.monotonic = monotonic
         self._catalog = None
+        self._markets_by_symbol = {}
         self._catalog_at = 0
         self._lock = threading.RLock()
         self._catalog_lock = threading.RLock()
-        self._history_locks = {interval: threading.RLock() for interval in INTERVALS}
+        self._history_locks = {}
         self._clock_lock = threading.RLock()
         self._recent_clock = None
         self._history_cache = OrderedDict()
@@ -76,41 +78,70 @@ class ChartMarket:
 
     def catalog(self):
         with self._catalog_lock:
-            now = self.clock()
-            if self._catalog is not None and 0 <= now - self._catalog_at < 300:
-                return copy.deepcopy(self._catalog)
-            try:
-                data = self.client_factory().get('/fapi/v1/exchangeInfo')
-                markets = []
-                for item in data['symbols']:
-                    if (item.get('status') != 'TRADING' or item.get('contractType') != 'PERPETUAL'
-                            or item.get('quoteAsset') != 'USDT'
-                            or not re.fullmatch(r'[A-Z0-9]{2,20}USDT', item.get('symbol', ''))):
-                        continue
-                    filters = {v['filterType']: v for v in item.get('filters', [])}
-                    tick = filters.get('PRICE_FILTER', {}).get('tickSize')
-                    if tick is None or not 0 < float(tick) < float('inf'):
-                        continue
-                    markets.append({'symbol': item['symbol'], 'base_asset': item['baseAsset'],
-                                    'quote_asset': 'USDT', 'contract_type': 'PERPETUAL', 'tick_size': tick, 'exact': exact_tick(tick)})
-                if not markets:
-                    raise ValueError()
-                markets.sort(key=lambda m: (m['symbol'] != 'BTCUSDT', m['symbol'] != 'ETHUSDT', m['symbol']))
-                self._catalog = {'source': SOURCE, 'environment': ENVIRONMENT, 'product': 'USD-M',
-                                 'price_type': 'LAST_PRICE', 'observed_at': int(now * 1000),
-                                 'intervals': list(INTERVALS), 'markets': markets}
-                self._catalog_at = now
-                return copy.deepcopy(self._catalog)
-            except Exception:
-                # No stale catalog is advertised as currently supported.
-                raise MarketUnavailable('Piyasa listesi alınamadı.') from None
+            self._refresh_catalog()
+            return copy.deepcopy(self._catalog)
+
+    def _refresh_catalog(self):
+        """Caller holds the catalog lock."""
+        now = self.clock()
+        if self._catalog is not None and 0 <= now - self._catalog_at < 300:
+            return
+        try:
+            data = self.client_factory().get('/fapi/v1/exchangeInfo')
+            markets = []
+            for item in data['symbols']:
+                if (item.get('status') != 'TRADING' or item.get('contractType') != 'PERPETUAL'
+                        or item.get('quoteAsset') != 'USDT'
+                        or not re.fullmatch(r'[A-Z0-9]{2,20}USDT', item.get('symbol', ''))):
+                    continue
+                filters = {v['filterType']: v for v in item.get('filters', [])}
+                tick = filters.get('PRICE_FILTER', {}).get('tickSize')
+                if tick is None or not 0 < float(tick) < float('inf'):
+                    continue
+                markets.append({'symbol': item['symbol'], 'base_asset': item['baseAsset'],
+                                'quote_asset': 'USDT', 'contract_type': 'PERPETUAL', 'tick_size': tick, 'exact': exact_tick(tick)})
+            if not markets:
+                raise ValueError()
+            markets.sort(key=lambda m: (m['symbol'] != 'BTCUSDT', m['symbol'] != 'ETHUSDT', m['symbol']))
+            by_symbol = {}
+            for market in markets:
+                by_symbol.setdefault(market['symbol'], market)
+            self._catalog = {'source': SOURCE, 'environment': ENVIRONMENT, 'product': 'USD-M',
+                             'price_type': 'LAST_PRICE', 'observed_at': int(now * 1000),
+                             'intervals': list(INTERVALS), 'markets': markets}
+            self._markets_by_symbol = by_symbol
+            self._catalog_at = now
+        except Exception:
+            # No stale catalog is advertised as currently supported.
+            raise MarketUnavailable('Piyasa listesi alınamadı.') from None
 
     def selection(self, symbol, interval):
         validate_selection(symbol, interval)
-        market = next((m for m in self.catalog()['markets'] if m['symbol'] == symbol), None)
-        if market is None:
-            raise InvalidMarket('Bu USD-M sözleşmesi desteklenmiyor.')
-        return market
+        with self._catalog_lock:
+            self._refresh_catalog()
+            market = self._markets_by_symbol.get(symbol)
+            if market is None:
+                raise InvalidMarket('Bu USD-M sözleşmesi desteklenmiyor.')
+            return copy.deepcopy(market)
+
+    @contextmanager
+    def _history_request(self, key):
+        # Count waiting callers so a key cannot get a second lock while in use.
+        with self._lock:
+            lock, users = self._history_locks.get(key, (None, 0))
+            if lock is None:
+                lock = threading.Lock()
+            self._history_locks[key] = lock, users + 1
+        try:
+            with lock:
+                yield
+        finally:
+            with self._lock:
+                _, users = self._history_locks[key]
+                if users == 1:
+                    del self._history_locks[key]
+                else:
+                    self._history_locks[key] = lock, users - 1
 
     def history(self, symbol, interval, *, limit=300, end_time=None, force=False):
         validate_selection(symbol, interval)
@@ -118,11 +149,9 @@ class ChartMarket:
             raise InvalidMarket('Mum sayısı 2–499 olmalı.')
         if end_time is not None and (type(end_time) is not int or not 0 <= end_time <= 32503680000000):
             raise InvalidMarket('Geçersiz tarih aralığı.')
-        # Same-interval reads deduplicate; another timeframe must not wait for
-        # this interval's clock/REST network round trips. Cache mutation is brief.
-        with self._history_locks[interval]:
+        key = (symbol, interval, limit, end_time)
+        with self._history_request(key):
             market = self.selection(symbol, interval)
-            key = (symbol, interval, limit, end_time)
             with self._lock:
                 cached = self._history_cache.get(key)
             now = self.clock()

@@ -1,5 +1,5 @@
 import { candleCoordinate, candleLogicalAt } from "./chartTime";
-import { arrangeDrawingLabels } from "./drawingLabels";
+import { arrangeDrawingLabels, type LabelBoundsCache } from "./drawingLabels";
 import {
   isFamily,
   familyModel,
@@ -20,7 +20,7 @@ import {
 } from "./lineGeometry";
 import { measureRuler, rulerSummary } from "./ruler";
 import { displayNumber } from "./exactGeometry";
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { IChartApi, ISeriesApi } from "lightweight-charts";
 import type { Candle, Interval } from "./types";
 import {
@@ -41,6 +41,7 @@ import { lockChartInteraction } from "./interaction";
 import { ProjectionCache } from "./projectionCache";
 import { visibleFibonacciLabels } from "./fibonacciLabels";
 import { ProjectionPrimitive } from "./ProjectionPrimitive";
+import {PointerFrame,type DragPoint} from './pointerFrame';
 const seconds: Record<Interval, number> = {
   "1m": 60,
   "5m": 300,
@@ -79,6 +80,9 @@ export default function DrawingLayer(props: Props) {
   const cache = useRef(new ProjectionCache());
   const hoveredLabel = useRef<string|null>(null);
   const guard = useRef(new DragGuard());
+  const applyMove=useRef<(point:DragPoint)=>void>(()=>{});
+  const moveFrame=useRef<PointerFrame|null>(null);
+  if(!moveFrame.current)moveFrame.current=new PointerFrame(point=>applyMove.current(point));
   const svg = useRef<SVGSVGElement>(null),
     latest = useRef(props),
     preview = useRef<Map<string, Geometry> | null>(null),
@@ -90,6 +94,7 @@ export default function DrawingLayer(props: Props) {
       anchor: number | null;
       moved: boolean;
     } | null>(null);
+  const [settledPreview, setSettledPreview] = useState<Map<string, Geometry> | null>(null);
   latest.current = props;
   const primitive = useRef<ProjectionPrimitive | null>(null),
     restore = useRef<(() => void) | null>(null);
@@ -97,8 +102,20 @@ export default function DrawingLayer(props: Props) {
     restore.current?.();
     restore.current = null;
   };
+  const clearPreview = () => {
+    preview.current = null;
+    latest.current.onPreview?.(null);
+    primitive.current?.invalidate();
+  };
+  useLayoutEffect(() => {
+    // Let React commit the saved drawing before reverting to the item's geometry.
+    if (settledPreview && preview.current === settledPreview) clearPreview();
+  }, [settledPreview]);
   useEffect(() => {
     if (!props.series) return;
+    let labelsRevision=-1,labelContext='';
+    let labelBounds:LabelBoundsCache={boxes:new WeakMap()};
+    let labelSize='', labelFont='';
     const draw = () => {
       const p = latest.current;
       if (svg.current && p.chart && p.series) {
@@ -677,7 +694,17 @@ export default function DrawingLayer(props: Props) {
             }
           }
         }
-        arrangeDrawingLabels(svg.current,size.width,size.height,new Set(p.selectedIds?.length?p.selectedIds:p.selected?[p.selected]:[]),hoveredLabel.current);
+        const selection=p.selectedIds?.length?p.selectedIds:p.selected?[p.selected]:[];
+        const context=JSON.stringify([selection,hoveredLabel.current,size.width,size.height]);
+        const dimensions=size.width+':'+size.height;
+        const font=document.fonts?.status??'';
+        const geometryChanged=labelsRevision!==cache.current.revision||labelSize!==dimensions||labelFont!==font;
+        if(geometryChanged)labelBounds={boxes:new WeakMap()};
+        if(geometryChanged||labelContext!==context){
+          arrangeDrawingLabels(svg.current,size.width,size.height,new Set(selection),hoveredLabel.current,labelBounds);
+          labelSize=dimensions;labelFont=font;
+          labelsRevision=cache.current.revision;labelContext=context;
+        }
       }
     };
     const plugin = new ProjectionPrimitive(draw);
@@ -685,10 +712,13 @@ export default function DrawingLayer(props: Props) {
     props.series.attachPrimitive(plugin);
     draw();
     return () => {
+      moveFrame.current?.cancel();
+      drag.current = null;
       guard.current.cancel();
       cache.current.clear();
       props.series?.detachPrimitive(plugin);
       primitive.current = null;
+      clearPreview();
     };
   }, [props.series, props.chart]);
   useEffect(() => {
@@ -706,20 +736,22 @@ export default function DrawingLayer(props: Props) {
     primitive.current?.invalidate();
   }, [props.rows]);
   const cancelDrag = () => {
+    moveFrame.current?.cancel();
     drag.current = null;
-    preview.current = null;
-    latest.current.onPreview?.(null);
     guard.current.cancel();
-    primitive.current?.invalidate();
+    clearPreview();
+  };
+  const cancelActiveDrag = () => {
+    if (drag.current) cancelDrag();
   };
   useEffect(() => {
     cancelDrag();
   }, [props.symbol, props.interval, props.viewScale]);
   useEffect(() => {
-    if (props.disabled) cancelDrag();
+    if (props.disabled) cancelActiveDrag();
   }, [props.disabled]);
-  useEffect(() => installDragCancellation(cancelDrag), []);
-  const point = (e: React.PointerEvent) => {
+  useEffect(() => installDragCancellation(cancelActiveDrag), []);
+  const point = (e: Pick<DragPoint,'clientX'|'clientY'>) => {
     const r = svg.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
@@ -728,6 +760,7 @@ export default function DrawingLayer(props: Props) {
       !e.isPrimary ||
       e.button !== 0 ||
       drag.current ||
+      preview.current ||
       props.disabled ||
       !props.chart
     )
@@ -780,7 +813,7 @@ export default function DrawingLayer(props: Props) {
             (!!props.transient && item.geometry.kind === "trend"))))
     );
   };
-  const move = (e: React.PointerEvent<SVGGElement>) => {
+  const updateDrag = (e: DragPoint) => {
     const d = drag.current,
       p = latest.current;
     if (!d || !guard.current.owns(e.pointerId) || !p.chart || !p.series) return;
@@ -827,14 +860,19 @@ export default function DrawingLayer(props: Props) {
             ),
     }));
     if (geometries.some((g) => !g.geometry)) {
-      preview.current = null;
-      p.onPreview?.(null);
-      primitive.current?.invalidate();
+      clearPreview();
       return;
     }
     preview.current = new Map(geometries.map((g) => [g.id, g.geometry!]));
     p.onPreview?.(preview.current.get(d.item.drawing_id) ?? null);
     primitive.current?.invalidate();
+  };
+  applyMove.current=updateDrag;
+  const move=(e:React.PointerEvent<SVGGElement>)=>{
+    if(!guard.current.owns(e.pointerId))return;
+    const point={pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY};
+    if(typeof requestAnimationFrame==='undefined')updateDrag(point);
+    else moveFrame.current!.push(point);
   };
   const up = (e: React.PointerEvent<SVGGElement>) => {
     if (drag.current && !drag.current.items.every(canEdit)) {
@@ -842,6 +880,7 @@ export default function DrawingLayer(props: Props) {
       return;
     }
     if (!guard.current.owns(e.pointerId)) return;
+    moveFrame.current!.flush({pointerId:e.pointerId,clientX:e.clientX,clientY:e.clientY});
     const d = drag.current;
     drag.current = null;
     guard.current.end(e.pointerId);
@@ -852,17 +891,12 @@ export default function DrawingLayer(props: Props) {
         changes.length === 1
           ? props.change(changes[0].id, changes[0].geometry)
           : (props.changeMany?.(changes) ?? Promise.resolve());
-      void promise.finally(() => {
-        if (preview.current === saved) {
-          preview.current = null;
-          latest.current.onPreview?.(null);
-          primitive.current?.invalidate();
-        }
-      });
+      const settle = () => {
+        if (preview.current === saved) setSettledPreview(saved);
+      };
+      void promise.then(settle, settle);
     } else {
-      preview.current = null;
-      latest.current.onPreview?.(null);
-      primitive.current?.invalidate();
+      clearPreview();
     }
   };
   const selectedItem =

@@ -1,14 +1,23 @@
 import io
 import json
+import os
+import shutil
+import ssl
+import subprocess
 import tempfile
 import unittest
+from http.client import HTTPSConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from unittest.mock import Mock,patch
 from urllib.error import HTTPError,URLError
+from urllib.parse import parse_qs,urlsplit
 from urllib.request import Request
 
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange,ExchangeError
+from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired, send_mutation
 from agentrader.shared.transport import JsonTransport,RequestGovernor,retry_after_seconds,rate_headers
 
 
@@ -109,8 +118,95 @@ class TransportTests(unittest.TestCase):
         self.assertIn('timestamp=1000',urls[0]);self.assertIn('timestamp=2000',urls[1])
         self.assertNotEqual(urls[0],urls[1])
 
+    def test_authority_expiry_after_verified_tls_blocks_the_first_http_write(self):
+        folder=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        certificate=folder/'certificate.pem'
+        private_key=folder/'private.pem'
+        openssl=shutil.which('openssl')
+        if openssl is None and os.name=='nt':
+            git=shutil.which('git')
+            if git:
+                bundled=Path(git).resolve().parents[1]/'usr'/'bin'/'openssl.exe'
+                if bundled.is_file():
+                    openssl=str(bundled)
+        self.assertIsNotNone(openssl,'OpenSSL is required to create the loopback TLS test certificate')
+        subprocess.run([openssl,'req','-x509','-newkey','rsa:2048','-nodes','-days','1',
+                        '-subj','/CN=127.0.0.1','-addext','subjectAltName=IP:127.0.0.1',
+                        '-keyout',str(private_key),'-out',str(certificate)],
+                       check=True,capture_output=True,timeout=30)
+        wall=[100.0]
+        after_connect=[101.0]
+        drop_reply=[False]
+        requests=[]
+
+        class Endpoint(BaseHTTPRequestHandler):
+            def do_POST(self):
+                requests.append((self.path,wall[0]))
+                if drop_reply[0]:
+                    wall[0]=102.0
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{}')
+
+            def log_message(self,*args):
+                pass
+
+        tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.load_cert_chain(certificate,private_key)
+        with ThreadingHTTPServer(('127.0.0.1',0),Endpoint) as server:
+            server.socket=tls.wrap_socket(server.socket,server_side=True)
+            thread=Thread(target=server.serve_forever,daemon=True)
+            thread.start()
+            connect=HTTPSConnection.connect
+
+            def finish_tls(connection):
+                connect(connection)
+                wall[0]=after_connect[0]
+
+            try:
+                with (patch.dict(os.environ,{'SSL_CERT_FILE':str(certificate),'no_proxy':'127.0.0.1'}),
+                      patch('agentrader.shared.exchange.BASE_URL',f'https://127.0.0.1:{server.server_port}'),
+                      patch.object(HTTPSConnection,'connect',finish_tls)):
+                    exchange=DemoExchange(Config('loopback-key','loopback-secret'),transport=self.transport)
+                    for connected, drop, expected in ((101.0,False,'NOT_SENT'),(101.01,False,'NOT_SENT'),
+                                                      (100.99,False,None),(100.99,True,'UNKNOWN')):
+                        with self.subTest(connected=connected,drop=drop):
+                            wall[0]=100.0
+                            after_connect[0]=connected
+                            drop_reply[0]=drop
+                            requests.clear()
+                            deadline=MutationDeadline(101.0,lambda:wall[0])
+                            params={'symbol':'BTCUSDT','leverage':10}
+                            if expected:
+                                error_type=MutationDeadlineExpired if expected=='NOT_SENT' else ExchangeError
+                                with self.assertRaises(error_type) as error:
+                                    send_mutation(exchange,'POST','/fapi/v1/leverage',params,deadline)
+                                self.assertEqual(error.exception.delivery_status,expected)
+                            else:
+                                self.assertEqual(send_mutation(exchange,'POST','/fapi/v1/leverage',params,deadline),{})
+                            if expected=='NOT_SENT':
+                                self.assertEqual(requests,[])
+                            else:
+                                [(url,written_at)]=requests
+                                self.assertEqual(written_at,connected)
+                                self.assertEqual(urlsplit(url).path,'/fapi/v1/leverage')
+                                self.assertIn('signature',parse_qs(urlsplit(url).query))
+            finally:
+                server.shutdown()
+                thread.join(timeout=5)
+
 
 class GovernorTests(unittest.TestCase):
+    def test_timestamp_rejection_refreshes_only_reads_once(self):
+        for method,path,count in [('GET','/fapi/v3/account',2),('POST','/fapi/v1/order',1)]:
+            transport=Mock();transport.perform.side_effect=ExchangeError('hidden',-1021)
+            x=DemoExchange(Config('key','secret'),transport=transport)
+            with patch.object(x,'sync_time') as sync:
+                with self.assertRaises(ExchangeError):x.request(method,path)
+            self.assertEqual(transport.perform.call_count,count)
+            self.assertEqual(sync.call_count,count-1)
+
     def test_retry_after_numeric_date_invalid_and_safe_headers(self):
         self.assertEqual(retry_after_seconds({'Retry-After':'5'}),5)
         self.assertEqual(retry_after_seconds({'Retry-After':'Thu, 01 Jan 1970 00:02:00 GMT'},100),20)

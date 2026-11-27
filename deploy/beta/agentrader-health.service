@@ -1,0 +1,21 @@
+[Unit]
+RequiresMountsFor=/var/lib/agentrader-web
+Description=Agentrader local API worker execution and backup health
+After=agentrader-api.service
+OnFailure=agentrader-alert@%n.service
+
+[Service]
+ExecStartPre=/usr/bin/findmnt --noheadings --mountpoint /var/lib/agentrader-web --options nosymfollow
+Type=oneshot
+User=agentrader
+Group=agentrader
+WorkingDirectory=/opt/agentrader/current
+EnvironmentFile=/etc/agentrader/web.env
+ExecStart=/opt/agentrader/current/.venv/bin/python scripts/maintenance/beta_ops.py health --backup-root /var/lib/agentrader-backups --report /var/lib/agentrader/health.json
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agentrader /var/lib/agentrader-web
+ReadOnlyPaths=/var/lib/agentrader-backups

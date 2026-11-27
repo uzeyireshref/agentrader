@@ -37,6 +37,6 @@ export default function DrawingToolbar({manager,rows,interval,tick,viewScale,onC
    <button className="icon-button" title="Seçimi kapat" aria-label="Çizim seçimini kapat" disabled={blocked} onClick={onClose}><Icon name="close"/></button>
   </div>
   {settings&&<div className="drawing-settings-popup" role="region" aria-label="Seçili çizim ayarları"><header><b>{item.geometry.label||'Çizim ayarları'}</b><button className="icon-button" aria-label="Çizim ayarlarını kapat" onClick={()=>setSettings(false)}><Icon name="close"/></button></header><DrawingPanel compact manager={manager} rows={rows} interval={interval} tick={tick} viewScale={viewScale}/></div>}
-  {(manager.message||manager.busy)&&<div className="drawing-toolbar-status" role={manager.message?'alert':'status'}>{manager.message||'Kaydediliyor…'}{manager.retryable&&<button disabled={manager.busy} onClick={()=>void manager.retry()}>Tekrar dene</button>}{manager.message&&<button disabled={manager.busy} onClick={()=>void manager.refresh()}>Son kaydı yükle</button>}</div>}
+  {(manager.message||manager.showSaving)&&<div className="drawing-toolbar-status" role={manager.message?'alert':'status'}>{manager.message||'Kaydediliyor…'}{manager.retryable&&<button disabled={manager.busy} onClick={()=>void manager.retry()}>Tekrar dene</button>}{manager.message&&<button disabled={manager.busy} onClick={()=>void manager.refresh()}>Son kaydı yükle</button>}</div>}
  </div>;
 }

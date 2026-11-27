@@ -31,13 +31,69 @@ test('job submission never reposts after a lost response',async()=>{
 test('execution requires an explicit checkbox and an execution-enabled worker',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);let confirmed=0;
  const review:BotReviewResult={kind:'COMMAND',account_ref:'a'.repeat(64),expires_at:Date.now()/1000+60,review_digest:'b'.repeat(64),payload:{},data:{command_id:'cmd-test',state:'PREPARED',request:{operation:'CLOSE_POSITION',scope:{symbol:'BTCUSDT'},parameters:{session_id:'session'}}},risk_limits:{}};
- const render=(canExecute:boolean)=>root.render(<BotLiveReview review={review} pending={false} canExecute={canExecute} onClose={()=>{}} onConfirm={()=>confirmed++}/>);
- try{await act(async()=>render(true));const submit=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Demo hesabında uygula')!;assert.ok(submit().disabled);await act(async()=>(host.querySelector('input[type=checkbox]') as HTMLInputElement).click());assert.equal(confirmed,0);assert.equal(submit().disabled,false);await act(async()=>render(false));assert.ok(submit().disabled);await act(async()=>submit().click());assert.equal(confirmed,0);await act(async()=>render(true));await act(async()=>submit().click());assert.equal(confirmed,1);}finally{await act(async()=>root.unmount());host.remove();}
+ const render=(canExecute:boolean)=>root.render(<BotLiveReview review={review} pending={false} canExecute={canExecute} error="Ön kontrol sonucu değişti. Güncel planı yeniden önizleyin." onClose={()=>{}} onConfirm={()=>confirmed++}/>);
+ try{await act(async()=>render(true));assert.match(host.querySelector('[role="alert"]')?.textContent??'',/Ön kontrol sonucu değişti/);const submit=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Demo hesabında uygula')!;assert.ok(submit().disabled);await act(async()=>(host.querySelector('input[type=checkbox]') as HTMLInputElement).click());assert.equal(confirmed,0);assert.equal(submit().disabled,false);await act(async()=>render(false));assert.ok(submit().disabled);await act(async()=>submit().click());assert.equal(confirmed,0);await act(async()=>render(true));await act(async()=>submit().click());assert.equal(confirmed,1);}finally{await act(async()=>root.unmount());host.remove();}
 });
+test('expired review explains its disabled button and refresh never confirms',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);let confirmations=0,previews=0;
+ const review:BotReviewResult={kind:'COMMAND',account_ref:'a'.repeat(64),expires_at:Date.now()/1000-1,review_digest:'b'.repeat(64),payload:{},data:{command_id:'cmd-test',state:'PREPARED',request:{operation:'CLOSE_POSITION',scope:{symbol:'BTCUSDT'},parameters:{session_id:'session'}}},risk_limits:{}};
+ try{
+  await act(async()=>root.render(<BotLiveReview review={review} pending={false} canExecute onClose={()=>{}} onConfirm={()=>confirmations++} onRepreview={()=>previews++}/>));
+  assert.match(host.querySelector('[role="alert"]')?.textContent??'',/süresi doldu/);
+  await act(async()=>(host.querySelector('input[type=checkbox]') as HTMLInputElement).click());
+  const expired=[...host.querySelectorAll('button')].find(b=>b.textContent==='Önizlemenin süresi doldu')!;
+  assert.ok(expired.disabled);await act(async()=>expired.click());assert.equal(confirmations,0);
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Güncel ön kontrol oluştur')!.click());
+  assert.equal(previews,1);assert.equal(confirmations,0);assert.equal((host.querySelector('input') as HTMLInputElement).checked,false);
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
+
 test('unpaired live mode shows setup instead of invented balances or execution forms',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;const calls:string[]=[];
  globalThis.fetch=async(input)=>{calls.push(String(input));return new Response(JSON.stringify({enabled:false,authenticated:false}),{status:200});};
  try{await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));assert.match(host.textContent!,/AGENTRADER_WEB_TOKEN/);assert.equal(host.querySelector('.bot-ticket'),null);assert.equal(host.querySelector('table'),null);assert.deepEqual(calls,['/api/session']);}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
+});
+
+test('an attempted confirmation stays blocked after expiry and does not claim no order was sent',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);let confirmed=0,renewed=0;
+ const review:BotReviewResult={kind:'COMMAND',account_ref:'a'.repeat(64),expires_at:Date.now()/1000-1,review_digest:'b'.repeat(64),payload:{},data:{command_id:'cmd-test',state:'PREPARED',request:{operation:'CLOSE_POSITION',scope:{symbol:'BTCUSDT'},parameters:{session_id:'session'}}},risk_limits:{}};
+ const confirmation={job_id:'job-existing',action:'CONFIRM',state:'RUNNING',created_at:1,updated_at:1,error_code:null,result:null,automatic_resend:false as const};
+ try{
+  await act(async()=>root.render(<BotLiveReview review={review} pending={false} canExecute confirmationAttempted confirmation={confirmation} onClose={()=>{}} onConfirm={()=>confirmed++} onRepreview={()=>renewed++}/>));
+  assert.match(host.textContent!,/job-existing/);assert.match(host.textContent!,/Sürenin dolması, gönderilen talebi iptal etmez/);
+  assert.doesNotMatch(host.textContent!,/onay gönderilmedi/);
+  assert.equal([...host.querySelectorAll('button')].some(b=>b.textContent==='Güncel ön kontrol oluştur'),false);
+  const submit=[...host.querySelectorAll('button')].find(b=>b.textContent==='Onay talebi gönderildi')!;
+  assert.ok(submit.disabled);await act(async()=>submit.click());assert.equal(confirmed,0);assert.equal(renewed,0);
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
+
+test('a rejected confirmation is visible in its modal and cannot be posted a second time',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;const writes:string[]=[];
+ const stamp=Date.now()/1000;
+ const snapshot={account_ref:'a'.repeat(64),observed_at:stamp,account:{},positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false};
+ const review={kind:'PLAN',account_ref:snapshot.account_ref,expires_at:stamp+60,review_digest:'b'.repeat(64),payload:{draft:initialBotDraft},data:{preflight:{state:'READY',quantity:'0.001'}},risk_limits:{}};
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);let data:unknown;
+  if(url==='/api/session')data={enabled:true,authenticated:true};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:true};
+  else if(!init?.body)data={jobs:[]};
+  else{const body=JSON.parse(String(init.body));writes.push(body.action);data={job_id:'job-'+String(writes.length).repeat(40),action:body.action,state:body.action==='CONFIRM'?'FAILED':'SUCCEEDED',created_at:stamp,updated_at:stamp,error_code:body.action==='CONFIRM'?'PLAN_PREFLIGHT_CHANGED':null,result:body.action==='SNAPSHOT'?snapshot:body.action==='CONFIRM'?{diagnostic:{category:'CONTROL',code:'PLAN_PREFLIGHT_CHANGED'}}:review,automatic_resend:false};}
+  return new Response(JSON.stringify(data),{status:200});
+ };
+ const button=(label:string)=>{const b=[...host.querySelectorAll('button')].find(b=>b.textContent===label);assert.ok(b,label);return b;};
+ try{
+  await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
+  await act(async()=>button('Yeni işlem').click());await act(async()=>button('Hesapta ön kontrol yap').click());
+  await act(async()=>(host.querySelector('dialog input[type=checkbox]') as HTMLInputElement).click());
+  await act(async()=>button('Demo hesabında uygula').click());
+  assert.match(host.querySelector('dialog')!.textContent!,/Ön kontrol sonucu değişti/);
+  assert.match(host.querySelector('dialog')!.textContent!,/Başarısız/);
+  assert.ok(button('Onay talebi gönderildi').disabled);
+  await act(async()=>button('Onay talebi gönderildi').click());
+  assert.equal(writes.filter(a=>a==='CONFIRM').length,1);
+  assert.ok(button('Güncel ön kontrol oluştur'));
+ }finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=original;}
 });
 test('chart trade panel keeps its draft when opening the full terminal and hides account navigation',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;let opened=0;
@@ -56,6 +112,49 @@ test('connected workflow reads the account, previews and submits only after expl
  try{await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));assert.deepEqual(writes.map(w=>w.action),['SNAPSHOT']);assert.match(host.textContent!,/123,45/);assert.equal(host.querySelector('.bot-ticket'),null);await act(async()=>button('Yönetim').click());assert.equal(host.querySelector('.bot-ticket'),null);assert.equal(host.querySelectorAll('.bot-command-groups button').length,6);assert.equal(host.querySelector('.bot-command-editor select')?.querySelectorAll('option').length,4);await act(async()=>button('Hesap ayarları').click());assert.equal(host.querySelector('.bot-command-editor select')?.querySelectorAll('option').length,5);await act(async()=>button('Yeni işlem').click());assert.ok(host.querySelector('.bot-live-ticket-only'));assert.ok(host.querySelector('.bot-ticket'));await act(async()=>button('Hesapta ön kontrol yap').click());assert.deepEqual(writes.map(w=>w.action),['SNAPSHOT','PREVIEW_PLAN']);assert.ok(button('Demo hesabında uygula').disabled);await act(async()=>(host.querySelector('dialog input[type=checkbox]') as HTMLInputElement).click());assert.equal(writes.length,2);await act(async()=>button('Demo hesabında uygula').click());assert.equal(writes[2].action,'CONFIRM');assert.equal(writes[2].payload.execute_demo,true);assert.equal(writes[2].payload.review_digest,review.review_digest);assert.equal(writes[2].payload.account_ref,snapshot.account_ref);assert.equal(host.querySelector('dialog'),null);assert.equal(host.querySelector('button[aria-pressed=true]')?.textContent,'Kayıtlar');}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
 
+
+test('lost confirmation response can be looked up without another submission', async () => {
+ const host = document.createElement('div');
+ document.body.append(host);
+ const root = createRoot(host), previous = globalThis.fetch;
+ const snapshot = {account_ref:'a'.repeat(64), observed_at:Date.now()/1000, account:{}, positions:[], orders:[], algo_orders:[], sessions:[], plans:[], commands:[], risk_limits:{}};
+ const review = {kind:'PLAN', account_ref:snapshot.account_ref, expires_at:Date.now()/1000+60, review_digest:'b'.repeat(64), payload:{draft:initialBotDraft}, data:{preflight:{state:'READY'}}, risk_limits:{}};
+ let confirmations = 0, lookups = 0;
+ globalThis.fetch = async (input, init) => {
+   const url = String(input);
+   if (url === '/api/session') return Response.json({authenticated:true, enabled:true});
+   if (url === '/api/bot/status') return Response.json({enabled:true, worker:'FRESH', execution_enabled:true});
+   if (url === '/api/bot/reviews/job-preview/confirmation') {
+     lookups++;
+     assert.equal(init?.method, 'GET');
+     return Response.json({job_id:'job-existing', action:'CONFIRM', state:'RUNNING', result:null});
+   }
+   if (!init?.body) return Response.json({jobs:[]});
+   const action = JSON.parse(String(init.body)).action;
+   if (action === 'CONFIRM') { confirmations++; throw Error('connection lost'); }
+   return Response.json({job_id:'job-preview', action, state:'SUCCEEDED', result:action==='SNAPSHOT'?snapshot:review});
+ };
+ const button = (label:string) => {
+   const found = [...host.querySelectorAll('button')].find(node => node.textContent === label);
+   assert.ok(found, label);
+   return found;
+ };
+ try {
+   await act(async () => root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
+   await act(async () => button('Yeni işlem').click());
+   await act(async () => button('Hesapta ön kontrol yap').click());
+   await act(async () => host.querySelector<HTMLInputElement>('dialog input[type=checkbox]')!.click());
+   await act(async () => button('Demo hesabında uygula').click());
+   await act(async () => button('Kayıtlı onayı sorgula').click());
+   assert.match(host.querySelector('dialog')!.textContent!, /job-existing/);
+   assert.equal(confirmations, 1);
+   assert.equal(lookups, 1);
+ } finally {
+   await act(async () => root.unmount());
+   globalThis.fetch = previous;
+   host.remove();
+ }
+});
 
 test('an unexpired review remains confirmable after the separate account snapshot ages',async(t)=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;const writes:string[]=[];
@@ -79,7 +178,7 @@ test('an unexpired review remains confirmable after the separate account snapsho
   await act(async()=>(host.querySelector('dialog input[type=checkbox]') as HTMLInputElement).click());
   assert.equal(button('Demo hesabında uygula').disabled,false);
   await act(async()=>{t.mock.timers.tick(41000);});
-  assert.equal(button('Demo hesabında uygula').disabled,true);
+  assert.equal(button('Önizlemenin süresi doldu').disabled,true);
   assert.equal(writes.includes('CONFIRM'),false);
  }finally{t.mock.timers.reset();await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
@@ -109,4 +208,74 @@ test('a disconnected worker still allows draft editing but cannot save or previe
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;const actions:string[]=[];
  globalThis.fetch=async(input,init)=>{if(init?.body)actions.push(JSON.parse(String(init.body)).action);return new Response(JSON.stringify(String(input)==='/api/session'?{enabled:true,authenticated:true}:String(input)==='/api/bot/status'?{enabled:true,worker:'NOT_READY',execution_enabled:false}:{jobs:[]}),{status:200});};
  try{await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));assert.match(host.textContent!,/Hesap bağlantısı kapalı/);await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Yeni işlem')!.click());const input=host.querySelector('.bot-ticket input') as HTMLInputElement;assert.ok(input);assert.equal(input.closest('fieldset')?.disabled,false);for(const label of ['Hesapta ön kontrol yap','Plan taslağını kaydet']){const b=[...host.querySelectorAll('button')].find(b=>b.textContent===label)!;assert.ok(b.disabled);}assert.deepEqual(actions,[]);}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
+});
+
+test('late account responses for the previous symbol cannot repopulate the new selection',async(t)=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;
+ const stamp=Date.now();const symbols:string[]=[];let release:(response:Response)=>void=()=>{};
+ const snapshot=(symbol:string,balance:string)=>({symbol,account_ref:'a'.repeat(64),observed_at:Date.now()/1000,account:{totalWalletBalance:balance},positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false});
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);
+  if(url==='/api/session')return new Response(JSON.stringify({enabled:true,authenticated:true}));
+  if(url==='/api/bot/status')return new Response(JSON.stringify({enabled:true,worker:'FRESH',execution_enabled:false}));
+  if(init?.body){const b=JSON.parse(String(init.body));symbols.push(b.payload.symbol);if(symbols.length===1)return new Promise<Response>(r=>{release=r;});return new Response(JSON.stringify({job_id:'job-eth',state:'SUCCEEDED',result:snapshot('ETHUSDT','222')}));}
+  return new Response(JSON.stringify({jobs:[]}));
+ };
+ const render=(symbol:string)=>root.render(<BotConnected draft={{...initialBotDraft,symbol}} onDraft={()=>{}} onChart={()=>{}}/>);
+ try{
+  t.mock.timers.enable({apis:['Date','setInterval'],now:stamp});
+  await act(async()=>render('BTCUSDT'));assert.deepEqual(symbols,['BTCUSDT']);
+  await act(async()=>render('ETHUSDT'));
+  await act(async()=>release(new Response(JSON.stringify({job_id:'job-btc',state:'SUCCEEDED',result:snapshot('BTCUSDT','111')}))));
+  assert.doesNotMatch(host.querySelector('.bot-metrics')!.textContent!,/111/);
+  await act(async()=>{t.mock.timers.tick(5000);});
+  assert.deepEqual(symbols,['BTCUSDT','ETHUSDT']);assert.match(host.querySelector('.bot-metrics')!.textContent!,/222/);
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();host.remove();}
+});
+
+test('a paused session remains visible while creating a new plan even with a fresh worker',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;const actions:string[]=[];
+ const snapshot={account_ref:'a'.repeat(64),observed_at:Date.now()/1000,account:{},positions:[],orders:[],algo_orders:[],sessions:[{session_id:'session-paused',symbol:'BTCUSDT',engine:'v2',state:'PROTECTED',monitor_paused:true,plan_ref:{plan_id:'plan',version:1,digest:'d'},plan:{plan_id:'plan',version:1,symbol:'BTCUSDT',direction:'LONG'}}],plans:[],commands:[],risk_limits:{},entry_halted:false};
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);let data:unknown;
+  if(url==='/api/session')data={enabled:true,authenticated:true};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:true};
+  else if(init?.body){const b=JSON.parse(String(init.body));actions.push(b.action);data={job_id:'job-read',state:'SUCCEEDED',result:snapshot};}
+  else data={jobs:[]};return new Response(JSON.stringify(data));
+ };
+ try{
+  await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Yeni işlem')!.click());
+  assert.match(host.textContent!,/Worker bağlantısının hazır olması bu oturumun izlendiği anlamına gelmez/);
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Oturumu incele')!.click());
+  assert.equal(new URLSearchParams(window.location.search).get('section'),'Hesap');
+  assert.deepEqual(actions,['SNAPSHOT']);
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;host.remove();}
+});
+
+
+test('stale monitor progress is visible and command details load without reconciliation',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;const actions:string[]=[];
+ window.history.replaceState({},'', '/?view=bot&section=Kayıtlar');
+ const command={command_id:'cmd-detail',state:'APPLIED',result_loaded:false,request:{operation:'PUBLIC_QUERY',scope:{market_wide:true},parameters:{}}};
+ const snapshot={account_ref:'a'.repeat(64),observed_at:Date.now()/1000,account:{},positions:[],orders:[],algo_orders:[],sessions:[{session_id:'s',symbol:'BTCUSDT',engine:'v2',state:'PROTECTED',monitor_paused:false,runtime_health:{state:'MANAGING',observed_at:Date.now()/1000-60},plan_ref:{plan_id:'p',version:1,digest:'d'},plan:{plan_id:'p',version:1,symbol:'BTCUSDT',direction:'LONG'}}],plans:[],commands:[command],risk_limits:{},entry_halted:false};
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);let data:unknown;
+  if(url==='/api/session')data={enabled:true,authenticated:true};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:true,progress:{phase:'MONITORING',updated_at:Date.now()/1000-40}};
+  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={job_id:'job-detail',action:body.action,state:'SUCCEEDED',result:body.action==='COMMAND_DETAIL'?{...command,result_loaded:true,result:{proof:'loaded-locally'}}:snapshot};}
+  else data={jobs:[]};return new Response(JSON.stringify(data));
+ };
+ try{
+  await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
+  assert.match(host.textContent!,/başarılı izleme kaydı güncel değil/);assert.match(host.textContent!,/Worker bağlantısı canlı/);
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Kayıtlı ayrıntıyı yükle')!.click());
+  assert.match(host.textContent!,/loaded-locally/);assert.deepEqual(actions,['SNAPSHOT','COMMAND_DETAIL']);
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;host.remove();}
+});
+
+test('plan approval shows entry authority expiry separately from confirmation expiry',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const review:BotReviewResult={kind:'PLAN',account_ref:'a'.repeat(64),expires_at:Date.now()/1000+60,review_digest:'b'.repeat(64),payload:{draft:initialBotDraft},data:{plan:{expires_at:new Date(Date.now()+300000).toISOString()},preflight:{state:'READY',quantity:'0.001'}},risk_limits:{}};
+ try{await act(async()=>root.render(<BotLiveReview review={review} pending={false} canExecute={true} onClose={()=>{}} onConfirm={()=>{}}/>));assert.match(host.textContent!,/yeni giriş yetkisi en geç/);assert.match(host.textContent!,/Onay penceresi ayrı sürelidir/);}finally{await act(async()=>root.unmount());host.remove();}
 });

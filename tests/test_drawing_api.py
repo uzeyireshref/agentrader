@@ -12,7 +12,7 @@ HAS_WEB = all(importlib.util.find_spec(m) is not None for m in ('fastapi', 'http
 if HAS_WEB:
     from fastapi.testclient import TestClient
     from agentrader.api.app import create_app
-    from agentrader.api.session import COOKIE, cookie_value
+    from agentrader.api.session import COOKIE, SESSION_SECONDS
 
 
 @unittest.skipUnless(HAS_WEB, 'Optional web dependencies not installed')
@@ -67,7 +67,10 @@ class DrawingAPITests(unittest.TestCase):
             self.assertEqual(restart.get('/api/commands/missing').status_code, 401)
 
     def test_expired_cookie_is_rejected_server_side(self):
-        value = cookie_value(self.settings, int(time.time())-1)
+        with patch('agentrader.api.session.time.time',return_value=time.time()-SESSION_SECONDS-1):
+            result=self.client.post('/api/session',headers=self.auth)
+        self.assertEqual(result.status_code,200)
+        value=result.cookies[COOKIE]
         self.client.cookies.set(COOKIE, value, domain='127.0.0.1', path='/api')
         self.assertEqual(self.client.get('/api/commands/missing').status_code, 401)
 

@@ -1,6 +1,6 @@
 """Independent demo recovery supervisor. Never opens a plan or repeats an entry.
 
-The foreground executor owns runtime.lock for its whole lifetime. This process
+The foreground executor owns the execution store lock for its whole lifetime. This process
 pulses a separate lease while waiting, then recovers only after that OS lock is
 released. Exchange capabilities are restricted to recorded protection/reduction
 and cancellation. Default mode performs observations only.
@@ -18,8 +18,11 @@ import sqlite3
 import time
 
 from agentrader.chart.chart_bindings import binding_hash
-from agentrader.shared.exchange import allowed_requests
-from agentrader.shared.locking import execution_lock, ExecutionBusy
+from agentrader.shared.exchange import DemoExchange, allowed_requests
+from agentrader.shared.locking import execution_lock, execution_lock_path, ExecutionBusy
+from agentrader.shared.restore_fence import check_dispatch, review_required
+from agentrader.shared.execution_owner import execution_owner
+from agentrader.shared.transport import request_budget,remaining_budget,RequestBudgetExpired
 from agentrader.bot.risk import number
 
 MAX_LEASE_AGE = 5
@@ -96,10 +99,11 @@ def lock_held(path):
     except ExecutionBusy:return True
 
 
-def require_guardian(database,owner,exchange,limits,*,runtime_lock=Path('data/runtime.lock'),clock=time.time,pid=os.getpid):
+def require_guardian(database,owner,exchange,limits,*,clock=time.time,pid=os.getpid):
     """Live independent OS lease, same DB/account/owner/risk and executor lock."""
     try:
         db,lock,_=paths(database);lease=read_lease(db)
+        runtime_lock = execution_lock_path(db)
         if (not lease or lease['schema']!='demo-recovery-guardian/1' or lease['state']!='ARMED'
                 or lease['execute_demo'] is not True or type(lease['pid']) is not int or lease['pid']<=0
                 or lease['pid']==pid() or not isinstance(lease['instance'],str) or len(lease['instance'])!=32
@@ -117,6 +121,8 @@ def require_guardian(database,owner,exchange,limits,*,runtime_lock=Path('data/ru
 
 
 def status(database,*,clock=time.time):
+    if review_required(database):
+        return dict(state='RESTORE_RECONCILIATION_REQUIRED',entry_ready=False)
     lease=read_lease(database)
     if not lease:return dict(state='NOT_RUNNING',entry_ready=False)
     try:
@@ -137,25 +143,37 @@ class RecoveryExchange:
     @property
     def offset_ms(self):return getattr(self._exchange,'offset_ms',0)
 
+    @property
+    def supports_trade_cursor(self):return getattr(self._exchange,'supports_trade_cursor',False)
+
     def sync_time(self):return self._exchange.sync_time()
     def get(self,path,params=None):return self.request('GET',path,params)
 
     def request(self,method,path,params=None):
+        if remaining_budget(12)<=0:
+            raise RequestBudgetExpired(method)
         if (method,path) not in allowed_requests():raise ValueError('RECOVERY_ENDPOINT_DENIED')
         if method=='GET':return self._exchange.get(path,params)
         if not self.execute:raise ValueError('RECOVERY_OBSERVATION_ONLY')
         sessions=[s for s in self.store.sessions() if s['id']==self.session_id]
         if len(sessions)!=1:raise ValueError('RECOVERY_SESSION_REQUIRED')
         s=sessions[0];plan=s['plan'];p=dict(params or {})
+        check_dispatch(self.store.path, method, path, p, self.store.db)
         if (s.get('engine')!='v2' or not plan.get('analysis_ref','').startswith('shadow-event:')
                 or s['account_ref']!=account_ref(self._exchange)):
             raise ValueError('RECOVERY_SCOPE_MISMATCH')
         proposals=s['protections']+s.get('exits',[])
+        restoring = review_required(self.store.path, self.store.db)
+        repairs = [item['proposal'] for item in s.get('stop_transitions', []) if item.get('restore_nonce')]
+        proposals += repairs
         if method=='DELETE':
             normal={s['entry_id']}|{v['params']['newClientOrderId'] for v in s.get('exits',[])}
             algos={v['params']['clientAlgoId'] for v in s['protections']}
             permitted=(path=='/fapi/v1/order' and set(p)=={'symbol','origClientOrderId'} and p['symbol']==s['symbol'] and p['origClientOrderId'] in normal
                        or path=='/fapi/v1/algoOrder' and set(p)=={'clientAlgoId'} and p['clientAlgoId'] in algos)
+            if path=='/fapi/v1/order' and set(p)=={'symbol','orderId'} and p['symbol']==s['symbol']:
+                saved = self.store.intent(s['entry_id'])
+                permitted = bool(saved and saved['response'] and json.loads(saved['response']).get('orderId')==p['orderId'])
         elif method=='POST':
             permitted=any(v['path']==path and v['params']==p for v in proposals)
             side='SELL' if plan['direction']=='LONG' else 'BUY'
@@ -165,7 +183,12 @@ class RecoveryExchange:
                 permitted=permitted and p.get('type')=='MARKET' and 0<number(p.get('quantity','0'))<=number(s['prepared']['quantity'])
                 if ps=='BOTH':permitted=permitted and p.get('reduceOnly')=='true'
             elif path=='/fapi/v1/algoOrder':
-                permitted=permitted and p.get('type') in ('STOP_MARKET','TAKE_PROFIT_MARKET') and p.get('closePosition')=='true'
+                close_all = p.get('type') in ('STOP_MARKET','TAKE_PROFIT_MARKET') and p.get('closePosition')=='true'
+                quantity_stop = (any(v['path']==path and v['params']==p for v in repairs) and
+                                 p.get('type')=='STOP_MARKET' and
+                                 0<number(p.get('quantity',0))<=number(s['prepared']['quantity']) and
+                                 (ps!='BOTH' or p.get('reduceOnly')=='true'))
+                permitted=permitted and (close_all or quantity_stop)
             else:permitted=False
             cid=p.get('newClientOrderId',p.get('clientAlgoId'));intent=self.store.intent(cid)
             permitted=permitted and bool(intent and intent['state']=='SUBMITTING' and intent['path']==path and json.loads(intent['params'])==p)
@@ -174,8 +197,9 @@ class RecoveryExchange:
         return self._exchange.request(method,path,p)
 
 
+@request_budget(12)
 def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None):
-    """Caller owns runtime.lock. Read-only reconciliation precedes every mutation."""
+    """Caller owns the execution store lock. Read-only reconciliation precedes every mutation."""
     from agentrader.bot.plans import PlanService
     from agentrader.bot.v2_runner import V2Runner
     service=PlanService(store,owner);factory=runner_factory or V2Runner
@@ -194,9 +218,23 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
         if orphan_reserve:
             if execute:store.halt('Guardian: kullanılmamış rezerv uzlaştırılmalı; otomatik serbest bırakılmaz.')
             return dict(state='ORPHAN_RESERVATION_REVIEW_REQUIRED',sessions=[],entry_ready=False)
-    if not selected:return dict(state='IDLE',sessions=[],entry_ready=True)
+    if not selected:
+        if review_required(store.path, store.db):
+            return dict(state='RESTORE_RECONCILIATION_REQUIRED',sessions=[],entry_ready=False)
+        return dict(state='IDLE',sessions=[],entry_ready=True)
     rows=[]
+    selected.sort(key=lambda s:s['id'])
+    cursor=store.db.execute("SELECT value FROM control WHERE name='guardian_next_session'").fetchone()
+    if cursor:
+        start=next((i for i,s in enumerate(selected) if s['id']>=cursor[0]),0)
+        selected=selected[start:]+selected[:start]
+    if execute:
+        with store.db:
+            store.db.execute("INSERT OR REPLACE INTO control VALUES('guardian_next_session',?)",(selected[1%len(selected)]['id'],))
     for s in selected:
+        if remaining_budget(12)<=0:
+            rows.append(dict(session_id=s['id'],state='MONITOR_BUDGET_DEFERRED',executed=False))
+            continue
         try:
             if s['account_ref']!=account_ref(exchange):raise ValueError('RECOVERY_ACCOUNT_MISMATCH')
             wrapped=RecoveryExchange(exchange,store,s['id'],execute)
@@ -217,13 +255,16 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
 
 
 def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval=1,iterations=0,
-                 runtime_lock=Path('data/runtime.lock'),clock=time.time,sleep=time.sleep,emit=None):
+                 clock=time.time,sleep=time.sleep,emit=None):
     """Separate process only. No financial activity until execute=True is explicit."""
     if type(interval) is not int or not 1<=interval<=2 or type(iterations) is not int or iterations<0:
         raise ValueError('Guardian interval 1–2 ve iterations >=0 olmalı.')
     database,guardian_lock,lease_path=paths(database)
+    runtime_lock = execution_lock_path(database)
     with execution_lock(guardian_lock):
         exchange=exchange_factory();identity=account_ref(exchange)
+        if isinstance(exchange, DemoExchange) and exchange.database != database:
+            raise ValueError('RECOVERY_EXECUTION_DATABASE_MISMATCH')
         lease=dict(schema='demo-recovery-guardian/1',instance=secrets.token_hex(16),pid=os.getpid(),owner=owner,
                    process_token=process_token(os.getpid()),
                    database=str(database),runtime_lock=str(Path(runtime_lock).resolve()),account_ref=identity,
@@ -247,11 +288,15 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
             while iterations==0 or turn<iterations:
                 pulse(last)
                 try:
-                    with execution_lock(runtime_lock):
+                    with request_budget(12),execution_lock(runtime_lock):
+                        if execute and isinstance(exchange, DemoExchange):
+                            with execution_owner(database):
+                                pass
                         from agentrader.shared.state import StateStore
                         store=StateStore(database)
                         try:
                             pulse('RECOVERING' if execute else 'OBSERVING')
+                            store.db.execute('PRAGMA busy_timeout=0')
                             result=recover_once(store,owner,exchange,limits,execute=execute)
                         finally:store.close()
                         last=('ARMED' if execute else 'OBSERVING') if result['state']=='IDLE' else result['state']

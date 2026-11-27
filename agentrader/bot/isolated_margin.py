@@ -4,6 +4,8 @@ Margin history has no client command ID. A lost POST response cannot be proven
 ours merely because a matching history row exists, so it remains UNKNOWN.
 Caller holds execution_lock. Managed positions require an explicit session binding.
 """
+from agentrader.shared.restore_fence import require_reviewed
+
 import hashlib
 import json
 import re
@@ -207,15 +209,18 @@ class IsolatedMarginCommands:
         raise ValueError('Teminat azaltması için likidasyondan önce tamponlu, etkin MARK_PRICE stop gerekli.')
 
     def prepare(self,symbol,position_side,action,amount,ttl=300):
+        from agentrader.shared.mutation_deadline import capture_authority, sample_authority_clock
         if type(ttl)is not int or not 1<=ttl<=600:raise ValueError('Komut süresi 1–600 saniye olmalı.')
         params=self._params(symbol,position_side,action,amount)
         begin=self.clock();position=self._position(params);self._check_change(params,position)
+        sample=sample_authority_clock()
         created=self.clock();start=int(created*1000)+getattr(self.x,'offset_ms',0)-1000
+        authority=capture_authority(sample,created,created+ttl)
         history=self._history(params,start)
         if not 0<=self.clock()-begin<=15:raise ValueError('Teminat hazırlık görünümü eskidi.')
         body={'command_id':uuid.uuid4().hex,'environment':'demo','owner':self.owner,'account_ref':self.account_ref,
               'params':params,'position':position,'baseline':sorted(digest(r)for r in history),
-              'history_start_ms':start,'created_at':created,'expires_at':created+ttl}
+              'history_start_ms':start,'created_at':created,'expires_at':created+ttl,'authority_clock':authority}
         if self.managed_ref is not None:
             body['managed_ref']=self.managed_ref
         h=digest(body)
@@ -237,8 +242,12 @@ class IsolatedMarginCommands:
 
     def _state(self,cid,state,result=None,ack=None):
         with self.store.db:
-            self.store.db.execute('UPDATE margin_commands SET state=?,result=?,ack=COALESCE(?,ack) WHERE command_id=?',
-                                  (state,json.dumps(result),json.dumps(ack)if ack is not None else None,cid))
+            changed=self.store.db.execute("""UPDATE margin_commands SET state=?,result=?,ack=COALESCE(?,ack)
+                WHERE command_id=? AND (?!='EXPIRED' OR state='PREPARED')""",
+                (state,json.dumps(result),json.dumps(ack)if ack is not None else None,cid,state))
+            if not changed.rowcount and state=='EXPIRED':
+                row,_=self._row(cid)
+                return {'command_id':cid,'state':row['state'],'duplicate':True}
         self.store.event('isolated_margin_command',{'command_id':cid,'state':state,'result':result})
         return {'command_id':cid,'state':state,'result':result}
 
@@ -261,23 +270,28 @@ class IsolatedMarginCommands:
         return self._state(cid,'ACKNOWLEDGED'if row['ack']else'UNKNOWN',result)
 
     def apply(self,cid,confirmed_digest):
+        require_reviewed(self.store)
+        from agentrader.shared.mutation_deadline import command_deadline, MutationDeadlineExpired, send_mutation
         row,b=self._row(cid)
         if confirmed_digest!=row['digest']:raise ValueError('Somut teminat komutu onayı uyuşmuyor.')
         if row['state']in('SUBMITTING','UNKNOWN','ACKNOWLEDGED'):return self.reconcile(cid)
         if row['state']!='PREPARED':return {'command_id':cid,'state':row['state'],'duplicate':True}
-        if self.clock()>=b['expires_at']:return self._state(cid,'EXPIRED')
+        deadline = command_deadline(b,self.clock)
+        if deadline.remaining()<=0:return self._state(cid,'EXPIRED')
         if self.store.unresolved_account_command():raise ValueError('Önce belirsiz hesap/teminat komutunu uzlaştırın.')
         start=self.clock();p=self._position(b['params'])
         if p!=b['position']:raise ValueError('Pozisyon/teminat hazırlıktan sonra değişti.')
         self._check_change(b['params'],p)
         if sorted(digest(r)for r in self._history(b['params'],b['history_start_ms']))!=b['baseline']:
             raise ValueError('Teminat geçmişi hazırlıktan sonra değişti.')
-        if self.clock()>=b['expires_at']:return self._state(cid,'EXPIRED')
+        if deadline.remaining()<=0:return self._state(cid,'EXPIRED')
         if not 0<=self.clock()-start<=15:raise ValueError('Teminat gönderim öncesi görünümü eskidi.')
         with transaction(self.store)as db:
             if db.execute("UPDATE margin_commands SET state='SUBMITTING' WHERE command_id=? AND state='PREPARED'",(cid,)).rowcount!=1:
                 raise ValueError('Teminat komutu başka süreçte kullanıldı.')
-        try:reply=self.x.request('POST',PATH,b['params'])
+        try:reply=send_mutation(self.x,'POST',PATH,b['params'],deadline)
+        except MutationDeadlineExpired as exc:
+            return self._state(cid,'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
         except ExchangeError as exc:
             return self._state(cid,'REJECTED'if exc.delivery_status in('NOT_SENT','REJECTED')else'UNKNOWN',{'code':exc.code})
         try:reply_amount=number(reply.get('amount',0))if isinstance(reply,dict)else number(0)

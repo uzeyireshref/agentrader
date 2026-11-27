@@ -43,6 +43,16 @@ class SnapshotExchange:
 
 
 class V2PreflightTests(unittest.TestCase):
+    def test_occupied_target_has_specific_rejection_before_ownership(self):
+        from unittest.mock import Mock
+        from agentrader.bot.preflight_errors import PreflightRejection
+        x=SnapshotExchange();x.data['/fapi/v3/positionRisk']=[dict(symbol='BTCUSDT',positionAmt='.0013')]
+        ownership=Mock()
+        with self.assertRaises(PreflightRejection) as caught:
+            collect_flat_snapshot(x,'BTCUSDT',RiskLimits(),ownership=ownership)
+        self.assertEqual(caught.exception.reason,'TARGET_SYMBOL_OCCUPIED')
+        ownership.verify.assert_not_called()
+
     def test_real_transport_read_groups_are_bounded_and_share_only_the_governor(self):
         import threading
         from types import SimpleNamespace

@@ -7,7 +7,7 @@ import re
 import sqlite3
 import uuid
 
-from .locking import execution_lock
+from .locking import execution_lock, execution_lock_path
 from .product_registry import EXECUTION_CONTEXT
 from .storage_context import tables, execution_context_state, bind_execution
 
@@ -37,7 +37,7 @@ def attest(path, owner, account_ref, *, context, apply=False):
     if context != 'usdm-demo' or not re.fullmatch('[a-f0-9]{64}', account_ref) or not owner:
         raise ValueError('EXPLICIT_DEMO_OWNER_ACCOUNT_REQUIRED')
     path = Path(path).resolve()
-    with execution_lock():
+    with execution_lock(execution_lock_path(path)):
         with closing(sqlite3.connect(path.as_uri()+'?mode=ro',uri=True)) as source:
             report = inspect(source, owner, account_ref)
         if not apply:

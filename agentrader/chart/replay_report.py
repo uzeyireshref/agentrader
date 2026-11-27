@@ -1,9 +1,21 @@
 """Read the executed isolated validation artifact; never executes tests from HTTP."""
 import hashlib,json
 from pathlib import Path
+import sysconfig
 from agentrader.chart.binding_catalog import catalog
 ROOT=Path(__file__).resolve().parents[2]
 REPORT=Path(__file__).resolve().parents[1].joinpath('replay_validation.json')
+PACKAGED_INPUTS=frozenset(('scripts/chart/run_chart_p7.py',
+                           'docs/chart/contracts/chart-dry-run-v1.json',
+                           'docs/chart/contracts/chart-bot-input-v1.json'))
+
+
+def _verify_input(name, expected):
+    source_root=ROOT
+    if name in PACKAGED_INPUTS and not (ROOT/'pyproject.toml').is_file():
+        source_root=Path(sysconfig.get_path('data'))/'share/agentrader/replay-inputs'
+    path=(source_root/name).resolve()
+    return path.is_relative_to(source_root.resolve()) and hashlib.sha256(path.read_bytes()).hexdigest()==expected
 
 def replay_summary():
     base=dict(schema='chart-replay-summary/1',state='BLOCKED',reason='REPLAY_EVIDENCE_STALE_OR_MISSING',
@@ -20,7 +32,7 @@ def replay_summary():
               and all(type(effects[k]) is int and effects[k]==0 for k in ('network_attempts','order_requests','account_requests','external_messages','execution_store_mutations'))
               and effects['runtime_worker_started'] is False and r['runtime_connected'] is False and r['order_authority'] is False
               and r['identity_golden_verified'] is True and bool(r['source_hashes']) and catalog()['state']=='VERIFIED_TRACEABILITY'
-              and all((ROOT/p).resolve().is_relative_to(ROOT) and hashlib.sha256((ROOT/p).read_bytes()).hexdigest()==h for p,h in r['source_hashes'].items()))
+              and all(_verify_input(p,h) for p,h in r['source_hashes'].items()))
         if not good:return base
         return dict(base,state='VERIFIED_ISOLATED',reason=None,passed_count=36,date=r['date'],
                     report_sha256=hashlib.sha256(raw).hexdigest(),side_effects=effects,

@@ -76,6 +76,7 @@ def current_collateral(exchange,account,config,index=None):
 
 def read_many(exchange, requests):
     """Bounded concurrent GETs, each with independent transport and no DB writer."""
+    if not requests:return ()
     from agentrader.shared.exchange import DemoExchange
     from agentrader.shared.transport import JsonTransport
     if type(exchange) is DemoExchange and type(exchange.transport) is JsonTransport:
@@ -87,7 +88,9 @@ def read_many(exchange, requests):
             reader.offset_ms=exchange.offset_ms
             return reader.get(path,params)
         with ThreadPoolExecutor(max_workers=min(4,len(requests))) as pool:
-            return tuple(pool.map(read,requests))
+            from contextvars import copy_context
+            futures=[pool.submit(copy_context().run,read,item) for item in requests]
+            return tuple(future.result() for future in futures)
     return tuple(exchange.get(path,params) for path,params in requests)
 
 
@@ -113,12 +116,14 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=time.time, *, ownershi
     if ownership is None:
         if not flat:raise PreflightRejection('ACCOUNT_NOT_FLAT','İlk v2 yürütmesi için hesap pozisyonsuz ve emirsiz olmalı.')
     else:
+        if not allow_target_owned and (any(p['symbol']==symbol and number(p['positionAmt']) for p in positions)
+                or any(o['symbol']==symbol for o in normal+algos)):
+            raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut pozisyon veya açık emir var.')
         proof=ownership.verify(positions=positions,normal=normal,algos=algos,account_positions=account['positions'])
-        if not allow_target_owned and (any(s['symbol']==symbol for s in proof['sessions']) or
-                any(p['symbol']==symbol and number(p['positionAmt']) for p in positions) or
-                any(o['symbol']==symbol for o in normal+algos) or
-                any(not s['protected'] for s in proof['sessions'])):
-            raise ValueError('Yeni sembol boş olmalı; eş oturumların etkin stop koruması gerekli.')
+        if not allow_target_owned and any(s['symbol']==symbol for s in proof['sessions']):
+            raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut bot oturumu var.')
+        if not allow_target_owned and any(not s['protected'] for s in proof['sessions']):
+            raise PreflightRejection('SESSION_PROTECTION_UNVERIFIED','Eş oturumların etkin stop koruması doğrulanmalı.')
         if allow_target_owned and (not any(s['symbol']==symbol and s['protected'] for s in proof['sessions']) or
                                    any(not s['protected'] for s in proof['sessions'])):
             raise ValueError('Risk artışında hedef dahil bütün oturumların koruması doğrulanmalı.')

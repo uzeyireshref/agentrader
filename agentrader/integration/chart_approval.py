@@ -14,12 +14,21 @@ from agentrader.chart.chart_bindings import binding_hash
 from agentrader.integration.chart_execution import guard_chart_entry
 from agentrader.chart.drawings.service import DrawingError, identifier
 from agentrader.migrations import connect
-from agentrader.bot.plans import digest, timestamp, validate_plan, transaction
+from agentrader.bot.plans import digest, plan_authority_proof, timestamp, validate_plan, transaction
 from agentrader.integration.preview_preflight import local_preview_provider, preflight_preview
+from agentrader.shared.mutation_deadline import authority_valid, capture_authority, command_deadline, sample_authority_clock
 
 
 class ApprovalError(DrawingError):
     def __init__(self, code):self.code=code;super().__init__(code)
+
+
+def _consent(row, clock):
+    payload = json.loads(row['payload'])
+    proof = payload.pop('authority_clock', None)
+    if binding_hash(payload)!=row['payload_hash']:
+        raise ApprovalError('APPROVAL_PAYLOAD_INTEGRITY')
+    return payload, command_deadline({'expires_at':row['expires_at'], 'authority_clock':proof},clock)
 
 
 def plan_view(settings, plan_id, *, clock=time.time):
@@ -49,8 +58,10 @@ def plan_view(settings, plan_id, *, clock=time.time):
                    account_preflight=r['account_preflight'],checked_at=r['checked_at'])
         scope['review_hash']=binding_hash(scope)
         state=row['state']
-        if state in ('PENDING_APPROVAL','AUTHORIZED') and (clock()>=timestamp(plan['expires_at']) or
-                state=='AUTHORIZED' and clock()>=row['approval_until']):state='EXPIRED'
+        if state in ('PENDING_APPROVAL','AUTHORIZED') and (clock()>=timestamp(plan['expires_at'])
+                or not authority_valid(plan_authority_proof(db,plan_id,1,'plan'))
+                or state=='AUTHORIZED' and (clock()>=row['approval_until']
+                    or not authority_valid(plan_authority_proof(db,plan_id,1,'approval')))):state='EXPIRED'
         return scope|dict(state=state,approval_until=row['approval_until'],executed=False,order_authority=False)
 
 
@@ -74,7 +85,7 @@ class ApprovalInbox:
             row=db.execute('SELECT * FROM app_chart_approvals WHERE owner=? AND request_id=?',(self.settings.owner,request_id)).fetchone()
         if row is None:raise ApprovalError('APPROVAL_REQUEST_NOT_FOUND')
         view=self._view(row)
-        if view['state']=='PENDING' and self.clock()>=row['expires_at']:view['state']='EXPIRED'
+        if view['state']=='PENDING' and _consent(row,self.clock)[1].remaining()<=0:view['state']='EXPIRED'
         return view
 
     def accept(self, plan_id, command):
@@ -84,7 +95,9 @@ class ApprovalInbox:
         if any(not isinstance(command[k],str) or not re.fullmatch('[a-f0-9]{64}',command[k]) for k in fields-{'request_id','ttl_seconds'}):
             raise ApprovalError('INVALID_APPROVAL_SCOPE')
         if type(command['ttl_seconds']) is not int or command['ttl_seconds'] not in (30,60,120):raise ApprovalError('INVALID_APPROVAL_TTL')
-        payload={**command,'plan_id':identifier(plan_id)};h=binding_hash(payload);now=self.clock()
+        payload={**command,'plan_id':identifier(plan_id)};h=binding_hash(payload)
+        sample=sample_authority_clock()
+        now=self.clock()
         with closing(connect(self.settings.application_database)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             old=db.execute('SELECT * FROM app_chart_approvals WHERE owner=? AND request_id=?',(self.settings.owner,rid)).fetchone()
@@ -97,6 +110,7 @@ class ApprovalInbox:
             worker=db.execute('SELECT updated_at,mode FROM app_chart_approval_worker WHERE owner=?',(self.settings.owner,)).fetchone()
             if not worker or worker['mode']!='APPROVAL_ONLY' or not 0<=now-worker['updated_at']<=10:raise ApprovalError('APPROVAL_WORKER_OFFLINE')
             expires=min(now+60,v['expires_at'])
+            payload['authority_clock']=capture_authority(sample,now,expires)
             db.execute('INSERT INTO app_chart_approvals VALUES (?,?,?,?,?,?,?,?,?,?)',
                        (self.settings.owner,rid,json.dumps(payload,sort_keys=True),h,'PENDING',now,expires,now,None,None))
             return dict(request_id=rid,state='PENDING',expires_at=expires,result=None,error_code=None)
@@ -114,15 +128,27 @@ def process_once(settings, exchange, limits, *, clock=time.time, guard=guard_cha
     with closing(connect(settings.application_database)) as db,db:
         db.execute('BEGIN IMMEDIATE')
         db.execute("UPDATE app_chart_approvals SET state='EXPIRED',updated_at=? WHERE owner=? AND state='PENDING' AND expires_at<=?",(now,settings.owner,now))
-        row=db.execute("SELECT * FROM app_chart_approvals WHERE owner=? AND state='PENDING' ORDER BY created_at,request_id LIMIT 1",(settings.owner,)).fetchone()
-        if row is None:return None
+        for row in db.execute("SELECT * FROM app_chart_approvals WHERE owner=? AND state='PENDING' ORDER BY created_at,request_id",
+                              (settings.owner,)).fetchall():
+            try:
+                payload,deadline=_consent(row,clock)
+                expired=deadline.remaining()<=0
+            except (ApprovalError, TypeError, ValueError, AttributeError):
+                # Let the normal worker failure path record malformed consent.
+                expired=False
+            if not expired:
+                break
+            db.execute("UPDATE app_chart_approvals SET state='EXPIRED',updated_at=? WHERE owner=? AND request_id=?",
+                       (now,settings.owner,row['request_id']))
+        else:
+            return None
         db.execute("UPDATE app_chart_approvals SET state='RUNNING',updated_at=? WHERE owner=? AND request_id=?",(now,settings.owner,row['request_id']))
     result=None;error=None;state='FAILED'
     try:
         from agentrader.bot.plans import PlanService
         from agentrader.shared.state import StateStore
-        p=json.loads(row['payload'])
-        if binding_hash(p)!=row['payload_hash']:raise ApprovalError('APPROVAL_PAYLOAD_INTEGRITY')
+        p,deadline=_consent(row,clock)
+        deadline.check()
         v=plan_view(settings,p['plan_id'],clock=clock)
         if not v or v['state']!='PENDING_APPROVAL' or any(p[k]!=v[k] for k in ('review_hash','plan_digest','preview_hash','account_ref')):
             raise ApprovalError('APPROVAL_REVIEW_CHANGED')
@@ -141,13 +167,18 @@ def process_once(settings, exchange, limits, *, clock=time.time, guard=guard_cha
             # expose it to the browser. PlanService enforces the normal slot/TTL rules.
             token=secrets.token_urlsafe(32)
             with transaction(store) as db:
+                deadline.check()
                 current=service.row(db,p['plan_id'],1)
                 if current['state']!='PENDING_APPROVAL' or current['digest']!=p['plan_digest']:
                     raise ApprovalError('APPROVAL_REVIEW_CHANGED')
                 db.execute('UPDATE plan_versions SET token_hash=? WHERE plan_id=? AND version=1',
                            (hashlib.sha256(token.encode()).hexdigest(),p['plan_id']))
                 service.event(db,'authenticated_chart_consent',dict(request_id=row['request_id'],review_hash=p['review_hash'],account_ref=p['account_ref']))
-            authorization=service.authorize(p['plan_id'],1,token,'approve',settings.owner,ttl=p['ttl_seconds'],now=clock())
+                # The queue deadline gates consent consumption. The independently
+                # requested plan TTL starts when that consent is applied.
+                authorization=service.authorize(p['plan_id'],1,token,'approve',settings.owner,
+                                                ttl=p['ttl_seconds'],now=clock(),_db=db)
+                deadline.check()
             result=dict(state=authorization['state'],approval_until=authorization['approval_until'],plan_id=p['plan_id'],
                         plan_digest=p['plan_digest'],review_hash=p['review_hash'],executed=False,order_requests=0)
             state='APPROVED'
@@ -165,12 +196,12 @@ def run_approval_worker(settings, *, once=False, interval=2):
     from agentrader.application.service import ApplicationService
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
-    from agentrader.shared.locking import execution_lock
+    from agentrader.shared.locking import execution_lock, execution_lock_path
     from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
     from agentrader.bot.risk import RiskLimits
-    ApplicationService(settings).initialize()
     path=settings.application_database.with_suffix(settings.application_database.suffix+'.approval.lock')
     with execution_lock(path):
+        ApplicationService(settings).initialize()
         # A crashed consumer never automatically replays a possibly applied consent.
         with closing(connect(settings.application_database)) as db,db:
             db.execute("UPDATE app_chart_approvals SET state='NEEDS_REVIEW',error_code='WORKER_INTERRUPTED',updated_at=? WHERE owner=? AND state='RUNNING'",(time.time(),settings.owner))
@@ -178,7 +209,7 @@ def run_approval_worker(settings, *, once=False, interval=2):
             while True:
                 pulse(settings)
                 try:
-                    with execution_lock():
+                    with execution_lock(execution_lock_path(settings.execution_database)):
                         # Lazy: no credential load and no account I/O without a job.
                         inbox=ApprovalInbox(settings)
                         with closing(connect(settings.application_database)) as db:

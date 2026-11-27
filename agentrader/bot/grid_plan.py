@@ -53,7 +53,7 @@ def compile_grid(plan, snapshot, limits, now=None):
         raise ValueError('Son hedef gridin çıkış sınırının dışında veya üzerinde olmalı.')
     filters=symbol_filters(info,'OPEN')
     pf=filters['PRICE_FILTER'];tick=number(pf['tickSize']);lot=filters['LOT_SIZE']
-    if tick<=0:raise ValueError('Grid seviye hesabı için pozitif fiyat adımı gerekli.')
+    if tick<=0:raise PreflightRejection('PRICE_FILTER_REJECTED', 'Grid seviye hesabı için pozitif fiyat adımı gerekli.')
     market=filters.get('MARKET_LOT_SIZE',lot)
     step=joint_step(lot['stepSize'],market['stepSize'])
     if g['spacing']=='ARITHMETIC':
@@ -63,9 +63,9 @@ def compile_grid(plan, snapshot, limits, now=None):
         levels=[lo]+[(lo*ratio**i/tick).to_integral_value(rounding=ROUND_FLOOR)*tick for i in range(1,count)]+[hi]
     for p in [*levels,stop,target]:
         if p%tick or not number(pf['minPrice'])<=p<=number(pf['maxPrice']):
-            raise ValueError('Grid fiyatları tick/aralık filtresine uymuyor.')
+            raise PreflightRejection('PRICE_FILTER_REJECTED', 'Grid fiyatları tick/aralık filtresine uymuyor.')
     if any(a>=b for a,b in zip(levels,levels[1:])):
-        raise ValueError('Tick yuvarlaması grid seviyelerini birleştiriyor.')
+        raise PreflightRejection('PRICE_FILTER_REJECTED', 'Tick yuvarlaması grid seviyelerini birleştiriyor.')
     fee=Decimal('.001');amount=number(plan['sizing']['amount']);kind=plan['sizing']['kind']
     valuation_price=max(hi,stop,target)
     peak_unit=valuation_price*count
@@ -91,7 +91,7 @@ def compile_grid(plan, snapshot, limits, now=None):
             'seed':a>=price if sign==1 else b<=price} for i,(a,b) in enumerate(zip(levels,levels[1:]))]
     seed=q*sum(c['seed'] for c in slots)
     if seed and (not number(market['minQty'])<=seed<=number(market['maxQty']) or seed%step):
-        raise ValueError('Toplam grid başlangıç miktarı MARKET lot filtresine uymuyor.')
+        raise PreflightRejection('LOT_SIZE_REJECTED', 'Toplam grid başlangıç miktarı MARKET lot filtresine uymuyor.')
     core={'plan_digest':digest(plan),'slots':slots,'seed_quantity':str(seed),'notional_ceiling':str(notional),
           'exposures':[asdict(exposure)]}
     return core | {'state':'READY','compiled_digest':digest(core),'risk':risk,

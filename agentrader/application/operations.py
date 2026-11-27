@@ -6,18 +6,17 @@ from pathlib import Path
 import sqlite3
 import time
 from decimal import Decimal
+from agentrader.shared.monitor_health import monitor_health
 
 from agentrader.application.queries import StorageUnavailable
 from agentrader.shared.product_registry import EXECUTION_CONTEXT
 
-STATES=set('PREPARED SUBMITTING UNKNOWN READ_FAILED ACKNOWLEDGED APPLIED REJECTED NOT_SENT CANCELED EXPIRED FINAL_WITH_ERRORS SUPERSEDED NEW PARTIALLY_FILLED FILLED EXPIRED_IN_MATCH ACTIVE RESERVED SUBMITTED RELEASED DISABLED ARMED DISABLE_FAILED REFRESH_FAILED'.split())
+STATES=set('PREPARED SUBMITTING UNKNOWN READ_FAILED ACKNOWLEDGED TERMINAL_OBSERVED APPLIED REJECTED NOT_SENT CANCELED EXPIRED FINAL_WITH_ERRORS SUPERSEDED NEW PARTIALLY_FILLED FILLED EXPIRED_IN_MATCH ACTIVE RESERVED SUBMITTED RELEASED DISABLED ARMED DISABLE_FAILED REFRESH_FAILED'.split())
 PENDING={'SUBMITTING','UNKNOWN','READ_FAILED','ACKNOWLEDGED'}
-MAX_ROWS=10000
 
 
 def _counts(db,tables,table,where='',params=()):
     if table not in tables:return {}
-    if db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]>MAX_ROWS:raise ValueError('OPERATION_SNAPSHOT_TOO_LARGE')
     result={}
     for state,count in db.execute(f'SELECT state,COUNT(*) FROM {table} {where} GROUP BY state',params):
         label=state if state in STATES else 'UNRECOGNIZED'
@@ -53,38 +52,66 @@ def _unattributed_ws(db,tables):
     if len(rows)>1000:raise ValueError('OPERATION_WS_REVIEW_TOO_LARGE')
     if not rows:return 0
     from agentrader.shared.ws_orders import identity
-    accounts={r[1] for r in rows};matched=set();bindings={}
-    sessions=db.execute('SELECT session_id,body FROM managed_sessions LIMIT 10001').fetchall()
-    if len(sessions)>MAX_ROWS:raise ValueError('OPERATION_IDENTITY_REVIEW_TOO_LARGE')
-    for sid,body in sessions:
-        s=json.loads(body)
-        if s.get('id')!=sid or not s.get('account_ref'):continue
-        def bind(path,p):
-            cid=p.get('newClientOrderId',p.get('clientAlgoId'))
-            if cid and p.get('symbol'):bindings.setdefault((path,cid,p['symbol']),set()).add(s['account_ref'])
-        if s.get('entry_id') and s.get('symbol'):bind('/fapi/v1/order',dict(newClientOrderId=s['entry_id'],symbol=s['symbol']))
-        for proposal in s.get('protections',[])+s.get('exits',[]):
-            if isinstance(proposal,dict) and isinstance(proposal.get('params'),dict):bind(proposal.get('path'),proposal['params'])
-    known=db.execute("SELECT path,params FROM intents WHERE state IN ('NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH','REJECTED')").fetchall()
-    for path,params in known:
-        if path not in ('/fapi/v1/order','/fapi/v1/algoOrder'):continue
-        p=json.loads(params)
-        if not isinstance(p,dict):raise ValueError('OPERATION_INTENT_PARAMS_INVALID')
-        cid=p.get('newClientOrderId',p.get('clientAlgoId'))
-        owners=bindings.get((path,cid,p.get('symbol')),set())
-        if len(owners)==1:
-            account=next(iter(owners))
-            if account in accounts:matched.add(identity(account,'POST',path,p))
-    if 'order_modifications' in tables:
-        amendments=db.execute("SELECT body FROM order_modifications WHERE state IN ('APPLIED','SUPERSEDED','REJECTED')").fetchall()
-        if len(amendments)>MAX_ROWS:raise ValueError('OPERATION_AMENDMENT_REVIEW_TOO_LARGE')
-        for body, in amendments:
+    pending={(r[0],r[1],r[2],r[3]) for r in rows}
+    post_accounts={account for _,account,method,_ in pending if method=='POST'}
+    matched=set()
+    if post_accounts:
+        candidates={}
+        for key,account in _session_bindings(db):
+            if account not in post_accounts:
+                continue
+            path,cid,symbol=key
+            row=db.execute("""SELECT params FROM intents WHERE client_id=? AND path=?
+                AND state IN ('NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH','REJECTED')""",
+                (cid,path)).fetchone()
+            if row is None:
+                continue
+            params=json.loads(row[0])
+            if not isinstance(params,dict):
+                raise ValueError('OPERATION_INTENT_PARAMS_INVALID')
+            if params.get('newClientOrderId',params.get('clientAlgoId'))!=cid or params.get('symbol')!=symbol:
+                continue
+            wire=(identity(account,'POST',path,params),account,'POST',path)
+            if wire in pending:
+                candidates.setdefault(key,set()).add(wire)
+        # A historical binding to a different account still makes the exact
+        # identity ambiguous. Retain only candidates from the bounded WS set.
+        if candidates:
+            for key,account in _session_bindings(db):
+                proofs=candidates.get(key)
+                if proofs and any(wire[1]!=account for wire in proofs):
+                    candidates.pop(key)
+            matched.update(wire for proofs in candidates.values() for wire in proofs)
+    put_accounts={account for _,account,method,_ in pending if method=='PUT'}
+    if put_accounts and 'order_modifications' in tables:
+        for body, in db.execute("SELECT body FROM order_modifications WHERE state IN ('APPLIED','SUPERSEDED','REJECTED')"):
             b=json.loads(body)
             account=b.get('account_ref')
-            if account in accounts:
+            if account in put_accounts:
                 p=dict(symbol=b['before_params']['symbol'],origClientOrderId=b['client_id'],modifyId=b['modify_id'])
-                matched.add(identity(account,'PUT','/fapi/v1/order',p))
-    return sum(r[0] not in matched for r in rows)
+                wire=(identity(account,'PUT','/fapi/v1/order',p),account,'PUT','/fapi/v1/order')
+                if wire in pending:
+                    matched.add(wire)
+    return len(pending-matched)
+
+
+def _session_bindings(db):
+    for sid,body in db.execute("""SELECT session_id,body FROM managed_sessions
+        WHERE json_extract(body,'$.account_ref') IS NOT NULL"""):
+        session=json.loads(body)
+        account=session.get('account_ref')
+        if session.get('id')!=sid or not account:
+            continue
+        if session.get('entry_id') and session.get('symbol'):
+            yield ('/fapi/v1/order',session['entry_id'],session['symbol']),account
+        for proposal in session.get('protections',[])+session.get('exits',[]):
+            if not isinstance(proposal,dict) or proposal.get('path') not in ('/fapi/v1/order','/fapi/v1/algoOrder'):
+                continue
+            params=proposal.get('params')
+            if isinstance(params,dict):
+                cid=params.get('newClientOrderId',params.get('clientAlgoId'))
+                if cid and params.get('symbol'):
+                    yield (proposal['path'],cid,params['symbol']),account
 
 
 def operation_status(database,owner,*,governor_database=Path('data/request-governor.sqlite3'),clock=time.time):
@@ -97,12 +124,6 @@ def operation_status(database,owner,*,governor_database=Path('data/request-gover
     try:
         with closing(sqlite3.connect(p.resolve().as_uri()+'?mode=ro',uri=True,timeout=2)) as db:
             db.execute('PRAGMA query_only=ON');db.execute('BEGIN')
-            # Bound total work on malformed or unexpectedly large journals.
-            steps=[0]
-            def progress():
-                steps[0]+=1
-                return int(steps[0]>2000)
-            db.set_progress_handler(progress,1000)
             tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             from agentrader.shared.storage_context import execution_context_state
             context = execution_context_state(db)
@@ -121,64 +142,71 @@ def operation_status(database,owner,*,governor_database=Path('data/request-gover
             timers=_counts(db,tables,'cancel_timers','WHERE owner=?',(owner,))
             reservations=_counts(db,tables,'risk_reservations')
             ws=_counts(db,tables,'ws_deliveries')
+            cancellations=_counts(db,tables,'v2_cancellations')
             ws_review=_unattributed_ws(db,tables)
             projection_conflicts=0
             if 'order_projection' in tables:
-                if db.execute('SELECT COUNT(*) FROM order_projection').fetchone()[0]>MAX_ROWS:raise ValueError('OPERATION_PROJECTIONS_TOO_LARGE')
                 for status,fill,quantity in db.execute('SELECT status,filled,quantity FROM order_projection'):
                     f,q=Decimal(fill),Decimal(quantity)
                     if not f.is_finite() or not q.is_finite() or not 0<=f<=q or q<=0:raise ValueError('OPERATION_PROJECTION_INVALID')
                     if status not in ('UNKNOWN','NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','REJECTED') or (status=='REJECTED' and f>0):projection_conflicts+=1
             pending_stream=db.execute("SELECT count(*) FROM control WHERE name LIKE 'stream_pending:%'").fetchone()[0]
-            ages=[];untimed=0
+            oldest=None
+            untimed=0
             if 'exchange_commands' in tables:
                 for state,body in db.execute("SELECT state,body FROM exchange_commands WHERE owner=? AND state IN ('SUBMITTING','UNKNOWN','READ_FAILED')",(owner,)):
                     stamp=json.loads(body).get('created_at')
                     if type(stamp) not in (int,float) or not math.isfinite(stamp) or stamp<0:untimed+=1
                     elif stamp>now:untimed+=1
-                    else:ages.append(now-stamp)
-            sessions=db.execute('SELECT session_id,body FROM managed_sessions WHERE active=1 LIMIT 10001').fetchall()
-            if len(sessions)>MAX_ROWS:raise ValueError('OPERATION_SESSIONS_TOO_LARGE')
+                    elif oldest is None or now-stamp>oldest:oldest=now-stamp
             monitors={'FRESH':0,'STALE':0,'STOPPED':0,'NOT_OBSERVED':0}
-            for sid,_ in sessions:
-                row=db.execute('SELECT value FROM control WHERE name=?',('runtime_health:'+sid,)).fetchone()
-                if not row:monitors['NOT_OBSERVED']+=1;continue
-                h=json.loads(row[0]);stamp=h.get('observed_at')
-                if type(stamp) not in (int,float) or not math.isfinite(stamp):raise ValueError('OPERATION_HEALTH_TIME_INVALID')
-                stopped=h.get('service_stopped') is True or h.get('state') in ('CLOSED','MONITOR_STOPPED')
-                monitors['STOPPED' if stopped else 'FRESH' if 0<=now-stamp<=90 and h.get('state')!='MONITOR_READ_RETRY' else 'STALE']+=1
+            for valid_body,value in db.execute("""SELECT
+                CASE WHEN json_valid(s.body) THEN json_type(s.body)='object' ELSE 0 END,c.value
+                FROM managed_sessions AS s
+                LEFT JOIN control AS c ON c.name='runtime_health:'||s.session_id
+                WHERE s.active=1"""):
+                if not valid_body:
+                    raise ValueError('OPERATION_SESSION_BODY_INVALID')
+                health='NOT_OBSERVED' if value is None else monitor_health(json.loads(value),now)
+                monitors[health]+=1
             counters={}
             if 'operation_counters' in tables:
                 for kind,count in db.execute('SELECT kind,count FROM operation_counters'):
                     if kind in ('STREAM_RECONNECTING','STREAM_CONNECTED','STREAM_REST_RECONCILED'):
                         if type(count) is not int or count<0:raise ValueError('OPERATION_COUNTER_INVALID')
                         counters[kind]=count
-            recovery=[];recovery_untimed=0
+            recovery_samples=0
+            recovery_max=None
+            recovery_untimed=0
             if 'operation_timing' in tables and 'exchange_commands' in tables:
                 for duration in db.execute('''SELECT t.recovery_seconds FROM operation_timing t JOIN exchange_commands c
                     ON c.command_id=t.command_id WHERE c.owner=? AND t.recovered_at IS NOT NULL''',(owner,)):
                     v=duration[0]
                     if v is None:recovery_untimed+=1
                     elif type(v) not in (int,float) or not math.isfinite(v) or v<0:raise ValueError('OPERATION_RECOVERY_TIME_INVALID')
-                    else:recovery.append(v)
+                    else:
+                        recovery_samples+=1
+                        recovery_max=v if recovery_max is None else max(recovery_max,v)
             faults=None
             if 'ws_deliveries' in tables and 'transport_faults' in {r[1] for r in db.execute('PRAGMA table_info(ws_deliveries)')}:
                 faults=db.execute('SELECT COALESCE(SUM(transport_faults),0) FROM ws_deliveries').fetchone()[0]
             unresolved=(sum(commands.get(s,0) for s in PENDING)+sum(intents.get(s,0) for s in ('SUBMITTING','UNKNOWN'))+
                         sum(amendments.get(s,0)+settings.get(s,0)+margin.get(s,0) for s in PENDING)+pending_stream+
-                        sum(timers.get(s,0) for s in ('SUBMITTING','UNKNOWN','DISABLE_FAILED','REFRESH_FAILED')))
+                        sum(timers.get(s,0) for s in ('SUBMITTING','UNKNOWN','DISABLE_FAILED','REFRESH_FAILED'))+
+                        sum(cancellations.get(s,0) for s in ('SUBMITTING','UNKNOWN')))
             unrecognized=sum(c.get('UNRECOGNIZED',0) for c in (commands,intents,amendments,settings,margin,timers,reservations,ws))
             result.update(storage='AVAILABLE',scope='OWNER_EXECUTION_JOURNAL',entry_halted=halted,commands=commands,intents=intents,
                 amendments=amendments,account_settings=settings,isolated_margin=margin,timers=timers,
+                cancellation_journal=cancellations,
                 reservations=reservations,held_reservations=sum(n for s,n in reservations.items() if s!='RELEASED'),
                 ws_delivery_history=ws,ws_transport_faults_since_instrumentation=faults,
                 ws_unknown_without_business_resolution=ws_review,
-                pending_stream_barriers=pending_stream,active_sessions=len(sessions),monitors=monitors,
+                pending_stream_barriers=pending_stream,active_sessions=sum(monitors.values()),monitors=monitors,
                 unresolved_record_count=unresolved,unrecognized_state_records=unrecognized,projection_conflicts=projection_conflicts,partial_batch_commands=commands.get('FINAL_WITH_ERRORS',0),
-                oldest_unresolved_command_age_seconds=round(max(ages),3) if ages else None,
+                oldest_unresolved_command_age_seconds=round(oldest,3) if oldest is not None else None,
                 unresolved_command_ages_unavailable=untimed,stream_counters_since_instrumentation=counters,
-                recovery=dict(coverage='SINCE_INSTRUMENTATION',samples=len(recovery),untimed_samples=recovery_untimed,
-                    max_seconds=round(max(recovery),3) if recovery else None))
+                recovery=dict(coverage='SINCE_INSTRUMENTATION',samples=recovery_samples,untimed_samples=recovery_untimed,
+                    max_seconds=round(recovery_max,3) if recovery_max is not None else None))
         result['rate_budget']=_budget(governor_database,now)
         budget=result['rate_budget']
         attention=(halted or unresolved or ws_review or unrecognized or projection_conflicts or any(monitors[s] for s in ('STALE','STOPPED','NOT_OBSERVED'))

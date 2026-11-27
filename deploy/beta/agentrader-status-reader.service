@@ -1,0 +1,20 @@
+[Unit]
+Description=Keep execution WAL available for unprivileged SQLite status readers
+PartOf=agentrader-api.service
+Before=agentrader-api.service
+
+[Service]
+Type=notify
+User=agentrader
+Group=agentrader
+WorkingDirectory=/opt/agentrader/current
+EnvironmentFile=/etc/agentrader/web.env
+ExecStart=/opt/agentrader/current/.venv/bin/python -m agentrader.maintenance.hold_status_wal
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/agentrader

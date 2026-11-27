@@ -162,12 +162,14 @@ class ReservationBook:
         with self.store.db:
             self.store.db.execute("UPDATE risk_reservations SET state='RELEASED' WHERE reservation_id=?", (reservation_id,))
 
-    def close_session(self,session,*,flat_verified,orders_terminal):
+    def close_session(self,session,*,flat_verified,orders_terminal,_db=None):
         if (flat_verified is not True or orders_terminal is not True or
                 session.get('active') is not False or session.get('status')!='CLOSED'):
             raise ValueError('Oturum ve risk rezervi yalnız doğrulanmış terminal durumda birlikte kapanır.')
         self.state(session['id'])
-        with transaction(self.store) as db:
+        if _db is not None and (_db is not self.store.db or not _db.in_transaction):
+            raise ValueError('Oturum kapanışı etkin depo transaction gerektirir.')
+        with (transaction(self.store) if _db is None else nullcontext(_db)) as db:
             db.execute("UPDATE risk_reservations SET state='RELEASED' WHERE reservation_id=? AND account_ref=?",
                        (session['id'],self.account_ref))
             db.execute('INSERT OR REPLACE INTO managed_sessions VALUES (?,?,0)',(session['id'],canonical(session)))
@@ -178,6 +180,8 @@ class ReservationBook:
         Caller holds the execution lock. The account is reconciled first;
         plan cancellation and budget release commit together under SQLite lock.
         """
+        from agentrader.shared.restore_fence import require_reviewed
+        require_reviewed(self.store)
         self.state(reservation_id)
         ownership.verify()
         with transaction(self.store) as db:

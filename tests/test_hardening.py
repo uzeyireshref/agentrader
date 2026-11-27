@@ -107,13 +107,15 @@ class HardeningTests(unittest.TestCase):
         self.assertIsNone(self.store.db.execute("SELECT 1 FROM control WHERE name='bot_monitor_paused:session'").fetchone())
 
     def test_unknown_mutation_and_exhausted_read_retries_stay_paused(self):
-        runner=self.setup_monitor(ExchangeError('hidden',delivery_status='READ_FAILED',retryable=True))
+        runner=self.setup_monitor(ExchangeError('hidden',-1021,delivery_status='READ_FAILED',retryable=True))
         with patch('agentrader.bot.account_runtime.runner_for',return_value=runner):
             for _ in range(4):monitor(self.engine,{})
             count=runner.manage.call_count;monitor(self.engine,{})
             self.assertEqual(runner.manage.call_count,count)
         pause=self.store.db.execute("SELECT value FROM control WHERE name='bot_monitor_paused:session'").fetchone()
         self.assertEqual(json.loads(pause[0])['reason'],'READ_RETRIES_EXHAUSTED')
+        self.assertEqual(json.loads(pause[0])['diagnostic']['code'],-1021)
+        self.assertNotIn('hidden',pause[0])
 
     def test_unknown_cancel_prevents_read_retry(self):
         runner=self.setup_monitor(ExchangeError('hidden',delivery_status='READ_FAILED',retryable=True))
@@ -163,8 +165,8 @@ class HardeningTests(unittest.TestCase):
         with self.store.db:
             self.store.db.execute("INSERT INTO control VALUES('bot_monitor_paused:session','true')")
         self.store.halt('existing halt')
-        review=self.engine.review('CONTROL',dict(kind='RESUME_MONITOR',session_id='session',close_position=False),dict(session_id='session',symbol='BTCUSDT',engine='v2',state='PROTECTED'))
         job=self.f.job('PREVIEW_CONTROL',dict(kind='RESUME_MONITOR',session_id='session',close_position=False))
+        review=self.engine.review('CONTROL',dict(kind='RESUME_MONITOR',session_id='session',close_position=False),dict(session_id='session',symbol='BTCUSDT',engine='v2',state='PROTECTED'),job['job_id'])
         self.inbox.claim();self.inbox.finish(job['job_id'],result=review)
         with patch('agentrader.bot.account_runtime.V2Runner',return_value=runner):
             result=self.engine.confirm(self.inbox,dict(review_id=job['job_id'],review_digest=review['review_digest'],account_ref=self.engine.account_ref),True)
@@ -178,9 +180,42 @@ class HardeningTests(unittest.TestCase):
         sequence=[]
         with patch('agentrader.application.bot_worker.execution_lock',side_effect=lambda path=None:execution_lock(path or self.f.root/'runtime.lock')):
             with patch('agentrader.application.bot_worker.monitor',side_effect=lambda *args:sequence.append('monitor')):
-                with patch('agentrader.application.bot_worker.process_bot_once',side_effect=lambda *args,**kwargs:sequence.append('job')):
+                with patch('agentrader.application.bot_worker.process_bot_once',side_effect=lambda *args,**kwargs:sequence.append('job') or {'job_id':'test','state':'SUCCEEDED','error_code':None}):
                     run_bot_worker(self.f.settings,execute=True,once=True,factory=self.f.factory)
         self.assertEqual(sequence,['monitor','job','monitor'])
+
+    def test_idle_worker_manages_once_per_iteration(self):
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.shared.locking import execution_lock
+        with patch('agentrader.application.bot_worker.execution_lock',side_effect=lambda path=None:execution_lock(path or self.f.root/'runtime.lock')):
+            with patch('agentrader.application.bot_worker.monitor') as manage:
+                with patch('agentrader.application.bot_worker.process_bot_once',return_value=None):
+                    run_bot_worker(self.f.settings,execute=True,once=True,factory=self.f.factory)
+        self.assertEqual(manage.call_count,1)
+
+    def test_resume_clears_only_monitor_halt_after_verified_protection(self):
+        session=dict(id='session',active=True,engine='v2',symbol='BTCUSDT',status='PROTECTED')
+        self.store.save_session(session);self.engine.owned_session=Mock(return_value=session)
+        runner=Mock();runner.manage.return_value=dict(state='MANAGING',status='protected',protections_verified=2)
+        def confirm(rid):
+            payload=dict(kind='RESUME_MONITOR',session_id='session',close_position=False)
+            job=self.f.job('PREVIEW_CONTROL',payload,rid)
+            review=self.engine.review('CONTROL',payload,{},job['job_id'])
+            self.inbox.claim();self.inbox.finish(job['job_id'],result=review)
+            return self.engine.confirm(self.inbox,dict(review_id=job['job_id'],review_digest=review['review_digest'],account_ref=self.engine.account_ref),True)
+        self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
+        with patch('agentrader.bot.account_runtime.V2Runner',return_value=runner):
+            runner.manage.return_value['protections_verified']=1
+            partial=confirm('partial')
+            self.assertFalse(partial['entry_halt_cleared']);self.assertTrue(self.store.halt_reason())
+            runner.manage.return_value['protections_verified']=2
+            self.store.save_session(session|dict(id='other'))
+            multiple=confirm('multiple')
+            self.assertFalse(multiple['entry_halt_cleared']);self.assertTrue(self.store.halt_reason())
+            self.store.save_session(session|dict(id='other',active=False))
+            result=confirm('result')
+        self.assertTrue(result['entry_halt_cleared']);self.assertFalse(self.store.halt_reason())
+        self.assertFalse(runner.manage.call_args.kwargs['execute'])
 
     def test_outcome_summary_survives_restart_without_loading_large_result(self):
         job=self.f.job('CONTEXT',{});self.inbox.claim()
@@ -194,7 +229,7 @@ class HardeningTests(unittest.TestCase):
         import agentrader.migrations as migrations
         from agentrader.application.bot_inbox import checksum,encoded
         path=self.f.root/'pre-outcomes.db'
-        with patch.object(migrations,'MIGRATIONS',migrations.MIGRATIONS[:-1]):migrations.migrate(path)
+        with patch.object(migrations,'MIGRATIONS',tuple(m for m in migrations.MIGRATIONS if m[0]<15)):migrations.migrate(path)
         body=encoded({'state':'FINAL_WITH_ERRORS','data':'keep'})
         with closing(connect(path)) as db,db:
             db.execute('INSERT INTO app_bot_jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)',('old','owner','CONTEXT','{}',checksum(['owner','CONTEXT',{}]),'SUCCEEDED',1,1,body,checksum(json.loads(body)),None))

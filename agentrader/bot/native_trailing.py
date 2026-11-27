@@ -171,18 +171,22 @@ def _observe(commands,body,*,cancel=False):
 
 
 def run(commands,body):
+    from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired, send_mutation
     from agentrader.bot.v2_runner import V2Runner
     from agentrader.bot.plans import PlanService
     from agentrader.bot.order_send_guard import validate_before_send
     operation=body['request']['operation'];creation,s,params=source(commands,body)
     if operation==QUERY:return _observe(commands,body)
+    deadline=MutationDeadline(body['expires_at'])
     runner=V2Runner(PlanService(commands.store,commands.owner),commands.x,RiskLimits())
     if operation==CANCEL:
         try:
             actual=read(commands.x,commands.store,params)
             if actual['algoStatus'] not in TERMINAL:
                 if time.time()>=body['expires_at']:return commands._finish(body['command_id'],'EXPIRED',{'automatic_resend':False})
-                runner._cancel('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']})
+                runner._cancel('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']},deadline=deadline)
+        except MutationDeadlineExpired as exc:
+            return commands._finish(body['command_id'],'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
         except (ValueError,ExchangeError):return _observe(commands,body,cancel=True)
         return _observe(commands,body,cancel=True)
     if commands.store.intent(params['clientAlgoId']) is not None:return _observe(commands,body)
@@ -208,7 +212,7 @@ def run(commands,body):
     if time.time()>=body['expires_at']:
         commands.store.update(params['clientAlgoId'],'REJECTED')
         return commands._finish(body['command_id'],'NOT_SENT',{'reason':'EXPIRED_BEFORE_DELIVERY','automatic_resend':False})
-    try:commands.x.request('POST','/fapi/v1/algoOrder',params)
+    try:send_mutation(commands.x,'POST','/fapi/v1/algoOrder',params,deadline)
     except ExchangeError as exc:
         if exc.delivery_status in ('REJECTED','NOT_SENT'):
             commands.store.update(params['clientAlgoId'],'REJECTED')

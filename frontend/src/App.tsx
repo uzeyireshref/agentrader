@@ -1,9 +1,15 @@
-import { captureTimeViewport, restoreTimeViewport, changeViewportInterval, followLatestViewport, type TimeViewport } from "./chartViewport";
+import {
+  captureTimeViewport,
+  initialTimeViewport,
+  restoreTimeViewport,
+  scrollToLatestCandle,
+  type TimeViewport,
+} from "./chartViewport";
+import { createChartViewportSession, type ChartViewportMemory } from "./chartViewportSession";
 import { ChartDisplayCache } from './chartDisplayCache';
 import { steps } from "./evidence";
 import GoToDateDialog from "./GoToDateDialog";
 import CandleCountdown from "./CandleCountdown";
-import { intervalOpen } from "./goToDate";
 import { historyLoadLabels, type HistoryLoadState } from "./historyLoad";
 import DeferredPanel from "./DeferredPanel";
 import { startChartMarketSession } from "./chartMarketSession";
@@ -63,7 +69,7 @@ import {
 import { channelBasis } from "./channel";
 import { positionMetrics, defaultPositionParams } from "./position";
 import { decimalRational, subtract } from "./exactGeometry";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "./ChartIcon";
 import ShellMenu from "./ShellMenu";
 import ChartCommandDialog, { type CommandMode } from "./ChartCommandDialog";
@@ -106,15 +112,22 @@ import AlignmentPanel from "./AlignmentPanel";
 import PerformancePanel from "./PerformancePanel";
 import DrawingLayer from "./DrawingLayer";
 import DrawingInteraction from "./DrawingInteraction";
+import {DrawingPreview} from './drawingPreview';
 import DrawingToolbar from "./DrawingToolbar";
 import { installDrawingShortcuts } from "./drawingShortcuts";
 import DrawingPanel from "./DrawingPanel";
 import OhlcReadout from "./OhlcReadout";
 import DataWindow from "./DataWindow";
-import { marketReadiness, statusLabels } from "./chartReadiness";
+import { candleAt, marketReadiness, statusLabels } from "./chartReadiness";
 import PriceScaleControl from "./PriceScaleControl";
 import PaneLegends from "./PaneLegends";
-import { arrangeVolume, applyPaneLayout, type PanePreset } from "./paneLayout";
+import {
+  arrangeVolume,
+  applyPaneLayout,
+  applyPaneWeights,
+  capturePaneWeights,
+  type PanePreset,
+} from "./paneLayout";
 import { useDrawings } from "./useDrawings";
 import {
   roundPrice,
@@ -285,7 +298,7 @@ export default function App() {
     [hasMore, setHasMore] = useState(true);
   const [fullscreenError, setFullscreenError] = useState(""),
     [fullscreenActive, setFullscreenActive] = useState(false);
-  const [dragGeometry, setDragGeometry] = useState<Geometry | null>(null);
+  const dragPreview=useRef(new DrawingPreview());
   const [magnet, setMagnet] = useState(false);
   const magnetEnabled = useRef(false);
   magnetEnabled.current = magnet;
@@ -314,8 +327,7 @@ export default function App() {
     positionStop = useRef<Anchor | null>(null);
   const state = useRef(view),
     activeTool = useRef(tool),
-    loadOlder = useRef<() => void>(() => {}),
-    fit = useRef(false);
+    loadOlder = useRef<() => void>(() => {});
   const cancelViewportRestore = useRef<() => void>(() => {});
   const goToDate = useRef<(time:number)=>void>(()=>{});
   const [dateDialogOpen,setDateDialogOpen] = useState(false);
@@ -542,7 +554,7 @@ export default function App() {
         return;
       if (magnetEnabled.current)
         price = magnetPrice(
-          state.current.candles.find((c) => c.time === time),
+          candleAt(state.current.candles, time),
           price,
           (p) => candles.priceToCoordinate(p),
           event.point.y,
@@ -869,73 +881,38 @@ export default function App() {
     setPaneVersion((v) => v + 1),
   );
   const { rsiSeries, atrSeries, macdLine } = indicatorLayers;
+  const paneTargets = () => ({
+    price: series.current,
+    volume: showVolume ? histogram.current : null,
+    rsi: rsiSeries.current,
+    atr: atrSeries.current,
+    macd: macdLine.current,
+  });
   const layersRef = useRef(indicatorLayers);
   layersRef.current = indicatorLayers;
-  const followingLatest = useRef(true);
+  const viewportMemory = useRef<ChartViewportMemory>({ followingLatest: true, saved: null });
   const displayCache = useRef(new ChartDisplayCache());
-  const savedViewport = useRef<{symbol:string;interval:Interval;view:TimeViewport;tail:number}|null>(null);
   const [viewportNotice, setViewportNotice] = useState("");
   useEffect(() => {
     if (!markets.length || !series.current || !histogram.current) return;
     cancelCreation();
     setViewportNotice("");
     setDateLocating(false);
-    const saved = savedViewport.current;
-    if (saved && saved.symbol !== symbol) followingLatest.current = true;
-    let pendingLiveView = followingLatest.current && saved?.symbol === symbol ? saved : null;
-    let pendingViewport = !pendingLiveView && saved?.symbol === symbol ? (saved.interval === interval ? saved.view : changeViewportInterval(saved.view, steps[interval])) : null;
-    let paintedRows = state.current.symbol === symbol && state.current.interval === interval ? state.current.candles : [];
-    let retired = false, locating:number|null = null, viewportIntent = 0;
-    let pendingTarget:number|null=null;
-    cancelViewportRestore.current = () => {viewportIntent++;pendingLiveView=null;pendingViewport = null;pendingTarget=null; setViewportNotice("");setDateLocating(false);};
-    const surface = host.current?.parentElement;
-    let pointerViewport:TimeViewport|null = null;
-    let navigationFrame:number|undefined;
-    let navigationTarget:{before:TimeViewport;intent:number}|null=null;
-    const readViewport = () => {
-      const scale=chart.current?.timeScale();
-      return scale ? captureTimeViewport(state.current.candles,steps[interval],scale) : null;
-    };
-    const commitNavigation = () => {
-      const target=navigationTarget;navigationTarget=null;
-      if(retired||!target||target.intent!==viewportIntent)return;
-      const after=readViewport(),tail=state.current.candles.at(-1)?.time,before=target.before;
-      if(!after||tail===undefined||Math.abs(after.from-before.from)<.001&&Math.abs(after.to-before.to)<.001)return;
-      followingLatest.current=after.from<=tail&&after.to>=tail;
-    };
-    const trackNavigation = (before:TimeViewport|null) => {
-      if(navigationFrame!==undefined)cancelAnimationFrame(navigationFrame);
-      navigationTarget=before?{before,intent:viewportIntent}:null;
-      // The native chart applies wheel/drag ranges on its animation frame.
-      navigationFrame=requestAnimationFrame(()=>{
-        navigationFrame=requestAnimationFrame(()=>{
-          navigationFrame=undefined;
-          commitNavigation();
-        });
-      });
-    };
-    const userNavigation = (event: Event) => {
-      if (event instanceof KeyboardEvent && !["ArrowLeft","ArrowRight","+","=","-","_","End"].includes(event.key)) return;
-      if (event.target instanceof Element && event.target.closest('button,input,textarea,select,[contenteditable="true"]')) return;
-      const before=readViewport();
-      cancelViewportRestore.current();
-      if(event.type==='pointerdown')pointerViewport=before;
-      else if (!(event instanceof KeyboardEvent && event.key === 'End')) trackNavigation(before);
-    };
-    const pointerNavigation = (event:PointerEvent) => {
-      if(!pointerViewport)return;
-      trackNavigation(pointerViewport);
-      if(event.type!=='pointermove')pointerViewport=null;
-    };
-    surface?.addEventListener("wheel", userNavigation, true);
-    surface?.addEventListener("pointerdown", userNavigation, true);
-    surface?.addEventListener("keydown", userNavigation, true);
-    surface?.addEventListener("pointermove", pointerNavigation, true);
-    surface?.addEventListener("pointerup", pointerNavigation, true);
-    surface?.addEventListener("pointercancel", pointerNavigation, true);
-    const manualPriceRange = saved?.symbol === symbol && !series.current.priceScale().options().autoScale
-      ? series.current.priceScale().getVisibleRange() : null;
-    fit.current = false;
+    const viewport = createChartViewportSession({
+      symbol,
+      interval,
+      memory: viewportMemory.current,
+      state,
+      getScale: () => chart.current?.timeScale(),
+      surface: host.current?.parentElement,
+      loadOlder: (): Promise<HistoryLoadState> => session.loadOlder(),
+      setNotice: setViewportNotice,
+      setDateLocating,
+    });
+    cancelViewportRestore.current = viewport.cancelRestore;
+    const priceScale = series.current.priceScale();
+    const manualPriceRange = viewportMemory.current.saved?.symbol === symbol && !priceScale.options().autoScale
+      ? priceScale.getVisibleRange() : null;
     layersRef.current.write(initialState(symbol, interval), true);
     series.current.setData([]);
     histogram.current.setData([]);
@@ -964,69 +941,17 @@ export default function App() {
           ),
       },
     );
-    const paint = (next: ChartState, full: boolean) => {
-      if (!series.current || !histogram.current) return;
-      const scale = chart.current?.timeScale();
-      const previous = scale && paintedRows.length ? captureTimeViewport(paintedRows, steps[interval], scale) : null;
-      const previousTail = paintedRows.at(-1)?.time;
-      const result = writer.write(next.candles, full);
-      // setData([]) may reset the engine's range. Restore the user's bounds
-      // once after replacement, only within the same symbol.
-      if (!fit.current && manualPriceRange && next.candles.length) {
-        series.current.priceScale().setVisibleRange(manualPriceRange);
+    const write = (next: ChartState, full: boolean, needsFit: boolean) => {
+      const { removedLeading } = writer.write(next.candles, full);
+      // setData([]) can reset the price range during a same-symbol replacement.
+      if (needsFit && manualPriceRange && next.candles.length) {
+        series.current!.priceScale().setVisibleRange(manualPriceRange);
       }
-      if (!indicatorRecovery.current.run(full, (reset) => layersRef.current.write(next, reset))) throw Error("Indicator render failed");
-      paintedRows = next.candles;
-      if (!scale || !next.candles.length) return;
-      if (pendingLiveView) {
-        pendingViewport = followLatestViewport(pendingLiveView.view, pendingLiveView.tail, steps[pendingLiveView.interval], next.candles.at(-1)!.time, steps[interval]);
-        if(next.stream_epoch)pendingLiveView = null;
+      if (!indicatorRecovery.current.run(full, (reset) => layersRef.current.write(next, reset))) {
+        throw Error("Indicator render failed");
       }
-      if (pendingViewport) {
-        restoreTimeViewport(next.candles, steps[interval], scale, pendingViewport);
-        fit.current = true;
-        queueMicrotask(() => { if (!retired) void locateViewport(); });
-      } else if (!fit.current) {
-        fit.current = true;
-        restoreTimeViewport(next.candles, steps[interval], scale, {
-          from: next.candles[Math.max(0,next.candles.length-110)].time,
-          to: next.candles.at(-1)!.time + 7*steps[interval], bars:117,
-        });
-      } else if (previous && (full || result.removedLeading || followingLatest.current && previousTail !== next.candles.at(-1)!.time)) {
-        const view = followingLatest.current && previousTail !== undefined
-          ? followLatestViewport(previous, previousTail, steps[interval], next.candles.at(-1)!.time, steps[interval]) : previous;
-        restoreTimeViewport(next.candles, steps[interval], scale, view);
-      }
+      return removedLeading;
     };
-    async function locateViewport() {
-      const intent = viewportIntent;
-      if (locating === intent || !pendingViewport || retired || !state.current.stream_epoch) return;
-      locating = intent;
-      try {
-        while (!retired && pendingViewport && state.current.candles.length && state.current.candles[0].time > (pendingTarget??pendingViewport.from)) {
-          const first = state.current.candles[0].time;
-          setDateLocating(pendingTarget !== null);
-          const outcome = await session.loadOlder();
-          if (retired || intent !== viewportIntent) return;
-          if (!pendingViewport) return;
-          if (state.current.candles[0].time >= first) {
-            pendingViewport = null;
-            if(pendingTarget!==null)setViewportNotice(outcome==='READY' ? 'İstenen tarihe ulaşılamadı.' : historyLoadLabels[outcome]);
-            return;
-          }
-        }
-        if (!retired && pendingViewport && chart.current) {
-          restoreTimeViewport(state.current.candles, steps[interval], chart.current.timeScale(), pendingViewport);
-          if(pendingTarget!==null){
-            const target=pendingTarget;
-            setViewportNotice(state.current.candles.some(c=>c.time===target)
-              ? new Date(target*1000).toISOString().slice(0,16).replace('T',' ')+' UTC tarihindeki mum gösteriliyor.'
-              : 'Seçilen tarihte mum yok: geçmişte veri boşluğu var.');
-          }
-          pendingViewport = null;pendingTarget=null;
-        }
-      } finally { if(locating === intent) locating = null;if(!retired && intent === viewportIntent)setDateLocating(false); }
-    }
 
     const session = startChartMarketSession({
       symbol,
@@ -1034,42 +959,19 @@ export default function App() {
       preview: displayCache.current.get(symbol,interval),
       state,
       publish,
-      paint,
+      paint: (next, full) => {
+        if (series.current && histogram.current) viewport.paint(next, full, write);
+      },
       historyBusy: setHistoryBusy,
       historyError: setHistoryError,
       hasMore: setHasMore,
       historyState: setHistoryLoadState,
-      beforeHistory: () => () => {},
     });
     loadOlder.current = session.loadOlder;
-    goToDate.current = (requested) => {
-      cancelViewportRestore.current();
-      const rows=state.current.candles,scale=chart.current?.timeScale();
-      if(!rows.length||!scale)return;
-      const target=intervalOpen(requested,interval),tail=rows.at(-1)!;
-      if(target>tail.time){setViewportNotice('Bu tarihin mumu henüz yok. Son mevcut mum için Güncel seç.');return;}
-      followingLatest.current = false;
-      cancelCreation();setViewportNotice('');
-      const current=captureTimeViewport(rows,steps[interval],scale);
-      const bars=Math.min(1000,Math.max(2,current?.bars??110));
-      pendingTarget=target;
-      pendingViewport={from:target-bars*steps[interval]/2,to:target+bars*steps[interval]/2,bars};
-      void locateViewport();
-    };
+    goToDate.current = (requested) => viewport.goToDate(requested, cancelCreation);
     return () => {
-      commitNavigation();
-      retired = true;
+      viewport.close();
       displayCache.current.put(state.current);
-      surface?.removeEventListener("wheel", userNavigation, true);
-      surface?.removeEventListener("pointerdown", userNavigation, true);
-      surface?.removeEventListener("keydown", userNavigation, true);
-      surface?.removeEventListener("pointermove", pointerNavigation, true);
-      surface?.removeEventListener("pointerup", pointerNavigation, true);
-      surface?.removeEventListener("pointercancel", pointerNavigation, true);
-      if(navigationFrame!==undefined)cancelAnimationFrame(navigationFrame);
-      const scale = chart.current?.timeScale();
-      const snapshot = pendingViewport ?? (scale ? captureTimeViewport(paintedRows, steps[interval], scale) : null);
-      if (snapshot && paintedRows.length) savedViewport.current = {symbol, interval, view:snapshot,tail:paintedRows.at(-1)!.time};
       session.close();
       loadOlder.current = () => {};
       goToDate.current = () => {};
@@ -1096,17 +998,7 @@ export default function App() {
       panePreset,
     );
     const w = pendingWeights.current;
-    if (w) {
-      const targets = {
-        price,
-        volume: showVolume ? volume : null,
-        rsi: rsiSeries.current,
-        atr: atrSeries.current,
-        macd: macdLine.current,
-      };
-      for (const key of Object.keys(targets) as (keyof typeof targets)[])
-        targets[key]?.getPane().setStretchFactor(w[key]);
-    }
+    if (w) applyPaneWeights(paneTargets(), w);
     setPaneVersion((v) => v + 1);
   }, [showVolume, rsiKey, atrKey, macdKey, panePreset]);
   useEffect(() => {
@@ -1155,15 +1047,7 @@ export default function App() {
     const frame = requestAnimationFrame(() => {
       const w = pendingWeights.current;
       if (!w) return;
-      const targets = {
-        price: series.current,
-        volume: showVolume ? histogram.current : null,
-        rsi: rsiSeries.current,
-        atr: atrSeries.current,
-        macd: macdLine.current,
-      };
-      for (const key of Object.keys(targets) as (keyof typeof targets)[])
-        targets[key]?.getPane().setStretchFactor(w[key]);
+      applyPaneWeights(paneTargets(), w);
       setPaneVersion((v) => v + 1);
     });
     return () => cancelAnimationFrame(frame);
@@ -1180,15 +1064,7 @@ export default function App() {
     const resized = () => {
       const w = pendingWeights.current;
       if (!w) return;
-      const targets = {
-        price: series.current,
-        volume: showVolume ? histogram.current : null,
-        rsi: rsiSeries.current,
-        atr: atrSeries.current,
-        macd: macdLine.current,
-      };
-      for (const key of Object.keys(targets) as (keyof typeof targets)[])
-        if (targets[key]) w[key] = targets[key]!.getPane().getStretchFactor();
+      pendingWeights.current = capturePaneWeights(paneTargets(), w);
     };
     element.addEventListener("pointerup", resized);
     return () => element.removeEventListener("pointerup", resized);
@@ -1207,8 +1083,9 @@ export default function App() {
   };
   const resetPaneLayout = () => setLayoutPreset("balanced");
 
-  const matchedMarkets = searchMarkets(markets, query).filter(
-    (m) => !favoritesOnly || favorites.includes(m.symbol),
+  const matchedMarkets = useMemo(
+    () => searchMarkets(markets, query).filter((m) => !favoritesOnly || favorites.includes(m.symbol)),
+    [markets, query, favoritesOnly, favorites],
   );
   const filtered = matchedMarkets.slice(0, marketLimit);
   const toggleFavorite = (value: string) =>
@@ -1248,25 +1125,23 @@ export default function App() {
     activeTool.current = next;
     setTool(next);
   };
-  const goLive = () => {
+  const followLatest = () => {
     cancelViewportRestore.current();
-    followingLatest.current = true;
-    const rows=state.current.candles, scale=chart.current?.timeScale();
-    if(!rows.length||!scale)return;
-    const x=candleCoordinate(rows,rows.length-1,scale),range=scale.getVisibleLogicalRange();
-    const last=x===null?null:scale.coordinateToLogical(x);
-    if(last!==null&&range)scale.setVisibleLogicalRange({from:last+7-(range.to-range.from),to:last+7});
+    viewportMemory.current.followingLatest = true;
+  };
+  const goLive = () => {
+    followLatest();
+    const rows = state.current.candles, scale = chart.current?.timeScale();
+    if (rows.length && scale) scrollToLatestCandle(rows, scale);
   };
   latestAction.current = goLive;
   const resetView = () => {
-    cancelViewportRestore.current();
-    followingLatest.current = true;
-    const rows=state.current.candles,scale=chart.current?.timeScale();
-    if(!rows.length||!scale)return;
-    series.current?.priceScale().applyOptions({autoScale:true});
-    restoreTimeViewport(rows,steps[state.current.interval],scale,{
-      from:rows[Math.max(0,rows.length-110)].time,to:rows.at(-1)!.time+7*steps[state.current.interval],bars:117,
-    });
+    followLatest();
+    const { candles, interval } = state.current;
+    const tail = candles.at(-1), scale = chart.current?.timeScale();
+    if (!tail || !scale) return;
+    series.current?.priceScale().applyOptions({ autoScale: true });
+    restoreTimeViewport(candles, steps[interval], scale, initialTimeViewport(candles, steps[interval], tail.time));
   };
   const change = last
     ? ((last.close - last.open) / last.open) * 100
@@ -1345,27 +1220,16 @@ export default function App() {
     tool: chooseTool,
   };
   const captureView = (): ChartView => {
-    const weights = {
-        ...(profiles.profile?.body.view.pane_weights ??
-          defaultChartView().pane_weights),
-      },
-      targets = {
-        price: series.current,
-        volume: showVolume ? histogram.current : null,
-        rsi: rsiSeries.current,
-        atr: atrSeries.current,
-        macd: macdLine.current,
-      };
-    for (const key of Object.keys(targets) as (keyof typeof targets)[])
-      if (targets[key])
-        weights[key] = targets[key]!.getPane().getStretchFactor();
     return {
       theme,
       show_volume: showVolume,
       pane_preset: panePreset,
       price_scale: viewScale,
       panel,
-      pane_weights: weights,
+      pane_weights: capturePaneWeights(
+        paneTargets(),
+        profiles.profile?.body.view.pane_weights ?? defaultChartView().pane_weights,
+      ),
     };
   };
 
@@ -1592,6 +1456,7 @@ export default function App() {
             onDraft={setBotDraft}
             onChart={openBotChart}
             symbols={markets.map((m) => m.symbol)}
+            priceTick={markets.find((m) => m.symbol === botDraft.symbol)?.tick_size}
             sourceChanged={botSourceChanged}
           />
         </Suspense>
@@ -1607,6 +1472,7 @@ export default function App() {
               onDraft={setBotDraft}
               onChart={openBotChart}
               symbols={markets.map((m) => m.symbol)}
+            priceTick={markets.find((m) => m.symbol === botDraft.symbol)?.tick_size}
               sourceChanged={botSourceChanged}
             />
           </Suspense>
@@ -2198,6 +2064,7 @@ export default function App() {
                     <div className="shell-last">
                       <strong>{number(last?.close, decimals)}</strong>
                       <span
+                        title="Seçili periyottaki son mumun açılışına göre değişim"
                         className={
                           change !== undefined && change < 0
                             ? "negative"
@@ -2206,14 +2073,14 @@ export default function App() {
                       >
                         {change === undefined
                           ? "—"
-                          : (change >= 0 ? "+" : "") + number(change, 2) + "%"}
+                          : "Mum değişimi " + (change >= 0 ? "+" : "") + number(change, 2) + "%"}
                       </span>
                       <small>Hacim {volume(last?.volume)}</small>
                     </div>
                   </div>
                   <div className="chart-host" ref={host} />
                   <DrawingLayer
-                    onPreview={setDragGeometry}
+                    onPreview={dragPreview.current.set}
                     viewScale={viewScale}
                     symbol={symbol}
                     chart={chart.current}
@@ -2230,7 +2097,7 @@ export default function App() {
                     disabled={toolDisabled || tool !== "cursor"}
                   />
                   <DrawingInteraction
-                    dragGeometry={dragGeometry}
+                    dragPreview={dragPreview.current}
                     host={host.current}
                     chart={chart.current}
                     series={series.current}
@@ -2670,6 +2537,7 @@ export default function App() {
                   drawings={{
                     loading: drawings.loading,
                     busy: drawings.busy,
+                    showSaving: drawings.showSaving,
                     message: drawings.message,
                     retryable: drawings.retryable,
                     count: visibleDrawings.items.length,

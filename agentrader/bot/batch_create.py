@@ -62,7 +62,8 @@ class NativeBatchCreate:
         self.store.event('native_batch_created',report)
         return report
 
-    def submit(self,proposals,authorize):
+    def submit(self,proposals,authorize,*,deadline=None):
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         if not isinstance(proposals,list)or not 1<=len(proposals)<=5 or not callable(authorize):
             raise ValueError('Toplu oluşturma 1–5 doğrulanmış emir ve kapsam denetimi gerektirir.')
         if any(not isinstance(p,dict)or not isinstance(p.get('params'),dict)for p in proposals):
@@ -118,10 +119,19 @@ class NativeBatchCreate:
             for p in params:self.store.update(p['newClientOrderId'],'REJECTED',{'delivery_status':'NOT_SENT'})
             with self.store.db:self.store.db.execute("UPDATE order_create_batches SET state='NOT_SENT'WHERE batch_id=?",(bid,))
             raise
-        try:reply=self.x.request('POST','/fapi/v1/batchOrders',{'batchOrders':json.dumps(params,separators=(',',':'))})
+        request={'batchOrders':json.dumps(params,separators=(',',':'))}
+        try:
+            reply=(send_mutation(self.x,'POST','/fapi/v1/batchOrders',request,deadline) if deadline is not None
+                   else self.x.request('POST','/fapi/v1/batchOrders',request))
         except ExchangeError as exc:
+            evidence = {'code':exc.code,'delivery_status':exc.delivery_status}
+            if isinstance(exc, MutationDeadlineExpired):
+                evidence['reason'] = exc.reason
             for p in params:self.store.update(p['newClientOrderId'],'REJECTED'if exc.delivery_status in('NOT_SENT','REJECTED')else'UNKNOWN',
-                                            {'code':exc.code,'delivery_status':exc.delivery_status})
+                                            evidence)
+            if isinstance(exc, MutationDeadlineExpired):
+                with self.store.db:self.store.db.execute("UPDATE order_create_batches SET state='NOT_SENT' WHERE batch_id=?",(bid,))
+                raise
             return self._reconcile(body)
         if isinstance(reply,list)and len(reply)==len(params):
             for p,r in zip(params,reply):

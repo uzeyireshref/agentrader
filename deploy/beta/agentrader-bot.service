@@ -1,0 +1,29 @@
+[Unit]
+RequiresMountsFor=/var/lib/agentrader-web
+Description=Agentrader customer demo bot worker (read-only default)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStartPre=/usr/bin/findmnt --noheadings --mountpoint /var/lib/agentrader-web --options nosymfollow
+Type=simple
+User=agentrader
+Group=agentrader
+SupplementaryGroups=agentrader-web
+WorkingDirectory=/opt/agentrader/current
+EnvironmentFile=/etc/agentrader/web.env
+EnvironmentFile=/etc/agentrader/binance-demo.env
+# Financial demo execution requires a separately reviewed override adding --execute-demo.
+# Do not automatically restart the financial worker before restart acceptance.
+ExecStart=/opt/agentrader/current/.venv/bin/python -m agentrader web bot-worker
+Restart=no
+TimeoutStopSec=90
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/agentrader /var/lib/agentrader-web
+
+[Install]
+WantedBy=multi-user.target

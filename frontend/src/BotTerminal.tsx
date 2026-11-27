@@ -17,7 +17,7 @@ import {defaultGrid,updateBotDraft} from './botPrototype';
 
 import {draftError,type BotDraft} from './botPrototype';
 export {initialBotDraft,type BotDraft} from './botPrototype';
-type Props={draft:BotDraft;onDraft:(draft:BotDraft)=>void;onChart:(symbol:string)=>void;compact?:boolean;active?:boolean;onTerminal?:()=>void;symbols?:string[];sourceChanged?:boolean};
+type Props={draft:BotDraft;onDraft:(draft:BotDraft)=>void;onChart:(symbol:string)=>void;compact?:boolean;active?:boolean;onTerminal?:()=>void;symbols?:string[];priceTick?:string;sourceChanged?:boolean};
 const sections=['Genel bakış','Yeni işlem','Pozisyonlar','Emirler','Komut günlüğü','Toplu işlemler','Gelişmiş','Geri bildirim'] as const;
 const capabilities=[['Tek pozisyon','SINGLE · Market / Limit · stop ve hedef'],['Grid oturumu','GRID / NEUTRAL · mevcut plan şeması'],['Pozisyon yönetimi','Artır / azalt / kapat / tersine çevir · sahip olunan V2 SINGLE'],['Trailing stop','Native ve yerel takip ayrı yönetilir'],['Toplu işlemler','Oluştur / değiştir / iptal · üye bazında sonuç'],['Hesap ve operasyon','Kaldıraç, marjin, ortak modlar, timer ve geçmiş']];
 

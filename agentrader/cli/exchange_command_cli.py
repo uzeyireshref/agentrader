@@ -1,4 +1,5 @@
 """Strategy-independent, exact Binance demo commands."""
+from contextlib import nullcontext
 import argparse
 import getpass
 import json
@@ -9,13 +10,13 @@ from pathlib import Path
 from agentrader.bot.exchange_commands import ExchangeCommands
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange, ExchangeError
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_database, execution_lock, execution_lock_path
 from agentrader.shared.state import StateStore
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='agentrader commands',description=__doc__)
-    parser.add_argument('--database',default='data/execution.sqlite3')
+    parser.add_argument('--database',default=execution_database())
     parser.add_argument('--order-transport',choices=('rest','ws'),default='rest',help='Tekil USD-M emir yolu; WS hatasında REST tekrar gönderimi yapılmaz')
     sub=parser.add_subparsers(dest='command',required=True)
     sub.add_parser('context')
@@ -33,7 +34,8 @@ def main(argv=None):
         if args.iterations<0:parser.error('iterations sıfır veya pozitif olmalı.')
         return run_timer(args)
     try:
-        with execution_lock():
+        lock = nullcontext() if args.command in ('context','list','show') else execution_lock(execution_lock_path(args.database))
+        with lock:
             store=StateStore(Path(args.database))
             try:
                 service=ExchangeCommands(DemoExchange(Config.load(),order_transport=args.order_transport,store=store),store,'local:'+getpass.getuser())
@@ -63,7 +65,7 @@ def run_timer(args):
         count=0
         while True:
             # Never hold the execution lock while sleeping between heartbeats.
-            with execution_lock():
+            with execution_lock(execution_lock_path(args.database)):
                 service=ExchangeCommands(exchange,store,owner)
                 result=tick(service,args.timer_id,args.digest,execute=args.execute_demo)
                 _,body=load(service,args.timer_id);delay=body['heartbeat_ms']/1000

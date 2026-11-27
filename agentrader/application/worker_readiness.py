@@ -1,0 +1,93 @@
+"""Worker-owned evidence for admission. Shared queue observations can only block."""
+import json
+import time
+
+from agentrader.shared.errors import ExchangeError
+from agentrader.shared.monitor_health import monitor_health
+from agentrader.shared.mutation_deadline import MutationDeadline
+from agentrader.shared.restore_fence import review_required
+from agentrader.bot.uncertainty import uncertain_financial
+from .bot_inbox import BotError
+
+
+class WorkerReadiness:
+    def __init__(self):
+        self.account_until = 0
+        self.account = None
+        self.deadline = None
+        self.reasons = ['WORKER_STARTING']
+
+    def financial_blockers(self, engine, now):
+        store = engine.store
+        reasons = []
+        if review_required(store.path, store.db):
+            reasons.append('RESTORE_RECONCILIATION_REQUIRED')
+        if uncertain_financial(store):
+            reasons.append('FINANCIAL_DELIVERY_UNCERTAIN')
+        if store.halt_reason():
+            reasons.append('ENTRY_HALTED')
+        for session in store.sessions():
+            row = store.db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:'+session['id'],)).fetchone()
+            report = json.loads(row[0]) if row else None
+            if not report or monitor_health(report, now) != 'FRESH':
+                reasons.append(report['state'] if report else 'SESSION_NOT_OBSERVED')
+            if session.get('plan', {}).get('analysis_ref','').startswith('shadow-event:'):
+                from agentrader.bot.recovery_guardian import require_guardian
+                try:
+                    require_guardian(store.path, engine.settings.owner, engine.x, engine.limits)
+                except ValueError:
+                    reasons.append('INDEPENDENT_DEMO_GUARDIAN_REQUIRED')
+        return reasons
+
+    def observe(self, engine, completed, *, delayed=False):
+        store=engine.store
+        now=time.time()
+        reasons=self.financial_blockers(engine,now)
+        if delayed:
+            reasons.append('WORKER_QUEUE_DELAYED')
+        if completed is not True:
+            reasons.append('MONITOR_BUDGET_EXHAUSTED')
+        if not reasons and (self.account != engine.account_ref or time.monotonic() >= self.account_until):
+            try:
+                engine.x.sync_time()
+                if engine.x.get('/fapi/v1/accountConfig').get('canTrade') is not True:
+                    raise ValueError('ACCOUNT_NOT_READY')
+                self.account = engine.account_ref
+                self.account_until = time.monotonic()+30
+            except (ExchangeError, OSError, ValueError, AttributeError):
+                reasons.append('BROKER_ACCOUNT_UNVERIFIED')
+        if reasons:
+            self.account_until = 0
+        self.reasons = list(dict.fromkeys(reasons))
+        ttl = max(0, min(30, self.account_until-time.monotonic()))
+        self.deadline = MutationDeadline(now+ttl)
+        evidence = dict(observed_at=now, expires_at=now+ttl, reasons=self.reasons)
+        with store.db:
+            store.db.execute("INSERT OR REPLACE INTO control VALUES('worker_readiness',?)",(json.dumps(evidence),))
+
+    def admit(self, engine, review, created_at, inbox):
+        if review.get('kind') == 'CONTROL':
+            return
+        if review.get('kind') == 'COMMAND':
+            _, command = engine.commands._row(review['payload']['command_id'])
+            if command['request']['operation'] in (
+                'REDUCE_POSITION','CLOSE_POSITION','CREATE_NATIVE_TRAILING','DISABLE_CANCEL_TIMER',
+                'REFRESH_CANCEL_TIMER','CANCEL_SELECTED_ORDERS','BATCH_CANCEL_ORDERS'):
+                return
+        if self.reasons or self.account != engine.account_ref or not self.deadline or self.deadline.remaining() <= 0:
+            raise BotError(self.reasons[0] if self.reasons else 'WORKER_EVIDENCE_STALE',409)
+        if time.time()-created_at > 30 or inbox.queue_delayed():
+            raise BotError('WORKER_QUEUE_DELAYED',409)
+        blockers=self.financial_blockers(engine,time.time())
+        if blockers:
+            raise BotError(blockers[0],409)
+        if review.get('kind')=='PLAN' and review.get('payload',{}).get('plan_id'):
+            payload=review['payload']
+            plan=engine.plans.show(payload['plan_id'],payload['version'])['plan']
+            if plan.get('analysis_ref','').startswith('shadow-event:'):
+                from agentrader.bot.recovery_guardian import require_guardian
+                try:
+                    require_guardian(engine.store.path,engine.settings.owner,engine.x,engine.limits)
+                except ValueError:
+                    raise BotError('INDEPENDENT_DEMO_GUARDIAN_REQUIRED',409) from None
+        return self.deadline

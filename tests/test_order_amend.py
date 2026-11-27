@@ -45,7 +45,8 @@ class AmendExchange(GridExchange):
             self.history.append({'amendmentId':len(self.history)+1,'symbol':a['symbol'],'clientOrderId':a['clientOrderId'],
                 'orderId':a['orderId'],'time':int(time.time()*1000),'amendment':{'modifyId':p['modifyId'],
                 'price':{'before':a['price'],'after':p['price']},'origQty':{'before':a['origQty'],'after':p['quantity']}}})
-            a.update(origQty=p['quantity'],price=p['price'],modifyId=p['modifyId'],updateTime=int(time.time()*1000))
+            a.update(origQty=p['quantity'],quantity=p['quantity'],price=p['price'],
+                     modifyId=p['modifyId'],updateTime=int(time.time()*1000))
             if self.amend_lost:raise ExchangeError('lost',delivery_status='UNKNOWN')
             return copy.deepcopy(a)
         return super().request(method,path,p)

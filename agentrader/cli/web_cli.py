@@ -5,6 +5,7 @@ import sqlite3
 
 from agentrader.application.service import ApplicationService
 from agentrader.application.settings import WebSettings
+from agentrader.shared.locking import execution_lock
 
 
 def main(argv=None):
@@ -62,8 +63,10 @@ def main(argv=None):
                                   'install': 'python -m pip install -e ".[web]"'}))
                 return 1
             # No reload/workers option: HTTP startup never creates a trading monitor.
-            uvicorn.run(create_app(settings), host='127.0.0.1', port=args.port,
-                        workers=1, proxy_headers=False, server_header=False, access_log=False)
+            path = settings.application_database.with_suffix(settings.application_database.suffix + '.api.lock')
+            with execution_lock(path):
+                uvicorn.run(create_app(settings), host='127.0.0.1', port=args.port,
+                            workers=1, proxy_headers=False, server_header=False, access_log=False)
         elif args.command == 'migrate':
             print(json.dumps(ApplicationService(settings).initialize()))
         else:

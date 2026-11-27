@@ -1,5 +1,6 @@
 type Box={x:number;y:number;width:number;height:number};
-type Candidate={node:SVGTextElement;group:SVGGElement;box:Box;priority:number;order:number};
+type Candidate={node:SVGTextElement;box:Box;priority:number;order:number};
+export type LabelBoundsCache={origin?:DOMRect;boxes:WeakMap<SVGGraphicsElement,Box|null>};
 
 function visible(element:Element,root:SVGSVGElement):boolean{
  for(let e:Element|null=element;e&&e!==root;e=e.parentElement){
@@ -8,9 +9,9 @@ function visible(element:Element,root:SVGSVGElement):boolean{
  }
  return true;
 }
-function bounds(element:SVGGraphicsElement,root:SVGSVGElement):Box|null{
+function bounds(element:SVGGraphicsElement,origin:DOMRect):Box|null{
  // Screen rectangles include nested family-group transforms and multiline tspans.
- const rect=element.getBoundingClientRect(),origin=root.getBoundingClientRect();
+ const rect=element.getBoundingClientRect();
  if(rect.width>0&&rect.height>0)return {x:rect.x-origin.x,y:rect.y-origin.y,width:rect.width,height:rect.height};
  // Headless/missing-font SVG providers may not expose geometry: fail open.
  try{const b=element.getBBox();if(b.width>0&&b.height>0){
@@ -27,18 +28,25 @@ function suppress(node:SVGTextElement,hidden:boolean){
 const overlap=(a:Box,b:Box)=>a.x<b.x+b.width+3&&a.x+a.width+3>b.x&&a.y<b.y+b.height+3&&a.y+a.height+3>b.y;
 
 /** Suppress decorative text only. Anchors, shapes, hit areas, persisted values and annotation bodies never move. */
-export function arrangeDrawingLabels(root:SVGSVGElement,width:number,height:number,selected:ReadonlySet<string>,hovered:string|null=null):number{
+export function arrangeDrawingLabels(root:SVGSVGElement,width:number,height:number,selected:ReadonlySet<string>,hovered:string|null=null,geometry?:LabelBoundsCache):number{
  const candidates:Candidate[]=[],occupied:Box[]=[],groups=[...root.querySelectorAll<SVGGElement>('g[data-drawing]')];
+ const origin=geometry?(geometry.origin??=root.getBoundingClientRect()):root.getBoundingClientRect();
+ const measure=(node:SVGGraphicsElement)=>{
+  if(!geometry)return bounds(node,origin);
+  if(!geometry.boxes.has(node))geometry.boxes.set(node,bounds(node,origin));
+  return geometry.boxes.get(node)??null;
+ };
+ const decisions=new Map<SVGTextElement,boolean>();
  for(const group of groups){
   const id=group.getAttribute('data-drawing')!,priority=selected.has(id)?3:hovered===id?2:1;
-  if(visible(group,root))for(const node of group.querySelectorAll<SVGGraphicsElement>('.annotation-box')){const box=bounds(node,root);if(box)occupied.push(box);}
+  if(visible(group,root))for(const node of group.querySelectorAll<SVGGraphicsElement>('.annotation-box')){const box=measure(node);if(box)occupied.push(box);}
   for(const node of group.querySelectorAll<SVGTextElement>('text')){
-   if(node.classList.contains('annotation-body')||node.classList.contains('family-unavailable')){suppress(node,false);continue;}
-   const box=visible(node,root)&&node.textContent?.trim()?bounds(node,root):null;
-   if(!box){suppress(node,false);continue;}
+   if(node.classList.contains('annotation-body')||node.classList.contains('family-unavailable')){decisions.set(node,false);continue;}
+   const box=visible(node,root)&&node.textContent?.trim()?measure(node):null;
+   if(!box){decisions.set(node,false);continue;}
    // Offscreen labels cannot suppress a visible label or produce large grid allocations.
-   if(box.x+box.width<0||box.y+box.height<0||box.x>width||box.y>height){suppress(node,false);continue;}
-   candidates.push({node,group,box,priority,order:candidates.length});
+   if(box.x+box.width<0||box.y+box.height<0||box.x>width||box.y>height){decisions.set(node,false);continue;}
+   candidates.push({node,box,priority,order:candidates.length});
   }
  }
  candidates.sort((a,b)=>b.priority-a.priority||a.order-b.order);
@@ -47,7 +55,9 @@ export function arrangeDrawingLabels(root:SVGSVGElement,width:number,height:numb
  for(const box of occupied)add(box);
  let hidden=0;
  for(const c of candidates){const blocked=c.priority<2&&keys(c.box).some(k=>cells.get(k)?.some(box=>overlap(c.box,box)));
-  suppress(c.node,blocked);if(blocked)hidden++;else add(c.box);
+  decisions.set(c.node,blocked);if(blocked)hidden++;else add(c.box);
  }
+ // Finish every geometry read before changing visibility; read the origin once.
+ for(const [node,hidden] of decisions)suppress(node,hidden);
  return hidden;
 }

@@ -7,8 +7,9 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { IndicatorCalculator } from "./indicatorCalculator";
+import { formatIndicator } from "./indicatorFormat";
 import { LineSeriesWriter } from "./lineWriter";
-import { vwapSeries, vwapRenderPlot, type VwapPlotPoint } from "./vwap";
+import { chartVwapSeries, vwapRenderPlot, type VwapPlotPoint } from "./vwap";
 import type { IndicatorConfig } from "./indicatorConfig";
 import type { ChartState } from "./types";
 
@@ -54,6 +55,8 @@ export function useIndicatorLayers(
     rsiWriter = useRef<LineSeriesWriter | null>(null),
     rsiSeries = useRef<ISeriesApi<"Line"> | null>(null);
   const calculator = useRef(new IndicatorCalculator());
+  const displayTick=useRef(.01);
+  const indicatorFormat=(kind:IndicatorConfig['kind'])=>({type:'custom' as const,minMove:1e-12,formatter:(value:number)=>formatIndicator(value,kind,displayTick.current)});
   const lineWriter = (line: ISeriesApi<"Line">) =>
     new LineSeriesWriter({
       setData: (points) =>
@@ -72,6 +75,7 @@ export function useIndicatorLayers(
             color: i === 0 ? "#d6a849" : "#7e9ed4",
             lineWidth: 1,
             title: "EMA " + c.period,
+            priceFormat: indicatorFormat(c.kind),
             priceLineVisible: false,
             lastValueVisible: false,
           })
@@ -95,7 +99,7 @@ export function useIndicatorLayers(
         title: "RSI " + oscillator.period,
         priceScaleId: "right",
         priceLineVisible: false,
-        priceFormat: { type: "custom", formatter: (v: number) => v.toFixed(1) },
+        priceFormat: indicatorFormat('RSI'),
         autoscaleInfoProvider: () => ({
           priceRange: { minValue: 0, maxValue: 100 },
         }),
@@ -128,6 +132,7 @@ export function useIndicatorLayers(
       color: "#e18e65",
       lineWidth: 1,
       title: "SMA " + simple.period,
+      priceFormat: indicatorFormat('SMA'),
       priceLineVisible: false,
       lastValueVisible: false,
     });
@@ -148,7 +153,7 @@ export function useIndicatorLayers(
         title: "ATR " + volatility.period,
         priceScaleId: "right",
         priceLineVisible: false,
-        priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
+        priceFormat: indicatorFormat('ATR'),
       },
       instance.panes().length,
     );
@@ -173,7 +178,7 @@ export function useIndicatorLayers(
           title: "MACD Histogram",
           priceScaleId: "right",
           priceLineVisible: false,
-          priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
+          priceFormat: indicatorFormat('MACD'),
         },
         instance.panes().length,
       );
@@ -183,6 +188,7 @@ export function useIndicatorLayers(
         LineSeries,
         {
           title: i ? "MACD Sinyal" : "MACD",
+          priceFormat: indicatorFormat('MACD'),
           color: style.colors[key],
           lineWidth: style.line_width,
           priceScaleId: "right",
@@ -228,6 +234,7 @@ export function useIndicatorLayers(
       lines = ["basis", "upper", "lower"].map((key, i) =>
         instance.addSeries(LineSeries, {
           title: "BB " + ["Orta", "Üst", "Alt"][i],
+          priceFormat: indicatorFormat('BB'),
           color: style.colors[key],
           lineWidth: style.line_width,
           lineStyle: i === 0 ? 2 : 0,
@@ -247,6 +254,7 @@ export function useIndicatorLayers(
     if (!instance || !sessionVwap.enabled) return;
     const line = instance.addSeries(LineSeries, {
       title: "Seans VWAP",
+      priceFormat: indicatorFormat('SESSION_VWAP'),
       color: sessionVwap.style!.colors.value,
       lineWidth: sessionVwap.style!.line_width,
       priceLineVisible: false,
@@ -270,6 +278,7 @@ export function useIndicatorLayers(
     if (!instance || !anchoredVwap.enabled) return;
     const line = instance.addSeries(LineSeries, {
       title: "Anchored VWAP",
+      priceFormat: indicatorFormat('ANCHORED_VWAP'),
       color: anchoredVwap.style!.colors.value,
       lineWidth: anchoredVwap.style!.line_width,
       priceLineVisible: false,
@@ -290,6 +299,7 @@ export function useIndicatorLayers(
   }, [anchoredVwapKey]);
 
   function write(view: ChartState, full: boolean) {
+    displayTick.current=Number(view.market?.tick_size??.01);
     if (fast.enabled)
       emaWriters.current[0]?.write(
         calculator.current.series(view.candles, fast, view.interval),
@@ -334,7 +344,7 @@ export function useIndicatorLayers(
     if (sessionVwap.enabled)
       sessionVwapWriter.current?.write(
         vwapRenderPlot(
-          vwapSeries(view.candles, sessionVwap, view.interval, view.symbol)
+          chartVwapSeries(view.candles, sessionVwap, view.interval, view.symbol)
             .plot,
         ),
         full,
@@ -342,7 +352,7 @@ export function useIndicatorLayers(
     if (anchoredVwap.enabled)
       anchoredVwapWriter.current?.write(
         vwapRenderPlot(
-          vwapSeries(view.candles, anchoredVwap, view.interval, view.symbol)
+          chartVwapSeries(view.candles, anchoredVwap, view.interval, view.symbol)
             .plot,
         ),
         full,

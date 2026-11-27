@@ -15,13 +15,14 @@ OUT=ROOT/'reports/hardening-20261117'
 
 def source_paths():
     result=set()
-    for directory in ('agentrader','tests','scripts/acceptance','frontend/src','frontend/tests','frontend/scripts','docs/development/hardening-20261117'):
+    for directory in ('agentrader','tests','scripts/acceptance','scripts/maintenance','frontend/src','frontend/tests','frontend/scripts','docs/development/hardening-20261117','deploy/beta'):
         for path in (ROOT/directory).rglob('*'):
-            if path.is_file() and '__pycache__' not in path.parts and (path.suffix in ('.py','.ts','.tsx','.json','.css','.md') or directory.startswith('frontend/')):
+            if path.is_file() and '__pycache__' not in path.parts and (path.suffix in ('.py','.ts','.tsx','.json','.css','.md') or directory.startswith(('frontend/','deploy/'))):
                 result.add(path)
     for name in ('package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html'):
         result.add(ROOT/'frontend'/name)
     result.update(ROOT/p for p in ('scripts/maintenance/benchmark_hardening.py','scripts/maintenance/attest_execution_context.py'))
+    result.add(ROOT/'pyproject.toml')
     result.update(p for p in (ROOT/'agentrader/web_assets').rglob('*') if p.is_file())
     result.update(ROOT/p for p in ('docs/development/exchange-operations-20261115/packages.json','docs/development/exchange-operations-20261115/G23-scope.json'))
     return sorted(result)
@@ -65,7 +66,7 @@ def main():
     if before!=after:raise RuntimeError('SOURCES_CHANGED_DURING_ACCEPTANCE')
     reliability=json.loads((OUT/'reliability.json').read_text(encoding='utf-8'))
     replay=json.loads((OUT/'chart-replay.json').read_text(encoding='utf-8'))
-    report=dict(schema='reliability-priority-validation/1',hardening_scope=True,baseline_regression_tests=1672,
+    report=dict(schema='reliability-priority-validation/1',hardening_scope=True,beta_release_scope=True,baseline_regression_tests=1672,
         full_regression=dict(tests_run=tests,seconds=seconds,result='OK',skipped=0),
         frontend=dict(tests_run=front_tests,seconds=front_seconds,result='OK',skipped=0,build='OK'),
         reliability_suite=reliability,chart_replay=dict(passed=replay['passed_count'],total=replay['total']),

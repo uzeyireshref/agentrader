@@ -18,6 +18,7 @@ from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.state import StateStore
 from test_cancel_scope_commands import CancelExchange
 from test_plan_v2 import plan_v2
+from test_position_commands import fixed_trade_clock
 
 
 class BatchExchange(CancelExchange):
@@ -64,14 +65,14 @@ class BatchCommandTests(unittest.TestCase):
     def request(self,op=CREATE,key='group',symbols=('BTCUSDT','ETHUSDT'),parameters=None):
         return dict(schema_version=1,client_command_id=key,environment='demo',exchange='binance',product='USD-M',account_ref=self.commands.account_ref,
                     operation=op,scope={'symbols':list(symbols)} if op==CREATE else {'symbol':symbols[0]},parameters=parameters)
-    def plans(self,types=('MARKET','LIMIT'),options=None):
+    def plans(self,types=('MARKET','LIMIT'),options=None,*,version=1):
         refs=[]
         for symbol,kind in zip(('BTCUSDT','ETHUSDT'),types):
-            p=plan_v2();p.update(plan_id=symbol.lower(),symbol=symbol);p['sizing']['amount']='60'
+            p=plan_v2();p.update(plan_id=symbol.lower(),symbol=symbol,version=version);p['sizing']['amount']='60'
             p['entry'].update(condition='LIMIT' if kind=='LIMIT' else 'IMMEDIATE',trigger_price='79900' if kind=='LIMIT' else None)
             if kind=='LIMIT' and options:p['entry']['order_options']=options
-            row=self.service.create(p,self.owner);self.service.authorize(p['plan_id'],1,row['authorization_token'],'approve',self.owner)
-            refs.append(dict(plan_id=p['plan_id'],version=1,plan_digest=row['digest'],entry_options=p['entry'].get('order_options',{})))
+            row=self.service.create(p,self.owner);self.service.authorize(p['plan_id'],version,row['authorization_token'],'approve',self.owner)
+            refs.append(dict(plan_id=p['plan_id'],version=version,plan_digest=row['digest'],entry_options=p['entry'].get('order_options',{})))
         limits={k:str(v) if k not in ('max_positions','max_age_seconds') else v for k,v in asdict(RiskLimits()).items()}
         limits.update(max_positions=2,max_notional='200')
         return self.request(symbols=('BTCUSDT','ETHUSDT')[:len(refs)],parameters={'plans':refs,'risk_limits':limits})
@@ -101,6 +102,29 @@ class BatchCommandTests(unittest.TestCase):
     def test_lost_create_reply_queries_all_members_without_repost(self):
         self.x.batch_lost=True;p,r=self.execute(self.plans(types=('MARKET','MARKET')))
         self.assertEqual(r['state'],'APPLIED',r);self.commands.reconcile(p['command_id']);self.assertEqual(len(self.batches('POST')),1)
+
+    def test_new_batch_member_is_protected_when_previous_close_overlaps(self):
+        self.x.supports_trade_cursor=True
+        with fixed_trade_clock(time.time()+.2):
+            _,first=self.execute(self.plans(types=('MARKET',)))
+            self.assertEqual(first['state'],'APPLIED',first)
+            old,=self.store.sessions()
+            runner=V2Runner(self.service,self.x,RiskLimits())
+            self.x.prices['BTCUSDT']='85000'
+            self.assertEqual(runner.manage(old['id'],True)['state'],'EXIT_SUBMITTED')
+            self.assertEqual(runner.manage(old['id'],True)['state'],'CLOSED')
+            self.x.prices['BTCUSDT']='80000'
+            request=self.plans(types=('MARKET',),version=2)
+            request['client_command_id']='next-group'
+            _,result=self.execute(request)
+        self.assertEqual(result['state'],'APPLIED',result)
+        current,=self.store.sessions()
+        self.assertEqual(current['plan_ref']['version'],2)
+        self.assertEqual(self.x.trades[-2]['time'],current['started_ms'])
+        self.assertEqual(runner.book.state(old['id']),'RELEASED')
+        self.assertEqual(runner.book.state(current['id']),'COMMITTED')
+        self.assertEqual(sum(a['algoStatus']=='NEW' for a in self.x.algos.values()),2)
+        self.assertEqual(len(self.batches('POST')),2)
     def test_missing_member_keeps_unknown_and_protects_proven_other_fill(self):
         r=self.plans(types=('MARKET','MARKET'));missing='agt-'+__import__('hashlib').sha256(b'ethusdt:1:entry').hexdigest()[:28]
         self.x.missing={missing};self.x.batch_lost=True;p,result=self.execute(r)

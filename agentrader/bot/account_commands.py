@@ -1,4 +1,6 @@
 """Durable, explicitly confirmed demo account settings. Orders are never created."""
+from agentrader.shared.restore_fence import require_reviewed
+
 import hashlib
 import json
 import re
@@ -6,6 +8,7 @@ import time
 import uuid
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.mutation_deadline import capture_authority, command_deadline, sample_authority_clock
 from agentrader.bot.plans import canonical,digest,transaction
 from agentrader.bot.risk import number
 from agentrader.bot.brackets import leverage_constraints
@@ -32,15 +35,18 @@ def command_target(kind,value,symbol=None):
     raise ValueError('Desteklenmeyen ayar komutu.')
 
 
-def account_command_body(kind,value,symbol,owner,account_ref,ttl=300,*,command_id=None,now=None):
+def account_command_body(kind,value,symbol,owner,account_ref,ttl=300,*,command_id=None,now=None,clock_sample=None):
     """Build a setting intent without committing, for atomic parent/child preparation."""
     if type(ttl) is not int or not 1<=ttl<=600:raise ValueError('Komut geçerliliği 1–600 saniye.')
     if command_id is not None and not re.fullmatch('[a-f0-9]{32}',command_id):
         raise ValueError('Ayar komutu kimliği geçersiz.')
     path,params=command_target(kind,value,symbol)
+    if now is None:
+        clock_sample=sample_authority_clock()
+        now=time.time()
     return {'command_id':command_id or uuid.uuid4().hex,'environment':'demo','kind':kind,'value':value,
             'symbol':symbol,'path':path,'params':params,'owner':owner,
-            'account_ref':account_ref,'expires_at':(time.time() if now is None else now)+ttl,
+            'account_ref':account_ref,'expires_at':now+ttl,'authority_clock':capture_authority(clock_sample,now,now+ttl),
             'affected_products':affected_products(kind)}
 
 
@@ -88,8 +94,11 @@ class AccountCommands:
 
     def set_state(self,command_id,state,result=None):
         with self.store.db:
-            self.store.db.execute('UPDATE account_commands SET state=?,result=? WHERE command_id=?',
-                                  (state,json.dumps(result),command_id))
+            changed=self.store.db.execute("""UPDATE account_commands SET state=?,result=? WHERE command_id=?
+                AND (?!='EXPIRED' OR state='PREPARED')""",(state,json.dumps(result),command_id,state))
+            if not changed.rowcount and state=='EXPIRED':
+                row,_=self.row(command_id)
+                return {'command_id':command_id,'state':row['state'],'duplicate':True}
         self.store.event('account_command_state',{'command_id':command_id,'state':state,'result':result})
         return {'command_id':command_id,'state':state,'result':result}
 
@@ -159,11 +168,14 @@ class AccountCommands:
 
         Development approval alone is not confirmed_digest; no command is run by default.
         """
+        require_reviewed(self.store)
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         row,body=self.row(command_id)
         if confirmed_digest!=row['digest']: raise ValueError('Somut ayar komutu onayı uyuşmuyor.')
         if row['state'] in ('SUBMITTING','UNKNOWN'): return self.reconcile(command_id)
         if row['state']!='PREPARED': return {'command_id':command_id,'state':row['state'],'duplicate':True}
-        if time.time()>=body['expires_at']: return self.set_state(command_id,'EXPIRED')
+        deadline = command_deadline(body)
+        if deadline.remaining()<=0: return self.set_state(command_id,'EXPIRED')
         unresolved=self.store.unresolved_account_command()
         if unresolved: raise ValueError('Önce belirsiz hesap komutunu uzlaştırın.')
         # Legacy boolean is accepted for source compatibility, never trusted as proof.
@@ -173,14 +185,14 @@ class AccountCommands:
         if body['kind']=='LEVERAGE':constraints=leverage_constraints(self.x.get('/fapi/v1/leverageBracket',{'symbol':body['symbol']}),body['symbol'],body['value'])
         current=self.observed(body)
         if not 0<=time.time()-start<=15:raise ValueError('Ayar hazırlık görünümü eskidi.')
-        if time.time()>=body['expires_at']:return self.set_state(command_id,'EXPIRED')
+        if deadline.remaining()<=0:return self.set_state(command_id,'EXPIRED')
         if current==body['value']: return self.set_state(command_id,'APPLIED',{'observed':current,'observed_products':self.last_observation,
             'changed':False,'affected_products':affected_products(body['kind']),'constraints':constraints,'flat_products':flat})
         # Re-read both affected products and the complete symbol ladder at the final send boundary.
         flat=self._flat(body)
         if body['kind']=='LEVERAGE':constraints=leverage_constraints(self.x.get('/fapi/v1/leverageBracket',{'symbol':body['symbol']}),body['symbol'],body['value'])
         if not 0<=time.time()-start<=15:raise ValueError('Ayar gönderim görünümü eskidi.')
-        if time.time()>=body['expires_at']: return self.set_state(command_id,'EXPIRED')
+        if deadline.remaining()<=0: return self.set_state(command_id,'EXPIRED')
         with transaction(self.store) as db:
             updated=db.execute("UPDATE account_commands SET state='SUBMITTING' WHERE command_id=? AND state='PREPARED'",(command_id,))
             if updated.rowcount!=1: raise ValueError('Komut başka süreç tarafından kullanıldı.')
@@ -190,7 +202,9 @@ class AccountCommands:
         if time.time()>=body['expires_at'] or not 0<=time.time()-start<=15:
             return self.set_state(command_id,'NOT_SENT',{'reason':'EXPIRED_BEFORE_DELIVERY','automatic_resend':False})
         try:
-            self.x.request('POST',body['path'],body['params'])
+            send_mutation(self.x,'POST',body['path'],body['params'],deadline)
+        except MutationDeadlineExpired as exc:
+            return self.set_state(command_id,'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
         except ExchangeError as exc:
             if exc.delivery_status in ('NOT_SENT','REJECTED'):
                 return self.set_state(command_id,'REJECTED',{'code':exc.code,'http_status':exc.http_status})

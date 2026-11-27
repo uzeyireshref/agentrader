@@ -1,5 +1,6 @@
-import {draftError,type BotDraft} from './botPrototype';
-export function draftFieldErrors(d:BotDraft):Record<string,string>{
+import {draftError,defaultExecution,type BotDraft} from './botPrototype';
+import {onTick} from './exactGeometry';
+export function draftFieldErrors(d:BotDraft,priceTick?:string):Record<string,string>{
  const errors:Record<string,string>={};
  const positive=(key:string,value:string|undefined)=>{
   if(!value||!/^\d+(\.\d+)?$/.test(value)||!Number.isFinite(Number(value))||Number(value)<=0)
@@ -28,10 +29,22 @@ export function draftFieldErrors(d:BotDraft):Record<string,string>{
  if(d.kind==='SINGLE'){
   if(!errors.entry&&!errors.stop&&(d.side==='Long'?Number(d.stop)>=Number(d.entry):Number(d.stop)<=Number(d.entry)))errors.stop=d.side==='Long'?'Long stop fiyatı girişin altında olmalı.':'Short stop fiyatı girişin üstünde olmalı.';
   if(!errors.entry&&!errors.target&&(d.side==='Long'?Number(d.target)<=Number(d.entry):Number(d.target)>=Number(d.entry)))errors.target=d.side==='Long'?'Long hedef fiyatı girişin üstünde olmalı.':'Short hedef fiyatı girişin altında olmalı.';
+  if(priceTick){
+   const prices:[string,string][]=[['stop',d.stop],['target',d.target],...(d.targets??[]).map((t,i)=>[`targets.${i}.price`,t.price] as [string,string])];
+   if(d.orderType!=='MARKET'&&!d.options?.priceMatch)prices.push(['entry',d.entry]);
+   for(const [field,value] of prices){
+    if(errors[field]||!value)continue;
+    try{if(!onTick(value,priceTick))errors[field]=`Fiyat sözleşmenin ${priceTick} adımına uymalı.`;}catch{errors[field]='Geçerli bir fiyat girin.';}
+   }
+  }
  }
+ const e=d.execution??defaultExecution;
+ if(!/^\d+$/.test(e.leverage)||!Number.isSafeInteger(Number(e.leverage))||Number(e.leverage)<1)errors['execution.leverage']='Kaldıraç pozitif tam sayı olmalı.';
+ if(!/^\d+(\.\d+)?$/.test(e.driftBps)||!Number.isFinite(Number(e.driftBps))||Number(e.driftBps)<=0||Number(e.driftBps)>100)errors['execution.driftBps']='Sapma toleransı 0’dan büyük, en fazla 100 bps olmalı.';
+ if(e.condition!=='IMMEDIATE')positive('execution.trigger',e.trigger);
  return errors;
 }
-export function draftValidation(d:BotDraft){
- const fields=draftFieldErrors(d);
+export function draftValidation(d:BotDraft,priceTick?:string){
+ const fields=draftFieldErrors(d,priceTick);
  return {fields,message:Object.keys(fields).length?'İşaretli alanları düzeltin.':draftError(d)};
 }

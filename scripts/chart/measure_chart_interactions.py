@@ -11,6 +11,7 @@ import socket
 import subprocess
 import time
 import traceback
+from datetime import datetime, timezone
 import os,sys,tempfile
 from scripts.chart.demo_browser_fixture import fixture_packet,fixture_response
 from urllib.parse import urlparse
@@ -20,7 +21,7 @@ from scripts.chart.check_chart_connection import OBSERVE
 ROOT=Path(__file__).resolve().parents[2]
 INSPECT=OBSERVE.replace("f.type?.name==='App'","(()=>{let h=f.memoizedState;while(h){if(h.memoizedState&&Array.isArray(h.memoizedState.candles))return true;h=h.next;}return false;})()").replace('view,candles,volume;', 'view,candles,volume,chart,series;').replace(
     'const ref=v?.current;', "const ref=v?.current;if(ref?.timeScale)chart=ref;if(ref?.seriesType?.()==='Candlestick')series=ref;").replace(
-    'return view?{view,candles,volume}:null;', "return view?{range:chart.timeScale().getVisibleLogicalRange(),options:chart.options(),price:series.priceScale().options(),priceY:series.priceToCoordinate(135),pane:chart.paneSize(0),barCount:view.candles.length}:null;")
+    'return view?{view,candles,volume}:null;', "return view?{range:chart.timeScale().getVisibleLogicalRange(),options:chart.options(),price:series.priceScale().options(),priceY:series.priceToCoordinate(135),pane:chart.paneSize(0),barCount:view.candles.length,renderedBars:candles?.length,renderedVolumes:volume?.length,renderedTail:candles?.at(-1)}:null;")
 
 
 def main(extra_checks=None, report_name='chart-interaction-baseline-20261109.json', production=False):
@@ -29,7 +30,7 @@ def main(extra_checks=None, report_name='chart-interaction-baseline-20261109.jso
     folder=tempfile.TemporaryDirectory(prefix='current-chart-interactions-')
     env=dict(os.environ,AGENTRADER_WEB_DATABASE=str(Path(folder.name)/'app.db'),AGENTRADER_EXECUTION_DATABASE=str(Path(folder.name)/'execution.db'),AGENTRADER_CHART_DATABASE=str(Path(folder.name)/'market.db'),AGENTRADER_WEB_TOKEN='')
     server=subprocess.Popen([sys.executable,'-m','agentrader','web','serve','--port',str(port)],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
-    result={'date':'2026-11-09','passed':False,'observations':[],'page_errors':[],'unexpected_requests':[],
+    result={'date':datetime.now(timezone.utc).isoformat(),'passed':False,'observations':[],'page_errors':[],'unexpected_requests':[],
             'scope':'Current App/headless Chromium mouse and wheel baseline; no physical trackpad/touch or raster acceptance',
             'account_requests':0,'user_workspace_writes':0}
     try:
@@ -74,8 +75,14 @@ def main(extra_checks=None, report_name='chart-interaction-baseline-20261109.jso
             page.mouse.move(x,y);page.mouse.down();page.mouse.move(x+180,y,steps=12);page.mouse.up();page.wait_for_timeout(200)
             pan=snap('mouse_drag_into_history');assert pan['range']['from']<initial['range']['from']
             newer={**rows[-1],'time':rows[-1]['time']+900,'close_time':rows[-1]['close_time']+900000,'volume':1}
-            sockets[-1].send(json.dumps({'type':'update','symbol':'BTCUSDT','interval':'15m','generation':1,'sequence':2,'status':'LIVE','received_at':int(time.time()*1000),'tail':[{**rows[-1],'closed':True},newer]}))
-            page.wait_for_timeout(100);snap('new_bar_while_viewing_history')
+            sockets[-1].send(json.dumps(fixture_packet({'type':'update','symbol':'BTCUSDT','interval':'15m','generation':1,'sequence':2,'status':'LIVE','received_at':int(time.time()*1000),'tail':[{**rows[-1],'closed':True},newer]})))
+            page.wait_for_function('() => { const data = ('+INSPECT+')(); return data?.barCount === 301; }')
+            updated=snap('new_bar_while_viewing_history')
+            assert updated['barCount']==301
+            assert updated['renderedBars']==301 and updated['renderedVolumes']==301
+            assert updated['renderedTail']['time']==newer['time'] and updated['renderedTail']['close']==newer['close']
+            assert abs(updated['range']['from']-pan['range']['from'])<.01
+            assert abs(updated['range']['to']-pan['range']['to'])<.01
             page.mouse.move(x,y);page.mouse.wheel(200,0);page.wait_for_timeout(200);snap('horizontal_wheel')
             page.get_by_role('button',name='Güncel',exact=True).click();page.wait_for_timeout(100)
             axis_x=box['x']+box['width']-30

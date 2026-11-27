@@ -1,4 +1,6 @@
 """Kalıcı sahiplik kanıtıyla tek demo LONG pozisyonu izleme ve koruma onarımı."""
+from agentrader.shared.restore_fence import require_reviewed
+
 from agentrader.bot.history import account_trades
 import time
 from decimal import Decimal, ROUND_FLOOR
@@ -238,6 +240,7 @@ class Watchdog(StagedManagement):
         return response
 
     def close_owned(self, s):
+        require_reviewed(self.store)
         snap = self.snapshot(s)
         if snap['entry']['status'] not in TERMINAL:
             self.engine.request('DELETE', '/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']})
@@ -294,6 +297,8 @@ class Watchdog(StagedManagement):
         return {'status': 'closed', 'session_id': s['id'], 'position': '0', 'exchange_mutations': 0}
 
     def tick(self, execute=False, close=False):
+        if execute:
+            require_reviewed(self.store)
         s = self.session()
         try:
             self.x.sync_time()
@@ -374,6 +379,7 @@ class Watchdog(StagedManagement):
                 raise ExchangeError('Eski fiyat verisiyle koruma değiştirilemez.')
 
     def open(self, symbol, prepared=None, plan_ref=None, entry_id=None, session_id=None):
+        require_reviewed(self.store)
         if self.store.sessions():
             raise ValueError('Aktif yönetilen oturum varken yeni pozisyon açılamaz.')
         if not reconcile(self.x, self.store)['ready']:

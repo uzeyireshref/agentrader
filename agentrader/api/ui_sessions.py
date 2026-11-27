@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 from .drawings import body
 from .session import authenticated
 from agentrader.chart.ui_sessions import UIError
@@ -11,9 +12,9 @@ def ui_session_router(service,settings):
 
     @router.put('/api/workspaces/{workspace_id}/ui-sessions/{ui_session_id}')
     async def publish(workspace_id:str,ui_session_id:str,request:Request):
-        authorize(request)
+        await run_in_threadpool(authorize,request)
         value=await body(request,'schema_version server_instance_id sequence client_time_ms visibility client_status snapshot',limit=32768)
-        return service.put(workspace_id,ui_session_id,request.headers.get('x-ui-publisher-key'),value)
+        return await run_in_threadpool(service.put, workspace_id, ui_session_id, request.headers.get('x-ui-publisher-key'), value)
 
     @router.get('/api/workspaces/{workspace_id}/ui-sessions')
     def sessions(workspace_id:str,request:Request,policy_only:bool=False):

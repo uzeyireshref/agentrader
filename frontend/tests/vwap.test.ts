@@ -1,12 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from './fixtures/vwap-parity.json';
-import {vwapSeries,vwapRenderPlot} from '../src/vwap';
+import {chartVwapSeries,vwapSeries,vwapRenderPlot} from '../src/vwap';
 import {defaultVwapIndicators,validIndicatorWorkspace,type IndicatorConfig} from '../src/indicatorConfig';
 import {LineSeriesWriter} from '../src/lineWriter';
 import type {VwapPlotPoint} from '../src/vwap';
 import type {Candle,Interval} from '../src/types';
 const data=fixture as unknown as {datasets:Record<string,Candle[]>;cases:{dataset:string;config:IndicatorConfig;interval:Interval;symbol:string;result:ReturnType<typeof vwapSeries>}[]};
+test('chart VWAP matches full calculation through live changes and history replacement',()=>{
+ for(const {dataset,config,interval,symbol} of data.cases){
+  const rows=data.datasets[dataset];
+  for(const next of [rows.slice(0,-1),rows,[...rows.slice(0,-1),{...rows.at(-1)!,exact:undefined}],rows.slice(1),rows,structuredClone(rows)]){
+   assert.deepEqual(chartVwapSeries(next,config,interval,symbol),vwapSeries(next,config,interval,symbol));
+  }
+ }
+});
 test('VWAP sources reset gaps zero volumes and native rational ratios match Python fixtures',()=>{for(const c of data.cases){const out=vwapSeries(data.datasets[c.dataset],c.config,c.interval,c.symbol);assert.deepEqual(out.states,c.result.states);assert.deepEqual(out.provenance,c.result.provenance);assert.equal(out.points.length,c.result.points.length);out.points.forEach((p,i)=>{assert.equal(p.time,c.result.points[i].time);assert.ok(Math.abs(p.value-c.result.points[i].value)<1e-9);assert.deepEqual(p.exact_ratio,c.result.points[i].exact_ratio);});assert.equal(out.plot.length,c.result.plot.length);out.plot.forEach((p,i)=>assert.equal(p.value===undefined,c.result.plot[i].value===undefined));}});
 test('native exact quote/base preserves decimals beyond float projection',()=>{const rows=data.datasets.full.slice(0,2).map(r=>structuredClone(r));for(const r of rows)Object.assign(r,{open:10,high:11,low:9,close:10});Object.assign(rows[0].exact!,{volume:'0.100000000000000001',quote_volume:'1.000000000000000019'});Object.assign(rows[1].exact!,{volume:'0.200000000000000003',quote_volume:'2.000000000000000041'});for(const r of rows){r.volume=Number(r.exact!.volume);r.quote_volume=Number(r.exact!.quote_volume);}const c=defaultVwapIndicators()[7];c.source='quote_base';c.params!.computation_mode='EXACT_QUOTE_BASE';const out=vwapSeries(rows,c,'15m','BTCUSDT');assert.deepEqual(out.points.at(-1)!.exact_ratio,{numerator:'750000000000000015',denominator:'75000000000000001'});});
 test('session completeness is independent of earlier missing days and anchor requires its actual bar',()=>{const rows=data.datasets.full,c=defaultVwapIndicators()[7];const full=vwapSeries(rows,c,'15m','BTCUSDT'),partial=vwapSeries(rows.slice(10),c,'15m','BTCUSDT');assert.equal(partial.states[0].state,'SESSION_START_MISSING');assert.deepEqual(partial.points.at(-1),full.points.at(-1));const anchor=defaultVwapIndicators()[8];Object.assign(anchor.params!,{anchor_time:rows[10].time,anchor_symbol:'BTCUSDT'});assert.equal(vwapSeries(rows.slice(11),anchor,'15m','BTCUSDT').states[0].state,'ANCHOR_HISTORY_MISSING');assert.equal(vwapSeries(rows,anchor,'1h','BTCUSDT').states[0].state,'INVALID_GRID');});

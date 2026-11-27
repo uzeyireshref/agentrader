@@ -22,7 +22,13 @@ export function sha256(text:string):string{
  }
  return h.map(v=>v.toString(16).padStart(8,'0')).join('');
 }
-function numberHex(value:number):string{if(!Number.isFinite(value))throw Error('Nonfinite chart value');const data=new DataView(new ArrayBuffer(8));data.setFloat64(0,value===0?0:value);return Array.from(new Uint8Array(data.buffer),v=>v.toString(16).padStart(2,'0')).join('');}
+const floatBytes = new DataView(new ArrayBuffer(8));
+function numberHex(value: number): string {
+ if (!Number.isFinite(value)) throw Error('Nonfinite chart value');
+ floatBytes.setFloat64(0, value === 0 ? 0 : value);
+ return floatBytes.getUint32(0).toString(16).padStart(8, '0')
+      + floatBytes.getUint32(4).toString(16).padStart(8, '0');
+}
 export function canonicalRow(row:Candle){return {time:row.time,close_time:row.close_time,closed:row.closed,chart_values:[row.open,row.high,row.low,row.close,row.volume,row.quote_volume].map(numberHex),exact:row.exact??null};}
 export function verifyEvidence(rows:Candle[],market:Market|null,quality:Record<string,unknown>,symbol:string,interval:Interval,epoch:string,generation:number,proof:DataProof):boolean{
  try{

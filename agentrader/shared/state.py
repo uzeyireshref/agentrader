@@ -1,15 +1,16 @@
 """SQLite üzerinde gönderim niyetleri ve kalıcı giriş durdurma durumu."""
 import json
 import sqlite3
-from pathlib import Path
 
 
 class StateStore:
-    def __init__(self, path=Path('data/execution.sqlite3')):
-        path = Path(path)
-        self.path = path.resolve()
+    def __init__(self, path=None):
+        from .locking import execution_database, execution_lock_path
+        path = self.path = execution_database(path)
+        execution_lock_path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(path, timeout=10)
+        from .transport import remaining_budget
+        self.db = sqlite3.connect(path, timeout=remaining_budget(10))
         self.db.row_factory = sqlite3.Row
         from agentrader.shared.storage_context import check_execution,bind_execution
         try:check_execution(self.db)
@@ -39,10 +40,21 @@ class StateStore:
               action_id TEXT PRIMARY KEY, plan_id TEXT NOT NULL, version INTEGER NOT NULL,
               kind TEXT NOT NULL, state TEXT NOT NULL,
               UNIQUE(plan_id,version,kind));
+            CREATE INDEX IF NOT EXISTS intents_by_state ON intents(state);
+            CREATE INDEX IF NOT EXISTS managed_sessions_active
+              ON managed_sessions(active) WHERE active=1;
+            CREATE INDEX IF NOT EXISTS plan_versions_by_state
+              ON plan_versions(state,plan_id,version,session_id);
         ''')
         if self.db.execute('PRAGMA user_version').fetchone()[0] < 1:
             self.db.execute('PRAGMA user_version=1')
         bind_execution(self.db)
+        from .restore_fence import REVIEW_KEY, marker_present
+        if marker_present(self.path):
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                if marker_present(self.path):
+                    self.db.execute('INSERT OR IGNORE INTO control VALUES (?,?)', (REVIEW_KEY, 'required'))
 
     def event(self, event, payload):
         with self.db:
@@ -116,6 +128,17 @@ class StateStore:
     def runtime_health(self,session_id,report,observed_at):
         body={'session_id':session_id,'state':report['state'],'observed_at':observed_at,
               'service_stopped':report.get('service_stopped',False)}
+        old=self.db.execute('SELECT value FROM control WHERE name=?',('runtime_health:'+session_id,)).fetchone()
+        previous=json.loads(old[0]) if old else {}
+        healthy=report['state'] in ('MANAGING','GRID_RUNNING','NEUTRAL_RUNNING','ENTRY_PENDING','GRID_DRAINING','NEUTRAL_DRAINING') and not body['service_stopped']
+        previous_success=previous.get('last_success_at')
+        if previous_success is None and previous.get('state') in ('MANAGING','GRID_RUNNING','NEUTRAL_RUNNING','ENTRY_PENDING','GRID_DRAINING','NEUTRAL_DRAINING'):
+            previous_success=previous.get('observed_at')
+        body['last_success_at']=observed_at if healthy else previous_success
+        diagnostic=report.get('diagnostic')
+        if isinstance(diagnostic,dict):
+            body['diagnostic']={k:v for k,v in diagnostic.items() if k in ('category','code','http_status','delivery_status','retryable') and isinstance(v,(str,int,bool,type(None)))}
+        if type(report.get('read_attempt')) is int:body['read_attempt']=report['read_attempt']
         with self.db:
             from agentrader.shared.operation_telemetry import runtime_note
             runtime_note(self.db,report['state'],observed_at)
@@ -129,11 +152,27 @@ class StateStore:
     def close(self):
         self.db.close()
 
-    def save_session(self, session):
+    def create_session(self, session, *, _db):
+        if _db is not self.db or not _db.in_transaction:
+            raise ValueError('Yeni oturum etkin depo işlemi gerektirir.')
+        _db.execute('INSERT INTO managed_sessions VALUES (?,?,?)',
+                    (session['id'], json.dumps(session), int(session['active'])))
+
+    def save_session(self, session, *, deadline=None):
         with self.db:
+            if deadline is not None:
+                self.db.execute('BEGIN IMMEDIATE')
+                deadline.check()
             self.db.execute('INSERT OR REPLACE INTO managed_sessions VALUES (?,?,?)',
                             (session['id'], json.dumps(session), int(session['active'])))
+            if deadline is not None:
+                deadline.check()
 
     def sessions(self, active=True):
         return [json.loads(row['body']) for row in self.db.execute(
-            'SELECT body FROM managed_sessions WHERE active=?', (int(active),))]
+            'SELECT body FROM managed_sessions WHERE active=? ORDER BY rowid', (int(active),))]
+
+    def active_session(self, session_id):
+        row = self.db.execute('SELECT body FROM managed_sessions WHERE session_id=? AND active=1',
+                              (session_id,)).fetchone()
+        return json.loads(row['body']) if row is not None else None

@@ -110,6 +110,10 @@ def run_plan(service, exchange, limits, plan_id, version, execute=False):
         raise ValueError('Plan henüz yetkili değil veya kullanıldı: ' + row['state'])
     if plan.get('market_guard'):
         raise ValueError('Eski canlı/demo karşılaştırmalı plan demo veri kipinde yürütülemez; yeni demo planı ve onayı gerekli.')
+    if execute:
+        from agentrader.shared.restore_fence import require_reviewed
+        require_reviewed(service.store)
+    deadline = service.entry_deadline(row)
     exchange.sync_time()
     mark = exchange.get('/fapi/v1/premiumIndex', {'symbol': plan['symbol']})
     price = number(mark['markPrice'])
@@ -183,6 +187,7 @@ def run_plan(service, exchange, limits, plan_id, version, execute=False):
             raise ValueError('Güncel fiyat onaylanan tutar/risk bütçesini aşıyor.')
 
     watcher.engine.entry_guard = guard
+    watcher.engine.entry_deadline = deadline
     try:
         report = watcher.open(plan['symbol'], prepared=prepared,
                               plan_ref={'plan_id': plan_id, 'version': version, 'digest': row['digest']},

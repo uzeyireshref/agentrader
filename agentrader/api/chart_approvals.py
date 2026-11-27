@@ -1,5 +1,6 @@
 import re
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 from .drawings import body
 from agentrader.integration.chart_approval import ApprovalInbox, ApprovalError, plan_view
 from agentrader.chart.drawings.service import identifier
@@ -19,7 +20,7 @@ def chart_approval_router(settings):
     @router.post('/api/chart-plans/{plan_id}/approval-requests')
     async def approve(plan_id:str,request:Request):
         data=await body(request,'request_id review_hash plan_digest preview_hash account_ref ttl_seconds',limit=4096)
-        return inbox.accept(plan_id,data)
+        return await run_in_threadpool(inbox.accept, plan_id, data)
 
     @router.get('/api/chart-approvals/{request_id}')
     def approval(request_id:str):return inbox.show(request_id)

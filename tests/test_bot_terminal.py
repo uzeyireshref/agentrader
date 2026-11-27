@@ -4,13 +4,14 @@ import tempfile
 import time
 import unittest
 import copy
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager,closing
 from pathlib import Path
 from unittest.mock import patch
 
 from agentrader.application.settings import WebSettings
 from agentrader.application.service import ApplicationService
-from agentrader.application.bot_inbox import BotInbox,BotError
+from agentrader.application.bot_inbox import BotInbox,BotError,checksum
 from agentrader.application.bot_engine import BotEngine,make_plan,verified_store
 from agentrader.application.bot_worker import process_bot_once
 from agentrader.bot.risk import RiskLimits
@@ -19,6 +20,25 @@ from test_exchange_commands import CommandExchange
 
 
 class BotTerminalTests(unittest.TestCase):
+    def test_command_summary_does_not_copy_large_result_and_detail_is_local(self):
+        p=self.preview();command_id=p['result']['payload']['command_id']
+        large={'payload':'audit-large-result-'*50000}
+        with self.store.db:self.store.db.execute('UPDATE exchange_commands SET result=? WHERE command_id=?',(json.dumps(large),command_id))
+        summary=self.engine.commands.list(summary=True)['commands'][0]
+        self.assertIsNone(summary['result']);self.assertFalse(summary['result_loaded'])
+        self.assertLess(len(json.dumps(summary)),5000)
+        self.job('COMMAND_DETAIL',{'command_id':command_id},'detail')
+        detail=self.process();self.assertEqual(detail['result']['result'],large)
+        self.assertEqual(self.x.calls,[])
+
+    def test_recent_plans_uses_one_expiration_scan(self):
+        draft,snap=self.plan_fixture()
+        for i in range(20):self.engine.save_plan(draft,'audit-plan-'+str(i))
+        statements=[];self.store.db.set_trace_callback(statements.append)
+        plans=self.engine.plans.recent();self.store.db.set_trace_callback(None)
+        self.assertEqual(len(plans),20)
+        self.assertLess(sum(s.startswith('SELECT') for s in statements),100)
+        self.assertTrue(all('token_hash' not in p and 'body' not in p for p in plans))
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
         self.settings=WebSettings(application_database=self.root/'app.db',execution_database=self.root/'exec.db',market_database=self.root/'market.db',token='a'*40,owner='owner',bot_enabled=True)
@@ -52,6 +72,72 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(self.inbox.claim()['job_id'],first['job_id'])
         self.assertEqual(self.inbox.claim()['job_id'],second['job_id'])
         self.assertEqual(self.inbox.claim()['job_id'],reading['job_id'])
+
+    def test_invalid_pending_jobs_are_rejected_without_blocking_next_job(self):
+        self.inbox.clock = lambda: 100
+        corrupt = [self.job('CONTEXT', {}, rid) for rid in ('malformed', 'hash', 'schema')]
+        self.inbox.clock = lambda: 101
+        valid = self.job('CONTEXT', {}, 'next')
+        bad_schema = {'unexpected': True}
+        with closing(sqlite3.connect(self.settings.application_database)) as db, db:
+            db.execute("UPDATE app_bot_jobs SET payload='{' WHERE job_id=?", (corrupt[0]['job_id'],))
+            db.execute("UPDATE app_bot_jobs SET payload_hash='bad' WHERE job_id=?", (corrupt[1]['job_id'],))
+            db.execute('UPDATE app_bot_jobs SET payload=?,payload_hash=? WHERE job_id=?',
+                       (json.dumps(bad_schema), checksum(['owner', 'CONTEXT', bad_schema]), corrupt[2]['job_id']))
+        self.assertEqual(self.process()['job_id'], valid['job_id'])
+        self.assertEqual(self.inbox.status()['queue']['running'], 0)
+        self.assertEqual({row['job_id'] for row in self.inbox.recent() if row['state'] == 'FAILED'},
+                         {row['job_id'] for row in corrupt})
+        for bad in corrupt:
+            rejected = self.inbox.show(bad['job_id'])
+            self.assertEqual(rejected['error_code'], 'BOT_QUEUED_JOB_INTEGRITY')
+            self.assertIsNone(rejected['result'])
+            self.assertFalse(rejected['automatic_resend'])
+            self.assertNotIn('timing', rejected)
+            with self.assertRaisesRegex(BotError, 'INTEGRITY'):
+                self.inbox.row(bad['job_id'])
+        with closing(sqlite3.connect(self.settings.application_database)) as db:
+            raw = db.execute('SELECT payload FROM app_bot_jobs WHERE job_id=?', (corrupt[0]['job_id'],)).fetchone()
+            self.assertEqual(raw[0], '{')
+        self.assertEqual(self.x.calls, [])
+
+    def test_claim_rolls_back_when_timing_cannot_be_saved(self):
+        queued = self.job('CONTEXT', {})
+        with closing(sqlite3.connect(self.settings.application_database)) as db, db:
+            db.execute("""CREATE TRIGGER fail_timing BEFORE INSERT ON app_bot_job_timing
+                          BEGIN SELECT RAISE(ABORT, 'simulated timing write failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.inbox.claim()
+        self.assertEqual(self.inbox.show(queued['job_id'])['state'], 'PENDING')
+        self.assertEqual(self.inbox.status()['queue']['running'], 0)
+        with closing(sqlite3.connect(self.settings.application_database)) as db, db:
+            db.execute('DROP TRIGGER fail_timing')
+        self.inbox.clock = lambda: 175
+        claimed = self.inbox.claim()
+        self.assertEqual((claimed['job_id'], claimed['state'], claimed['updated_at']),
+                         (queued['job_id'], 'RUNNING', 175))
+        self.assertEqual(self.inbox.show(queued['job_id'])['timing']['started_at'], 175)
+
+    def test_pending_confirmation_with_prior_timing_requires_review(self):
+        consent = self.consent(self.preview())
+        self.inbox.claim()
+        with closing(sqlite3.connect(self.settings.application_database)) as db, db:
+            db.execute("UPDATE app_bot_jobs SET state='PENDING' WHERE job_id=?", (consent['job_id'],))
+        self.assertIsNone(self.process(True))
+        row = self.inbox.show(consent['job_id'])
+        self.assertEqual((row['state'], row['error_code']), ('NEEDS_REVIEW', 'BOT_QUEUED_JOB_INTEGRITY'))
+        self.assertIsNotNone(row['timing']['finished_at'])
+        self.assertEqual(self.x.calls, [])
+
+    def test_two_claimers_cannot_claim_the_same_job(self):
+        queued = self.job('CONTEXT', {})
+        with ThreadPoolExecutor(2) as workers:
+            claims = [workers.submit(self.inbox.claim) for _ in range(2)]
+            claimed = [job for task in claims if (job := task.result(timeout=5)) is not None]
+        self.assertEqual([job['job_id'] for job in claimed], [queued['job_id']])
+        with closing(sqlite3.connect(self.settings.application_database)) as db:
+            rows = db.execute('SELECT job_id FROM app_bot_job_timing').fetchall()
+        self.assertEqual(rows, [(queued['job_id'],)])
 
     def test_read_capacity_reserves_space_for_user_jobs(self):
         self.job('SNAPSHOT',{'symbol':'BTCUSDT'},'read1')
@@ -95,6 +181,30 @@ class BotTerminalTests(unittest.TestCase):
 
     def test_read_only_worker_cannot_execute_even_authenticated_consent(self):
         p=self.preview();self.consent(p);r=self.process();self.assertEqual(r['error_code'],'BOT_WORKER_READ_ONLY');self.assertEqual(self.x.calls,[])
+        self.assertIsNotNone(self.store.db.execute(
+            'SELECT 1 FROM terminal_review_receipts WHERE job_id=?',(p['job_id'],)).fetchone())
+
+    def test_logout_preserves_queued_consent_and_financial_state(self):
+        from agentrader.api.app import create_app
+        from fastapi.testclient import TestClient
+        preview=self.preview()
+        consent=self.consent(preview)
+        self.store.reserve('uncertain','/fapi/v1/order',{})
+        self.store.update('uncertain','UNKNOWN')
+        self.store.reserve('in-flight','/fapi/v1/order',{})
+        from agentrader.bot.reservations import ReservationBook
+        ReservationBook(self.store,self.engine.account_ref)
+        with self.store.db:
+            self.store.db.execute("INSERT INTO risk_reservations VALUES('fixture','account','{}','digest','COMMITTED')")
+        self.store.db.execute('PRAGMA wal_checkpoint(FULL)')
+        before=self.store.path.read_bytes()
+        with TestClient(create_app(self.settings),base_url='http://127.0.0.1') as browser:
+            self.assertEqual(browser.post('/api/session',headers={'Authorization':'Bearer '+self.settings.token}).status_code,200)
+            self.assertEqual(browser.delete('/api/session').status_code,200)
+        self.store.db.execute('PRAGMA wal_checkpoint(FULL)')
+        self.assertEqual(self.store.path.read_bytes(),before)
+        self.assertEqual(self.inbox.show(consent['job_id'])['state'],'PENDING')
+        self.assertEqual(self.x.calls,[])
 
     def test_wrong_digest_or_account_scope_cannot_execute(self):
         p=self.preview();self.consent(p,review_digest='b'*64);self.assertEqual(self.process(True)['error_code'],'REVIEW_SCOPE_CHANGED');self.assertEqual(self.x.calls,[])
@@ -102,6 +212,38 @@ class BotTerminalTests(unittest.TestCase):
     def test_expired_review_does_not_execute(self):
         p=self.preview();self.consent(p);self.engine.clock=lambda:p['result']['expires_at']+1
         self.assertEqual(self.process(True)['error_code'],'REVIEW_EXPIRED_OR_RISK_CHANGED');self.assertEqual(self.x.calls,[])
+
+    def test_key_change_does_not_adopt_unknown_delivery(self):
+        from agentrader.shared.config import Config
+        preview = self.preview()
+        old_account = self.engine.account_ref
+        self.store.reserve('pending-key-switch', '/fapi/v1/order', {'client': 'original'})
+        self.store.update('pending-key-switch', 'UNKNOWN', {})
+        self.x.config = Config('replacement-key', 'fixture')
+        self.engine = BotEngine(self.settings, self.x, self.store, RiskLimits())
+        self.assertNotEqual(old_account, self.engine.account_ref)
+        self.consent(preview)
+        self.assertEqual(self.process(True)['error_code'], 'REVIEW_SCOPE_CHANGED')
+        self.assertEqual(self.store.intent('pending-key-switch')['state'], 'UNKNOWN')
+        self.assertEqual(preview['result']['account_ref'], old_account)
+        self.assertEqual(self.x.calls, [])
+
+    def test_shared_preview_without_private_receipt_cannot_dispatch(self):
+        preview = self.preview()
+        with self.store.db:
+            self.store.db.execute('DELETE FROM terminal_review_receipts')
+        self.consent(preview)
+        self.assertEqual(self.process(True)['error_code'], 'REVIEW_NOT_OUTSTANDING')
+        self.assertEqual(self.x.calls, [])
+
+    def test_confirm_consumes_worker_receipt_once(self):
+        preview = self.preview()
+        consent = self.consent(preview)
+        self.assertEqual(self.process(True)['state'], 'SUCCEEDED')
+        calls = list(self.x.calls)
+        with self.assertRaisesRegex(BotError, 'REVIEW_NOT_OUTSTANDING'):
+            self.engine.confirm(self.inbox, json.loads(self.inbox.row(consent['job_id'])['payload']), True)
+        self.assertEqual(self.x.calls, calls)
 
     def test_restart_never_replays_a_running_confirmation(self):
         p=self.preview();c=self.consent(p);self.inbox.claim();self.inbox.recover()
@@ -128,22 +270,231 @@ class BotTerminalTests(unittest.TestCase):
         self.assertTrue(self.store.sessions());count=len(self.x.calls)
         self.consent(p,'other-tab');self.assertIsNone(self.process(True));self.assertEqual(len(self.x.calls),count)
 
+    def test_control_review_expiring_during_session_validation_cannot_revoke_entry(self):
+        draft,_=self.plan_fixture()
+        self.job('PREVIEW_PLAN',{'draft':draft})
+        self.consent(self.process())
+        sid=self.process(True)['result']['session_id']
+        session=self.store.active_session(sid)
+        self.job('PREVIEW_CONTROL',{'session_id':sid,'kind':'HALT_ENTRY','close_position':False},'control')
+        review=self.process()
+        self.consent(review,'control-consent')
+        expires=review['result']['expires_at']
+        owned=self.engine.owned_session
+        wall=[expires-1]
+
+        def validate_then_expire(session_id):
+            result=owned(session_id)
+            wall[0]=expires
+            return result
+
+        with (patch.object(self.engine,'clock',side_effect=lambda:wall[0]),
+              patch.object(self.engine,'owned_session',side_effect=validate_then_expire)):
+            result=self.process(True)
+        self.assertEqual(result['error_code'],'REVIEW_EXPIRED_OR_RISK_CHANGED')
+        self.assertIsNone(self.store.db.execute('SELECT value FROM control WHERE name=?',
+                                                ('entry_revoked:'+session['entry_id'],)).fetchone())
+
+    def prepare_pending_entry_halt(self):
+        draft,_=self.plan_fixture()
+        draft['orderType']='LIMIT'
+        self.x.limit_pending=True
+        self.job('PREVIEW_PLAN',{'draft':draft})
+        self.consent(self.process())
+        sid=self.process(True)['result']['session_id']
+        session=self.store.active_session(sid)
+        entry=session['entry_id']
+        self.job('PREVIEW_CONTROL',{'session_id':sid,'kind':'HALT_ENTRY','close_position':False},'control')
+        review=self.process()
+        self.consent(review,'control-consent')
+        return sid,entry,review['result']['expires_at']
+
+    def test_halt_entry_expiring_at_sql_write_rolls_back_before_monitor(self):
+        from agentrader.bot.v2_runner import V2Runner
+
+        sid,entry,expires=self.prepare_pending_entry_halt()
+        wall=[expires-1]
+        writes=[]
+
+        def expire_at_write(sql):
+            if sql.startswith('INSERT OR REPLACE INTO control') and 'entry_revoked:' in sql:
+                writes.append(sql)
+                wall[0]=expires
+
+        before=list(self.x.calls)
+        self.store.db.set_trace_callback(expire_at_write)
+        try:
+            with patch.object(self.engine,'clock',side_effect=lambda:wall[0]):
+                result=self.process(True)
+        finally:
+            self.store.db.set_trace_callback(None)
+        self.assertTrue(writes)
+        self.assertEqual(self.x.calls,before)
+        runner=V2Runner(self.engine.plans,self.x,self.engine.limits)
+        observed=runner.manage(sid,True)
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(observed['state'],'ENTRY_PENDING')
+        self.assertEqual(result['error_code'],'REVIEW_EXPIRED_OR_RISK_CHANGED')
+        self.assertIsNone(self.store.db.execute('SELECT value FROM control WHERE name=?',('entry_revoked:'+entry,)).fetchone())
+
+    def test_halt_entry_committed_while_valid_can_complete_after_review_expiry(self):
+        from agentrader.bot.v2_runner import V2Runner
+
+        sid,entry,expires=self.prepare_pending_entry_halt()
+        before=list(self.x.calls)
+        with patch.object(self.engine,'clock',return_value=expires-1):
+            result=self.process(True)
+        self.assertEqual(result['state'],'SUCCEEDED')
+        self.assertEqual(self.x.calls,before)
+        self.assertIsNotNone(self.store.db.execute('SELECT value FROM control WHERE name=?',('entry_revoked:'+entry,)).fetchone())
+        runner=V2Runner(self.engine.plans,self.x,self.engine.limits)
+        with patch.object(self.engine,'clock',return_value=expires+1):
+            self.assertEqual(runner.manage(sid,True)['state'],'CLOSED')
+        self.assertEqual([call[0] for call in self.x.calls[len(before):]],['DELETE'])
+
+    def test_expired_resume_review_keeps_the_monitor_pause(self):
+        from agentrader.shared.runtime import monitor_session
+
+        draft,_=self.plan_fixture()
+        self.job('PREVIEW_PLAN',{'draft':draft})
+        self.consent(self.process())
+        sid=self.process(True)['result']['session_id']
+        paused='bot_monitor_paused:'+sid
+        with self.store.db:
+            self.store.db.execute('INSERT INTO control VALUES (?,?)',(paused,'true'))
+        self.job('PREVIEW_CONTROL',{'session_id':sid,'kind':'RESUME_MONITOR','close_position':False},'resume')
+        review=self.process()
+        self.consent(review,'resume-consent')
+        expires=review['result']['expires_at']
+        wall=[expires-1]
+
+        def read_baseline(*args,**kwargs):
+            result=next(monitor_session(*args,**kwargs))
+            wall[0]=expires
+            yield result
+
+        with (patch.object(self.engine,'clock',side_effect=lambda:wall[0]),
+              patch('agentrader.shared.runtime.monitor_session',side_effect=read_baseline)):
+            result=self.process(True)
+        self.assertEqual(result['error_code'],'REVIEW_EXPIRED_OR_RISK_CHANGED')
+        self.assertIsNotNone(self.store.db.execute('SELECT value FROM control WHERE name=?',(paused,)).fetchone())
+
+    def test_resume_monitor_after_legacy_unlinked_cancel_reconciliation(self):
+        from dataclasses import replace
+        from agentrader.application.operations import operation_status
+        from agentrader.bot.risk import number
+        from test_position_commands import SourceCancellationTests
+
+        fixture=SourceCancellationTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        source=fixture.fixture
+        session=fixture.session
+        entry=source.x.orders[fixture.entry]
+        entry.update(executedQty='0.0003',status='PARTIALLY_FILLED',avgPrice='80000')
+        source.x.amounts[session['symbol']]=number('.0003')
+        source.x.trades.append(dict(symbol=session['symbol'],id=1,orderId=entry['orderId'],
+                                    time=int(time.time()*1000),side='BUY',positionSide='BOTH',qty='.0003'))
+        for protection in session['protections']:
+            fixture.runner._post(session,protection)
+        prepared=source.commands.prepare(fixture.request)
+        source.x.lost_ids.add(fixture.entry)
+        self.assertEqual(source.commands.apply(prepared['command_id'],prepared['digest'],execute=True)['state'],'UNKNOWN')
+        with source.store.db:
+            source.store.db.execute('DELETE FROM position_source_cancellations WHERE command_id=?',(prepared['command_id'],))
+            source.store.db.execute("UPDATE exchange_commands SET state='NOT_SENT' WHERE command_id=?",(prepared['command_id'],))
+            source.store.db.execute("DELETE FROM control WHERE name LIKE 'cancel_account:%'")
+            source.store.db.execute('INSERT OR REPLACE INTO control VALUES (?,?)',('bot_monitor_paused:'+session['id'],'true'))
+        settings=replace(self.settings,execution_database=source.path,owner=source.owner)
+        self.x=source.x
+        self.engine=BotEngine(settings,self.x,source.store,RiskLimits())
+        self.inbox.settings=settings
+        def status():
+            return operation_status(source.path,source.owner,governor_database=self.root/'rate.db')
+        before=list(self.x.calls)
+        self.assertGreater(status()['unresolved_record_count'],0)
+        self.job('PREVIEW_CONTROL',{'session_id':session['id'],'kind':'RESUME_MONITOR','close_position':False},'blocked-preview')
+        self.consent(self.process(),'blocked-consent')
+        self.assertEqual(self.process(True)['error_code'],'MONITOR_UNCERTAIN_MUTATION')
+        self.assertIsNotNone(source.store.db.execute('SELECT 1 FROM control WHERE name=?',('bot_monitor_paused:'+session['id'],)).fetchone())
+        self.job('RECONCILE',{'command_id':prepared['command_id']},'reconcile')
+        result=self.process()
+        self.assertEqual(result['state'],'SUCCEEDED',result)
+        self.assertEqual(result['result']['state'],'NOT_SENT')
+        self.assertEqual(status()['unresolved_record_count'],0)
+        self.job('PREVIEW_CONTROL',{'session_id':session['id'],'kind':'RESUME_MONITOR','close_position':False},'resume-preview')
+        self.consent(self.process(),'resume-consent')
+        result=self.process(True)
+        self.assertEqual(result['state'],'SUCCEEDED',result)
+        self.assertEqual(result['result']['state'],'MONITOR_RESUMED')
+        self.assertIsNone(source.store.db.execute('SELECT 1 FROM control WHERE name=?',('bot_monitor_paused:'+session['id'],)).fetchone())
+        self.assertEqual(source.x.amounts[session['symbol']],number('.0003'))
+        self.assertEqual(sum(a['algoStatus']=='NEW' for a in source.x.algos.values()),2)
+        self.assertEqual(fixture.runner.book.state(session['id']),'COMMITTED')
+        self.assertEqual(self.x.calls,before)
+
+    def test_expired_stop_grid_review_cannot_persist_a_close_decision(self):
+        from dataclasses import replace
+        from test_grid_runner import GridRunnerTests
+        from agentrader.bot.grid_runner import GridRunner
+
+        fixture=GridRunnerTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        sid=fixture.start()
+        self.engine=BotEngine(replace(self.settings,owner=fixture.service.owner),fixture.x,fixture.store,fixture.runner.limits)
+        self.job('PREVIEW_CONTROL',{'session_id':sid,'kind':'STOP_GRID','close_position':True},'stop-grid')
+        review=self.process()
+        self.consent(review,'stop-grid-consent')
+        expires=review['result']['expires_at']
+        wall=[expires-1]
+        original=GridRunner._session
+        before=copy.deepcopy(fixture.x.calls)
+
+        def validate_then_expire(runner,session_id):
+            result=original(runner,session_id)
+            wall[0]=expires
+            return result
+
+        with (patch.object(self.engine,'clock',side_effect=lambda:wall[0]),
+              patch.object(GridRunner,'_session',validate_then_expire)):
+            result=self.process(True)
+        self.assertEqual(result['error_code'],'REVIEW_EXPIRED_OR_RISK_CHANGED')
+        self.assertEqual(fixture.store.active_session(sid)['phase'],'ACTIVE')
+        self.assertEqual(fixture.x.calls,before)
+
     def test_live_analysis_uses_actual_compiler_and_cannot_authorize_or_create_a_plan(self):
         draft,snap=self.plan_fixture();before=copy.deepcopy(draft)
         self.job('ANALYZE_PLAN',{'draft':draft},'analytics');first=self.process()
         self.assertEqual(first['state'],'SUCCEEDED',first)
         r=first['result'];self.assertEqual(r['mark_price'],'80000')
+        self.assertEqual((r['account_leverage'],r['account_margin'],r['account_position_mode']),(20,'CROSSED','one-way'))
         self.assertFalse(r['execution_authorized']);self.assertFalse(r['order_sent'])
         self.assertNotIn('review_digest',r)
         self.assertEqual(self.store.db.execute('SELECT count(*) FROM plan_versions').fetchone()[0],0)
         snap['mark']['markPrice']='80100'
-        self.job('ANALYZE_PLAN',{'draft':draft},'analytics-changed');second=self.process()['result']
+        with patch.object(self.inbox,'clock',return_value=time.time()+6):
+            self.job('ANALYZE_PLAN',{'draft':draft},'analytics-changed');second=self.process()['result']
         self.assertEqual(second['mark_price'],'80100')
         self.assertNotEqual(r['target_gross'],second['target_gross'])
         self.assertEqual(draft,before);self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
         self.job('CONFIRM',dict(review_id=first['job_id'],review_digest='a'*64,account_ref=self.engine.account_ref,execute_demo=True),'analytics-consent')
         self.assertEqual(self.process(True)['error_code'],'REVIEW_NOT_READY')
         self.assertEqual(self.x.calls,[])
+
+    def test_short_geometric_grid_without_a_price_step_returns_no_estimate(self):
+        draft, snap = self.plan_fixture()
+        draft.update(kind='GRID', side='Short', stop='85000', target='70000',
+                     grid=dict(lower='78000', upper='82000', intervals='4',
+                               spacing='GEOMETRIC', budget='80', sizing='NOTIONAL'))
+        filters = snap['symbol_info']['filters']
+        next(rule for rule in filters if rule['filterType'] == 'PRICE_FILTER')['tickSize'] = '0'
+        self.job('ANALYZE_PLAN', {'draft': draft})
+        job = self.process()
+        self.assertEqual(job['state'], 'SUCCEEDED', job)
+        self.assertTrue(job['result']['estimate_unavailable'])
+        self.assertIn('PRICE_FILTER_REJECTED', job['result']['constraints'])
+        self.assertFalse(job['result']['order_sent'])
 
     def test_calculator_keeps_numbers_for_reported_small_grid_and_warns_about_execution(self):
         from decimal import Decimal
@@ -167,9 +518,45 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
 
     def test_plan_price_change_invalidates_review_before_any_post(self):
-        draft,snap=self.plan_fixture();self.job('PREVIEW_PLAN',{'draft':draft});p=self.process();self.assertEqual(p['state'],'SUCCEEDED',p)
+        draft,snap=self.plan_fixture();draft['amount']='80.5';self.job('PREVIEW_PLAN',{'draft':draft});p=self.process();self.assertEqual(p['state'],'SUCCEEDED',p)
         snap['mark']['markPrice']='80100';self.consent(p)
         self.assertEqual(self.process(True)['error_code'],'PLAN_PREFLIGHT_CHANGED');self.assertEqual(self.x.calls,[])
+
+    def test_unchanged_limit_order_survives_in_tolerance_mark_valuation_change(self):
+        draft,snap=self.plan_fixture();draft['orderType']='LIMIT'
+        self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
+        self.assertEqual(p['state'],'SUCCEEDED',p)
+        snap['mark']['markPrice']='80100';self.consent(p)
+        result=self.process(True)
+        self.assertEqual(result['state'],'SUCCEEDED',result)
+        self.assertTrue(self.x.calls)
+
+    def test_final_runner_snapshot_cannot_change_reviewed_quantity_before_post(self):
+        draft,snap=self.plan_fixture();draft['amount']='80.5'
+        self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
+        self.assertEqual(p['state'],'SUCCEEDED',p)
+        changed=copy.deepcopy(snap);changed['mark']['markPrice']='80100'
+        self.consent(p)
+        with patch('agentrader.bot.v2_runner.V2Runner._snapshot',side_effect=[snap,changed]):
+            result=self.process(True)
+        self.assertEqual(result['error_code'],'PLAN_PREFLIGHT_CHANGED',result)
+        self.assertEqual(self.x.calls,[])
+        self.assertEqual(self.store.sessions(),[])
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM plan_slots').fetchone()[0],0)
+
+    def test_copied_mark_tick_rejection_is_specific_and_aligned_limit_can_be_reviewed(self):
+        draft,snap=self.plan_fixture()
+        draft.update(orderType='LIMIT',entry='80000.73876812')
+        self.job('PREVIEW_PLAN',{'draft':draft},'off-tick-limit')
+        rejected=self.process()
+        self.assertEqual(rejected['result']['diagnostic']['reason'],'PRICE_FILTER_REJECTED')
+        self.job('ANALYZE_PLAN',{'draft':draft},'off-tick-analysis')
+        self.assertIn('PRICE_FILTER_REJECTED',self.process()['result']['constraints'])
+        draft['entry']='80000.7'
+        self.job('PREVIEW_PLAN',{'draft':draft},'aligned-limit')
+        self.assertEqual(self.process()['state'],'SUCCEEDED')
+        self.assertEqual(self.x.calls,[])
+        self.assertEqual(self.store.sessions(),[])
 
     def test_preflight_reasons_follow_real_account_and_risk_rejections_without_posts(self):
         from dataclasses import replace

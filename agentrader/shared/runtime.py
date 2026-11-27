@@ -169,6 +169,7 @@ def stream_monitor_session(runner, session_id, *, stream, execute=False,
 
 
 def _stream_event_barrier(runner, session_id, event, *, sleep):
+    from agentrader.bot.history import PendingTradeHistory
     from agentrader.bot.risk import number
     from agentrader.bot.user_stream import StreamProtocolError
     if event['kind'] == 'ORDER_TRADE_UPDATE':
@@ -217,7 +218,13 @@ def _stream_event_barrier(runner, session_id, event, *, sleep):
             sleep(1)
     # Balance/config/algo events are hints only; do not invent a complete
     # account snapshot from their partial payload. Re-run all ownership checks.
-    return runner.manage(session_id, execute=False)
+    for attempt in range(3):
+        try:
+            return runner.manage(session_id, execute=False)
+        except PendingTradeHistory:
+            if attempt == 2:
+                raise StreamProtocolError('REST gerçekleşme geçmişi henüz eksik; yürütme durdu.') from None
+            sleep(1)
 
 
 def _requested_service_stop(runner,session_id,execute):

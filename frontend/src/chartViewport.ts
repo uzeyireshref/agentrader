@@ -3,6 +3,19 @@ import { candleCoordinate, candleLogicalAt, engineLogicalAt } from './chartTime'
 import { timeToLogical } from './drawings';
 import type { Candle } from './types';
 export type TimeViewport={from:number;to:number;bars:number};
+export function initialTimeViewport(rows: Candle[], step: number, tail: number): TimeViewport {
+  return { from: rows[Math.max(0, rows.length - 110)].time, to: tail + 7 * step, bars: 117 };
+}
+
+export function scrollToLatestCandle(rows: Candle[], scale: ITimeScaleApi<Time>) {
+  const x = candleCoordinate(rows, rows.length - 1, scale);
+  const range = scale.getVisibleLogicalRange();
+  const last = x === null ? null : scale.coordinateToLogical(x);
+  if (last !== null && range) {
+    const to = last + 7;
+    scale.setVisibleLogicalRange({ from: to - (range.to - range.from), to });
+  }
+}
 function timeAt(rows:Candle[],index:number,step:number){
  const last=rows.length-1;if(index<0)return rows[0].time+index*step;if(index>last)return rows[last].time+(index-last)*step;
  const i=Math.floor(index);return rows[i].time+(i===last?0:(rows[i+1].time-rows[i].time)*(index-i));

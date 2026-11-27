@@ -28,7 +28,7 @@ from agentrader.shared.config import Config
 from agentrader.bot.demo_readiness import inventory
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.execution import DurableExchange
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_lock, execution_lock_path
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.risk import number
 from agentrader.shared.state import StateStore
@@ -85,8 +85,8 @@ def main(argv=None):
         if args.execute_demo and args.approval_scope!=SCOPE:raise ValueError('EXPLICIT_SCOPE_REQUIRED')
         config=Config.load()
         if hashlib.sha256(config.api_key.encode()).hexdigest()!=draft['account_ref']:raise ValueError('DEMO_ACCOUNT_CHANGED')
-        settings=WebSettings.load();x=DemoExchange(config)
-        with execution_lock():
+        settings=WebSettings.load();x=DemoExchange(config, database=settings.execution_database)
+        with execution_lock(execution_lock_path(settings.execution_database)):
             local=execution_status(settings.execution_database,settings.owner)
             if local['storage']!='AVAILABLE' or local['active_sessions']:raise ValueError('LOCAL_RUNTIME_SCOPE_CHANGED')
             x.sync_time();positions=verified_inventory(x)

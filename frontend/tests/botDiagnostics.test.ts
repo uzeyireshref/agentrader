@@ -19,3 +19,11 @@ test('only a proven exchange rejection receives a specific explanation',()=>{
  assert.equal(exchangeDiagnosticMessage({category:'EXCHANGE',delivery_status:'REJECTED',code:-1013}),null);
  assert.match(new BotApiError('BOT_EXCHANGE_UNAVAILABLE',{category:'EXCHANGE',delivery_status:'UNKNOWN',code:-2019}).message,/mevcut kimlikle/);
 });
+
+test('exchange filter failures have specific public messages',()=>{
+ for(const reason of ['PRICE_FILTER_REJECTED','LOT_SIZE_REJECTED','MIN_NOTIONAL_REJECTED','TARGET_SYMBOL_OCCUPIED','SESSION_PROTECTION_UNVERIFIED']){
+  const diagnostic={category:'PREFLIGHT',reason};
+  assert.ok(preflightDiagnosticMessage(diagnostic));
+  assert.equal(new BotApiError('BOT_VALIDATION_OR_PREFLIGHT_REJECTED',diagnostic).message,preflightDiagnosticMessage(diagnostic));
+ }
+});

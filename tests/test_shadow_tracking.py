@@ -111,6 +111,40 @@ class ShadowTests(unittest.TestCase):
         worker=ShadowWorker(self.s,hub);worker.tick();hub.acquire.assert_called_once_with('BTCUSDT','15m')
         self.s.command('main','binding',1,self.b['definition_hash'],'pause');worker.tick();hub.release.assert_called_once()
 
+    def test_worker_shares_context_and_reads_each_binding_once_for_subscriptions(self):
+        self.start()
+        d = self.b['definition']
+        other = self.h.s.save_binding('main', 'other', 'other', 0,
+                                      {k:d['target'][k] for k in ('type', 'object_id', 'revision')},
+                                      'BTCUSDT', '15m', 'LINEAR', d['grid']['times'], None, d['query'], d['rule'])
+        self.s.command('main', 'other', 1, other['definition_hash'], 'start')
+        hub = Mock()
+        hub.binding_context.return_value = self.h.context(0)
+        worker = ShadowWorker(self.s, hub)
+        with patch.object(self.s.bindings, 'show', wraps=self.s.bindings.show) as show:
+            worker.tick()
+        self.assertEqual(show.call_count, 2)
+        hub.binding_context.assert_called_once_with('BTCUSDT', '15m')
+        self.assertEqual({run['state'] for run in self.s.runs()}, {'WATCHING'})
+
+    def test_pause_during_calculation_discards_the_old_event(self):
+        from agentrader.integration.shadow_tracking import closed_candidate
+
+        self.start()
+        self.process()
+        run = self.run_record()
+        context = self.h.context(1, close='99.8', high='100', low='99.4')
+
+        def pause_then_calculate(binding, context):
+            self.s.command('main', 'binding', 1, self.b['definition_hash'], 'pause')
+            return closed_candidate(binding, context)
+
+        with patch('agentrader.integration.shadow_tracking.closed_candidate', side_effect=pause_then_calculate):
+            result = self.s.process(run, context, 'boot')
+        self.assertEqual(result['reason'], 'EVALUATION_SUPERSEDED')
+        self.assertEqual(self.s.status('main', 'binding')['run']['state'], 'PAUSED')
+        self.assertFalse(self.events())
+
     def test_one_process_lease_blocks_second_worker(self):
         first=ShadowWorker(self.s,Mock());second=ShadowWorker(self.s,Mock());first.start()
         try:

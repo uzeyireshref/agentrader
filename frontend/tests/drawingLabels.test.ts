@@ -21,6 +21,14 @@ test('selection or hover makes its label readable and suppresses lower priority 
  f.layout([], 'first');assert.equal(f.labels[0].style.visibility,'');assert.equal(f.labels[1].style.visibility,'hidden');
  f.layout(['first','second']);assert.ok(f.labels.every(l=>l.style.visibility===''));
 });
+test('hover reorders labels without reading unchanged geometry again',()=>{
+ const f=fixture(),geometry={boxes:new WeakMap()};
+ arrangeDrawingLabels(f.svg,800,500,new Set(),null,geometry);
+ for(const label of f.labels)Object.assign(label,{getBoundingClientRect:()=>{throw Error('unexpected layout read');}});
+ arrangeDrawingLabels(f.svg,800,500,new Set(),'second',geometry);
+ assert.equal(f.labels[0].style.visibility,'hidden');
+ assert.equal(f.labels[1].style.visibility,'');
+});
 test('pan/zoom geometry changes restore a previously suppressed label',()=>{
  const f=fixture();f.layout();assert.equal(f.labels[1].style.visibility,'hidden');
  f.labels[1].setAttribute('y','90');assert.equal(f.layout(),0);assert.equal(f.labels[1].style.visibility,'');
@@ -42,4 +50,9 @@ test('repeated unchanged layouts do not generate SVG mutations',()=>{
 });
 test('existing per-tool hidden text is not resurrected by the global policy',()=>{
  const f=fixture();f.labels[0].style.display='none';f.layout();assert.equal(f.labels[0].style.display,'none');assert.equal(f.labels[1].style.visibility,'');
+});
+test('one layout reads the overlay origin once regardless of label count',()=>{
+ const f=fixture();let reads=0;
+ f.svg.getBoundingClientRect=()=>{reads++;return {x:0,y:0} as DOMRect;};
+ f.layout();assert.equal(reads,1);
 });

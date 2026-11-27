@@ -1,6 +1,24 @@
 import type {IChartApi,ISeriesApi} from 'lightweight-charts';
+import type { ChartView } from './chartProfiles';
 export type PanePreset='balanced'|'price-focus';
 export type PaneSeries=Pick<ISeriesApi<'Line'>,'getPane'>;
+type PaneWeights = ChartView['pane_weights'];
+type PaneTargets = Record<keyof PaneWeights, PaneSeries | null>;
+const paneKeys = ['price', 'volume', 'rsi', 'atr', 'macd'] as const;
+
+export function applyPaneWeights(targets: PaneTargets, weights: PaneWeights) {
+  for (const key of paneKeys) targets[key]?.getPane().setStretchFactor(weights[key]);
+}
+
+export function capturePaneWeights(targets: PaneTargets, fallback: PaneWeights): PaneWeights {
+  const weights = { ...fallback };
+  for (const key of paneKeys) {
+    const series = targets[key];
+    if (series) weights[key] = series.getPane().getStretchFactor();
+  }
+  return weights;
+}
+
 const volumeScale=new WeakMap<ISeriesApi<'Histogram'>,{automatic:boolean;range:{from:number;to:number}|null}>();
 /** Price always owns pane0; optional panes are resolved from their live series. */
 export function arrangeVolume(chart:IChartApi,volume:ISeriesApi<'Histogram'>,visible:boolean){

@@ -9,7 +9,10 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 from agentrader.shared.config import Config
 from agentrader.shared.errors import ExchangeError
-from agentrader.shared.transport import JsonTransport
+from agentrader.shared.locking import execution_database, mutation_lock
+from agentrader.shared.restore_fence import check_dispatch
+from agentrader.shared.execution_owner import dispatch_record, execution_owner
+from agentrader.shared.transport import AuthorityHTTPSHandler, JsonTransport
 from agentrader.shared.query_routes import PUBLIC_READS,PRIVATE_READS,SINGLE_SHOT_GETS,KEY_ONLY_READS
 
 BASE_URL = "https://demo-fapi.binance.com"
@@ -48,7 +51,8 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class DemoExchange:
-    def __init__(self, config: Config, *, transport=None, order_transport='rest', store=None, ws_connector=None):
+    supports_trade_cursor=True
+    def __init__(self, config: Config, *, transport=None, order_transport='rest', store=None, ws_connector=None, database=None):
         if getattr(config,'context_id','usdm-demo')!='usdm-demo':raise ValueError('EXECUTION_CONTEXT_MISMATCH')
         if order_transport not in ('rest','ws'):raise ValueError('ORDER_TRANSPORT_INVALID')
         if order_transport=='ws' and store is None:raise ValueError('WS_EXECUTION_STORE_REQUIRED')
@@ -57,10 +61,14 @@ class DemoExchange:
             from agentrader.shared.storage_context import check_execution
             if not isinstance(store,StateStore):raise ValueError('EXECUTION_STORE_REQUIRED')
             check_execution(store.db)
+        self.database = store.path if store is not None else execution_database(database)
+        if store is not None and database is not None and execution_database(database) != store.path:
+            raise ValueError('EXECUTION_DATABASE_MISMATCH')
         self.config = config
         self.offset_ms = 0
+        self.mutation_sequence = 0
         self.coin_offset_ms = None
-        self.opener = build_opener(NoRedirect())
+        self.opener = build_opener(NoRedirect(), AuthorityHTTPSHandler())
         self.transport = transport or JsonTransport()
         self.order_transport,self.store=order_transport,store
         self.ws_orders=None
@@ -78,6 +86,17 @@ class DemoExchange:
     def request(self, method: str, path: str, params=None):
         if (method, path) not in allowed_requests():
             raise ValueError("Desteklenmeyen endpoint veya HTTP yöntemi.")
+        if method == 'GET' or path == '/fapi/v1/listenKey':
+            return self._request(method, path, params)
+        with mutation_lock(self.database):
+            db = self.store.db if self.store is not None else None
+            check_dispatch(self.database, method, path, params, db)
+            with execution_owner(self.database) as authority, dispatch_record(
+                    authority, self.database, method, path, params):
+                return self._request(method, path, params)
+
+    def _request(self, method, path, params):
+        if method!='GET':self.mutation_sequence+=1
         from agentrader.shared.ws_orders import ROUTES,guard_rest
         if self.ws_orders is not None and (method,path) in ROUTES:
             return self.ws_orders.request(method,path,params)
@@ -90,7 +109,17 @@ class DemoExchange:
         if coin and path not in COIN_PUBLIC and self.coin_offset_ms is None:self.sync_coin_time()
         if path in SINGLE_SHOT_GETS:
             return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,BASE_URL,allow_retries=False)
-        return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,COIN_BASE_URL if coin else BASE_URL)
+        def perform():
+            return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,COIN_BASE_URL if coin else BASE_URL)
+        try:
+            return perform()
+        except ExchangeError as exc:
+            # Refresh a rejected read's clock once, rebuilding timestamp/signature.
+            # A mutation is never repeated here, including a timestamp rejection.
+            if method=='GET' and exc.code==-1021 and path not in PUBLIC|COIN_PUBLIC|KEY_ONLY_READS:
+                self.sync_coin_time() if coin else self.sync_time()
+                return perform()
+            raise
 
     def _signed_request(self,method,path,params):
         headers = {}

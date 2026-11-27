@@ -56,6 +56,12 @@ def main():
    result['checks'].append(dict(name='dense_drawing_labels_suppress_overlap',hidden=hidden_labels))
    p.screenshot(path=str(ROOT/'reports/tradingview-comparison-20261117/priorities-labels.png'))
    f.read(p,'chart.timeScale().setVisibleLogicalRange({from:40,to:140})');p.wait_for_timeout(150)
+   def wheel():
+    box=p.locator('.chart-host').bounding_box()
+    p.mouse.move(box['x']+box['width']*.5,box['y']+100)
+    p.mouse.wheel(0,120);p.wait_for_timeout(200)
+   # Changing the engine range directly does not disengage live follow.
+   wheel()
    def middle():
     return f.read(p,"(()=>{const s=chart.timeScale(),x=s.width()/2;const rows=view.candles;let a=0,b=rows.length-1;while(a+1<b){const m=(a+b)>>1;if(s.timeToCoordinate(rows[m].time)<x)a=m;else b=m;}const left=s.timeToCoordinate(rows[a].time),right=s.timeToCoordinate(rows[b].time);return rows[a].time+(x-left)/(right-left)*(rows[b].time-rows[a].time);})()")
    original=middle();assert original
@@ -83,21 +89,28 @@ def main():
     result['checks'].append(dict(name='preserve_middle_'+iv,original=original,actual=current,error_seconds=abs(current-original)))
    assert pages, 'smaller timeframe should load older pages'
    result['checks'].append(dict(name='automatic_history_for_reference',pages=pages))
+   def navigate_date(target):
+    p.get_by_role('button',name='Tarihe git',exact=True).click()
+    dialog=p.get_by_role('dialog',name='Tarihe git',exact=True)
+    dialog.get_by_label('Gitmek istediğin tarih ve saat (UTC)').fill(datetime.fromtimestamp(target,timezone.utc).strftime('%Y-%m-%dT%H:%M'))
+    p.screenshot(path=str(ROOT/'reports/tradingview-comparison-20261117/priorities-date-dialog.png'))
+    dialog.get_by_role('button',name='Tarihe git',exact=True).click()
+   p.get_by_role('button',name='5 dk',exact=True).click()
+   p.wait_for_timeout(800)
+   unloaded=data['5m'][-1800]['time']
+   assert unloaded < f.read(p,'view.candles[0].time')
    held=[]
    def delayed_history(route):
     if parse_qs(urlparse(route.request.url).query)['interval'][0]=='5m':held.append(route)
     else:history(route)
    p.route('**/api/candles*',delayed_history)
-   p.get_by_role('button',name='1 sa',exact=True).click();p.wait_for_timeout(500)
-   p.get_by_role('button',name='5 dk',exact=True).click()
+   navigate_date(unloaded)
    for _ in range(25):
     if held:break
     p.wait_for_timeout(100)
    assert held,'expected delayed history request'
    # A real wheel gesture is new user intent and must cancel the old restore target.
-   box=p.locator('.chart-host').bounding_box()
-   p.mouse.move(box['x']+box['width']*.5,box['y']+100)
-   p.mouse.wheel(0,120);p.wait_for_timeout(200)
+   wheel()
    user_middle=middle()
    history(held.pop(0));p.wait_for_timeout(500)
    assert abs(middle()-user_middle)<1,(user_middle,middle())
@@ -110,12 +123,6 @@ def main():
    receipt=f.read(p,'view.received_at');expected_time=datetime.fromtimestamp(receipt/1000,timezone.utc).strftime('%H:%M:%S')+' UTC'
    assert expected_time in footer,(expected_time,footer)
    result['checks'].append(dict(name='receipt_explicit_UTC_in_Baku_browser'))
-   def navigate_date(target):
-    p.get_by_role('button',name='Tarihe git',exact=True).click()
-    dialog=p.get_by_role('dialog',name='Tarihe git',exact=True)
-    dialog.get_by_label('Gitmek istediğin tarih ve saat (UTC)').fill(datetime.fromtimestamp(target,timezone.utc).strftime('%Y-%m-%dT%H:%M'))
-    p.screenshot(path=str(ROOT/'reports/tradingview-comparison-20261117/priorities-date-dialog.png'))
-    dialog.get_by_role('button',name='Tarihe git',exact=True).click()
    # Direct navigation centers an unloaded UTC candle after bounded pagination.
    target=data['5m'][-2200]['time'];navigate_date(target)
    for _ in range(100):

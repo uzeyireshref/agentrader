@@ -159,6 +159,20 @@ class StreamRuntimeTests(unittest.TestCase):
         self.assertEqual(self.runner.manage.call_count, 2)
         self.runner.store.halt.assert_called_once()
 
+    def test_rest_order_can_lead_trade_history_without_replaying_stream_fill(self):
+        from agentrader.bot.history import PendingTradeHistory
+
+        self.stream.wait.return_value = self.event()
+        self.runner.x.get.return_value = self.order()
+        managing = {'state':'MANAGING'}
+        self.runner.manage.side_effect = [managing,managing,PendingTradeHistory(),managing,managing]
+        self.run_monitor(iterations=2)
+        self.assertEqual(self.runner.x.get.call_count,1)
+        self.sleep.assert_called_once_with(1)
+        self.assertEqual([c.kwargs['execute'] for c in self.runner.manage.call_args_list],
+                         [False,True,False,False,True])
+        self.runner.store.clear_stream_observation.assert_called_once_with('s','safe-hash')
+
     def test_cancellation_must_be_terminal_in_rest_before_execution(self):
         self.stream.wait.return_value = self.event(status='CANCELED', cumulative_filled='0')
         self.runner.x.get.return_value = self.order(status='NEW', executedQty='0')

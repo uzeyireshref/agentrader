@@ -4,6 +4,14 @@ import {RenderRecovery,applyRenderedPacket} from '../src/renderRecovery.ts';
 import {initialState,applyPacket,type Packet,type Candle} from '../src/types.ts';
 const candle:Candle={time:1800000000,open:100,high:110,low:90,close:105,volume:1,quote_volume:105,close_time:1800000899999,closed:false};
 const packet=(overrides:Partial<Packet>={}):Packet=>({type:'snapshot',symbol:'BTCUSDT',interval:'15m',status:'LIVE',sequence:1,generation:1,received_at:1,candles:[candle],...overrides});
+test('a required reconnect snapshot repaints even when both counters match', () => {
+  const previous = applyPacket(initialState('BTCUSDT', '15m'), packet());
+  const modes: boolean[] = [];
+  const next = applyRenderedPacket({...previous, snapshot_required: true},
+    packet({candles: [{...candle, close: 108}]}), new RenderRecovery(), (_, full) => modes.push(full));
+  assert.equal(next.candles[0].close, 108);
+  assert.deepEqual(modes, [true]);
+});
 test('permanent paint failure remains an error through repeated same-sequence heartbeats',()=>{const recovery=new RenderRecovery();let state=initialState('BTCUSDT','15m'),calls=0;const paint=()=>{calls++;throw Error('render failure');};state=applyRenderedPacket(state,packet(),recovery,paint);assert.equal(state.status,'RENDER_ERROR');for(let i=0;i<3;i++){state=applyRenderedPacket(state,packet({type:'update',candles:undefined}),recovery,paint);assert.equal(state.status,'RENDER_ERROR');}assert.equal(calls,4);assert.equal(recovery.pending,true);});
 test('heartbeat can return to LIVE only after a successful forced full rebuild',()=>{const recovery=new RenderRecovery();let state=applyRenderedPacket(initialState('BTCUSDT','15m'),packet(),recovery,()=>{throw Error();});let fullRequested=false;state=applyRenderedPacket(state,packet({type:'update',candles:undefined}),recovery,(next,full)=>{fullRequested=full;assert.equal(next.candles[0].close,105);});assert.equal(fullRequested,true);assert.equal(state.status,'LIVE');assert.equal(recovery.pending,false);});
 test('healthy heartbeat does no unnecessary painting and normal updates stay incremental',()=>{const recovery=new RenderRecovery();const modes:boolean[]=[];let state=applyRenderedPacket(initialState('BTCUSDT','15m'),packet(),recovery,(_,full)=>modes.push(full));state=applyRenderedPacket(state,packet({type:'update',candles:undefined}),recovery,(_,full)=>modes.push(full));state=applyRenderedPacket(state,packet({type:'update',sequence:2,candles:undefined,candle:{...candle,close:106}}),recovery,(_,full)=>modes.push(full));assert.deepEqual(modes,[true,false]);assert.equal(state.candles[0].close,106);});

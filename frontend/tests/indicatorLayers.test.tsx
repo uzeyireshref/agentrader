@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { IChartApi } from "lightweight-charts";
 import { useIndicatorLayers } from "../src/useIndicatorLayers";
+import {formatIndicator} from '../src/indicatorFormat';
 import {
   defaultVwapIndicators,
   type IndicatorConfig,
@@ -22,9 +23,11 @@ function chartFixture() {
     removed: object[] = [],
     writes: unknown[] = [];
   let paneCount = 2;
+  const seriesOptions:{title?:string;priceFormat?:{formatter?:(value:number)=>string}}[]=[];
   const api = {
     panes: () => Array.from({ length: paneCount }, () => ({})),
     addSeries: (_type: unknown, _options: unknown, pane = 0) => {
+      seriesOptions.push(_options as typeof seriesOptions[number]);
       paneCount = Math.max(paneCount, pane + 1);
       const line = {
         priceScale: () => ({ applyOptions: () => {} }),
@@ -41,7 +44,7 @@ function chartFixture() {
       removed.push(line);
     },
   };
-  return { api: api as unknown as IChartApi, active, removed, writes };
+  return { api: api as unknown as IChartApi, active, removed, writes,seriesOptions };
 }
 
 test("indicator layers create only enabled series, replace changed groups and release ownership on unmount", async () => {
@@ -59,6 +62,11 @@ test("indicator layers create only enabled series, replace changed groups and re
   try {
     await act(async () => root.render(<Component items={configs} />));
     assert.equal(fake.active.size, 13);
+    for(const options of fake.seriesOptions){
+      assert.equal(typeof options.priceFormat?.formatter,'function');
+      if(options.title?.startsWith('MACD'))assert.equal(options.priceFormat!.formatter!(.0000123456),formatIndicator(.0000123456,'MACD',.01));
+      if(options.title?.startsWith('ATR'))assert.equal(options.priceFormat!.formatter!(.0000123456),formatIndicator(.0000123456,'ATR',.01));
+    }
     const rsi = layers!.rsiSeries.current,
       atr = layers!.atrSeries.current;
     await act(async () =>

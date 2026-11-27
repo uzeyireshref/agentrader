@@ -1,6 +1,5 @@
 """Demo closed-candle shadow tracking. No plan, exchange writer or delivery adapter."""
 from contextlib import closing
-from copy import deepcopy
 import json
 import threading
 import time
@@ -15,6 +14,7 @@ from agentrader.chart.chart_evidence import canonical
 from agentrader.chart.drawings.service import DrawingError, DrawingConflict, identifier
 from agentrader.chart.local_chart_events import closed_candidate, target_view
 from agentrader.shared.locking import execution_lock
+from agentrader.shared.market_feed import BindingContextBatch, age_binding_context
 from agentrader.shared.market_data import INTERVALS
 from agentrader.shared.market_environment import SOURCE, ENVIRONMENT
 from agentrader.migrations import connect
@@ -98,30 +98,60 @@ class ShadowTracking:
 
     def process(self, run, context, boot, *, _fault=None):
         captured,wall = self.monotonic(),self.clock()
-        c = deepcopy(context)
         key = (self.owner,run['workspace_id'],run['binding_id'],run['binding_revision'])
-        with closing(connect(self.database)) as db, db:
-            db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT * FROM app_shadow_runs WHERE owner=? AND workspace_id=? AND binding_id=? AND binding_revision=?',key).fetchone()
+        with closing(connect(self.database)) as db:
+            def current_run():
+                return db.execute('SELECT * FROM app_shadow_runs WHERE owner=? AND workspace_id=? AND binding_id=? AND binding_revision=?',key).fetchone()
+
+            def current_binding():
+                return self.bindings._view_binding(self.bindings._binding(db, run['workspace_id'], run['binding_id']), True)
+
+            row = current_run()
             if not row or row['state'] not in ACTIVE:return dict(created=False,reason='INACTIVE')
             checkpoint = json.loads(row['checkpoint'])
-            def save(state, reason):
-                db.execute('UPDATE app_shadow_runs SET state=?,reason=?,checkpoint=?,updated_at=? WHERE owner=? AND workspace_id=? AND binding_id=? AND binding_revision=?', (state,reason,canonical(checkpoint),self.clock(),*key))
-                return dict(created=False,reason=reason,state=state,order_authority=False)
-            if self.clock() >= row['expires_at']:return save('EXPIRED','TTL_EXPIRED')
-            b = self.bindings._view_binding(self.bindings._binding(db,run['workspace_id'],run['binding_id']),True)
-            if b['revision'] != row['binding_revision'] or b['definition_hash'] != row['definition_hash'] or target_view(self.bindings,db,b) is None:
-                return save('STOPPED','REVISION_CHANGED')
+
+            def save(state, reason, *, verify_target=True, event=None, evidence=None):
+                outcome = dict(created=False, reason=reason, state=state, order_authority=False)
+                encoded = canonical(checkpoint)
+                if event is None and (state, reason, encoded) == (row['state'], row['reason'], row['checkpoint']):
+                    return outcome
+                changed = dict(created=False, reason='EVALUATION_SUPERSEDED', order_authority=False)
+                with db:
+                    db.execute('BEGIN IMMEDIATE')
+                    if current_run() != row:
+                        return changed
+                    if verify_target and (current_binding() != b or target_view(self.bindings, db, b) != target):
+                        return changed
+                    now = self.clock()
+                    if state != 'EXPIRED' and now >= row['expires_at']:
+                        return changed
+                    if event is not None:
+                        elapsed = (self.monotonic() - captured) * 1000
+                        untrusted = abs((now - wall) * 1000 - elapsed) > POLICY['wall_jump_ms']
+                        if age_binding_context(context, elapsed, clock_untrusted=untrusted)['timing']['state'] != 'FRESH':
+                            return changed
+                        db.execute('INSERT OR IGNORE INTO app_shadow_events VALUES (?,?,?,?,?,?,?,?)',
+                                   (event['event_id'], *key, now, canonical(event), canonical(evidence)))
+                        if _fault:
+                            _fault('after_event_insert')
+                        outcome = dict(created=True, event_id=event['event_id'], state=state, order_authority=False)
+                    db.execute('UPDATE app_shadow_runs SET state=?,reason=?,checkpoint=?,updated_at=? WHERE owner=? AND workspace_id=? AND binding_id=? AND binding_revision=?',
+                               (state, reason, encoded, now, *key))
+                return outcome
+
+            if self.clock() >= row['expires_at']:
+                return save('EXPIRED', 'TTL_EXPIRED', verify_target=False)
+            b = current_binding()
+            target = target_view(self.bindings, db, b)
+            if b['revision'] != row['binding_revision'] or b['definition_hash'] != row['definition_hash'] or target is None:
+                return save('STOPPED', 'REVISION_CHANGED', verify_target=False)
             try:self._supported(b)
-            except ShadowError:return save('STOPPED','BINDING_STOPPED')
+            except ShadowError:return save('STOPPED', 'BINDING_STOPPED', verify_target=False)
             elapsed = (self.monotonic()-captured)*1000
             if elapsed < 0 or abs((self.clock()-wall)*1000-elapsed)>POLICY['wall_jump_ms'] or abs((self.clock()-self.wall_anchor)-(self.monotonic()-self.mono_anchor))*1000>POLICY['wall_jump_ms']:
                 checkpoint['reseed']=True;return save('WAITING_DATA','CLOCK_UNTRUSTED')
-            if isinstance(c,dict) and isinstance(c.get('timing'),dict):
-                for name in ('data_age_ms','upstream_age_upper_ms'):
-                    if type(c['timing'].get(name)) in (int,float):c['timing'][name]+=elapsed
-                if type(c['timing'].get('uncertainty_ms')) in (int,float):c['timing']['uncertainty_ms']+=elapsed*POLICY['drift_ppm']/1000000
-            result=evaluate_binding(b,owner=self.owner,workspace_id=run['workspace_id'],target=target_view(self.bindings,db,b),context=c,traceability=catalog())
+            c = age_binding_context(context, elapsed)
+            result=evaluate_binding(b,owner=self.owner,workspace_id=run['workspace_id'],target=target,context=c,traceability=catalog())
             if result['state']!='EVALUATION_ELIGIBLE_NOT_ORDER_AUTHORITY':
                 # The closing frame may precede the clock uncertainty bound by a
                 # few milliseconds. Wait for proof, keeping the last evaluated bar.
@@ -148,15 +178,14 @@ class ShadowTracking:
             if not candidate:return save('WATCHING','RULE_NOT_MATCHED')
             event_id=binding_hash(dict(profile=PROFILE,owner=self.owner,workspace=run['workspace_id'],binding_id=b['binding_id'],revision=b['revision'],definition_hash=b['definition_hash'],candle_time=latest,kind=candidate['kind']))
             event={**candidate,'schema':'shadow-domain-event/1','profile':PROFILE,'event_id':event_id,'created_at':self.clock(),'order_authority':False,'reason':dict(rule=b['definition']['rule'],level=candidate['level'],previous_level=candidate['previous_level'],closed_price=candidate['closed_price']),'evidence_hash':binding_hash(c)}
-            db.execute('INSERT OR IGNORE INTO app_shadow_events VALUES (?,?,?,?,?,?,?,?)',(event_id,self.owner,run['workspace_id'],b['binding_id'],b['revision'],self.clock(),canonical(event),canonical(dict(definition=b['definition'],context=c,eligibility=result))))
-            if _fault:_fault('after_event_insert')
-            save('LATCHED','EXPLICIT_REBIND_REQUIRED')
-            return dict(created=True,event_id=event_id,state='LATCHED',order_authority=False)
+            return save('LATCHED', 'EXPLICIT_REBIND_REQUIRED', event=event,
+                        evidence=dict(definition=b['definition'], context=c, eligibility=result))
 
 
 class ShadowWorker:
     def __init__(self, service, hub):
         self.service,self.hub=service,hub
+        self.missing={}
         self.stop=threading.Event();self.thread=None;self.feeds={};self.error=None;self.boot=uuid.uuid4().hex;self.lease=None
 
     def start(self):
@@ -171,23 +200,24 @@ class ShadowWorker:
         return True
 
     def tick(self):
-        runs=self.service.runs();wanted={}
-        for run in runs:
-            b=self.service.bindings.show(run['workspace_id'],run['binding_id']);m=b['definition']['market'];wanted[(m['symbol'],m['interval'])]=True
-        for key in list(self.feeds):
-            if key not in wanted:self.hub.release(self.feeds.pop(key))
-        for key in wanted:
-            if key not in self.feeds:
-                try:self.feeds[key]=self.hub.acquire(*key)
-                except Exception:self.error='SHADOW_FEED_UNAVAILABLE'
-        for run in runs:
-            b=self.service.bindings.show(run['workspace_id'],run['binding_id']);m=b['definition']['market']
-            self.service.process(run,self.hub.binding_context(m['symbol'],m['interval']),self.boot)
+        self.error = None
+        runs = []
+        for run in self.service.runs():
+            binding = self.service.bindings.show(run['workspace_id'], run['binding_id'])
+            market = binding['definition']['market']
+            runs.append((run, (market['symbol'], market['interval'])))
+        wanted = dict.fromkeys(key for _, key in runs)
+        from agentrader.shared.market_feed import required_subscriptions
+        self.missing=required_subscriptions(self.hub,self.feeds,wanted,self.missing,self.service.clock())
+        self.error=next((v['reason'] for v in self.missing.values()),None)
+        snapshots = BindingContextBatch(self.hub, wall=self.service.clock, monotonic=self.service.monotonic)
+        for run, key in runs:
+            self.service.process(run, snapshots.get(*key) if key in self.feeds else None, self.boot)
 
     def run(self):
         try:
             while not self.stop.is_set():
-                try:self.error=None;self.tick();self.service.heartbeat(self.error or 'RUNNING')
+                try:self.tick();self.service.heartbeat(self.error or 'RUNNING')
                 except Exception:self.error='SHADOW_WORKER_ERROR';self.service.heartbeat(self.error)
                 self.stop.wait(1)
         finally:

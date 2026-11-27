@@ -13,6 +13,7 @@ import time
 import unittest
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.locking import ExecutionBusy, execution_lock, execution_lock_path
 from agentrader.bot.recovery_guardian import read_lease
 from test_v2_runner import ExecutionExchange
 from test_v2_preflight import SnapshotExchange
@@ -63,11 +64,18 @@ class RecoveryProcessTests(unittest.TestCase):
                 wait(marker.exists)
                 # Writer is still alive and owns runtime.lock: no guardian takeover.
                 self.assertIsNone(executor.poll());self.assertIsNone(guardian.poll())
+                runtime_lock=Path(read_lease(db)['runtime_lock'])
+                self.assertEqual(runtime_lock,execution_lock_path(db))
+                with self.assertRaises(ExecutionBusy):
+                    with execution_lock(runtime_lock):
+                        self.fail('Executor must hold the same OS lock as Guardian')
                 before=list(x.calls);time.sleep(.15);self.assertEqual(x.calls,before)
                 executor.kill();executor.wait(timeout=10)
                 crashed_at=time.time()
                 def recovered():
-                    if expected.startswith('ORPHAN') or expected=='NEEDS_REVIEW':
+                    if expected == 'ROLLED_BACK':
+                        return (read_lease(db) or {}).get('state') == 'ARMED'
+                    if expected=='NEEDS_REVIEW':
                         return (read_lease(db) or {}).get('state')==expected
                     with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as state:
                         row=state.execute('SELECT body,active FROM managed_sessions LIMIT 1').fetchone()
@@ -79,15 +87,20 @@ class RecoveryProcessTests(unittest.TestCase):
                 time.sleep(.12)
                 entries=[c for c in x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']
                 algos=[c for c in x.calls if c[0]=='POST' and c[1]=='/fapi/v1/algoOrder']
-                self.assertEqual(len(entries),0 if stage in ('after_reserve','after_claim','after_session','before_delivery') else 1)
+                self.assertEqual(len(entries),0 if expected == 'ROLLED_BACK' or stage in ('after_session_commit','before_delivery') else 1)
                 self.assertEqual(len(algos),2 if expected=='MANAGING' else 0)
                 self.assertEqual(len({c[2]['clientAlgoId'] for c in algos}),len(algos))
                 with closing(sqlite3.connect(db.as_uri()+'?mode=ro',uri=True)) as state:
-                    self.assertIsNotNone(state.execute("SELECT 1 FROM control WHERE name='halt'").fetchone())
-                    if expected=='NEEDS_REVIEW':
+                    halt = state.execute("SELECT 1 FROM control WHERE name='halt'").fetchone()
+                    if expected == 'ROLLED_BACK':
+                        self.assertIsNone(halt)
+                        for table in ('managed_sessions', 'risk_reservations', 'plan_actions', 'intents'):
+                            self.assertEqual(state.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0], 0)
+                        self.assertEqual(state.execute('SELECT state FROM plan_versions').fetchone(), ('AUTHORIZED',))
+                    else:
+                        self.assertIsNotNone(halt)
+                    if expected == 'NEEDS_REVIEW':
                         self.assertEqual(state.execute('SELECT state FROM intents LIMIT 1').fetchone()[0],'SUBMITTING')
-                    if expected.startswith('ORPHAN'):
-                        self.assertEqual(state.execute('SELECT COUNT(*) FROM managed_sessions').fetchone()[0],0)
                 self.assertTrue(guardian.poll() is None)
             finally:
                 for child in children:
@@ -96,9 +109,10 @@ class RecoveryProcessTests(unittest.TestCase):
                 for output in logs:output.close()
                 server.shutdown();server.server_close();thread.join(3)
 
-    def test_kill_after_risk_reservation_never_releases_or_reuses_it(self):self.scenario('after_reserve',expected='ORPHAN_RESERVATION_REVIEW_REQUIRED')
-    def test_kill_after_claim_blocks_orphan_plan(self):self.scenario('after_claim',expected='ORPHAN_PLAN_REVIEW_REQUIRED')
-    def test_kill_after_session_save_retires_proven_unsent_entry(self):self.scenario('after_session',expected='CLOSED')
+    def test_kill_after_risk_reservation_rolls_back_opening(self):self.scenario('after_reserve',expected='ROLLED_BACK')
+    def test_kill_after_claim_rolls_back_opening(self):self.scenario('after_claim',expected='ROLLED_BACK')
+    def test_kill_after_session_insert_rolls_back_opening(self):self.scenario('after_session',expected='ROLLED_BACK')
+    def test_kill_after_session_commit_retires_proven_unsent_entry(self):self.scenario('after_session_commit',expected='CLOSED')
     def test_kill_before_delivery_never_reposts_ambiguous_intent(self):self.scenario('before_delivery',expected='NEEDS_REVIEW')
     def test_kill_after_pending_entry_acceptance_cancels_without_reentry(self):self.scenario('entry_accepted',pending=True,expected='CLOSED')
     def test_kill_after_fill_acceptance_installs_two_native_protections(self):self.scenario('entry_accepted')

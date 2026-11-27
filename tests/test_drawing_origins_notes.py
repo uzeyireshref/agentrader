@@ -168,7 +168,6 @@ class OriginNoteTests(unittest.TestCase):
         from fastapi.testclient import TestClient
         from agentrader.api.app import create_app
         from agentrader.application.settings import WebSettings
-        from agentrader.api.session import COOKIE,cookie_value
         settings=WebSettings(self.path,Path(self.tmp.name)/'execution.db','h'*40,'owner',market_database=Path(self.tmp.name)/'market.db',bot_token='b'*40,bot_id='alpha',strategy_id='strategy-a')
         app=create_app(settings,hub=SimpleNamespace(binding_context=lambda *args:None,close=lambda:None))
         with TestClient(app,base_url='http://127.0.0.1') as client:
@@ -195,7 +194,7 @@ class OriginNoteTests(unittest.TestCase):
             self.assertEqual(client.get('/api/workspaces/main/ui-sessions',headers=bot).status_code,200)
             self.assertEqual(client.get('/api/workspaces/main/chart-context?ui_session_id=missing',headers=bot).status_code,200)
             self.assertEqual(client.get(own+'/history',headers=bot).json()['origin']['kind'],'bot')
-            client.cookies.set(COOKIE,cookie_value(settings))
+            self.assertEqual(client.post('/api/session',headers=human).status_code,200)
             self.assertEqual(client.put(target+'/notes',json=dict(request_id='human-note',expected_revision=0,expected_drawing_revision=1,text='İnsan notu')).status_code,200)
             self.assertEqual(client.get(target+'/notes',headers=bot).json()['text'],'İnsan notu')
             self.assertNotIn(settings.bot_token,client.get(own,params=dict(format_version=9),headers=human).text)

@@ -157,7 +157,7 @@ def guard_chart_entry(service, exchange, limits, plan, *, provider_factory=local
 def local_review(settings, workspace, event_id, version, port):
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
-    from agentrader.shared.locking import execution_lock
+    from agentrader.shared.locking import execution_lock, execution_lock_path
     from agentrader.bot.plans import PlanService
     from agentrader.bot.risk import RiskLimits
     from agentrader.shared.state import StateStore
@@ -165,11 +165,11 @@ def local_review(settings, workspace, event_id, version, port):
     try:
         # Account credentials never enter the API process. Store and global runtime
         # lock are the same ones used by the existing local plans commands.
-        with execution_lock():
+        with execution_lock(execution_lock_path(settings.execution_database)):
             store = StateStore(settings.execution_database)
             try:
                 return review_preview(PlanService(store, settings.owner), provider,
-                                      DemoExchange(Config.load()), RiskLimits.load('risk-demo.json'),
+                                      DemoExchange(Config.load(), store=store), RiskLimits.load('risk-demo.json'),
                                       workspace=workspace, event_id=event_id, version=version, port=port)
             finally:
                 store.close()

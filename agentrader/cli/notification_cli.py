@@ -6,11 +6,12 @@ from pathlib import Path
 
 from agentrader.chart.notifications import NotificationQueue,TelegramSender
 from agentrader.shared.state import StateStore
+from agentrader.shared.locking import execution_database
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='agentrader notifications')
-    parser.add_argument('--database',default='data/execution.sqlite3')
+    parser.add_argument('--database',default=execution_database())
     sub=parser.add_subparsers(dest='command',required=True)
     sub.add_parser('status')
     work=sub.add_parser('deliver',help='Kuyruktaki bildirimleri yapılandırılmış Telegram sohbetine gönder')

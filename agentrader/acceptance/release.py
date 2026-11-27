@@ -37,10 +37,16 @@ def verify(root,report_path):
             if not frontend_sources<=set(hashes):return blocked('FRONTEND_SOURCE_COVERAGE_INCOMPLETE')
             if frontend.get('result')!='OK' or frontend.get('skipped')!=0 or frontend.get('build')!='OK':
                 return blocked('FRONTEND_ACCEPTANCE_INCOMPLETE')
+        if report.get('beta_release_scope'):
+            beta_sources = {p.relative_to(root).as_posix() for directory in ('deploy/beta','scripts/maintenance','scripts/acceptance')
+                            for p in (root/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts and p.suffix != '.pyc'}
+            beta_sources.add('pyproject.toml')
+            if not beta_sources <= set(hashes):return blocked('BETA_SOURCE_COVERAGE_INCOMPLETE')
         for name,expected in hashes.items():
             p=(root/name).resolve();rel=p.relative_to(root).as_posix()
-            if (not rel.startswith(('agentrader/','tests/','scripts/acceptance/','scripts/maintenance/','docs/development/exchange-operations-20261115/','reports/exchange-development-20261115/','reports/hardening-20261117/','docs/development/hardening-20261117/','frontend/'))
-                    or (p.suffix not in ('.py','.md','.json','.txt','.ts','.tsx','.css','.html','.js') and p.name not in ('LICENSE','NOTICE')) or len(expected)!=64 or p.stat().st_size>20*1024*1024):
+            beta_path = bool(report.get('beta_release_scope')) and (rel.startswith('deploy/beta/') or rel == 'pyproject.toml')
+            if ((not rel.startswith(('agentrader/','tests/','scripts/acceptance/','scripts/maintenance/','docs/development/exchange-operations-20261115/','reports/exchange-development-20261115/','reports/hardening-20261117/','docs/development/hardening-20261117/','frontend/')) and not beta_path)
+                    or (p.suffix not in ('.py','.md','.json','.txt','.ts','.tsx','.css','.html','.js') and p.name not in ('LICENSE','NOTICE') and not beta_path) or len(expected)!=64 or p.stat().st_size>20*1024*1024):
                 return blocked('SOURCE_PATH_NOT_ALLOWED')
             if hashlib.sha256(p.read_bytes()).hexdigest()!=expected:return blocked('SOURCE_EVIDENCE_STALE')
         packages=json.loads((root/'docs/development/exchange-operations-20261115/packages.json').read_text(encoding='utf-8'))['packages']

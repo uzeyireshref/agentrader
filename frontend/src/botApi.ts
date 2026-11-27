@@ -10,11 +10,15 @@ export type BotJob<T = unknown> = {
   automatic_resend: false;
   result_loaded?: boolean;
   result_state?: string | null;
+  timing?:{started_at:number;finished_at:number|null;queue_seconds:number;run_seconds:number};
 };
 export type BotStatus = {
+  progress?:{phase:string;updated_at:number}|null;
   enabled: boolean;
   worker: string;
   execution_enabled: boolean;
+  protection_enabled?: boolean;
+  readiness?: {state:string;reasons:string[];progressing:boolean;live:boolean};
   error_code: string | null;
   environment: string;
   product: string;
@@ -44,7 +48,8 @@ export type LiveSession = {
   engine: string;
   state: string;
   monitor_paused?: boolean;
-  runtime_health?: { state: string; observed_at: number } | null;
+  runtime_health?: { state: string; observed_at: number; last_success_at?:number|null;diagnostic?:{code?:number|null;category?:string};read_attempt?:number } | null;
+  monitor_pause?:{reason?:string;observed_at?:number;diagnostic?:{code?:number|null}}|null;
   plan_ref: { plan_id: string; version: number; digest: string };
   plan: PlanRow["plan"];
 };
@@ -77,6 +82,7 @@ export type ExchangeOrder = {
   price?: string;
 };
 export type CommandResult = {
+  result_loaded?: boolean;
   command_id: string;
   state: string;
   operation?: string;
@@ -86,6 +92,7 @@ export type CommandResult = {
   result?: unknown;
 };
 export type BotSnapshot = {
+  finished_at?:number;
   mark?: {symbol:string;price:string;time:number;observed_at:number}|null;
   account_ref: string;
   observed_at: number;
@@ -103,7 +110,8 @@ export type BotSnapshot = {
   risk_limits: Record<string, string | number>;
   entry_halted: boolean;
 };
-export type BotAnalytics={estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
+export type BotAccountSettings={leverage:number;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge'};
+export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
 type ReviewBase = {
   account_ref: string;
   expires_at: number;
@@ -116,6 +124,7 @@ export type BotReviewResult = ReviewBase &
         kind: "PLAN";
         payload: { draft: BotDraft; authorize_only?: boolean };
         data: {
+          plan?:{expires_at?:string};
           preflight: {
             state: string;
             quantity?: string;
@@ -180,13 +189,19 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   ACCOUNT_MODE_MISMATCH:'Planın Tek yön / Hedge seçimi hesapla uyuşmuyor. Hesap modunu kontrol edip plan ayarını düzeltin; hesap modu otomatik değiştirilmez.',
   ACCOUNT_SETTINGS_MISMATCH:'Planın kaldıraç veya teminat modu hesap ayarıyla uyuşmuyor. Hesap ve başlatma ayarlarını kontrol edip yeniden önizleyin.',
   ACCOUNT_NOT_FLAT:'Bu giriş için hesapta açık pozisyon veya emir bulunmamalı. Hesap ve Emirler sekmelerini inceleyin; mevcut işlemler otomatik kapatılmaz.',
+  TARGET_SYMBOL_OCCUPIED:'Bu sembolde mevcut pozisyon, açık emir veya bot oturumu var. Yeni bağımsız giriş açılamaz. Hesap ve Emirler sekmelerinde mevcut işlemi inceleyin.',
+  SESSION_PROTECTION_UNVERIFIED:'Mevcut bir oturumun stop koruması doğrulanamadı. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.',
   SNAPSHOT_STALE:'Hesap verisi ön kontrol sırasında eskidi. Hesabı yenileyip yeniden önizleyin.',
   COLLATERAL_INSUFFICIENT:'Doğrulanmış kullanılabilir USDT teminatı, işlem ve masraf rezervini karşılamıyor. Bütçeyi ve açık işlemlerin teminatını inceleyin.',
   BUDGET_TOO_SMALL:'Bütçe, sözleşmenin miktar adımına uygun pozitif miktar üretmiyor. Bütçeyi ve sözleşme limitlerini inceleyin.',
   GRID_BUDGET_TOO_SMALL:'Toplam grid bütçesi, her hücrenin asgari emir tutarı veya miktar adımını karşılamıyor. Grid bütçesini, aralık sayısını ve sözleşme limitlerini kontrol edin; bütçe otomatik artırılmaz.',
   GRID_PRICE_OUTSIDE_BAND:'Güncel Mark fiyatı grid bandının dışında. Alt/üst bandı ve referans fiyatını kontrol edin.',
+  TRIGGER_WOULD_FIRE:'Koşullu emir güncel fiyatta hemen tetiklenir. Tetik fiyatını ve fiyat kaynağını kontrol edin.',
   PRICE_OUTSIDE_PROTECTION:'Güncel fiyat stop ve hedef aralığında değil. Giriş referansını, stopu ve hedefleri inceleyin.',
   PRICE_DRIFT_EXCEEDED:'Güncel fiyat, onaylanan referansa göre sapma toleransını aşıyor. Referans fiyatını ve toleransı inceleyip yeniden önizleyin.',
+  PRICE_FILTER_REJECTED:'Giriş, stop veya hedef fiyatı sözleşmenin fiyat adımına ya da fiyat sınırına uymuyor. Referans fiyatını yeniden aktarın ve diğer fiyatların adımlarını kontrol edin.',
+  LOT_SIZE_REJECTED:'Hesaplanan miktar sözleşmenin lot adımına veya miktar sınırına uymuyor. Bütçeyi, hedef dağılımını ve sözleşme filtrelerini kontrol edin.',
+  MIN_NOTIONAL_REJECTED:'Hesaplanan emir tutarı borsanın minimum emir tutarının altında. Miktar adımı ve masraf/sapma rezervleri bütçeyi küçültebilir; bütçe ile sunucu risk sınırlarını birlikte kontrol edin.',
   NOTIONAL_LIMIT:'Plan toplam nominal risk sınırını aşıyor. Bütçeyi ve mevcut maruziyeti inceleyin.',
   POSITION_COUNT_LIMIT:'İzin verilen pozisyon sayısı sınırı aşılıyor. Mevcut oturumları inceleyin.',
   TRADE_RISK_LIMIT:'İşlem başına stop kaybı ve masraf toplamı risk sınırını aşıyor. Bütçeyi ve stop mesafesini inceleyin.',
@@ -209,35 +224,55 @@ export function exchangeDiagnosticMessage(value:unknown):string|null{
  };
  return typeof d.code==='number'?explanations[d.code]??null:null;
 }
-export async function botRequest<T>(path: string, body?: unknown): Promise<T> {
+export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  try {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
+    signal: controller.signal,
   });
   const data = await response.json();
   if (!response.ok)
     throw new BotApiError(data.error?.code ?? "HTTP_" + response.status);
   return data;
+  } finally { clearTimeout(timeout); }
+}
+export class BotJobTrackingError extends Error {
+  constructor(public requestId:string,public jobId:string|null,cause:unknown){
+    super((jobId?`Talebin sonucu henüz doğrulanamadı. İş kimliği: ${jobId}.`:
+      `Gönderim sonucu doğrulanamadı. Talep kimliği: ${requestId}.`)+
+      ' Talep otomatik yeniden gönderilmedi; Kayıtlar bölümünden sonucu kontrol edin.'+
+      (cause instanceof Error?` (${cause.message})`:''));
+  }
 }
 export async function runBotJob<T = unknown>(
   action: string,
   payload: Record<string, unknown>,
   onQueued?: (job: BotJob<T>) => void,
 ): Promise<BotJob<T>> {
-  let job = await botRequest<BotJob<T>>("/api/bot/jobs", {
-    request_id: crypto.randomUUID(),
+  const requestId=crypto.randomUUID();
+  let job:BotJob<T>;
+  try { job = await botRequest<BotJob<T>>("/api/bot/jobs", {
+    request_id: requestId,
     action,
     payload,
-  });
+  }); } catch(error) {
+    if(error instanceof BotApiError)throw error;
+    throw new BotJobTrackingError(requestId,null,error);
+  }
   onQueued?.(job);
-  for (let i = 0; i < 90 && ["PENDING", "RUNNING"].includes(job.state); i++) {
+  const deadline=performance.now()+90000;
+  for (let i = 0; i < 90 && performance.now()<deadline && ["PENDING", "RUNNING"].includes(job.state); i++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    job = await botRequest<BotJob<T>>(
+    try { job = await botRequest<BotJob<T>>(
       "/api/bot/jobs/" + encodeURIComponent(job.job_id),
-    );
+    ); } catch(error) { throw new BotJobTrackingError(requestId,job.job_id,error); }
+    onQueued?.(job);
   }
   if (job.state === "FAILED")
     throw new BotApiError(job.error_code ?? "BOT_JOB_FAILED",(job.result as {diagnostic?:unknown}|null)?.diagnostic);

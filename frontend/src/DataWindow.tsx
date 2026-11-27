@@ -1,30 +1,32 @@
-import {vwapSeries,vwapReasons} from './vwap';
+import {chartVwapSeries,vwapReasons} from './vwap';
+import {formatIndicator} from './indicatorFormat';
 import {isVwap,indicatorName} from './indicatorConfig';
 import {defaultAllIndicators,type IndicatorConfig} from './indicatorConfig';
 import HigherTimeframe from './HigherTimeframe';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {IChartApi,ISeriesApi,MouseEventParams,Time} from 'lightweight-charts';
 import {candleAt,displayValue,marketReadiness,matchesCandle,utcCandleTime} from './chartReadiness';
-import {indicatorOutputs,indicatorGrid} from './indicators';
+import {indicatorOutputs} from './indicators';
 import {pricePrecision} from './drawings';
 import {labels,type ChartState,type Interval} from './types';
-type Props={onSetVwapAnchor?:(row:import('./types').Candle)=>void;anchorBusy?:boolean;indicators?:IndicatorConfig[];symbol:string;interval:Interval;view:ChartState;chart:IChartApi|null;series:ISeriesApi<'Candlestick'>|null;tick:number;showEma:boolean;showRsi:boolean;drawings:{loading:boolean;busy:boolean;message:string;retryable:boolean;count:number};history:{busy:boolean;error:boolean};onRefreshDrawings:()=>void};
+type Props={onSetVwapAnchor?:(row:import('./types').Candle)=>void;anchorBusy?:boolean;indicators?:IndicatorConfig[];symbol:string;interval:Interval;view:ChartState;chart:IChartApi|null;series:ISeriesApi<'Candlestick'>|null;tick:number;showEma:boolean;showRsi:boolean;drawings:{loading:boolean;busy:boolean;showSaving:boolean;message:string;retryable:boolean;count:number};history:{busy:boolean;error:boolean};onRefreshDrawings:()=>void};
 export default function DataWindow(p:Props){
  const configs=p.indicators??defaultAllIndicators().map(c=>({...c,enabled:c.kind==='EMA'?p.showEma:c.kind==='RSI'?p.showRsi:false}));
  const [higherOpen,setHigherOpen]=useState(false);const [mode,setMode]=useState<'latest'|'crosshair'|'pinned'>('latest'),[time,setTime]=useState<number|null>(null);
- const latest=useRef({p,mode});latest.current={p,mode};
- const readiness=marketReadiness(p.view,p.symbol,p.interval),rows=readiness.rows;
+ const readiness=useMemo(()=>marketReadiness(p.view,p.symbol,p.interval),[p.view,p.symbol,p.interval]),rows=readiness.rows;
+ const latest=useRef({readiness,mode});latest.current={readiness,mode};
  useEffect(()=>{if(!p.chart||!p.series)return;let alive=true;const series=p.series;
-  const move=(e:MouseEventParams<Time>)=>{if(!alive||latest.current.mode!=='crosshair')return;const props=latest.current.p;const r=marketReadiness(props.view,props.symbol,props.interval);const expected=typeof e.time==='number'?candleAt(r.rows,e.time):undefined;if(r.inspectable&&matchesCandle(expected,e.seriesData.get(series)))setTime(expected!.time);else if(e.point)setTime(null);};
+  const move=(e:MouseEventParams<Time>)=>{if(!alive||latest.current.mode!=='crosshair')return;const r=latest.current.readiness;const expected=typeof e.time==='number'?candleAt(r.rows,e.time):undefined;if(r.inspectable&&matchesCandle(expected,e.seriesData.get(series)))setTime(expected!.time);else if(e.point)setTime(null);};
   p.chart.subscribeCrosshairMove(move);return()=>{alive=false;p.chart?.unsubscribeCrosshairMove(move);};
  },[p.chart,p.series]);
  const row=readiness.inspectable?(mode==='latest'?rows.at(-1):time===null?undefined:candleAt(rows,time)):undefined;
- const calculated=useMemo(()=>{try{return {points:configs.map(c=>indicatorOutputs(c.enabled?rows:[],c,p.interval,p.symbol)),error:false};}catch{return {points:configs.map(()=>[]),error:true};}},[rows,p.showEma,p.showRsi,p.indicators,p.interval,p.symbol]);
- const vwapStates=useMemo(()=>configs.map(c=>c.enabled&&isVwap(c)?vwapSeries(rows,c,p.interval,p.symbol):null),[rows,p.indicators,p.interval,p.symbol]);
+ const vwapStates=useMemo(()=>configs.map(c=>c.enabled&&isVwap(c)?chartVwapSeries(rows,c,p.interval,p.symbol):null),[rows,p.indicators,p.interval,p.symbol]);
+ const calculated=useMemo(()=>{try{return {points:configs.map((c,i)=>indicatorOutputs(c.enabled?rows:[],c,p.interval,p.symbol,vwapStates[i]?.points)),error:false};}catch{return {points:configs.map(()=>[]),error:true};}},[rows,p.showEma,p.showRsi,p.indicators,p.interval,p.symbol,vwapStates]);
  const digits=pricePrecision(p.tick>0?p.tick:.01),metric=(name:string,value:number|undefined,precision=digits)=><div><dt>{name}</dt><dd>{displayValue(value,precision)}</dd></div>;
- const gridGood=indicatorGrid(rows,p.interval),output=(index:number,part:number)=>{const c=configs[index];if(!c.enabled)return 'Kapalı';if(readiness.renderError||calculated.error)return 'Kullanılamıyor';if(!rows.length)return 'Veri bekleniyor';if(!gridGood&&!isVwap(c))return 'Veri boşluğu / geçersiz grid';if(!row)return 'Mum seçilmedi';if(isVwap(c)){const state=vwapStates[index]?.states.find(s=>s.time===row.time)?.state;if(state&&state!=='READY')return vwapReasons[state]??state;}const value=calculated.points[index][part]?.points.find(x=>x.time===row.time)?.value;return value===undefined?(c.kind==='BB'&&Number(c.params?.offset)!==0&&calculated.points[index][part]?.points.length?'Kaydırılmış aralıkta değer yok':'Yetersiz geçmiş'):displayValue(value,c.kind==='RSI'?2:digits);};
+ const gridGood=readiness.history.invalid_bars===0 && readiness.history.missing_bars===0;
+ const output=(index:number,part:number)=>{const c=configs[index];if(!c.enabled)return 'Kapalı';if(readiness.renderError||calculated.error)return 'Kullanılamıyor';if(!rows.length)return 'Veri bekleniyor';if(!gridGood&&!isVwap(c))return 'Veri boşluğu / geçersiz grid';if(!row)return 'Mum seçilmedi';if(isVwap(c)){const state=vwapStates[index]?.states.find(s=>s.time===row.time)?.state;if(state&&state!=='READY')return vwapReasons[state]??state;}const value=calculated.points[index][part]?.points.find(x=>x.time===row.time)?.value;return value===undefined?(c.kind==='BB'&&Number(c.params?.offset)!==0&&calculated.points[index][part]?.points.length?'Kaydırılmış aralıkta değer yok':'Yetersiz geçmiş'):formatIndicator(value,c.kind,p.tick);};
  const indicatorState=!configs.some(c=>c.enabled)?'Kapalı':readiness.renderError||calculated.error?'Kullanılamıyor':!rows.length?'Veri bekleniyor':!gridGood?'Veri boşluğu / geçersiz grid':configs.some((c,i)=>c.enabled&&calculated.points[i].some(o=>!o.points.length))?'Yetersiz geçmiş':'Hesap hazır';
- const drawingState=p.drawings.loading?(p.drawings.message?'Yüklenemedi':'Yükleniyor'):p.drawings.retryable?'Kayıt doğrulanamadı':p.drawings.busy?'Kaydediliyor':p.drawings.count+' çizim hazır';
+ const drawingState=p.drawings.loading?(p.drawings.message?'Yüklenemedi':'Yükleniyor'):p.drawings.retryable?'Kayıt doğrulanamadı':p.drawings.showSaving?'Kaydediliyor':p.drawings.count+' çizim hazır';
  return <section className="data-window" aria-label="Mum veri penceresi">
   <div className="data-context"><b>{p.symbol}</b><span>{labels[p.interval]} · Binance USD-M · Son işlem</span></div>
   <div className="data-modes" role="group" aria-label="Veri penceresi mum kaynağı"><button aria-pressed={mode==='latest'} onClick={()=>{setMode('latest');setTime(null);}}>Son mum</button><button aria-pressed={mode==='crosshair'} onClick={()=>{setMode('crosshair');setTime(null);}}>İmleci izle</button><button aria-pressed={mode==='pinned'} disabled={!row||mode==='latest'} onClick={()=>setMode('pinned')}>Sabitle</button></div>

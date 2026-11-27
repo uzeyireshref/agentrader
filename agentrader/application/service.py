@@ -37,7 +37,10 @@ class ApplicationService:
 
     def operations(self):
         from .operations import operation_status
-        return operation_status(self.settings.execution_database,self.settings.owner,clock=self.clock)
+        report=operation_status(self.settings.execution_database,self.settings.owner,clock=self.clock)
+        if getattr(self,'operational_observer',None):
+            report.update(self.operational_observer())
+        return report
 
     def accept_command(self, command):
         return self.queue.accept(self.settings.owner, command)

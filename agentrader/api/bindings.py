@@ -1,4 +1,5 @@
 from fastapi import APIRouter,Request
+from starlette.concurrency import run_in_threadpool
 from .drawings import body
 from agentrader.chart.chart_bindings import BindingService
 from agentrader.chart.binding_catalog import catalog
@@ -24,19 +25,19 @@ def binding_router(service:BindingService,hub,*,shadow=None,previews=None):
  @router.put('/api/workspaces/{workspace_id}/bindings/{binding_id}')
  async def save(workspace_id:str,binding_id:str,request:Request):
   data=await body(request,'request_id expected_binding_revision target symbol interval scale grid_times data_snapshot_hash query rule',limit=65536)
-  return service.save_binding(workspace_id,binding_id,**data)
+  return await run_in_threadpool(service.save_binding, workspace_id, binding_id, **data)
  if shadow is not None:
   @router.get('/api/workspaces/{workspace_id}/bindings/{binding_id}/shadow')
   def shadow_status(workspace_id:str,binding_id:str):return shadow.status(workspace_id,binding_id)
   @router.post('/api/workspaces/{workspace_id}/bindings/{binding_id}/shadow')
   async def shadow_command(workspace_id:str,binding_id:str,request:Request):
    data=await body(request,'expected_revision definition_hash action ttl_seconds',limit=4096)
-   return shadow.command(workspace_id,binding_id,**data)
+   return await run_in_threadpool(shadow.command, workspace_id, binding_id, **data)
  if previews is not None:
   @router.get('/api/workspaces/{workspace_id}/shadow-events/{event_id}/preview')
   def preview_show(workspace_id:str,event_id:str,version:int=0):return previews.show(workspace_id,event_id,version)
   @router.post('/api/workspaces/{workspace_id}/shadow-events/{event_id}/preview')
   async def preview_create(workspace_id:str,event_id:str,request:Request):
    data=await body(request,'expected_version inputs',limit=4096)
-   return previews.create(workspace_id,event_id,**data)
+   return await run_in_threadpool(previews.create, workspace_id, event_id, **data)
  return router

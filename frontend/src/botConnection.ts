@@ -1,4 +1,11 @@
-import type {BotStatus} from './botApi';
+import type {BotStatus,LiveSession} from './botApi';
+export function monitorIsStale(health:LiveSession['runtime_health'],nowMs:number):boolean{
+ if(!health)return true;
+ const legacyHealthy=['MANAGING','GRID_RUNNING','NEUTRAL_RUNNING','ENTRY_PENDING','GRID_DRAINING','NEUTRAL_DRAINING'].includes(health.state);
+ const stamp=typeof health.last_success_at==='number'?health.last_success_at:legacyHealthy?health.observed_at:0;
+ const age=nowMs/1000-stamp;
+ return !Number.isFinite(stamp)||stamp<=0||age<0||age>30;
+}
 export function workerCanRead(status:BotStatus|null|undefined):boolean{
  return Boolean(status?.enabled&&status.worker==='FRESH'&&!status.error_code);
 }

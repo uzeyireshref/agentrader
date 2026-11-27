@@ -24,10 +24,10 @@ def process_one(service):
 def run_worker(service, *, once=False, interval=2, sleep=time.sleep, emit=None):
     if type(interval) is not int or not 1 <= interval <= 10:
         raise ValueError('İşçi aralığı 1–10 saniye olmalı.')
-    service.initialize()
     # Separate from the financial execution_lock path: read-only work may coexist
     # with an existing trading monitor. Only one application worker may claim.
     with execution_lock(service.settings.worker_lock):
+        service.initialize()
         try:
             while True:
                 service.queue.heartbeat('RUNNING')

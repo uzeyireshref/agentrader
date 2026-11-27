@@ -54,3 +54,26 @@ test('a below-minimum grid scenario shows its numbers together with execution co
   assert.deepEqual(actions,['ANALYZE_PLAN']);
  }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();dom.window.close();}
 });
+
+test('account settings copy is explicit, freshness gated and never changes the account',async(t)=>{
+ const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
+ const {createRoot}=await import('react-dom/client');const host=document.getElementById('root')!,root=createRoot(host),original=globalThis.fetch;
+ const actions:string[]=[],copies:unknown[]=[];let disconnected=false;
+ globalThis.fetch=async(_url,init)=>{
+  actions.push(JSON.parse(String(init?.body)).action);
+  if(disconnected)throw Error('offline');
+  return new Response(JSON.stringify({state:'SUCCEEDED',result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',account_leverage:20,account_margin:'CROSSED',account_position_mode:'one-way',constraints:['ACCOUNT_SETTINGS_MISMATCH'],execution_authorized:false,order_sent:false}}));
+ };
+ try{
+  t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
+  await act(async()=>root.render(<BotPlanAnalytics draft={initialBotDraft} active enabled onApplyAccountSettings={v=>copies.push(v)}/>));
+  await act(async()=>{t.mock.timers.tick(2000);});
+  const button=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Hesaptaki ayarları taslağa aktar')!;
+  assert.match(host.textContent!,/20x · CROSSED · one-way/);assert.equal(copies.length,0);
+  await act(async()=>button().click());assert.deepEqual(copies,[{leverage:20,margin:'CROSSED',positionMode:'one-way'}]);
+  disconnected=true;await act(async()=>{t.mock.timers.tick(16000);});
+  assert.ok(button().disabled);await act(async()=>button().click());assert.equal(copies.length,1);
+  assert.ok(actions.every(a=>a==='ANALYZE_PLAN'));
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();dom.window.close();}
+});

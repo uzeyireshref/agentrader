@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -131,38 +132,49 @@ def fetch_candles(client, symbol, interval, as_of_ms, bars=300):
 
 
 class CandleStore:
+    _journal_lock = threading.Lock()
+
     def __init__(self, path=Path('data/market-demo.sqlite3')):
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, timeout=10)
         from agentrader.shared.storage_context import check_market
-        try:check_market(self.db)
+        try:
+            # Concurrent first connections cannot both promote the same database to WAL.
+            with self._journal_lock:
+                check_market(self.db)
+                self.db.execute('PRAGMA journal_mode=WAL')
+            self.db.executescript('''
+                CREATE TABLE IF NOT EXISTS candles (
+                  source TEXT NOT NULL,symbol TEXT NOT NULL,interval TEXT NOT NULL,
+                  open_time INTEGER NOT NULL,close_time INTEGER NOT NULL,raw TEXT NOT NULL,
+                  observed_at INTEGER NOT NULL,PRIMARY KEY(source,symbol,interval,open_time));
+                CREATE TABLE IF NOT EXISTS analysis_runs (
+                  run_id INTEGER PRIMARY KEY,as_of_ms INTEGER NOT NULL,input_hash TEXT NOT NULL,
+                  inputs TEXT NOT NULL,report TEXT NOT NULL);
+            ''')
         except BaseException:
-            self.db.close();raise
-        self.db.execute('PRAGMA journal_mode=WAL')
-        self.db.executescript('''
-            CREATE TABLE IF NOT EXISTS candles (
-              source TEXT NOT NULL,symbol TEXT NOT NULL,interval TEXT NOT NULL,
-              open_time INTEGER NOT NULL,close_time INTEGER NOT NULL,raw TEXT NOT NULL,
-              observed_at INTEGER NOT NULL,PRIMARY KEY(source,symbol,interval,open_time));
-            CREATE TABLE IF NOT EXISTS analysis_runs (
-              run_id INTEGER PRIMARY KEY,as_of_ms INTEGER NOT NULL,input_hash TEXT NOT NULL,
-              inputs TEXT NOT NULL,report TEXT NOT NULL);
-        ''')
+            self.db.close()
+            raise
 
     def save(self, symbol, interval, rows, observed_at):
         normalized, _ = normalize(rows, interval)
+        if not normalized:
+            return 0
         revisions = 0
         with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
             for row in normalized:
                 raw = json.dumps(row, separators=(',', ':'))
-                old = self.db.execute('SELECT raw FROM candles WHERE source=? AND symbol=? AND interval=? AND open_time=?',
-                                      (SOURCE, symbol, interval, row[0])).fetchone()
-                if old and old[0] != raw and row[6] < observed_at:
-                    # Açık mumun doğal güncellemesi, kapanmış veri revizyonu değildir.
-                    previous = self.db.execute('SELECT observed_at FROM candles WHERE source=? AND symbol=? AND interval=? AND open_time=?',
-                                               (SOURCE, symbol, interval, row[0])).fetchone()[0]
-                    revisions += previous > row[6]
+                old = self.db.execute(
+                    'SELECT raw, observed_at FROM candles WHERE source=? AND symbol=? AND interval=? AND open_time=?',
+                    (SOURCE, symbol, interval, row[0]),
+                ).fetchone()
+                if old is not None:
+                    old_raw, old_observed_at = old
+                    if observed_at <= old_observed_at:
+                        continue
+                    revisions += old_observed_at > row[6] and old_raw != raw
                 self.db.execute('INSERT OR REPLACE INTO candles VALUES (?,?,?,?,?,?,?)',
                                 (SOURCE, symbol, interval, row[0], row[6], raw, observed_at))
         return revisions

@@ -92,6 +92,6 @@ def prepare(settings,exchange,limits,symbol,direction,*,clock=time.time,collecto
 def local_prepare(settings,symbol,direction):
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
-    from agentrader.shared.locking import execution_lock
+    from agentrader.shared.locking import execution_lock, execution_lock_path
     from agentrader.bot.risk import RiskLimits
-    with execution_lock():return prepare(settings,DemoExchange(Config.load()),RiskLimits.load('risk-demo.json'),symbol,direction)
+    with execution_lock(execution_lock_path(settings.execution_database)):return prepare(settings,DemoExchange(Config.load()),RiskLimits.load('risk-demo.json'),symbol,direction)

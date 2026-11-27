@@ -1,5 +1,17 @@
 # Demo Bot terminali bağlantısı
 
+22 Kasım düzeltme teslimi ve 17 bulgunun durumu:
+[Takip listesi](FIX-TRACKER-20261122.md) · [Ölçümler ve testler](FIX-DELIVERY-20261122.md).
+
+22 Kasım kapsamlı performans ve mantık incelemesi:
+[Botun derin analizi](DEEP-AUDIT-20261122.md).
+
+22 Kasım izleme ve dolu sembol reddi düzeltmesi:
+[İzleyici uzlaştırma raporu](MONITOR-RECOVERY-20261122.md).
+
+21 Kasım emir oluşturma sağlamlaştırması ve güncel onay sözleşmesi:
+[Emir akışı incelemesi](ORDER-FLOW-AUDIT-20261121.md).
+
 17 Kasım 2026. Yerel entegrasyon teslimidir; müşteri sunucusuna dağıtım veya gerçek borsa kabulü değildir.
 
 ## Kullanıcı akışı

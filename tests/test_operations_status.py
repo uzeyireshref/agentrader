@@ -71,6 +71,55 @@ class OperationStatusTests(unittest.TestCase):
         with self.assertRaises(StorageUnavailable) as caught:self.report()
         self.assertNotIn('canary',str(caught.exception))
 
+    def test_large_terminal_history_does_not_hide_current_health(self):
+        from agentrader.shared.ws_orders import schema as ws_schema, identity
+        ws_schema(self.store)
+        account=self.service.account_ref
+        path='/fapi/v1/order'
+        params=dict(newClientOrderId='history-0',symbol='BTCUSDT')
+        wire=identity(account,'POST',path,params)
+        previous=0
+        for size in (1000,10000,10001,100000):
+            with self.subTest(size=size):
+                with self.store.db as db:
+                    db.executemany("INSERT INTO intents(client_id,path,params,state) VALUES(?,?,?,'FILLED')",
+                                   ((f'history-{i}',path,json.dumps(dict(newClientOrderId=f'history-{i}',symbol='BTCUSDT')))
+                                    for i in range(previous,size)))
+                    db.executemany("INSERT INTO managed_sessions VALUES(?,'{}',0)",
+                                   ((f'closed-{i}',) for i in range(previous,size)))
+                previous=size
+                healthy=self.report()
+                self.assertEqual(healthy['health'],'NO_LOCAL_BLOCKER_OBSERVED')
+                self.assertEqual(healthy['intents'],{'FILLED':size})
+                self.assertEqual(self.report('foreign')['storage'],'OWNER_MISMATCH')
+                with self.store.db as db:
+                    db.execute("UPDATE intents SET state='UNKNOWN' WHERE client_id='history-0'")
+                    db.execute("INSERT INTO managed_sessions VALUES('active','{}',1)")
+                    db.execute("INSERT INTO control VALUES('runtime_health:active',?)",
+                               (json.dumps(dict(state='MANAGING',observed_at=self.now-100)),))
+                    db.execute("""INSERT INTO ws_deliveries(identity,account_ref,method,path,request_id,state)
+                                  VALUES(?,?,'POST',?,'fixture','UNKNOWN')""",(wire,account,path))
+                report=self.report()
+                self.assertEqual(report['health'],'ATTENTION_REQUIRED')
+                self.assertEqual(report['unresolved_record_count'],1)
+                self.assertEqual(report['monitors']['STALE'],1)
+                self.assertEqual(report['ws_unknown_without_business_resolution'],1)
+                with self.store.db as db:
+                    db.execute("UPDATE control SET value='invalid' WHERE name='runtime_health:active'")
+                with self.assertRaises(StorageUnavailable):
+                    self.report()
+                with self.store.db as db:
+                    db.execute("UPDATE control SET value=? WHERE name='runtime_health:active'",
+                               (json.dumps(dict(state='MANAGING',observed_at=self.now)),))
+                    db.execute("UPDATE managed_sessions SET body='[]' WHERE session_id='active'")
+                with self.assertRaises(StorageUnavailable):
+                    self.report()
+                with self.store.db as db:
+                    db.execute("DELETE FROM control WHERE name='runtime_health:active'")
+                    db.execute("DELETE FROM managed_sessions WHERE session_id='active'")
+                    db.execute("DELETE FROM ws_deliveries")
+                    db.execute("UPDATE intents SET state='FILLED' WHERE client_id='history-0'")
+
     def test_owner_unverified_no_counts(self):
         with self.store.db:self.store.db.execute("DELETE FROM control WHERE name='plan_owner'")
         self.assertEqual(self.report()['storage'],'OWNER_UNVERIFIED')
@@ -84,6 +133,16 @@ class OperationStatusTests(unittest.TestCase):
         with self.store.db:self.store.db.execute("UPDATE exchange_commands SET state='FINAL_WITH_ERRORS' WHERE command_id=?",(p['command_id'],))
         r=self.report();self.assertEqual(r['commands']['UNKNOWN'],1);self.assertEqual(r['oldest_unresolved_command_age_seconds'],100)
         self.assertEqual(r['partial_batch_commands'],1);self.assertEqual(r['health'],'ATTENTION_REQUIRED')
+
+    def test_unknown_cancel_journal_is_visible_without_an_unknown_upper_command(self):
+        from agentrader.bot.cancel_commands import schema as cancellation_schema
+        cancellation_schema(self.store.db)
+        with self.store.db:
+            self.store.db.execute("INSERT INTO v2_cancellations VALUES (?,?,?)",('journal','[]','UNKNOWN'))
+        report=self.report()
+        self.assertEqual(report['cancellation_journal']['UNKNOWN'],1)
+        self.assertEqual(report['unresolved_record_count'],1)
+        self.assertEqual(report['health'],'ATTENTION_REQUIRED')
 
     def test_unknown_state_is_sanitized_and_not_healthy(self):
         self.store.reserve('owned','/fapi/v1/order',{})
@@ -104,6 +163,41 @@ class OperationStatusTests(unittest.TestCase):
         with self.store.db:self.store.db.execute('INSERT INTO managed_sessions VALUES (?,?,1)',('session','{}'))
         self.store.runtime_health('session',dict(state='MANAGING'),1001)
         self.assertEqual(self.report()['monitors']['STALE'],1)
+
+    def test_deferred_retry_and_unknown_monitor_are_not_healthy_in_any_status_entry(self):
+        from agentrader.application.queries import execution_status
+        from agentrader.cli.service_cli import service_status
+        with self.store.db:self.store.db.execute('INSERT INTO managed_sessions VALUES (?,?,1)',('session','{}'))
+        self.store.runtime_health('session',dict(state='MANAGING'),800)
+        for state in ('MONITOR_TIMER_DEFERRED','MONITOR_READ_RETRY','UNRECOGNIZED'):
+            with self.subTest(state=state):
+                self.store.runtime_health('session',dict(state=state),999)
+                report=self.report()
+                self.assertEqual(report['monitors']['STALE'],1)
+                self.assertEqual(report['health'],'ATTENTION_REQUIRED')
+                self.assertEqual(execution_status(self.path,'local:test',clock=lambda:self.now)['active_sessions'][0]['monitor']['health'],'STALE')
+                self.assertEqual(service_status(self.store,'session',clock=lambda:self.now)['health'],'STALE')
+
+    def test_explicit_stale_missing_or_invalid_success_cannot_be_hidden_by_recent_observation(self):
+        with self.store.db:self.store.db.execute('INSERT INTO managed_sessions VALUES (?,?,1)',('session','{}'))
+        for success in (800,None,1001):
+            with self.subTest(success=success),self.store.db:
+                self.store.db.execute('INSERT OR REPLACE INTO control VALUES(?,?)',('runtime_health:session',json.dumps(dict(state='MANAGING',observed_at=999,last_success_at=success))))
+            self.assertEqual(self.report()['monitors']['STALE'],1)
+        for success in (True,'999',float('nan')):
+            with self.subTest(success=success):
+                with self.store.db:self.store.db.execute('UPDATE control SET value=? WHERE name=?',(json.dumps(dict(state='MANAGING',observed_at=999,last_success_at=success)),'runtime_health:session'))
+                with self.assertRaises(StorageUnavailable):self.report()
+
+    def test_legacy_success_stays_compatible_and_real_success_recovers_after_deferral(self):
+        with self.store.db:
+            self.store.db.execute('INSERT INTO managed_sessions VALUES (?,?,1)',('session','{}'))
+            self.store.db.execute('INSERT INTO control VALUES(?,?)',('runtime_health:session',json.dumps(dict(state='MANAGING',observed_at=999))))
+        self.assertEqual(self.report()['monitors']['FRESH'],1)
+        self.store.runtime_health('session',dict(state='MONITOR_TIMER_DEFERRED'),999)
+        self.assertEqual(self.report()['monitors']['STALE'],1)
+        self.store.runtime_health('session',dict(state='MANAGING'),1000)
+        self.assertEqual(self.report()['monitors']['FRESH'],1)
 
     def test_pending_stream_and_bounded_reconnect_counter_survive_reopen(self):
         self.store.save_stream_observation('s',dict(event_id='secret-canary'))
@@ -205,3 +299,9 @@ class OperationStatusTests(unittest.TestCase):
             metrics=client.get('/api/operations/metrics',headers=headers)
             self.assertEqual(metrics.status_code,200);self.assertEqual(metrics.text,prometheus(self.report()))
             self.assertEqual(r.headers['Cache-Control'],'no-store')
+            from agentrader.application.queries import execution_status
+            with patch('agentrader.application.service.execution_status',wraps=execution_status) as main, \
+                 patch('agentrader.application.queries.execution_status',wraps=execution_status) as duplicate:
+                self.assertEqual(client.get('/api/status',headers=headers).status_code,200)
+                main.assert_called_once()
+                duplicate.assert_not_called()

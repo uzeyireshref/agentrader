@@ -37,6 +37,7 @@ class DurableExchange:
         self.entry_risk = None
         self.limits = limits
         self.entry_guard = None
+        self.entry_deadline = None
         self.test_only = test_only
 
     def sync_time(self):
@@ -104,6 +105,9 @@ class DurableExchange:
         self.store.event('risk_accepted', result)
 
     def request(self, method, path, params=None):
+        if method != 'GET':
+            from agentrader.shared.restore_fence import require_reviewed
+            require_reviewed(self.store)
         params = dict(params or {})
         if method != 'POST':
             result = self.x.request(method, path, params)
@@ -137,7 +141,11 @@ class DurableExchange:
                 self.store.update(cid, 'REJECTED')
                 raise
         try:
-            result = self.x.request(method, path, params)
+            if is_entry and self.entry_deadline is not None:
+                from agentrader.shared.mutation_deadline import send_mutation
+                result = send_mutation(self.x, method, path, params, self.entry_deadline)
+            else:
+                result = self.x.request(method, path, params)
         except ExchangeError as exc:
             rejected = exc.delivery_status in ('NOT_SENT','REJECTED') or exc.code in {-1100, -1102, -1111, -2019, -2021, -2022, -4130, -4164, -4003, -4509}
             error = {'code': exc.code, 'http_status': exc.http_status, 'message': str(exc),
@@ -154,6 +162,8 @@ class DurableExchange:
 
 def reconcile(exchange, store, clear_halt=False):
     """Okuma ile uzlaştırır. Bilinmeyen pozisyonu kapatmaz veya emri tekrar göndermez."""
+    from agentrader.shared.restore_fence import review_required
+    restoring = review_required(store.path, store.db)
     exchange.sync_time()
     report = {'environment': 'demo', 'orders': [], 'issues': []}
     for row in store.intents():
@@ -161,12 +171,19 @@ def reconcile(exchange, store, clear_halt=False):
         try:
             result = exchange.get(row['path'], DurableExchange(exchange, store).lookup(row['path'], params))
             status = result.get('status', result.get('algoStatus', 'UNKNOWN'))
+            if restoring:
+                from agentrader.bot.history_reconciliation import terminal_response
+                try:
+                    status = terminal_response(row, result)
+                except (ValueError, KeyError, TypeError):
+                    report['issues'].append('RESTORE_TERMINAL_IDENTITY_UNPROVEN: ' + row['client_id'])
+                    continue
             store.update(row['client_id'], status, result)
             report['orders'].append({'client_id': row['client_id'], 'status': status})
             if status not in TERMINAL:
                 report['issues'].append('Sonlanmamış emir: ' + row['client_id'])
         except ExchangeError as exc:
-            if row['state'] == 'UNKNOWN' and exc.code == -2013 and row['path'].endswith('algoOrder'):
+            if not restoring and row['state'] == 'UNKNOWN' and exc.code == -2013 and row['path'].endswith('algoOrder'):
                 try:
                     resolve_absent_flat(exchange, store, row, exc)
                     report['orders'].append({'client_id': row['client_id'], 'status': 'RESOLVED_FLAT'})
@@ -189,9 +206,11 @@ def reconcile(exchange, store, clear_halt=False):
         report['issues'].append('Borsada açık emir var; manuel/diğer bot emirleri dahil giriş durduruldu.')
     if report['issues']:
         store.halt('; '.join(report['issues']))
-    elif clear_halt:
+    elif clear_halt and not restoring:
         store.clear_halt()
     report['halt_reason'] = store.halt_reason()
-    report['ready'] = not report['issues'] and not report['halt_reason']
+    report['ready'] = not restoring and not report['issues'] and not report['halt_reason']
+    if restoring:
+        report['restore_review_required'] = True
     store.event('reconciliation', report)
     return report

@@ -5,6 +5,7 @@ import time
 from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.neutral_plan import compile_neutral,validate_neutral
+from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.plans import digest,timestamp
 from agentrader.bot.portfolio import Exposure
@@ -48,51 +49,68 @@ class NeutralGridRunner(V2Runner):
                 if not saved or saved['state'] not in ('CANCELED','EXPIRED'):
                     raise ValueError('Neutral flat koruma emekliliği doğrulanmış terminal kayıt gerektirir.')
         if entry:
-            first=self.store.intent(s['orders'][0]['proposal']['params']['newClientOrderId']) if s['orders'] else None
-            first_sent=(first is not None and first['state'] in ('NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')
-                        and first.get('response') and json.loads(first['response']).get('orderId') is not None)
             if (s['phase']!='ACTIVE' or self.store.halt_reason() or self.store.unresolved_account_command() or
-                    time.time()>=timestamp(s['plan']['expires_at']) or
-                    self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone() or
-                    not first_sent and time.time()>=row['approval_until']):
+                    self._opening_deadline(s,row).remaining()<=0 or
+                    self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):
                 raise ValueError('Neutral yeni giriş yetkisi durdurulmuş veya süresi dolmuş.')
         return row
+
+    def _opening_deadline(self,s,row):
+        first=self.store.intent(s['orders'][0]['proposal']['params']['newClientOrderId']) if s['orders'] else None
+        first_sent=(first is not None and first['state'] in ('NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')
+                    and first.get('response') and json.loads(first['response']).get('orderId') is not None)
+        return self.service.entry_deadline(row, first=not first_sent)
 
     def _session(self,sid):
         rows=[s for s in self.store.sessions() if s['id']==sid and s.get('engine')=='neutral-v2']
         if len(rows)!=1:raise ValueError('Etkin neutral oturumu bulunamadı.')
         self._scope(rows[0]);return rows[0]
 
-    def open(self,plan_id,version,execute=False):
+    def open(self,plan_id,version,execute=False,*,expected_preflight=None,entry_deadline=None):
+        if execute:
+            from agentrader.shared.restore_fence import require_reviewed
+            require_reviewed(self.store)
+        from agentrader.shared.mutation_deadline import execution_authority
+        row=self.service.show(plan_id,version)
         if execute:
             from agentrader.bot.cancel_timers import assert_entry_allowed
-            assert_entry_allowed(self.store,self.service.show(plan_id,version)['plan']['symbol'],self.account_ref)
-        row=self.service.show(plan_id,version)
+            assert_entry_allowed(self.store,row['plan']['symbol'],self.account_ref)
         if row['state']!='AUTHORIZED' or self.store.halt_reason() or self.store.unresolved_account_command():
             raise ValueError('Neutral başlangıcı için geçerli, engellenmemiş plan yetkisi gerekli.')
+        deadline = self.service.entry_deadline(row)
         snap=self._snapshot(row['plan']['symbol']);compiled=compile_neutral(row['plan'],snap,self.limits)
+        if execute and expected_preflight is not None:
+            from agentrader.bot.preflight_identity import preflight_fingerprint,PreflightChanged
+            if compiled['state']!='READY' or preflight_fingerprint(compiled)!=expected_preflight:
+                raise PreflightChanged('Reviewed neutral grid changed before reservation')
         if not execute or compiled['state']!='READY':
             if compiled['state']=='READY':compiled['portfolio_risk']=self._joint_risk(snap,[Exposure(**e) for e in compiled['exposures']])
             return compiled|{'executed':False}
         sid='neutral-'+digest([plan_id,version,row['digest']])[:24]
-        self.book.reserve(sid,self.service.owner,row['digest'],[Exposure(**e) for e in compiled['exposures']],snap,self.limits)
-        entry_id=self.service.claim(plan_id,version,sid)
-        s=dict(id=sid,engine='neutral-v2',active=True,status='OPENING',phase='ACTIVE',entry_id=entry_id,
-               symbol=row['plan']['symbol'],account_ref=self.account_ref,plan=row['plan'],compiled=compiled,
-               plan_ref={'plan_id':plan_id,'version':version,'digest':row['digest']},orders=[],protections=[],
-               started_ms=int(time.time()*1000)+getattr(self.x,'offset_ms',0),cursor=0)
-        self._save(s)
-        try:return self.manage(sid,execute=True)
+        with self._claim_opening(row, sid, compiled, snap) as (db, entry_id):
+            s=dict(id=sid,engine='neutral-v2',active=True,status='OPENING',phase='ACTIVE',entry_id=entry_id,
+                   symbol=row['plan']['symbol'],account_ref=self.account_ref,plan=row['plan'],compiled=compiled,
+                   plan_ref={'plan_id':plan_id,'version':version,'digest':row['digest']},orders=[],protections=[],
+                   started_ms=int(time.time()*1000)+getattr(self.x,'offset_ms',0),cursor=0)
+            self.store.create_session(s, _db=db)
+        try:
+            with execution_authority(deadline, entry_deadline):
+                return self.manage(sid,execute=True)
         except Exception:
             self.service.outcome(plan_id,version,'NEEDS_REVIEW')
             self.store.halt('Neutral başlangıcı uzlaştırılmalı; aynı giriş tekrar gönderilmez.')
             raise
 
-    def stop(self,sid,*,close_position=False,execute=False):
+    def stop(self,sid,*,close_position=False,execute=False,deadline=None):
+        if execute:
+            from agentrader.shared.restore_fence import require_reviewed
+            require_reviewed(self.store)
         s=self._session(sid)
         phase='STOPPING' if close_position else 'DRAINING'
         if not execute:return {'state':'NEUTRAL_STOP_PREVIEW','session_id':sid,'next_phase':phase,'executed':False}
-        if s['phase']!='STOPPING':s.update(phase=phase,stop_reason='Kullanıcı neutral yeni girişlerini durdurdu.');self._save(s)
+        if s['phase']!='STOPPING':
+            s.update(phase=phase,stop_reason='Kullanıcı neutral yeni girişlerini durdurdu.')
+            self.store.save_session(s,deadline=deadline)
         report=self.manage(sid,True)
         for _ in range(4):
             if report['state']!='NEUTRAL_PROTECTION_RETIRED':break
@@ -146,6 +164,9 @@ class NeutralGridRunner(V2Runner):
             p=r['proposal']['params'];cid=p['newClientOrderId'];saved=self.store.intent(cid)
             if saved is None or saved['state']=='REJECTED':
                 a=p|dict(clientOrderId=cid,origQty=p['quantity'],executedQty='0',status='REJECTED',updateTime=0)
+                previous=json.loads(saved['response']) if saved and saved['response'] else {}
+                if previous.get('reason')=='AUTHORITY_EXPIRED' and previous.get('delivery_status')=='NOT_SENT':
+                    a.update(reason='AUTHORITY_EXPIRED',delivery_status='NOT_SENT')
             elif saved['state']=='FILLED' and saved.get('response'):a=json.loads(saved['response'])
             else:a=self.x.get('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})
             if (saved and (saved['path']!='/fapi/v1/order' or json.loads(saved['params'])!=p) or
@@ -176,16 +197,16 @@ class NeutralGridRunner(V2Runner):
                 if saved['state']!='REJECTED':self.store.update(cid,a.get('algoStatus','UNKNOWN'),a)
         return result
 
-    def _owned(self,s,results=None,algos=None):
+    def _owned(self,s,results=None,algos=None,*,verified_trades=None):
         from agentrader.bot.account_ownership import AccountOwnership
-        proof=AccountOwnership(self,session_views={s['id']:s}).verify()
+        observed={} if verified_trades is not None else None
+        proof=AccountOwnership(self,session_views={s['id']:s}).verify(
+            verified_trades=observed, closing_session=s['id'] if observed is not None else None)
+        if verified_trades is not None:verified_trades.extend(observed[s['id']])
         return {side:proof['positions'].get((s['symbol'],side),number(0)) for side in ('LONG','SHORT')}
 
-    def _inventory(self,s,results,index):
-        inventory=number(0)
-        for r in s['orders']:
-            if r['cell']==index:
-                inventory+=number(results[r['proposal']['params']['newClientOrderId']]['executedQty'])*(1 if r['kind']=='OPEN' else -1)
+    def _inventory(self,s,cells,index):
+        inventory = cells.inventory(index, number(0))
         if not 0<=inventory<=number(s['compiled']['slots'][index]['quantity']):
             raise ValueError('Neutral hücre envanteri sınırı aşıldı.')
         return inventory
@@ -270,13 +291,19 @@ class NeutralGridRunner(V2Runner):
 
     def _submit(self,s,kind,slot,side,quantity,mark,info,results):
         import copy
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         started=time.time()
         base=copy.deepcopy(s);seq=len(s['orders']);params=self._params(s,kind,slot,side,quantity,seq)
         p=validate_order(params,info,'hedge','OPEN' if kind=='OPEN' else 'REDUCE',mark['markPrice'],int(time.time()*1000))
         record={'kind':kind,'cell':slot,'position_side':side,'proposal':p}
         amounts=self._owned(s)
         if kind!='OPEN' and number(quantity)>abs(amounts[side]):raise ValueError('Neutral azaltma sahip olunan taraftan büyük.')
-        if kind=='OPEN':self._scope(s,entry=True);self._risk(s)
+        deadline = None
+        if kind=='OPEN':
+            row=self._scope(s,entry=True)
+            from agentrader.shared.mutation_deadline import limit_monitor_entry
+            deadline = limit_monitor_entry(self._opening_deadline(s,row))
+            self._risk(s)
         s['orders'].append(record);self._save(s)
         cid=params['newClientOrderId'];self.journal.register(cid,s['id'],s['symbol'],params['side'],params['quantity'])
         if not self.store.reserve(cid,'/fapi/v1/order',params):raise ValueError('Neutral emir kimliği daha önce ayrılmış; yeniden POST yok.')
@@ -286,7 +313,7 @@ class NeutralGridRunner(V2Runner):
             if current!=amounts:raise ValueError('Neutral gönderim öncesi envanter değişti.')
             refreshed=self._results(base)
             if slot is not None:
-                inventory=self._inventory(base,refreshed,slot)
+                inventory=self._inventory(base,CellOrders(base['orders'],refreshed),slot)
                 if kind=='OPEN' and inventory!=0 or kind=='REDUCE' and inventory!=number(quantity):
                     raise ValueError('Neutral gönderim öncesi hücre envanteri değişti.')
                 if self._conflicts(params,refreshed):raise ValueError('Neutral son kontrolde kendi emriyle eşleşme riski var.')
@@ -311,10 +338,15 @@ class NeutralGridRunner(V2Runner):
             if kind=='OPEN':self._scope(s,entry=True)
         except (ValueError,ExchangeError):
             self.store.update(cid,'REJECTED',{'delivery_status':'NOT_SENT'});raise
-        try:reply=self.x.request('POST','/fapi/v1/order',params)
+        try:
+            reply = (send_mutation(self.x, 'POST', '/fapi/v1/order', params, deadline) if deadline is not None
+                     else self.x.request('POST','/fapi/v1/order',params))
         except ExchangeError as exc:
-            self.store.update(cid,'REJECTED' if exc.delivery_status in ('NOT_SENT','REJECTED') else 'UNKNOWN',
-                              {'delivery_status':exc.delivery_status,'code':exc.code})
+            evidence={'delivery_status':exc.delivery_status,'code':exc.code}
+            if isinstance(exc,MutationDeadlineExpired):
+                self.store.update(cid,'REJECTED',evidence|{'reason':exc.reason})
+                raise
+            self.store.update(cid,'REJECTED' if exc.delivery_status in ('NOT_SENT','REJECTED') else 'UNKNOWN',evidence)
             self.store.halt('Neutral emir yanıtı uzlaştırılmalı; yeniden POST yok.');raise
         if not isinstance(reply,dict) or reply.get('status') not in NORMAL_TERMINAL|{'NEW','PARTIALLY_FILLED'}:
             self.store.update(cid,'UNKNOWN',{'reason':'MALFORMED_RESPONSE'})
@@ -368,23 +400,45 @@ class NeutralGridRunner(V2Runner):
                     raise ValueError('Neutral koruma temizliği terminal değil.')
             elif a.get('algoStatus') not in ALGO_TERMINAL:
                 return {'state':'NEUTRAL_NATIVE_PENDING','session_id':s['id'],'executed':False}
-        if any(self._owned(s).values()) or any(o['symbol']==s['symbol'] for o in self.x.get('/fapi/v1/openOrders')+self.x.get('/fapi/v1/openAlgoOrders')):
+        from agentrader.bot.history import record_closed_trade_proof
+        verified_trades=[]
+        if any(self._owned(s,verified_trades=verified_trades).values()) or any(o['symbol']==s['symbol'] for o in self.x.get('/fapi/v1/openOrders')+self.x.get('/fapi/v1/openAlgoOrders')):
             raise ValueError('Neutral temizliği henüz flat değil.')
+        record_closed_trade_proof(s,verified_trades)
         s.update(active=False,status='CLOSED',phase='CLOSED');self.book.close_session(s,flat_verified=True,orders_terminal=True)
         self.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])
         return {'state':'CLOSED','session_id':s['id'],'executed':execute,'reason':s.get('stop_reason')}
 
+    def _drain_expired_entries(self,s):
+        s.update(phase='DRAINING',stop_reason='Neutral giriş yetkisi gönderimden önce sona erdi.')
+        self._save(s)
+        return {'state':'NEUTRAL_DRAINING','session_id':s['id'],'executed':False}
+
     def _manage(self,sid,execute=False):
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired
         s=self._session(sid);self.x.sync_time();results=self._results(s);algos=self._algos(s)
+        from agentrader.shared.restore_fence import review_required
+        if review_required(self.store.path, self.store.db):
+            amount = self._owned(s)
+            # An absent intent in a backup cannot prove that an order was never sent.
+            if (not any(amount.values()) and results and all(
+                    order['status'] in NORMAL_TERMINAL and order.get('orderId')
+                    for order in results.values())):
+                return self._cleanup(dict(s, phase='STOPPING'), results, algos, None, None, False)
+            return {'state': 'RESTORE_RECONCILIATION_REQUIRED', 'session_id': sid, 'executed': False}
         amounts=self._owned(s);mark=self.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
         fresh(mark,s['symbol'],int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
         info=next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol']==s['symbol']);price=number(mark['markPrice'])
         if self.store.halt_reason() or price<=number(s['plan']['stop']['lower']) or price>=number(s['plan']['stop']['upper']):
             self._stop(s,'Neutral global stop/hesap durdurması.')
-        if s['phase']=='ACTIVE' and (time.time()>=timestamp(s['plan']['expires_at']) or
+        if s['phase']=='ACTIVE' and (self.service.entry_deadline(self._scope(s), first=False).remaining()<=0 or
                 self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):
             s.update(phase='DRAINING',stop_reason='Neutral yeni giriş yetkisi sona erdi.');self._save(s)
         for cid,a in results.items():
+            if a.get('reason')=='AUTHORITY_EXPIRED' and a.get('delivery_status')=='NOT_SENT':
+                if s['phase']=='ACTIVE':
+                    self._drain_expired_entries(s)
+                continue
             if a['status']=='REJECTED' or a['status'] in ('CANCELED','EXPIRED','EXPIRED_IN_MATCH') and not self._cancelled_by_us('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid}):
                 self._stop(s,'Neutral normal emir reddedildi veya kullanıcı/STP tarafından sonlandırıldı.')
         if s['phase']=='STOPPING':return self._cleanup(s,results,algos,mark,info,execute)
@@ -410,16 +464,20 @@ class NeutralGridRunner(V2Runner):
                     raise ValueError('Neutral kısmi emir kalanı terminal değil.')
                 return {'state':'NEUTRAL_PARTIAL_CANCELED','session_id':sid,'executed':True}
         slots=s['compiled']['slots'];cursor=s.get('cursor',0);actions=[]
+        cells = CellOrders(s['orders'], results)
+        active_orders = {cid: order for cid, order in results.items() if order['status'] not in NORMAL_TERMINAL}
+        opening = {r['proposal']['params']['newClientOrderId'] for r in s['orders'] if r['kind'] == 'OPEN'}
         for slot in slots[cursor:]+slots[:cursor]:
-            if any(r['cell']==slot['index'] and results[r['proposal']['params']['newClientOrderId']]['status'] not in NORMAL_TERMINAL for r in s['orders']):continue
-            inventory=self._inventory(s,results,slot['index']);kind='REDUCE' if inventory else 'OPEN'
+            if cells.active(slot['index']):continue
+            inventory=self._inventory(s,cells,slot['index']);kind='REDUCE' if inventory else 'OPEN'
+            from agentrader.shared.mutation_deadline import monitor_entry_allowed
+            if kind=='OPEN' and not monitor_entry_allowed():continue
             if kind=='OPEN' and (s['phase']!='ACTIVE' or not number(s['plan']['grid']['lower'])<price<number(s['plan']['grid']['upper'])):continue
             q=str(inventory) if inventory else slot['quantity'];side=slot['position_side']
             params=self._params(s,kind,slot['index'],side,q,len(s['orders']))
             if kind=='OPEN' and ((side=='LONG' and number(params['price'])>=price) or (side=='SHORT' and number(params['price'])<=price)):continue
-            conflicts=self._conflicts(params,results)
+            conflicts=self._conflicts(params,active_orders)
             if conflicts:
-                opening={r['proposal']['params']['newClientOrderId'] for r in s['orders'] if r['kind']=='OPEN'}
                 if kind!='REDUCE' or any(cid not in opening for cid in conflicts):continue
                 actions.append(('CANCEL_CONFLICT',slot,side,q,conflicts))
             else:actions.append((kind,slot,side,q,[]))
@@ -434,6 +492,8 @@ class NeutralGridRunner(V2Runner):
                 return {'state':'NEUTRAL_CONFLICT_CANCELED','session_id':sid,'executed':True}
             if not execute:return {'state':'NEUTRAL_ACTION_REQUIRED','kind':kind,'position_side':side,'cell':slot['index'],'session_id':sid,'executed':False}
             try:self._submit(s,kind,slot['index'],side,q,mark,info,results)
+            except MutationDeadlineExpired:
+                return self._drain_expired_entries(s)
             except ValueError:
                 self._stop(s,'Neutral gönderim öncesi yetki/risk/envanter denetimi yeni emri durdurdu.')
                 return self._cleanup(s,self._results(s),self._algos(s),mark,info,True)

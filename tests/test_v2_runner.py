@@ -1,19 +1,71 @@
 import copy
+import sqlite3
 import tempfile
 import time
 import unittest
+from contextlib import closing, contextmanager
 from decimal import ROUND_FLOOR
 from pathlib import Path
 from unittest.mock import patch
 
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import ExchangeError
-from agentrader.bot.plans import PlanService
+from agentrader.bot.plans import PlanService, transaction
 from agentrader.bot.risk import RiskLimits, number
 from agentrader.shared.state import StateStore
 from agentrader.bot.v2_runner import V2Runner
 from test_plan_v2 import plan_v2
 from test_v2_preflight import snapshot
+
+
+def assert_atomic_opening(case):
+    case.authorize()
+    plan_id = case.plan['plan_id']
+    db = case.store.db
+    stages = (
+        'AFTER INSERT ON risk_reservations',
+        "AFTER UPDATE ON plan_versions WHEN NEW.state='EXECUTING'",
+        'AFTER INSERT ON managed_sessions',
+    )
+    for stage in stages:
+        with case.subTest(stage=stage):
+            db.execute(f"""CREATE TEMP TRIGGER fail_opening {stage}
+                           BEGIN SELECT RAISE(ABORT, 'simulated opening failure'); END""")
+            try:
+                with case.assertRaisesRegex(sqlite3.IntegrityError, 'simulated opening failure'):
+                    case.runner.open(plan_id, 1, True)
+            finally:
+                db.execute('DROP TRIGGER fail_opening')
+            with closing(sqlite3.connect(case.path)) as reader:
+                for table in ('risk_reservations', 'plan_actions', 'managed_sessions', 'intents'):
+                    case.assertEqual(reader.execute(f'SELECT count(*) FROM {table}').fetchone()[0], 0)
+                case.assertEqual(reader.execute('SELECT state,action_id,session_id FROM plan_versions').fetchone(),
+                                 ('AUTHORIZED', None, None))
+                case.assertEqual(reader.execute('SELECT plan_id FROM plan_slots').fetchone(), (plan_id,))
+                case.assertEqual(reader.execute("SELECT count(*) FROM events WHERE event='plan_entry_claimed'").fetchone()[0], 0)
+            case.assertEqual(case.x.calls, [])
+
+    @contextmanager
+    def interrupt_after_commit(store):
+        with transaction(store) as writing:
+            yield writing
+        raise SystemExit(73)
+
+    with patch('agentrader.bot.v2_runner.transaction', interrupt_after_commit):
+        with case.assertRaises(SystemExit):
+            case.runner.open(plan_id, 1, True)
+    session, = case.store.sessions()
+    with closing(sqlite3.connect(case.path)) as reader:
+        case.assertEqual(reader.execute('SELECT state,action_id,session_id FROM plan_versions').fetchone(),
+                         ('EXECUTING', session['entry_id'], session['id']))
+        case.assertEqual(reader.execute('SELECT reservation_id,state FROM risk_reservations').fetchone(),
+                         (session['id'], 'RESERVED'))
+        case.assertEqual(reader.execute('SELECT action_id,state FROM plan_actions').fetchone(),
+                         (session['entry_id'], 'CLAIMED'))
+        case.assertEqual(reader.execute('SELECT count(*) FROM intents').fetchone()[0], 0)
+    with case.assertRaises(ValueError):
+        case.runner.open(plan_id, 1, True)
+    case.assertEqual(case.x.calls, [])
 
 
 class ExecutionExchange:
@@ -34,22 +86,28 @@ class ExecutionExchange:
 
     def get(self, path, params=None):
         if path == '/fapi/v1/order':
-            if params['origClientOrderId'] not in self.orders:
+            order = (self.orders.get(params['origClientOrderId']) if 'origClientOrderId' in params else
+                     next((o for o in self.orders.values() if o['orderId']==params['orderId']), None))
+            if order is None or order['symbol']!=params['symbol']:
                 raise ExchangeError('missing', -2013)
-            return copy.deepcopy(self.orders[params['origClientOrderId']])
+            return copy.deepcopy(order)
         if path == '/fapi/v1/algoOrder':
+            if params['clientAlgoId'] not in self.algos:
+                raise ExchangeError('missing', -2013)
             return copy.deepcopy(self.algos[params['clientAlgoId']])
         if path == '/fapi/v1/positionSide/dual':
             return {'dualSidePosition':self.hedge}
         if path == '/fapi/v1/symbolConfig':
             return [snapshot()['settings']]
         if path == '/fapi/v1/userTrades':
-            return [dict(row, symbol=params['symbol'], id=i+1, time=params['endTime']) for i,row in enumerate(self.trades) if float(row['qty']) > 0]
+            position_side = ('SHORT' if self.short else 'LONG') if self.hedge else 'BOTH'
+            return [dict({'positionSide':position_side}, **row, symbol=params['symbol'], id=i+1, time=params['endTime'])
+                    for i,row in enumerate(self.trades) if float(row['qty']) > 0]
         if path == '/fapi/v3/positionRisk':
             return [{'symbol':'BTCUSDT','positionSide':('SHORT' if self.short else 'LONG') if self.hedge else 'BOTH',
                      'positionAmt':str(self.amount)}]
         if path == '/fapi/v1/openOrders':
-            return [copy.deepcopy(o) for o in self.orders.values() if o['status'] not in ('FILLED','CANCELED')]
+            return [copy.deepcopy(o) for o in self.orders.values() if o['status'] in ('NEW','PARTIALLY_FILLED','PENDING_CANCEL')]
         if path == '/fapi/v1/openAlgoOrders':
             return [copy.deepcopy(o) for o in self.algos.values() if o['algoStatus']=='NEW']
         if path == '/fapi/v1/premiumIndex':
@@ -64,13 +122,17 @@ class ExecutionExchange:
             if path.endswith('algoOrder'):
                 self.algos[params['clientAlgoId']]['algoStatus']='CANCELED'
             else:
-                self.orders[params['origClientOrderId']]['status']='CANCELED'
+                cid = params.get('origClientOrderId')
+                if cid is None:
+                    cid = next(cid for cid, order in self.orders.items() if order['orderId'] == params['orderId'])
+                self.orders[cid]['status']='CANCELED'
             if self.cancel_timeout:
                 self.cancel_timeout=False
                 raise ExchangeError('cancel timeout', delivery_status='UNKNOWN')
             return {}
         if path.endswith('algoOrder'):
-            self.algos[params['clientAlgoId']] = params | {'algoStatus':'NEW','orderType':params['type']}
+            self.algos[params['clientAlgoId']] = params | {'algoStatus':'NEW','orderType':params['type'],
+                                                         'algoId':len(self.algos)+1}
             if self.algo_timeout:
                 self.algo_timeout=False
                 raise ExchangeError('algo timeout', delivery_status='UNKNOWN')
@@ -94,6 +156,30 @@ class ExecutionExchange:
 
 
 class V2RunnerTests(unittest.TestCase):
+    def test_opening_rolls_back_all_local_records_and_commits_before_order_work(self):
+        assert_atomic_opening(self)
+
+    def test_transient_read_failure_does_not_create_global_halt(self):
+        self.authorize();sid=self.open()['session_id']
+        with patch.object(self.x,'get',side_effect=ExchangeError('temporary',delivery_status='READ_FAILED',retryable=True)):
+            with self.assertRaises(ExchangeError):self.runner.manage(sid,False)
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.runner.manage(sid,False)['state'],'MANAGING')
+
+    def test_unknown_mutation_preserves_global_halt(self):
+        self.authorize();sid=self.open()['session_id']
+        with patch.object(self.runner,'_manage',side_effect=ExchangeError('unknown',delivery_status='UNKNOWN')):
+            with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
+        self.assertIsNotNone(self.store.halt_reason())
+
+    def test_read_failure_after_mutation_attempt_is_not_treated_as_readonly(self):
+        self.authorize();sid=self.open()['session_id'];self.x.mutation_sequence=0
+        def changed(*args):
+            self.x.mutation_sequence+=1
+            raise ExchangeError('read after mutation',delivery_status='READ_FAILED',retryable=True)
+        with patch.object(self.runner,'_manage',side_effect=changed):
+            with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
+        self.assertIsNotNone(self.store.halt_reason())
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
         self.path=Path(self.temp.name)/'state.db'
@@ -119,6 +205,50 @@ class V2RunnerTests(unittest.TestCase):
 
     def open(self, execute=True):
         return self.runner.open(self.plan['plan_id'],1,execute)
+
+    def test_restored_owned_position_gets_fresh_close_position_protection(self):
+        from agentrader.shared.restore_fence import MARKER, check_dispatch
+
+        self.authorize()
+        sid = self.open()['session_id']
+        session = self.store.active_session(sid)
+        missing = session['protections'][0]['params']['clientAlgoId']
+        del self.x.algos[missing]
+        with self.store.db:
+            self.store.db.execute('DELETE FROM intents WHERE client_id=?', (missing,))
+        (self.path.parent / MARKER).write_text('{}')
+        send = self.x.request
+
+        def checked(method, endpoint, params):
+            check_dispatch(self.path, method, endpoint, params, self.store.db)
+            return send(method, endpoint, params)
+
+        self.x.calls.clear()
+        with patch.object(self.x, 'request', side_effect=checked):
+            self.assertEqual(self.runner.manage(sid, False)['state'], 'PROTECTION_REQUIRED')
+            result = self.runner.manage(sid, True)
+        self.assertEqual(result['state'], 'MANAGING')
+        method, endpoint, params = self.x.calls[0]
+        self.assertEqual(len(self.x.calls), 1)
+        self.assertEqual((method, endpoint), ('POST', '/fapi/v1/algoOrder'))
+        self.assertEqual(params['closePosition'], 'true')
+        self.assertNotEqual(params['clientAlgoId'], missing)
+
+    def test_restored_missing_entry_record_does_not_release_risk(self):
+        from agentrader.shared.restore_fence import MARKER
+
+        self.authorize()
+        sid = self.open()['session_id']
+        session = self.store.active_session(sid)
+        with self.store.db:
+            self.store.db.execute('DELETE FROM intents WHERE client_id=?', (session['entry_id'],))
+        (self.path.parent / MARKER).write_text('{}')
+        self.x.calls.clear()
+        with self.assertRaisesRegex(ValueError, 'RESTORE_RECONCILIATION_REQUIRED'):
+            self.runner.manage(sid, True)
+        self.assertEqual(self.x.calls, [])
+        self.assertIsNotNone(self.store.active_session(sid))
+        self.assertNotEqual(self.store.db.execute('SELECT state FROM risk_reservations').fetchone()[0], 'RELEASED')
 
     def test_preview_does_not_claim_or_send(self):
         self.authorize()
@@ -173,7 +303,7 @@ class V2RunnerTests(unittest.TestCase):
         order = next(iter(self.x.orders.values()))
         timestamp = int(time.time()*1000)
         quantity = str(number(order['executedQty'])/2000)
-        rows = [dict(trade(i, timestamp), orderId=order['orderId'], qty=quantity)
+        rows = [dict(trade(i, timestamp), orderId=order['orderId'], positionSide=order['positionSide'], qty=quantity)
                 for i in range(2000)]
         history = TradeExchange(rows)
         original_get = self.x.get

@@ -12,6 +12,7 @@ import {
   type Interval,
   type Packet,
 } from "./types";
+export const HISTORY_TIMEOUT_MS=15000;
 
 export type MarketSocket = {
   onmessage: ((event: { data: string }) => void) | null;
@@ -38,8 +39,6 @@ export type MarketSessionOptions = {
   state: { current: ChartState };
   publish: (state: ChartState) => void;
   paint: (state: ChartState, full: boolean) => void;
-  // A viewport snapshot becomes a commit callback only after a successful paint.
-  beforeHistory: () => (added: number) => void;
   historyBusy: (busy: boolean) => void;
   historyError: (error: boolean) => void;
   hasMore: (more: boolean) => void;
@@ -138,7 +137,17 @@ export function startChartMarketSession(
     historyError(false);
     const before = state.current.candles[0].time * 1000 - 1;
     let failure:HistoryLoadState = 'NETWORK_ERROR';
+    let timedOut=false;
+    const request=new AbortController();
+    let deadline:ReturnType<typeof setTimeout>|undefined;
+    let cancelRead=()=>{};
     try {
+      const cancelled=new Promise<never>((_,reject)=>{
+        cancelRead=()=>{reject(Error('History cancelled'));request.abort();};
+        requests.signal.addEventListener('abort',cancelRead,{once:true});
+        deadline=environment.later(()=>{timedOut=true;reject(Error('History timed out'));request.abort();},HISTORY_TIMEOUT_MS);
+      });
+      const read=async()=>{
       const response = await environment.fetch(
         "/api/candles?" +
           new URLSearchParams({
@@ -147,11 +156,13 @@ export function startChartMarketSession(
             limit: "300",
             end_time: String(before),
           }),
-        { signal: requests.signal },
+        { signal: request.signal },
       );
       if (!response.ok) throw Error("History unavailable");
       failure = 'INVALID_DATA';
-      const data = await response.json();
+      return await response.json();
+      };
+      const data = await Promise.race([read(),cancelled]);
       if (!alive) return lastHistoryState;
       failure = 'INVALID_DATA';
       if (
@@ -163,8 +174,7 @@ export function startChartMarketSession(
       if (!Array.isArray(data.candles) || typeof data.has_more !== 'boolean' || historyQuality(data.candles, interval).invalid_bars) throw Error("Invalid history grid");
       if (data.candles.some((c:Candle) => c.time*1000 > before)) throw Error("History exceeds requested boundary");
       if (!data.candles.length && data.has_more) throw Error("History made no progress");
-      const old = state.current.candles,
-        commitViewport = options.beforeHistory();
+      const old = state.current.candles;
       const merged = mergeHistory(old, data.candles as Candle[]);
       if (data.candles.length && merged[0].time >= old[0].time) throw Error("History made no progress");
       const candidate = checkFreshness({ ...state.current, candles: merged,
@@ -177,7 +187,6 @@ export function startChartMarketSession(
       }
       state.current = candidate;
       const added = merged.length - old.length;
-      commitViewport(added);
       publish(state.current);
       // Viewport events call loadOlder directly, independently of the UI button.
       moreHistory = Boolean(data.has_more) && added > 0 && merged.length < 4000;
@@ -185,8 +194,10 @@ export function startChartMarketSession(
       return reportHistory(merged.length >= 4000 ? 'LIMIT' : moreHistory ? 'READY' : 'EXHAUSTED');
     } catch {
       if (alive) historyError(true);
-      return alive ? reportHistory(failure) : lastHistoryState;
+      return alive ? reportHistory(timedOut?'TIMEOUT':failure) : lastHistoryState;
     } finally {
+      requests.signal.removeEventListener('abort',cancelRead);
+      if(deadline!==undefined)environment.cancelLater(deadline);
       if (alive) {
         loading = false;
         historyBusy(false);
@@ -244,7 +255,10 @@ export function startChartMarketSession(
           packet.symbol === symbol &&
           packet.interval === interval &&
           !state.current.retired_epochs?.includes(packet.stream_epoch) &&
-          ((!state.current.stream_epoch && packet.type === "snapshot") ||
+          ((packet.type === "snapshot" &&
+            (!state.current.stream_epoch || state.current.snapshot_required ||
+              (packet.stream_epoch !== state.current.stream_epoch &&
+                packet.generation > state.current.generation))) ||
             (packet.stream_epoch === state.current.stream_epoch &&
               packet.sequence > state.current.sequence))
         ) {

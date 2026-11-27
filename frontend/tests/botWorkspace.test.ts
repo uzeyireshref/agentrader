@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {draftFromDrawing} from '../src/botChartBridge.ts';
-import {draftError,initialBotDraft,updateBotDraft} from '../src/botPrototype.ts';
+import {draftError,initialBotDraft,defaultGrid,updateBotDraft} from '../src/botPrototype.ts';
 import {parseLocalRecords} from '../src/botLocalState.ts';
 import {timerDraftError} from '../src/timerPrototype.ts';
 import {batchError} from '../src/BotBatch.tsx';
@@ -44,4 +44,13 @@ test('local trailing limits and plan transitions cannot carry incompatible polic
  assert.notEqual(draftError({...initialBotDraft,trailing:{...trailing,step:'101'}}),'');
  assert.equal(updateBotDraft({...initialBotDraft,trailing},{kind:'NEUTRAL'}).trailing,undefined);
  assert.equal(updateBotDraft({...initialBotDraft,orderType:'MARKET',execution:{leverage:'3',margin:'ISOLATED',positionMode:'hedge',condition:'MARK_AT_OR_BELOW',trigger:'90000',driftBps:'50'}},{orderType:'LIMIT'}).execution?.condition,'IMMEDIATE');
+});
+
+test('a different symbol clears symbol-specific prices without inventing a replacement',()=>{
+ const draft={...initialBotDraft,grid:{...defaultGrid},targets:[{price:'94000',percent:'100'}],trailing:{activation:'91000',distance:'100',step:'25',nativeStop:false}};
+ const changed=updateBotDraft(draft,{symbol:'ETHUSDT'});
+ assert.deepEqual([changed.entry,changed.stop,changed.target,changed.grid?.lower,changed.grid?.upper,changed.grid?.upperStop],['','','','','','']);
+ assert.equal(changed.targets,undefined);assert.equal(changed.trailing,undefined);assert.equal(changed.amount,draft.amount);
+ assert.equal(draft.entry,'90000');
+ assert.equal(updateBotDraft(draft,{symbol:'BTCUSDT'}).entry,'90000');
 });

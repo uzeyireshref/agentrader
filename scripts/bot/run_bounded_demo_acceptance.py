@@ -127,7 +127,7 @@ def run():
     else:deadline=time.time()+600
     save()
     with execution_lock():
-        store=StateStore(Path('data/execution.sqlite3'));owner='local:'+getpass.getuser()
+        store=StateStore();owner='local:'+getpass.getuser()
         x=DemoExchange(Config.load());service=PlanService(store,owner);runner=None;current=None
         previous_halt=store.halt_reason()
         try:

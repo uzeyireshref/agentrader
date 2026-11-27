@@ -1,5 +1,6 @@
 """Generic command adapter for an already authorized, bounded SINGLE plan."""
 import hashlib
+import json
 from agentrader.bot.entry_options import validate_options
 from agentrader.bot.plans import PlanService,digest,exact_fields
 from agentrader.bot.risk import RiskLimits
@@ -28,11 +29,13 @@ def bound_plan(commands,request):
 
 def run(commands,body):
     from agentrader.bot.v2_runner import V2Runner
+    from agentrader.shared.mutation_deadline import MutationDeadline
     p=body['request']['parameters']
     try:
         service,row=bound_plan(commands,body['request'])
         if row['state']!='AUTHORIZED':raise ValueError('SINGLE plan yetkili değil veya giriş hakkı kullanıldı.')
-        V2Runner(service,commands.x,RiskLimits()).open(p['plan_id'],p['version'],execute=True)
+        V2Runner(service,commands.x,RiskLimits()).open(
+            p['plan_id'],p['version'],execute=True,entry_deadline=MutationDeadline(body['expires_at']))
     except (ValueError,ExchangeError):
         # The existing plan claim and order journal establish delivery evidence.
         # This adapter never retries the entry, cancels protection or frees risk.
@@ -54,6 +57,9 @@ def reconcile(commands,body):
             raise ValueError('SINGLE eylem/oturum kimliği uyuşmuyor.')
         intent=commands.store.intent(row['action_id'])
         result['entry_state']=intent['state'] if intent else 'NO_RECORDED_INTENT'
+        evidence=(json.loads(intent['response']) or {}) if intent and intent['response'] else {}
+        if intent and intent['state']=='REJECTED' and evidence.get('delivery_status')=='NOT_SENT':
+            result['delivery_status']='NOT_SENT'
         projection=commands.store.db.execute('SELECT * FROM order_projection WHERE client_id=?',(row['action_id'],)).fetchone()
         if projection:
             from agentrader.bot.risk import number
@@ -62,11 +68,11 @@ def reconcile(commands,body):
                                      'FILLED' if projection['status']=='FILLED' else 'PARTIAL_FILL' if number(projection['filled'])>0 else 'PENDING')
         reservation=commands.store.db.execute('SELECT * FROM risk_reservations WHERE reservation_id=?',(row['session_id'],)).fetchone()
         if reservation:
-            import json
             from agentrader.bot.reservations import ReservationBook
             book=ReservationBook(commands.store,commands.account_ref)
             result['reservation_state']=book.state(row['session_id'])
             result['reserved_entry_quantity']=('0' if reservation['state']=='RELEASED' else
                 str(book._effective_exposures(commands.store.db,reservation,json.loads(reservation['body']))[0].quantity))
-        state='APPLIED' if row['state'] in ('MANAGING','CLOSED') else 'UNKNOWN'
+        state=('NOT_SENT' if result.get('delivery_status')=='NOT_SENT' else
+               'APPLIED' if row['state'] in ('MANAGING','CLOSED') else 'UNKNOWN')
     return commands._finish(body['command_id'],state,result)

@@ -4,9 +4,11 @@ from contextlib import closing
 from decimal import Decimal
 import hashlib,json,math,re,threading,time,uuid,logging
 from agentrader.migrations import connect
+from agentrader.chart.chart_clock import POLICY
 from agentrader.chart.drawings.service import DrawingError,DrawingConflict,DrawingNotFound
 from agentrader.chart.chart_precision import decimal_text
 from agentrader.shared.market_data import INTERVALS,SOURCE
+from agentrader.shared.market_feed import BindingContextBatch, age_binding_context
 from agentrader.chart.alert_timeframes import align,intervals
 from agentrader.chart.alert_intrabar import step as intrabar_step
 from agentrader.chart.alert_channels import validate_channels
@@ -89,14 +91,44 @@ class PriceAlerts:
                 d=json.loads(r['body'])
                 if action=='resume' and d['expires_at'] is not None and d['expires_at']<=self.clock():raise AlertError()
                 db.execute('UPDATE app_price_alerts SET revision=revision+1,state=?,checkpoint=? WHERE owner=? AND id=?',('PAUSED' if action=='pause' else 'ACTIVE','{}',self.owner,alert_id))
-    def process(self,alert_id,context,boot):
-        with closing(connect(self.database)) as db,db:
-            db.execute('BEGIN IMMEDIATE');r=db.execute('SELECT * FROM app_price_alerts WHERE owner=? AND id=?',(self.owner,alert_id)).fetchone()
-            if not r or r['state']!='ACTIVE':return
+    def process(self,alert_id,context,boot,*,expected_revision=None):
+        captured, wall = time.monotonic(), self.clock()
+        sources = (context or {}).get('_source_contexts')
+        contexts = tuple(sources.values()) if sources is not None else (context,)
+        with closing(connect(self.database)) as db:
+            r=db.execute('SELECT * FROM app_price_alerts WHERE owner=? AND id=?',(self.owner,alert_id)).fetchone()
+            if not r or r['state']!='ACTIVE' or (expected_revision is not None and r['revision']!=expected_revision):
+                return
             d=json.loads(r['body']);state=json.loads(r['checkpoint']);now=self.clock()
+
+            def store(event=None, next_state='ACTIVE'):
+                checkpoint = json.dumps(state)
+                if event is None and next_state == 'ACTIVE' and checkpoint == r['checkpoint']:
+                    return
+                with db:
+                    if event is not None:
+                        db.execute('BEGIN IMMEDIATE')
+                        current = self.clock()
+                        elapsed = (time.monotonic() - captured) * 1000
+                        untrusted = abs((current - wall) * 1000 - elapsed) > POLICY['wall_jump_ms']
+                        if d['expires_at'] is not None and current >= d['expires_at']:
+                            return
+                        for source in contexts:
+                            aged = age_binding_context(source, elapsed, clock_untrusted=untrusted)
+                            if (aged or {}).get('timing', {}).get('state') != 'FRESH':
+                                return
+                    changed = db.execute(
+                        """UPDATE app_price_alerts SET state=?,checkpoint=?
+                           WHERE owner=? AND id=? AND revision=? AND state='ACTIVE' AND checkpoint=?""",
+                        (next_state, checkpoint, self.owner, alert_id, r['revision'], r['checkpoint']),
+                    )
+                    if changed.rowcount and event is not None:
+                        db.execute('INSERT OR IGNORE INTO app_price_alert_events VALUES (?,?,?,?,?)',
+                                   (self.owner, event['id'], alert_id, now, json.dumps(event)))
+
             if d['expires_at'] is not None and now>=d['expires_at']:
-                db.execute("UPDATE app_price_alerts SET state='EXPIRED' WHERE owner=? AND id=?",(self.owner,alert_id));return
-            def store():db.execute('UPDATE app_price_alerts SET checkpoint=? WHERE owner=? AND id=?',(json.dumps(state),self.owner,alert_id))
+                store(next_state='EXPIRED')
+                return
             if d.get('schema')=='technical-alert/4':
                 decision=intrabar_step(d,(context or {}).get('_source_contexts',{}),state,boot)
                 if decision:
@@ -106,8 +138,8 @@ class PriceAlerts:
                     if not allowed and d['frequency']=='once':
                         if state.get('silent_once_bar')==decision['candle_time']:store();return
                         state['silent_once_bar']=decision['candle_time']
-                    db.execute('INSERT OR IGNORE INTO app_price_alert_events VALUES (?,?,?,?,?)',(self.owner,event_id,alert_id,now,json.dumps(event)))
-                    if d['frequency']=='once' and allowed:db.execute("UPDATE app_price_alerts SET state='TRIGGERED' WHERE owner=? AND id=?",(self.owner,alert_id))
+                    store(event, 'TRIGGERED' if d['frequency']=='once' and allowed else 'ACTIVE')
+                    return
                 store();return
             if d.get('schema')=='technical-alert/3':context=align(d,(context or {}).get('_source_contexts',{}))
             if context and context.get('_alignment_wait'):
@@ -130,7 +162,7 @@ class PriceAlerts:
                     try:evaluate_all(d,closed,c.get('_aligned_rows'))
                     except (ValueError,TypeError,KeyError,ArithmeticError):readiness='WAITING_CALCULATION'
                 state.update(boot=boot,epoch=epoch,last_time=latest,reseed=False,readiness=readiness);store();return
-            if latest<=state['last_time']:store();return
+            if latest<=state['last_time']:return
             state['readiness']='READY'
             if latest-state['last_time']!=INTERVALS[d['interval']]//1000:
                 state['last_time']=latest;store();return
@@ -147,31 +179,44 @@ class PriceAlerts:
                 event_id=hashlib.sha256(json.dumps([self.owner,alert_id,r['revision'],latest],separators=(',',':')).encode()).hexdigest()
                 event=dict(id=event_id,alert_id=alert_id,revision=r['revision'],name=d['name'],symbol=d['symbol'],interval=d['interval'],operator=d.get('operator','compound'),level=d.get('price',''),conditions=checks,definition=d,source_closes={k:v[-1]['time'] for k,v in c.get('_aligned_rows',{}).items()},close=cur['exact']['close'],candle_time=latest,created_at=now,message=d['message'],delivery='LOCAL_HISTORY',order_authority=False)
                 allowed=apply_notification_schedule(event,d,now)
-                db.execute('INSERT OR IGNORE INTO app_price_alert_events VALUES (?,?,?,?,?)',(self.owner,event_id,alert_id,now,json.dumps(event)))
-                if d['frequency']=='once' and allowed:db.execute("UPDATE app_price_alerts SET state='TRIGGERED' WHERE owner=? AND id=?",(self.owner,alert_id))
+                store(event, 'TRIGGERED' if d['frequency']=='once' and allowed else 'ACTIVE')
+                return
             store()
 
 class PriceAlertWorker:
-    def __init__(self,service,hub):self.service,self.hub=service,hub;self.stop=threading.Event();self.feeds={};self.boot=uuid.uuid4().hex;self.thread=None;self.error=None
+    def __init__(self,service,hub):self.service,self.hub=service,hub;self.stop=threading.Event();self.feeds={};self.missing={};self.boot=uuid.uuid4().hex;self.thread=None;self.error=None
     def start(self):
         self.thread=threading.Thread(target=self.run,name='price-alerts',daemon=True);self.thread.start()
     def tick(self):
-        items=self.service.list();keys={(x['definition']['symbol'],period) for x in items for period in intervals(x['definition']) if x['state']=='ACTIVE' and (x['definition']['expires_at'] is None or x['definition']['expires_at']>self.service.clock())}
-        for key in list(self.feeds):
-            if key not in keys:self.hub.release(self.feeds.pop(key))
-        for key in keys:
-            if key not in self.feeds:
-                try:self.feeds[key]=self.hub.acquire(*key)
-                except Exception:pass
+        self.error = None
+        items = [item for item in self.service.list() if item['state'] == 'ACTIVE']
+        now = self.service.clock()
+        keys = {(item['definition']['symbol'], period)
+                for item in items
+                if item['definition']['expires_at'] is None or item['definition']['expires_at'] > now
+                for period in intervals(item['definition'])}
+        from agentrader.shared.market_feed import required_subscriptions
+        self.missing = required_subscriptions(self.hub,self.feeds,keys,self.missing,now)
+        self.error = next((v['reason'] for v in self.missing.values()),None)
+        snapshots = BindingContextBatch(self.hub)
+        def observed(symbol,period):
+            context=snapshots.get(symbol,period)
+            return context if (symbol,period) in self.feeds else None
         for item in items:
-            if item['state']=='ACTIVE':
-                d=item['definition'];context={'_source_contexts':{i:self.hub.binding_context(d['symbol'],i) for i in intervals(d)}} if d.get('schema') in ('technical-alert/3','technical-alert/4') else self.hub.binding_context(d['symbol'],d['interval']);self.service.process(item['id'],context,self.boot)
+            d = item['definition']
+            symbol = d['symbol']
+            if d['expires_at'] is not None and d['expires_at'] <= now:
+                context = None
+            elif d.get('schema') in ('technical-alert/3', 'technical-alert/4'):
+                context = {'_source_contexts': {period: observed(symbol,period) for period in intervals(d)}}
+            else:
+                context = observed(symbol,d['interval'])
+            self.service.process(item['id'], context, self.boot, expected_revision=item['revision'])
     def run(self):
         while not self.stop.is_set():
             try:self.tick()
             except Exception:
                 self.error='ALERT_WORKER_ERROR';logging.getLogger(__name__).exception('Price alert worker cycle failed')
-            else:self.error=None
             self.stop.wait(1)
     def close(self):
         self.stop.set()

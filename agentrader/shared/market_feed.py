@@ -10,7 +10,7 @@ import uuid
 from decimal import Decimal
 
 from agentrader.chart.chart_evidence import snapshot
-from agentrader.chart.chart_clock import StreamTiming
+from agentrader.chart.chart_clock import POLICY, StreamTiming
 from agentrader.chart.chart_precision import precision_summary
 from agentrader.chart.chart_market import InvalidMarket, MarketUnavailable, normalize_kline
 from agentrader.shared.market_data import CandleStore, INTERVALS, SOURCE
@@ -21,6 +21,69 @@ MAX_STREAM_AGE_SECONDS = 20
 
 class FeedUnavailable(RuntimeError):
     pass
+
+
+class FeedCapacityUnavailable(FeedUnavailable):
+    code = 'MARKET_FEED_CAPACITY'
+
+
+def required_subscriptions(hub, held, wanted, previous, now):
+    missing = {}
+    for key in list(held):
+        if key not in wanted or isinstance(held[key],SharedFeed) and not held[key].thread.is_alive():
+            hub.release(held.pop(key))
+    for key in sorted(wanted):
+        if key in held:
+            continue
+        try:
+            held[key] = hub.acquire(*key)
+            continue
+        except FeedCapacityUnavailable:
+            reason = 'MARKET_FEED_CAPACITY'
+        except Exception:
+            reason = 'MARKET_FEED_UNAVAILABLE'
+        since = previous.get(key,{}).get('since',now)
+        missing[key] = dict(symbol=key[0],interval=key[1],reason=reason,since=since)
+    return missing
+
+
+def age_binding_context(context, elapsed_ms, *, clock_untrusted=False):
+    if not isinstance(context, dict) or not isinstance(context.get('timing'), dict):
+        return context
+    timing = context['timing'].copy()
+    for name in ('data_age_ms', 'upstream_age_upper_ms'):
+        if type(timing.get(name)) in (int, float):
+            timing[name] += elapsed_ms
+    if type(timing.get('uncertainty_ms')) in (int, float):
+        timing['uncertainty_ms'] += elapsed_ms * POLICY['drift_ppm'] / 1000000
+    if clock_untrusted or elapsed_ms < 0:
+        timing.update(state='BLOCKED', reason='CLOCK_UNTRUSTED')
+    elif timing.get('state') == 'FRESH' and any(
+        type(timing.get(field)) in (int, float) and timing[field] > POLICY[limit]
+        for field, limit in (('data_age_ms', 'max_transport_age_ms'),
+                             ('upstream_age_upper_ms', 'max_upstream_age_ms'),
+                             ('uncertainty_ms', 'max_uncertainty_ms'))
+    ):
+        timing.update(state='BLOCKED', reason='UPSTREAM_STALE')
+    return {**context, 'timing': timing}
+
+
+class BindingContextBatch:
+    """One detached snapshot per market within a worker tick."""
+
+    def __init__(self, hub, *, wall=time.time, monotonic=time.monotonic):
+        self.hub, self.wall, self.monotonic = hub, wall, monotonic
+        self.contexts = {}
+
+    def get(self, symbol, interval):
+        key = (symbol, interval)
+        if key not in self.contexts:
+            mono, wall = self.monotonic(), self.wall()
+            self.contexts[key] = (self.hub.binding_context(*key), mono, wall)
+        context, mono, wall = self.contexts[key]
+        elapsed = (self.monotonic() - mono) * 1000
+        clock_untrusted = abs((self.wall() - wall) * 1000 - elapsed) > POLICY['wall_jump_ms']
+        return age_binding_context(context, elapsed, clock_untrusted=clock_untrusted)
 
 
 class PublicSocket:
@@ -58,6 +121,7 @@ class FeedState:
         self.last_receipt_mono = None
         self.seed_mono = None
         self.lock = threading.RLock()
+        self.listeners = set()
         self.rows = []
         self.stream_epoch = uuid.uuid4().hex
         self.data_revision = 0
@@ -83,6 +147,7 @@ class FeedState:
             if self.state != value:
                 self.state = value
                 self.sequence += 1
+                self._notify()
 
     def seed(self, history):
         with self.lock:
@@ -107,6 +172,7 @@ class FeedState:
                     if had_stream and previous_tail is not None and item['time']>=previous_tail:
                         self.recovery_events.append(dict(event_id=f'{SOURCE}:{self.symbol}:{self.interval}:{item["time"]}:recovered',time=item['time'],origin='REST_RESYNC',kind='RECOVERED_CLOSE',signal_eligible=False,observed_at_ms=history['server_time'],generation=self.generation))
                     self.closed_keys.append(item['time'])
+            self._notify()
 
     def apply(self, raw):
         event = normalize_kline(raw, self.symbol, self.interval)
@@ -145,7 +211,22 @@ class FeedState:
                 self.last_close = {'event_id': f'{SOURCE}:{self.symbol}:{self.interval}:{item["time"]}:close',
                                    'time': item['time'], 'event_time': stamp}
             self._capture_evidence()
+            self._notify()
             return event
+
+    def subscribe(self, listener):
+        with self.lock:
+            self.listeners.add(listener)
+
+        def unsubscribe():
+            with self.lock:
+                self.listeners.discard(listener)
+
+        return unsubscribe
+
+    def _notify(self):
+        for listener in self.listeners:
+            listener()
 
     def renew_clock(self, evidence, epoch):
         with self.lock:
@@ -168,11 +249,13 @@ class FeedState:
             if self.timing.enforced and self.timing.proof()['reason'] in ('CLOCK_UNTRUSTED', 'SNAPSHOT_REQUIRED'):
                 raise FeedUnavailable('Clock/resynchronization required')
 
-    def packet(self, generation=0, stream_epoch=None):
+    def packet(self, generation=0, stream_epoch=None, *, unchanged=None):
         with self.lock:
             state = self.state
             if state == 'LIVE' and (self.received_at is None or self.monotonic() - self.last_receipt_mono > 10):
                 state = 'STALE'
+            if unchanged == (self.stream_epoch, self.generation, self.sequence, state):
+                return None
             result = {'type': 'snapshot' if generation != self.generation or stream_epoch is not None and stream_epoch != self.stream_epoch else 'update',
                       'stream_epoch': self.stream_epoch,
                       'data_proof': self.evidence.view() if self.evidence is not None else None,
@@ -298,6 +381,23 @@ class SharedFeed:
 
 
 class MarketFeedHub:
+    def health(self):
+        subscriptions=[]
+        with self.lock:
+            for (symbol, interval),feed in self.feeds.items():
+                if not feed.references:
+                    continue
+                with feed.state.lock:
+                    state=feed.state.state
+                    if state=='LIVE':
+                        try:feed.state.require_fresh()
+                        except FeedUnavailable:state='STALE'
+                    subscriptions.append(dict(symbol=symbol,interval=interval,state=state,references=feed.references,
+                                              last_disconnect_at_ms=(feed.state.last_reconnect or {}).get('observed_at_ms')))
+            last_rejection=self.last_rejection
+        return dict(observed_at=self.clock(),capacity=self.max_feeds,active=len(subscriptions),
+                    full=len(subscriptions)>=self.max_feeds,subscriptions=subscriptions,last_rejection=last_rejection)
+
     def binding_context(self, symbol, interval):
         """Detached server evidence from an already subscribed feed; no network action."""
         with self.lock:
@@ -308,10 +408,14 @@ class MarketFeedHub:
             with state.lock:
                 if state.evidence is None:
                     return None
+                transport_state=state.state
+                if transport_state=='LIVE':
+                    try:state.require_fresh()
+                    except FeedUnavailable:transport_state='STALE'
                 return copy.deepcopy(dict(
                     identity=dict(source=SOURCE, environment=ENVIRONMENT, product='USD-M',
                                   price_type='LAST_PRICE', symbol=symbol, interval=interval),
-                    transport_state=state.state, rows=state.rows, market=state.market, quality=state.quality,
+                    transport_state=transport_state, rows=state.rows, market=state.market, quality=state.quality,
                     stream_epoch=state.stream_epoch, generation=state.generation,
                     sequence=state.sequence, data_revision=state.data_revision, event_time=state.last_event, data_proof=state.evidence.view(),
                     timing=state.timing.proof()))
@@ -320,6 +424,7 @@ class MarketFeedHub:
         self.market, self.socket_factory, self.clock = market, socket_factory, clock
         self.monotonic = monotonic
         self.max_feeds, self.feeds, self.lock = max_feeds, {}, threading.RLock()
+        self.last_rejection=None
         self.closed = False
 
     def acquire(self, symbol, interval):
@@ -343,14 +448,16 @@ class MarketFeedHub:
                             raise FeedUnavailable('Önceki veri bağlantısı kapanıyor.')
                         self.feeds.pop(idle)
                     else:
-                        raise FeedUnavailable('Piyasa abonelik sınırı.')
+                        self.last_rejection=dict(symbol=symbol,interval=interval,reason='FEED_LIMIT',observed_at=self.clock())
+                        raise FeedCapacityUnavailable('Piyasa abonelik sınırı.')
                 feed = SharedFeed(self.market, symbol, interval, socket_factory=self.socket_factory, clock=self.clock, monotonic=self.monotonic)
                 self.feeds[key] = feed
                 feed.references = 1
                 feed.thread.start()
             else:
                 if feed.references >= 16:
-                    raise FeedUnavailable('İstemci sınırı.')
+                    self.last_rejection=dict(symbol=symbol,interval=interval,reason='CLIENT_LIMIT',observed_at=self.clock())
+                    raise FeedCapacityUnavailable('İstemci sınırı.')
                 feed.references += 1
             return feed
 

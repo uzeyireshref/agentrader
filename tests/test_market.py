@@ -168,6 +168,25 @@ class MarketDataTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_delayed_candle_observation_cannot_replace_newer_closed_data(self):
+        database = Path(self.temp.name) / 'market.db'
+        writer = CandleStore(database)
+        self.addCleanup(writer.close)
+        late_writer = CandleStore(database)
+        self.addCleanup(late_writer.close)
+        row = candles('1h', count=0)[0]
+        close_time = row[6]
+        earlier = list(row)
+        earlier[5] = '8'
+        writer.save('BTCUSDT', '1h', [row], close_time + 2)
+        self.assertEqual(late_writer.save('BTCUSDT', '1h', [earlier], close_time - 1), 0)
+        self.assertEqual(late_writer.save('BTCUSDT', '1h', [earlier], close_time + 2), 0)
+        self.assertEqual(writer.load('BTCUSDT', '1h', close_time + 2), [row])
+        observed_at = writer.db.execute('SELECT observed_at FROM candles').fetchone()[0]
+        self.assertEqual(observed_at, close_time + 2)
+        self.assertEqual(late_writer.save('BTCUSDT', '1h', [earlier], close_time + 3), 1)
+        self.assertEqual(writer.load('BTCUSDT', '1h', close_time + 3), [earlier])
+
     def test_live_then_offline_has_same_features_and_input_hash(self):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             store = CandleStore(Path(folder) / 'market.db')

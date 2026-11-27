@@ -1,0 +1,14 @@
+[Unit]
+Description=Agentrader maintenance failure notification
+
+[Service]
+Type=oneshot
+User=agentrader
+Group=agentrader
+WorkingDirectory=/opt/agentrader/current
+EnvironmentFile=-/etc/agentrader/alerts.env
+ExecStart=/opt/agentrader/current/.venv/bin/python scripts/maintenance/beta_notify.py
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

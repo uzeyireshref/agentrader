@@ -8,7 +8,7 @@
   "cases": [
     {
       "id": "DR01",
-      "title": "Bug\u00fcnk\u00fc LIVE veri uygunluk ispat\u0131 de\u011fildir",
+      "title": "Bugünkü LIVE veri uygunluk ispatı değildir",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -29,7 +29,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "f6b2c5ab4ff484ae1fda567d4d2d1d6fa8a22e4fde0ecda7f03119326a65fab8",
+        "definition_hash": "986180cf0d96ad87796cfae74d2ed5ca7eb3e096798c6751fdfe7c1e1ca6c91d",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "63678ba60ab2fdc5438f36175f97a28d47cd64da3b2f88b144b792662b8e577d",
         "data_proof": null,
@@ -44,7 +44,7 @@
     },
     {
       "id": "DR02",
-      "title": "Yakla\u015fma band\u0131na giri\u015f",
+      "title": "Yaklaşma bandına giriş",
       "passed": true,
       "expected": {
         "event": "APPROACH",
@@ -63,7 +63,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "a4b9bcce614db247613b2c9d60765799e9262165a8057ed5cd367428c2cec7f7",
+        "definition_hash": "b60994a62cdc94e8c4aa9f126c37e277b62f9a94458efe6b78cdadc251e786bf",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "633c724976a7573be61049ce9783f92b939fea2514499071c97215f1cf5041ac",
         "data_proof": {
@@ -90,7 +90,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "0d65e927c6354545a459f87ddf87983d",
+              "boot_id": "f7205aac074b47f099184990ba252494",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -123,7 +123,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "a4b9bcce614db247613b2c9d60765799e9262165a8057ed5cd367428c2cec7f7",
+            "definition_hash": "b60994a62cdc94e8c4aa9f126c37e277b62f9a94458efe6b78cdadc251e786bf",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -265,7 +265,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "a4b9bcce614db247613b2c9d60765799e9262165a8057ed5cd367428c2cec7f7",
+              "definition_hash": "b60994a62cdc94e8c4aa9f126c37e277b62f9a94458efe6b78cdadc251e786bf",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -324,7 +324,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "0d65e927c6354545a459f87ddf87983d",
+              "boot_id": "f7205aac074b47f099184990ba252494",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -357,9 +357,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "a4b9bcce614db247613b2c9d60765799e9262165a8057ed5cd367428c2cec7f7",
+            "definition_hash": "b60994a62cdc94e8c4aa9f126c37e277b62f9a94458efe6b78cdadc251e786bf",
             "distance": "9/10",
-            "domain_event_id": "35538643d8eac34f6f11dcd9bf82cd0af639816342266b88f420e829545c2994",
+            "domain_event_id": "1a7dcdedb9fc020314595936cac57abc8cc40aa9991e3a1443f9e2ae932deda5",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -501,7 +501,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "a4b9bcce614db247613b2c9d60765799e9262165a8057ed5cd367428c2cec7f7",
+              "definition_hash": "b60994a62cdc94e8c4aa9f126c37e277b62f9a94458efe6b78cdadc251e786bf",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -530,7 +530,7 @@
             },
             "episode": 1,
             "event": "APPROACH",
-            "event_id": "97f547e734781844ae1c01ee2ae8ae506b36352779f16e501ed0734a0501a180",
+            "event_id": "1b0045defa888a4ef7e9d0625c0f1585b1883386949cfc6312c9599bf9103f3b",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -559,20 +559,20 @@
         ],
         "events": [
           {
-            "event_id": "97f547e734781844ae1c01ee2ae8ae506b36352779f16e501ed0734a0501a180",
+            "event_id": "1b0045defa888a4ef7e9d0625c0f1585b1883386949cfc6312c9599bf9103f3b",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "a4b9bcce614db247613b2c9d60765799e9262165a8057ed5cd367428c2cec7f7",
+              "definition_hash": "b60994a62cdc94e8c4aa9f126c37e277b62f9a94458efe6b78cdadc251e786bf",
               "direction": "ABOVE",
-              "domain_event_id": "35538643d8eac34f6f11dcd9bf82cd0af639816342266b88f420e829545c2994",
+              "domain_event_id": "1a7dcdedb9fc020314595936cac57abc8cc40aa9991e3a1443f9e2ae932deda5",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "db1f729b13804346983f04e85774e5bf",
+                "drawing_id": "a46830dbf43d435c9967d9b64a5d39d3",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "APPROACH",
@@ -624,7 +624,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "db1f729b13804346983f04e85774e5bf",
+                "object_id": "a46830dbf43d435c9967d9b64a5d39d3",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -642,7 +642,7 @@
     },
     {
       "id": "DR03",
-      "title": "Yakla\u015fma s\u0131n\u0131r\u0131 dahildir",
+      "title": "Yaklaşma sınırı dahildir",
       "passed": true,
       "expected": {
         "event": "APPROACH",
@@ -659,7 +659,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "dc8a7597b727d99ebae72d49786827bf5ac0efa406128eeac5b177509b18e715",
+        "definition_hash": "e936a8a7ab2f217575891c2f70fcadd6bee405ec47147870c77e770d3138eb06",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "ce8379788e504735b064f6ec77e58f17676c7a06bad86b437249215ac3028a7c",
         "data_proof": {
@@ -686,7 +686,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "73f43674092841c8a5d7963f6ebc6ad0",
+              "boot_id": "9dffd3c281e04a479fb6c43f90caccb2",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -719,7 +719,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "dc8a7597b727d99ebae72d49786827bf5ac0efa406128eeac5b177509b18e715",
+            "definition_hash": "e936a8a7ab2f217575891c2f70fcadd6bee405ec47147870c77e770d3138eb06",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -861,7 +861,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "dc8a7597b727d99ebae72d49786827bf5ac0efa406128eeac5b177509b18e715",
+              "definition_hash": "e936a8a7ab2f217575891c2f70fcadd6bee405ec47147870c77e770d3138eb06",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -920,7 +920,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "73f43674092841c8a5d7963f6ebc6ad0",
+              "boot_id": "9dffd3c281e04a479fb6c43f90caccb2",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -953,9 +953,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "dc8a7597b727d99ebae72d49786827bf5ac0efa406128eeac5b177509b18e715",
+            "definition_hash": "e936a8a7ab2f217575891c2f70fcadd6bee405ec47147870c77e770d3138eb06",
             "distance": "1",
-            "domain_event_id": "31064fcef1c5cf575354d9a1e999355e4f622ae241da32cb64a07c26a6751c14",
+            "domain_event_id": "3e3ddd00d5cd709ec418644567bb4d0b9632759aeec576d7565b7484ea4b735a",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -1097,7 +1097,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "dc8a7597b727d99ebae72d49786827bf5ac0efa406128eeac5b177509b18e715",
+              "definition_hash": "e936a8a7ab2f217575891c2f70fcadd6bee405ec47147870c77e770d3138eb06",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -1126,7 +1126,7 @@
             },
             "episode": 1,
             "event": "APPROACH",
-            "event_id": "eeb7701c1316722c68cf199a46af6897c15da460d6afa140a2b98cb48623d63a",
+            "event_id": "0ca6cd1b89043c0f0e47942e31ccb62624c9284a7ca646c34e7c625e706db99d",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -1155,20 +1155,20 @@
         ],
         "events": [
           {
-            "event_id": "eeb7701c1316722c68cf199a46af6897c15da460d6afa140a2b98cb48623d63a",
+            "event_id": "0ca6cd1b89043c0f0e47942e31ccb62624c9284a7ca646c34e7c625e706db99d",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "dc8a7597b727d99ebae72d49786827bf5ac0efa406128eeac5b177509b18e715",
+              "definition_hash": "e936a8a7ab2f217575891c2f70fcadd6bee405ec47147870c77e770d3138eb06",
               "direction": "ABOVE",
-              "domain_event_id": "31064fcef1c5cf575354d9a1e999355e4f622ae241da32cb64a07c26a6751c14",
+              "domain_event_id": "3e3ddd00d5cd709ec418644567bb4d0b9632759aeec576d7565b7484ea4b735a",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "e4bfd5bc7f0e46109b0849ebedafc0d4",
+                "drawing_id": "0231db04461c4ea484708c4b6d1987da",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "APPROACH",
@@ -1220,7 +1220,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "e4bfd5bc7f0e46109b0849ebedafc0d4",
+                "object_id": "0231db04461c4ea484708c4b6d1987da",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -1238,7 +1238,7 @@
     },
     {
       "id": "DR04",
-      "title": "Band\u0131n d\u0131\u015f\u0131 yakla\u015fma de\u011fildir",
+      "title": "Bandın dışı yaklaşma değildir",
       "passed": true,
       "expected": {
         "semantic_events": 0,
@@ -1253,7 +1253,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "019f1491b06202bdb786822edf62bdad2eb02ce58fef68f288fce825afc8dbc3",
+        "definition_hash": "bfcbff28e24a88f0ec5f3eddaf0c71f49f7cb5caf590941b8e50ecec4378e5a7",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "ef59a8aee87ce1aadb55b27de368bff94ee7c3fd80901699fb5858f2d26649de",
         "data_proof": {
@@ -1280,7 +1280,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "3cadbe03c4384ec88217b6021ea24c97",
+              "boot_id": "25d9ef27534b49a5b73c7667133c21c6",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1313,7 +1313,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "019f1491b06202bdb786822edf62bdad2eb02ce58fef68f288fce825afc8dbc3",
+            "definition_hash": "bfcbff28e24a88f0ec5f3eddaf0c71f49f7cb5caf590941b8e50ecec4378e5a7",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -1455,7 +1455,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "019f1491b06202bdb786822edf62bdad2eb02ce58fef68f288fce825afc8dbc3",
+              "definition_hash": "bfcbff28e24a88f0ec5f3eddaf0c71f49f7cb5caf590941b8e50ecec4378e5a7",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -1514,7 +1514,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "3cadbe03c4384ec88217b6021ea24c97",
+              "boot_id": "25d9ef27534b49a5b73c7667133c21c6",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1547,7 +1547,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "019f1491b06202bdb786822edf62bdad2eb02ce58fef68f288fce825afc8dbc3",
+            "definition_hash": "bfcbff28e24a88f0ec5f3eddaf0c71f49f7cb5caf590941b8e50ecec4378e5a7",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -1689,7 +1689,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "019f1491b06202bdb786822edf62bdad2eb02ce58fef68f288fce825afc8dbc3",
+              "definition_hash": "bfcbff28e24a88f0ec5f3eddaf0c71f49f7cb5caf590941b8e50ecec4378e5a7",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -1754,7 +1754,7 @@
     },
     {
       "id": "DR05",
-      "title": "Kapal\u0131 OHLC band\u0131 temasla kesi\u015fir",
+      "title": "Kapalı OHLC bandı temasla kesişir",
       "passed": true,
       "expected": {
         "event": "TOUCH",
@@ -1773,7 +1773,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "e2bb7644215fe36e60b91842112e361727b474012b6ba4d8c2d72442f7ef2ff5",
+        "definition_hash": "b404f725a834615c8e8a29f0908ede33f21706e7b6db850f31ea5069b56505d5",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -1800,7 +1800,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c3c52a8b6fb5435daf33641e26fdffdb",
+              "boot_id": "e85db1b523334e069a20448ef9e40bb1",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -1833,7 +1833,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "e2bb7644215fe36e60b91842112e361727b474012b6ba4d8c2d72442f7ef2ff5",
+            "definition_hash": "b404f725a834615c8e8a29f0908ede33f21706e7b6db850f31ea5069b56505d5",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -1975,7 +1975,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "e2bb7644215fe36e60b91842112e361727b474012b6ba4d8c2d72442f7ef2ff5",
+              "definition_hash": "b404f725a834615c8e8a29f0908ede33f21706e7b6db850f31ea5069b56505d5",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -2034,7 +2034,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c3c52a8b6fb5435daf33641e26fdffdb",
+              "boot_id": "e85db1b523334e069a20448ef9e40bb1",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -2067,9 +2067,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "e2bb7644215fe36e60b91842112e361727b474012b6ba4d8c2d72442f7ef2ff5",
+            "definition_hash": "b404f725a834615c8e8a29f0908ede33f21706e7b6db850f31ea5069b56505d5",
             "distance": "1/5",
-            "domain_event_id": "9d7310be276658475319a039149d09914f38c344c519ca16d550632b0dc03347",
+            "domain_event_id": "5231dc7bc9e7f51917d77db21d9196d8f5514368b9e0335906fe3737f4f210df",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -2211,7 +2211,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "e2bb7644215fe36e60b91842112e361727b474012b6ba4d8c2d72442f7ef2ff5",
+              "definition_hash": "b404f725a834615c8e8a29f0908ede33f21706e7b6db850f31ea5069b56505d5",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -2240,7 +2240,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "47a2dad60b5b9c7c725d98bd0e1ef3e7d78fd985fcad1c328976c87171316273",
+            "event_id": "511ec3608ac31fe92fa56348cd96dd9d21a16d335da30709655803e95e1fd163",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -2269,20 +2269,20 @@
         ],
         "events": [
           {
-            "event_id": "47a2dad60b5b9c7c725d98bd0e1ef3e7d78fd985fcad1c328976c87171316273",
+            "event_id": "511ec3608ac31fe92fa56348cd96dd9d21a16d335da30709655803e95e1fd163",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "e2bb7644215fe36e60b91842112e361727b474012b6ba4d8c2d72442f7ef2ff5",
+              "definition_hash": "b404f725a834615c8e8a29f0908ede33f21706e7b6db850f31ea5069b56505d5",
               "direction": "ABOVE",
-              "domain_event_id": "9d7310be276658475319a039149d09914f38c344c519ca16d550632b0dc03347",
+              "domain_event_id": "5231dc7bc9e7f51917d77db21d9196d8f5514368b9e0335906fe3737f4f210df",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "28eea7beef424ebc95cc52f5cc96607a",
+                "drawing_id": "723486fa36aa40cdb4cdd727f3c56cc7",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -2334,7 +2334,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "28eea7beef424ebc95cc52f5cc96607a",
+                "object_id": "723486fa36aa40cdb4cdd727f3c56cc7",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -2352,7 +2352,7 @@
     },
     {
       "id": "DR06",
-      "title": "Ayn\u0131 mumda temas yakla\u015fmaya \u00f6nceliklidir",
+      "title": "Aynı mumda temas yaklaşmaya önceliklidir",
       "passed": true,
       "expected": {
         "event": "TOUCH",
@@ -2369,7 +2369,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "2db37b6f445ec8ae7235492453f94707dd762368bf8f7f314b3f22623b573800",
+        "definition_hash": "7555b388e7f3a18679f683daafd7fe6716cdb4af9d9354e5cf406c6b8f00f9d9",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -2396,7 +2396,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "f066f4de546d4b4a93cb0dcbed1f97f3",
+              "boot_id": "409f5b5ba6c146bfaf9eafc2490e603a",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -2429,7 +2429,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2db37b6f445ec8ae7235492453f94707dd762368bf8f7f314b3f22623b573800",
+            "definition_hash": "7555b388e7f3a18679f683daafd7fe6716cdb4af9d9354e5cf406c6b8f00f9d9",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -2571,7 +2571,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2db37b6f445ec8ae7235492453f94707dd762368bf8f7f314b3f22623b573800",
+              "definition_hash": "7555b388e7f3a18679f683daafd7fe6716cdb4af9d9354e5cf406c6b8f00f9d9",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -2630,7 +2630,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "f066f4de546d4b4a93cb0dcbed1f97f3",
+              "boot_id": "409f5b5ba6c146bfaf9eafc2490e603a",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -2663,9 +2663,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2db37b6f445ec8ae7235492453f94707dd762368bf8f7f314b3f22623b573800",
+            "definition_hash": "7555b388e7f3a18679f683daafd7fe6716cdb4af9d9354e5cf406c6b8f00f9d9",
             "distance": "1/5",
-            "domain_event_id": "bd8be55e08cf1aef3699692185e1700f557b379a2399c6e97786924a725df621",
+            "domain_event_id": "74443c55634f7f8b07f3817262d6a973f6e264bfad2961572420d473dc98704e",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -2807,7 +2807,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2db37b6f445ec8ae7235492453f94707dd762368bf8f7f314b3f22623b573800",
+              "definition_hash": "7555b388e7f3a18679f683daafd7fe6716cdb4af9d9354e5cf406c6b8f00f9d9",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -2836,7 +2836,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "89e43d9b44ed8b3cdf3421ff2cab25ddc2aad9cd6b606a69f59f56e0b44f5966",
+            "event_id": "148abbc7f8170e964324aad2d51f10345136c1c50e57390285f1a9ef9aed9301",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -2865,20 +2865,20 @@
         ],
         "events": [
           {
-            "event_id": "89e43d9b44ed8b3cdf3421ff2cab25ddc2aad9cd6b606a69f59f56e0b44f5966",
+            "event_id": "148abbc7f8170e964324aad2d51f10345136c1c50e57390285f1a9ef9aed9301",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "2db37b6f445ec8ae7235492453f94707dd762368bf8f7f314b3f22623b573800",
+              "definition_hash": "7555b388e7f3a18679f683daafd7fe6716cdb4af9d9354e5cf406c6b8f00f9d9",
               "direction": "ABOVE",
-              "domain_event_id": "bd8be55e08cf1aef3699692185e1700f557b379a2399c6e97786924a725df621",
+              "domain_event_id": "74443c55634f7f8b07f3817262d6a973f6e264bfad2961572420d473dc98704e",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "5dba89d2802d4b2c95062cbbb15455c7",
+                "drawing_id": "e9cf58dd658f436fa1d908463eead577",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -2930,7 +2930,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "5dba89d2802d4b2c95062cbbb15455c7",
+                "object_id": "e9cf58dd658f436fa1d908463eead577",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -2948,7 +2948,7 @@
     },
     {
       "id": "DR07",
-      "title": "S\u00fcren temas yeni temas de\u011fildir",
+      "title": "Süren temas yeni temas değildir",
       "passed": true,
       "expected": {
         "new_semantic_events": 0,
@@ -2965,7 +2965,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+        "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "6e675f035497483efeddde0c543b93c7823031864543a20d9162b8bbd1104f26",
         "data_proof": {
@@ -2992,7 +2992,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "ad33d593d14d4d7580cb3981e0523d48",
+              "boot_id": "87fd3119a6de4ecc9d5d032979f28c77",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3025,7 +3025,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+            "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -3167,7 +3167,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+              "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -3226,7 +3226,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "ad33d593d14d4d7580cb3981e0523d48",
+              "boot_id": "87fd3119a6de4ecc9d5d032979f28c77",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3259,9 +3259,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+            "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
             "distance": "1/5",
-            "domain_event_id": "039e3c817249c3c7098ccea51f70c5e34cd3493464f7eba73e5534bd3fdaf976",
+            "domain_event_id": "e5ca92daacefca2f18f48c4c1004070595c48b0c66e2c37154304dcebe9bb99c",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -3403,7 +3403,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+              "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -3432,7 +3432,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "a5b4931f726146a3e13f5df3daf5f59bbd8f834af90be3d16e05387ec23f6018",
+            "event_id": "f2a333527286414e84e48fa8b5e02b2d928ce88ea5ff61572bed2fc63a2b804b",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -3462,7 +3462,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "ad33d593d14d4d7580cb3981e0523d48",
+              "boot_id": "87fd3119a6de4ecc9d5d032979f28c77",
               "cooldown": 1,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3495,7 +3495,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+            "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -3637,7 +3637,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+              "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
               "evaluated_data": {
                 "data_revision": 3,
                 "generation": 1,
@@ -3695,7 +3695,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "ad33d593d14d4d7580cb3981e0523d48",
+              "boot_id": "87fd3119a6de4ecc9d5d032979f28c77",
               "cooldown": 2,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -3728,7 +3728,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+            "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -3870,7 +3870,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+              "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
               "evaluated_data": {
                 "data_revision": 4,
                 "generation": 1,
@@ -3927,20 +3927,20 @@
         ],
         "events": [
           {
-            "event_id": "a5b4931f726146a3e13f5df3daf5f59bbd8f834af90be3d16e05387ec23f6018",
+            "event_id": "f2a333527286414e84e48fa8b5e02b2d928ce88ea5ff61572bed2fc63a2b804b",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "2c302fc62c47d14ce158f96f34c46914fdf343430d34dcaf69c5f74865feb9d9",
+              "definition_hash": "733d24a09b0a3cfa432e8cf82613980658847a76a759f227129fb8d96222ad98",
               "direction": "ABOVE",
-              "domain_event_id": "039e3c817249c3c7098ccea51f70c5e34cd3493464f7eba73e5534bd3fdaf976",
+              "domain_event_id": "e5ca92daacefca2f18f48c4c1004070595c48b0c66e2c37154304dcebe9bb99c",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "05925fbf9ab04621af479e55b76091db",
+                "drawing_id": "4a6a3fbad86442f4aba902f21ae21f83",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -3992,7 +3992,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "05925fbf9ab04621af479e55b76091db",
+                "object_id": "4a6a3fbad86442f4aba902f21ae21f83",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -4010,7 +4010,7 @@
     },
     {
       "id": "DR08",
-      "title": "Ayr\u0131lma ve cooldown sonras\u0131 yeniden kurulma",
+      "title": "Ayrılma ve cooldown sonrası yeniden kurulma",
       "passed": true,
       "expected": {
         "event_on_rearm_bar": null,
@@ -4027,7 +4027,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+        "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "834110d795c622dfebb4aa2cc9bde21fe4bdd43d28be988c196745269f4510e7",
         "data_proof": {
@@ -4054,7 +4054,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c9545a2c201a4c2d91c9c7f8255d8bb6",
+              "boot_id": "8e72f7b78ee3449cb9441486a6f431f2",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -4087,7 +4087,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+            "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -4229,7 +4229,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -4288,7 +4288,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c9545a2c201a4c2d91c9c7f8255d8bb6",
+              "boot_id": "8e72f7b78ee3449cb9441486a6f431f2",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -4321,9 +4321,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+            "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
             "distance": "1/5",
-            "domain_event_id": "36e2724c894b170313526a8c91f39deb9542cb3c963609efc17132198641da88",
+            "domain_event_id": "578f862a3a392065c34fd25a3fd9dc1a6917237bedf843b192effa55c882a57c",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -4465,7 +4465,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -4494,7 +4494,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "1a932a58d09e63f8e3718dfb0aea17059e695948264050d3ec2d6d2973b3e484",
+            "event_id": "612217e7d11c0d3204a24fc2add891140b6f6c7a1f1635260fb18ffc54e4b282",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -4524,7 +4524,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c9545a2c201a4c2d91c9c7f8255d8bb6",
+              "boot_id": "8e72f7b78ee3449cb9441486a6f431f2",
               "cooldown": 1,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -4557,7 +4557,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+            "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -4699,7 +4699,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "evaluated_data": {
                 "data_revision": 3,
                 "generation": 1,
@@ -4757,7 +4757,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c9545a2c201a4c2d91c9c7f8255d8bb6",
+              "boot_id": "8e72f7b78ee3449cb9441486a6f431f2",
               "cooldown": 0,
               "episode": 2,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -4790,7 +4790,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+            "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -4932,7 +4932,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "evaluated_data": {
                 "data_revision": 4,
                 "generation": 1,
@@ -4990,7 +4990,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "c9545a2c201a4c2d91c9c7f8255d8bb6",
+              "boot_id": "8e72f7b78ee3449cb9441486a6f431f2",
               "cooldown": 0,
               "episode": 2,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -5023,9 +5023,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+            "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
             "distance": "9/10",
-            "domain_event_id": "336f285ff481b407f849ef12358547b0e418b75e4076a1916ce8082d63c59130",
+            "domain_event_id": "d48cda5990a00c13d014e7940558981b9c22d30014ba1a05be1e2f81b5e5ac76",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -5167,7 +5167,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "evaluated_data": {
                 "data_revision": 5,
                 "generation": 1,
@@ -5196,7 +5196,7 @@
             },
             "episode": 2,
             "event": "APPROACH",
-            "event_id": "74cb8d5b34ce0469f84161c0224d3a4c12c0a74c5a55bb1f4eacbd2f174f3117",
+            "event_id": "46c67819d396967a8d67663bd104f6124f0f4970c5cecc265243a67bde653804",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -5225,20 +5225,20 @@
         ],
         "events": [
           {
-            "event_id": "1a932a58d09e63f8e3718dfb0aea17059e695948264050d3ec2d6d2973b3e484",
+            "event_id": "612217e7d11c0d3204a24fc2add891140b6f6c7a1f1635260fb18ffc54e4b282",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "direction": "ABOVE",
-              "domain_event_id": "36e2724c894b170313526a8c91f39deb9542cb3c963609efc17132198641da88",
+              "domain_event_id": "578f862a3a392065c34fd25a3fd9dc1a6917237bedf843b192effa55c882a57c",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "19f82515002d4906bba184ed135e803d",
+                "drawing_id": "e47e55c5909d4303b3e0b3a97b44eb35",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -5290,7 +5290,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "19f82515002d4906bba184ed135e803d",
+                "object_id": "e47e55c5909d4303b3e0b3a97b44eb35",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -5299,20 +5299,20 @@
             "intent_state": "PENDING_FAKE"
           },
           {
-            "event_id": "74cb8d5b34ce0469f84161c0224d3a4c12c0a74c5a55bb1f4eacbd2f174f3117",
+            "event_id": "46c67819d396967a8d67663bd104f6124f0f4970c5cecc265243a67bde653804",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800003600,
-              "definition_hash": "88d9bffd974fced0b27d1f38387c1dd78fd54ccd0ffe31d56983e6e496f08306",
+              "definition_hash": "c03e386b9148590b8aff6934a4b54958130cc98132b58297f1d3ecffaa239938",
               "direction": "ABOVE",
-              "domain_event_id": "336f285ff481b407f849ef12358547b0e418b75e4076a1916ce8082d63c59130",
+              "domain_event_id": "d48cda5990a00c13d014e7940558981b9c22d30014ba1a05be1e2f81b5e5ac76",
               "episode": 2,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800003600",
-                "drawing_id": "19f82515002d4906bba184ed135e803d",
+                "drawing_id": "e47e55c5909d4303b3e0b3a97b44eb35",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "APPROACH",
@@ -5364,7 +5364,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "19f82515002d4906bba184ed135e803d",
+                "object_id": "e47e55c5909d4303b3e0b3a97b44eb35",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -5382,7 +5382,7 @@
     },
     {
       "id": "DR09",
-      "title": "A\u00e7\u0131k mumda varsay\u0131lan olay yok",
+      "title": "Açık mumda varsayılan olay yok",
       "passed": true,
       "expected": {
         "outcome": "OBSERVE_ONLY",
@@ -5397,7 +5397,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "fa434374c66c4d3971b8f788e4d5eedef9bf213faf35ec519b212ebbe8563fd3",
+        "definition_hash": "652f6f5319d14f4d098edbb67cbb48012e11abcfec01b272e12ab7931be00628",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "2b3fce7530d2880cb6de7af48ff3d72456f6bff9c58a6415544ed583aace1c82",
         "data_proof": {
@@ -5424,7 +5424,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "2eebf0656c784f52a956d73d9df6f06b",
+              "boot_id": "0da4cce932714a92b9566606e8cb97f7",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -5457,7 +5457,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "fa434374c66c4d3971b8f788e4d5eedef9bf213faf35ec519b212ebbe8563fd3",
+            "definition_hash": "652f6f5319d14f4d098edbb67cbb48012e11abcfec01b272e12ab7931be00628",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -5599,7 +5599,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "fa434374c66c4d3971b8f788e4d5eedef9bf213faf35ec519b212ebbe8563fd3",
+              "definition_hash": "652f6f5319d14f4d098edbb67cbb48012e11abcfec01b272e12ab7931be00628",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -5658,7 +5658,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "2eebf0656c784f52a956d73d9df6f06b",
+              "boot_id": "0da4cce932714a92b9566606e8cb97f7",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -5691,7 +5691,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "fa434374c66c4d3971b8f788e4d5eedef9bf213faf35ec519b212ebbe8563fd3",
+            "definition_hash": "652f6f5319d14f4d098edbb67cbb48012e11abcfec01b272e12ab7931be00628",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -5833,7 +5833,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "fa434374c66c4d3971b8f788e4d5eedef9bf213faf35ec519b212ebbe8563fd3",
+              "definition_hash": "652f6f5319d14f4d098edbb67cbb48012e11abcfec01b272e12ab7931be00628",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -5898,7 +5898,7 @@
     },
     {
       "id": "DR10",
-      "title": "Kapan\u0131\u015fla k\u0131r\u0131l\u0131m ayr\u0131 W5 profili",
+      "title": "Kapanışla kırılım ayrı W5 profili",
       "passed": true,
       "expected": {
         "equality_cross_event": 0,
@@ -5915,7 +5915,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "2e9a12fb347bf95a2a427a7339b980ea7426c0ad754700d67c854d64b2884b08",
+        "definition_hash": "929e4959d2c5f081c8c4326ca48e307e5d4b69e553b00f728aa03c9b565e65a6",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "6a6a63ec636ae3a6941a09f6d7a7cfb8b93643b170c484f25b050d5fca388204",
         "data_proof": {
@@ -5942,7 +5942,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "44a424cdf8c14cb087f057d268296312",
+              "boot_id": "d443a3e013684ec5baf8a1f1f935af5f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -5975,7 +5975,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2e9a12fb347bf95a2a427a7339b980ea7426c0ad754700d67c854d64b2884b08",
+            "definition_hash": "929e4959d2c5f081c8c4326ca48e307e5d4b69e553b00f728aa03c9b565e65a6",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -6117,7 +6117,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2e9a12fb347bf95a2a427a7339b980ea7426c0ad754700d67c854d64b2884b08",
+              "definition_hash": "929e4959d2c5f081c8c4326ca48e307e5d4b69e553b00f728aa03c9b565e65a6",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -6175,7 +6175,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "44a424cdf8c14cb087f057d268296312",
+              "boot_id": "d443a3e013684ec5baf8a1f1f935af5f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -6208,9 +6208,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "2e9a12fb347bf95a2a427a7339b980ea7426c0ad754700d67c854d64b2884b08",
+            "definition_hash": "929e4959d2c5f081c8c4326ca48e307e5d4b69e553b00f728aa03c9b565e65a6",
             "distance": "1/5",
-            "domain_event_id": "36cda613ee80572bc3f0d26428bfcf02eac0df929aa81b636923f825a2832b7b",
+            "domain_event_id": "8bbd8adf69ba9f6d869bcb8a197b52afe3627fd1a375f493f9be345dc8acd34f",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -6352,7 +6352,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "2e9a12fb347bf95a2a427a7339b980ea7426c0ad754700d67c854d64b2884b08",
+              "definition_hash": "929e4959d2c5f081c8c4326ca48e307e5d4b69e553b00f728aa03c9b565e65a6",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -6381,7 +6381,7 @@
             },
             "episode": 1,
             "event": "CLOSE_CROSS",
-            "event_id": "a94e74aed4842968cd5d319a25bc354602227b61cdd2531dd189778027303779",
+            "event_id": "6090a3c94c3178462294b5218a529998e5a5addc8e600277f8e0df44f7563162",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -6410,20 +6410,20 @@
         ],
         "events": [
           {
-            "event_id": "a94e74aed4842968cd5d319a25bc354602227b61cdd2531dd189778027303779",
+            "event_id": "6090a3c94c3178462294b5218a529998e5a5addc8e600277f8e0df44f7563162",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "2e9a12fb347bf95a2a427a7339b980ea7426c0ad754700d67c854d64b2884b08",
+              "definition_hash": "929e4959d2c5f081c8c4326ca48e307e5d4b69e553b00f728aa03c9b565e65a6",
               "direction": "ABOVE",
-              "domain_event_id": "36cda613ee80572bc3f0d26428bfcf02eac0df929aa81b636923f825a2832b7b",
+              "domain_event_id": "8bbd8adf69ba9f6d869bcb8a197b52afe3627fd1a375f493f9be345dc8acd34f",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "e05ebc6ba4a94aee8affb277d919225c",
+                "drawing_id": "f8d509e2bd454b4e897aab6e16593f13",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "CLOSE_CROSS",
@@ -6475,7 +6475,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "e05ebc6ba4a94aee8affb277d919225c",
+                "object_id": "f8d509e2bd454b4e897aab6e16593f13",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -6493,7 +6493,7 @@
     },
     {
       "id": "DR11",
-      "title": "OHLC i\u00e7i s\u0131ra bilinmez",
+      "title": "OHLC içi sıra bilinmez",
       "passed": true,
       "expected": {
         "outcome": "INTRABAR_ORDER_UNKNOWN",
@@ -6508,7 +6508,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "46c669815fc4872afe60487ad78c8ecc238dd9d43901285baad215adb9a0dbd4",
+        "definition_hash": "dcb53b5afcfb63e6363e3f486cc6adc51b91850b72e0a73c354a9b9ab23a6a6c",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "2f195bb37473732e01b2e9243e8614af320b7d6dbd8e25aed3d6f712f3584a4e",
         "data_proof": {
@@ -6535,7 +6535,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "34d0085a3aba48e095874aba78bf2383",
+              "boot_id": "b0f8e60df425473cbf9fbb0b33acf6fe",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -6567,7 +6567,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "46c669815fc4872afe60487ad78c8ecc238dd9d43901285baad215adb9a0dbd4",
+            "definition_hash": "dcb53b5afcfb63e6363e3f486cc6adc51b91850b72e0a73c354a9b9ab23a6a6c",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -6709,7 +6709,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "46c669815fc4872afe60487ad78c8ecc238dd9d43901285baad215adb9a0dbd4",
+              "definition_hash": "dcb53b5afcfb63e6363e3f486cc6adc51b91850b72e0a73c354a9b9ab23a6a6c",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -6774,7 +6774,7 @@
     },
     {
       "id": "DR12",
-      "title": "Zaman s\u0131n\u0131rl\u0131 b\u00f6lge",
+      "title": "Zaman sınırlı bölge",
       "passed": true,
       "expected": {
         "outcome": "OUT_OF_SCOPE",
@@ -6789,7 +6789,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "86f0aa37aaece32fedad1742b2c01f1d09427c4111909c97c36129113551033c",
+        "definition_hash": "71094e370a63806e428c047130de7b842d456d7074b86aff55f625bd22119c5c",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": null,
         "data_proof": null,
@@ -6804,7 +6804,7 @@
     },
     {
       "id": "DR13",
-      "title": "Trend grid kan\u0131t\u0131 yok",
+      "title": "Trend grid kanıtı yok",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -6819,7 +6819,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "68d9875a741408d9b9dc39ffb738d823a1012f2fa61401cc83b0c0aae279ba75",
+        "definition_hash": "8843137cd1151e02859df9bdcb7c529055068fcac70fb64007d9a853d5162282",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": null,
         "data_proof": null,
@@ -6834,7 +6834,7 @@
     },
     {
       "id": "DR14",
-      "title": "Ters Fibonacci ve ondal\u0131k seviye",
+      "title": "Ters Fibonacci ve ondalık seviye",
       "passed": true,
       "expected": {
         "level": "103.82",
@@ -6849,7 +6849,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "3eeefc7261dc7913976ba9a8edea5622467aae2aefd6da3b686f51cfa8958a0f",
+        "definition_hash": "db61e54b77b73a31c30b14e51520b37c96f47ceb09fcff589a231387ae783162",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": null,
         "data_proof": null,
@@ -6864,7 +6864,7 @@
     },
     {
       "id": "DR15",
-      "title": "Snapshot/history close metadata canl\u0131 olay de\u011fildir",
+      "title": "Snapshot/history close metadata canlı olay değildir",
       "passed": true,
       "expected": {
         "new_live_events": 0,
@@ -6879,7 +6879,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+        "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "50a61f3e88224f9593124f7a908aba33ca8c5ae22a531dbf5db57a3a25325a61",
         "data_proof": {
@@ -6906,7 +6906,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "f89112ad00a34c2ab34e41a2990ae67d",
+              "boot_id": "14e6aa39b2eb4fff8aecab402adb906f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -6939,7 +6939,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+            "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -7081,7 +7081,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+              "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -7140,7 +7140,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "f89112ad00a34c2ab34e41a2990ae67d",
+              "boot_id": "14e6aa39b2eb4fff8aecab402adb906f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -7173,7 +7173,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+            "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -7315,7 +7315,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+              "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
               "evaluated_data": {
                 "data_revision": 4,
                 "generation": 1,
@@ -7374,7 +7374,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "f89112ad00a34c2ab34e41a2990ae67d",
+              "boot_id": "14e6aa39b2eb4fff8aecab402adb906f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -7407,7 +7407,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+            "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -7549,7 +7549,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "96c5f4ff343bb0784c85d036cd92a070e07be7d6fb50e15df833774bfd47af35",
+              "definition_hash": "36223f24a8734a4357bb0f4c6c8e8d10988de9d5a949741b82fa816602853f46",
               "evaluated_data": {
                 "data_revision": 4,
                 "generation": 1,
@@ -7631,7 +7631,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+        "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -7658,7 +7658,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "bc797361a43a406fac8289644bc7dd97",
+              "boot_id": "00f0d723d6864e43a27b957d42d21ae3",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -7691,7 +7691,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+            "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -7833,7 +7833,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+              "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -7892,7 +7892,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "bc797361a43a406fac8289644bc7dd97",
+              "boot_id": "00f0d723d6864e43a27b957d42d21ae3",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -7925,9 +7925,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+            "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
             "distance": "1/5",
-            "domain_event_id": "1cd3a4cd7faea4f24040779a35bc3001718bd8e10ad736be94692a5af04aa5fc",
+            "domain_event_id": "9f277d699e28607c0a97fd1ad18b02ec8da81deecc77d5315b5df0abf8aee00f",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -8069,7 +8069,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+              "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -8098,7 +8098,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "fa3554c0892f7690b9916cd72ec3aae03c67f9160758ff95605d9b66cff3b3e0",
+            "event_id": "c3fd9f8b0e8e459891a0e859db5a0a4994d494576f61d33c268dd1b849ab76ed",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -8128,7 +8128,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "bc797361a43a406fac8289644bc7dd97",
+              "boot_id": "00f0d723d6864e43a27b957d42d21ae3",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -8161,7 +8161,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+            "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -8303,7 +8303,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+              "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -8360,20 +8360,20 @@
         ],
         "events": [
           {
-            "event_id": "fa3554c0892f7690b9916cd72ec3aae03c67f9160758ff95605d9b66cff3b3e0",
+            "event_id": "c3fd9f8b0e8e459891a0e859db5a0a4994d494576f61d33c268dd1b849ab76ed",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "52d7d1fa33cce169bea47f52d222da7f6451640e2f5eba8eae4c061307d731be",
+              "definition_hash": "edfd6ff751aaec2c355f2c6dd246ba868f009bebf59a0c3918cffd0b562d37c0",
               "direction": "ABOVE",
-              "domain_event_id": "1cd3a4cd7faea4f24040779a35bc3001718bd8e10ad736be94692a5af04aa5fc",
+              "domain_event_id": "9f277d699e28607c0a97fd1ad18b02ec8da81deecc77d5315b5df0abf8aee00f",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "65f86d69e15b4c068b21090cff63441c",
+                "drawing_id": "838f8fd481b3453e93f6a57b085fb978",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -8425,7 +8425,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "65f86d69e15b4c068b21090cff63441c",
+                "object_id": "838f8fd481b3453e93f6a57b085fb978",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -8443,7 +8443,7 @@
     },
     {
       "id": "DR17",
-      "title": "Restart epoch ve temas haf\u0131zas\u0131",
+      "title": "Restart epoch ve temas hafızası",
       "passed": true,
       "expected": {
         "phase_restored": "TOUCH_LATCHED",
@@ -8460,7 +8460,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+        "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "932cdc535067f32765fae8e7548507978d5dab9b1d9346fa93c351120f27646b",
         "data_proof": {
@@ -8487,7 +8487,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "7d42cd79e5d74cc98d26fbd451b3ba7d",
+              "boot_id": "aebb71581c8449a0bc8a76b8ce552279",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -8520,7 +8520,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+            "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -8662,7 +8662,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+              "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -8721,7 +8721,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "7d42cd79e5d74cc98d26fbd451b3ba7d",
+              "boot_id": "aebb71581c8449a0bc8a76b8ce552279",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -8754,9 +8754,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+            "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
             "distance": "1/5",
-            "domain_event_id": "3d24a6b463f5b38eb2f38b4d74fb660ef6e21b344bee90dd7dfaaf393cee0979",
+            "domain_event_id": "fa9be24af46d64af7446fe4313be568c868c102e28c20d7ba8d8e9d678d92fb8",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -8898,7 +8898,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+              "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -8927,7 +8927,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "805e14a0a48f4e456421ebc623ab226ba68591ed1bb4856493a02535093851e8",
+            "event_id": "72a7022e9ee64341fc965290330cc256440ef5610830b74255ca2931e1c993d2",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -8957,7 +8957,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5c059312ca304c20ad1a8ec9f3979a49",
+              "boot_id": "d95511201e39414080df7176984ecbd1",
               "cooldown": 0,
               "episode": 1,
               "epoch": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -8990,7 +8990,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+            "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -9132,7 +9132,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+              "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -9191,7 +9191,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5c059312ca304c20ad1a8ec9f3979a49",
+              "boot_id": "d95511201e39414080df7176984ecbd1",
               "cooldown": 0,
               "episode": 1,
               "epoch": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -9224,7 +9224,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+            "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -9366,7 +9366,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+              "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -9423,20 +9423,20 @@
         ],
         "events": [
           {
-            "event_id": "805e14a0a48f4e456421ebc623ab226ba68591ed1bb4856493a02535093851e8",
+            "event_id": "72a7022e9ee64341fc965290330cc256440ef5610830b74255ca2931e1c993d2",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "38422fac3dbecdf60b55a6dcc299297cc2dbe0b938af65519ee3aa60e3a96627",
+              "definition_hash": "98d943bf82125cabf94986ff08c98344b4731f46b7e3fdc771e3c51428560cc2",
               "direction": "ABOVE",
-              "domain_event_id": "3d24a6b463f5b38eb2f38b4d74fb660ef6e21b344bee90dd7dfaaf393cee0979",
+              "domain_event_id": "fa9be24af46d64af7446fe4313be568c868c102e28c20d7ba8d8e9d678d92fb8",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "fc2c16248b68448ab8e35bfe2aa78062",
+                "drawing_id": "994852bf439342d4ad919d534ce2800a",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -9488,7 +9488,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "fc2c16248b68448ab8e35bfe2aa78062",
+                "object_id": "994852bf439342d4ad919d534ce2800a",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -9506,7 +9506,7 @@
     },
     {
       "id": "DR18",
-      "title": "Sequence atlamas\u0131 tek ba\u015f\u0131na veri bo\u015flu\u011fu de\u011fildir",
+      "title": "Sequence atlaması tek başına veri boşluğu değildir",
       "passed": true,
       "expected": {
         "false_gap": false,
@@ -9521,7 +9521,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "b9c2cdb0bdcce636125b63a5db6b49932a2e4789dfdc5a979d575e2589219f6b",
+        "definition_hash": "cce7f73f4c7706206a96bc266d9024ddf26f7cd64832abd8907005c56f64f979",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "d512d9b83c31d6a5525aa4a5b260e3de054dd17102be3a222f0e1e1bc3b96be6",
         "data_proof": {
@@ -9548,7 +9548,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "705cf992873e4c55872893290cc9354e",
+              "boot_id": "ad0c343827b840b9907822165941ccdc",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -9581,7 +9581,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "b9c2cdb0bdcce636125b63a5db6b49932a2e4789dfdc5a979d575e2589219f6b",
+            "definition_hash": "cce7f73f4c7706206a96bc266d9024ddf26f7cd64832abd8907005c56f64f979",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -9723,7 +9723,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "b9c2cdb0bdcce636125b63a5db6b49932a2e4789dfdc5a979d575e2589219f6b",
+              "definition_hash": "cce7f73f4c7706206a96bc266d9024ddf26f7cd64832abd8907005c56f64f979",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -9782,7 +9782,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "705cf992873e4c55872893290cc9354e",
+              "boot_id": "ad0c343827b840b9907822165941ccdc",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -9815,7 +9815,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "b9c2cdb0bdcce636125b63a5db6b49932a2e4789dfdc5a979d575e2589219f6b",
+            "definition_hash": "cce7f73f4c7706206a96bc266d9024ddf26f7cd64832abd8907005c56f64f979",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -9957,7 +9957,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "b9c2cdb0bdcce636125b63a5db6b49932a2e4789dfdc5a979d575e2589219f6b",
+              "definition_hash": "cce7f73f4c7706206a96bc266d9024ddf26f7cd64832abd8907005c56f64f979",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -10022,7 +10022,7 @@
     },
     {
       "id": "DR19",
-      "title": "Eski/bozuk paket kural haf\u0131zas\u0131n\u0131 de\u011fi\u015ftirmez",
+      "title": "Eski/bozuk paket kural hafızasını değiştirmez",
       "passed": true,
       "expected": {
         "semantic_events": 0,
@@ -10039,7 +10039,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "e478d8b4473890dd7bee53ab86dcc82b9cac4ccd336796591385c8e3e387da11",
+        "definition_hash": "c43e319b281d17a769826d4c539171d69bc9d4c021499ce4404bce51bfe47b66",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -10066,7 +10066,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "790455a08937458680ddcfdddaee002d",
+              "boot_id": "f8693b474ea74ad49457d8d112370a90",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -10099,7 +10099,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "e478d8b4473890dd7bee53ab86dcc82b9cac4ccd336796591385c8e3e387da11",
+            "definition_hash": "c43e319b281d17a769826d4c539171d69bc9d4c021499ce4404bce51bfe47b66",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -10241,7 +10241,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "e478d8b4473890dd7bee53ab86dcc82b9cac4ccd336796591385c8e3e387da11",
+              "definition_hash": "c43e319b281d17a769826d4c539171d69bc9d4c021499ce4404bce51bfe47b66",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -10307,7 +10307,7 @@
     },
     {
       "id": "DR20",
-      "title": "Kaynak/sembol/fiyat t\u00fcr\u00fc uyu\u015fmazl\u0131\u011f\u0131",
+      "title": "Kaynak/sembol/fiyat türü uyuşmazlığı",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -10322,7 +10322,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+        "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "f37649745db2cfab2f124adfb3fe16b4dfb97e7ecedfd52eb4a7dd12dea59519",
         "data_proof": {
@@ -10349,7 +10349,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "7b881d471a674d12917e0be8ba89a788",
+              "boot_id": "18f0689cfcf44fa69a08171e0184d5f3",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -10381,7 +10381,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+            "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -10523,7 +10523,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+              "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -10586,7 +10586,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "7b881d471a674d12917e0be8ba89a788",
+              "boot_id": "18f0689cfcf44fa69a08171e0184d5f3",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -10618,7 +10618,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+            "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -10760,7 +10760,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+              "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -10823,7 +10823,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "7b881d471a674d12917e0be8ba89a788",
+              "boot_id": "18f0689cfcf44fa69a08171e0184d5f3",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -10855,7 +10855,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+            "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -10997,7 +10997,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "ba9d626341709653afc4c44251e58f8c2c837842d0a92b2d6c710f4c0b1b1810",
+              "definition_hash": "7c897f0f32347a0cd98dcd990f06c0c28ebdfb88956cc9a8e4e94237f95a0c7f",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -11067,7 +11067,7 @@
     },
     {
       "id": "DR21",
-      "title": "Taze heartbeat eski upstream veriyi canland\u0131ramaz",
+      "title": "Taze heartbeat eski upstream veriyi canlandıramaz",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -11082,7 +11082,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "edeb7e846d113aed90b0bbed1381c3d6686d038f8e0d5999ee962176e59e4b1b",
+        "definition_hash": "33d0fdfa06f27d1a16256a73b061e665d26a84119fc47ca240aef0a33bfb5b20",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "41e815175777f256150ff45c30280ca2f9c436f2f6f1df02d70fc7e232daec3e",
         "data_proof": {
@@ -11109,7 +11109,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "b2622d09173142d19d9411cc3ad742b9",
+              "boot_id": "f061d94c0e8048de823975a7ff136f00",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -11141,7 +11141,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "edeb7e846d113aed90b0bbed1381c3d6686d038f8e0d5999ee962176e59e4b1b",
+            "definition_hash": "33d0fdfa06f27d1a16256a73b061e665d26a84119fc47ca240aef0a33bfb5b20",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -11283,7 +11283,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "edeb7e846d113aed90b0bbed1381c3d6686d038f8e0d5999ee962176e59e4b1b",
+              "definition_hash": "33d0fdfa06f27d1a16256a73b061e665d26a84119fc47ca240aef0a33bfb5b20",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -11353,7 +11353,7 @@
     },
     {
       "id": "DR22",
-      "title": "Saat kan\u0131t\u0131 yok veya saat s\u0131\u00e7rar",
+      "title": "Saat kanıtı yok veya saat sıçrar",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -11368,7 +11368,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+        "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "c92fa325d8767b9579ce29bec41949cfcafa7efcf80af091a78d3bc23fd1f55f",
         "data_proof": {
@@ -11395,7 +11395,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5be2bedd1bec425baf8335dca938a90b",
+              "boot_id": "1ecd89ea7bfd49bba998b5428110aebf",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -11427,7 +11427,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+            "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -11569,7 +11569,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+              "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -11643,7 +11643,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5be2bedd1bec425baf8335dca938a90b",
+              "boot_id": "1ecd89ea7bfd49bba998b5428110aebf",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -11676,7 +11676,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+            "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -11818,7 +11818,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+              "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -11877,7 +11877,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5be2bedd1bec425baf8335dca938a90b",
+              "boot_id": "1ecd89ea7bfd49bba998b5428110aebf",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -11910,7 +11910,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+            "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -12052,7 +12052,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "961a801dbc7e67d6f4214a9fb7c98730d82817a22bd0be850a34a9302e98c161",
+              "definition_hash": "cdfcd8729475809a61ce987c22185e0f3fa28a6115345244ac801672113ec11c",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -12122,7 +12122,7 @@
     },
     {
       "id": "DR23",
-      "title": "Kalite/gap/warmup eksikli\u011fi",
+      "title": "Kalite/gap/warmup eksikliği",
       "passed": true,
       "expected": {
         "semantic_events": 0,
@@ -12143,7 +12143,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "dd404d1e715d2c19b1d12f87cfc3504d5e22a357b449ea8037cb5f35779d8a38",
+        "definition_hash": "8823e79fc8f73707e34dfdc27ef8c8429d28f0c0332b36df0cf58025cceb3259",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "aeaf7521610f6e21ba5d428421bd167497f91c2d1f61547de39f7444cb2103a9",
         "data_proof": {
@@ -12173,7 +12173,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "ca9a590c0524493bac4c4e28b1f619a5",
+              "boot_id": "58bcac3212b04f5b8aa78bb1977245b0",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -12208,7 +12208,7 @@
               "valid": true,
               "warmup_available_closed_bars": 9
             },
-            "definition_hash": "dd404d1e715d2c19b1d12f87cfc3504d5e22a357b449ea8037cb5f35779d8a38",
+            "definition_hash": "8823e79fc8f73707e34dfdc27ef8c8429d28f0c0332b36df0cf58025cceb3259",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -12350,7 +12350,7 @@
                   "reason": "TARGET_OUTSIDE_VERIFIED_GRID"
                 }
               ],
-              "definition_hash": "dd404d1e715d2c19b1d12f87cfc3504d5e22a357b449ea8037cb5f35779d8a38",
+              "definition_hash": "8823e79fc8f73707e34dfdc27ef8c8429d28f0c0332b36df0cf58025cceb3259",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -12424,7 +12424,7 @@
     },
     {
       "id": "DR24",
-      "title": "Float fiyat kesinlik kan\u0131t\u0131 de\u011fildir",
+      "title": "Float fiyat kesinlik kanıtı değildir",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -12439,7 +12439,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "988a7e8eff295203ebea16269ace248672f024107a890924d926e3263d3f8634",
+        "definition_hash": "9451669ab127062a9d5b86c40bd6c11792aaeb67bbbedf95f7ea221cbdcc3a58",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "4abe34296c9ca6d2f5dca852eda0abc64d45a4f51444b04a87fef319e69af1d4",
         "data_proof": {
@@ -12468,7 +12468,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "ed1ec0aef51a40668db6908e44d20bf9",
+              "boot_id": "225dd587ff714d868fb7aa7e2c1965b2",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -12502,7 +12502,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "988a7e8eff295203ebea16269ace248672f024107a890924d926e3263d3f8634",
+            "definition_hash": "9451669ab127062a9d5b86c40bd6c11792aaeb67bbbedf95f7ea221cbdcc3a58",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -12644,7 +12644,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "988a7e8eff295203ebea16269ace248672f024107a890924d926e3263d3f8634",
+              "definition_hash": "9451669ab127062a9d5b86c40bd6c11792aaeb67bbbedf95f7ea221cbdcc3a58",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -12717,7 +12717,7 @@
     },
     {
       "id": "DR25",
-      "title": "\u00c7izim commit yar\u0131\u015f\u0131",
+      "title": "Çizim commit yarışı",
       "passed": true,
       "expected": {
         "semantic_events": 0,
@@ -12734,7 +12734,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "16a6fcf47a6c590d00d156bf02666c796d27176ce73d3f4ac29192432c61e7a1",
+        "definition_hash": "37fb4f97c27b48c9d3978c306a21a7114941f84ec0972142290313ab82347dfe",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -12767,7 +12767,7 @@
     },
     {
       "id": "DR26",
-      "title": "Silinme veya head okunamamas\u0131",
+      "title": "Silinme veya head okunamaması",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -12782,7 +12782,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "6e6b7924cdf93a256517735a4cd566aeb4506d23f17c9183e270fe659d93af5c",
+        "definition_hash": "ca34d81b4e77f5e63b4e109e25c1ea07aa54418dad87694fadcaec3e01ac0fa3",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -12815,7 +12815,7 @@
     },
     {
       "id": "DR27",
-      "title": "Undo eski yetkiyi canland\u0131rmaz",
+      "title": "Undo eski yetkiyi canlandırmaz",
       "passed": true,
       "expected": {
         "outcome": "BLOCKED",
@@ -12832,7 +12832,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "3aab282a12b4590af3790aff2cc84735c6d2e724dd1fd2342545f37bb74c1a61",
+        "definition_hash": "6a8d1fd39e95465e06e68488c443e707ae20a87a861a6738b0aad8f6de417f79",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -12865,7 +12865,7 @@
     },
     {
       "id": "DR28",
-      "title": "LIVE d\u0131\u015f\u0131 durum ve renderer/fault",
+      "title": "LIVE dışı durum ve renderer/fault",
       "passed": true,
       "expected": {
         "semantic_events": 0,
@@ -12880,7 +12880,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+        "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "c92fa325d8767b9579ce29bec41949cfcafa7efcf80af091a78d3bc23fd1f55f",
         "data_proof": {
@@ -12907,7 +12907,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -12939,7 +12939,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -13081,7 +13081,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -13144,7 +13144,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -13176,7 +13176,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -13318,7 +13318,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -13381,7 +13381,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -13413,7 +13413,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -13555,7 +13555,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -13618,7 +13618,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -13650,7 +13650,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -13792,7 +13792,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -13855,7 +13855,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -13887,7 +13887,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -14029,7 +14029,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -14092,7 +14092,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -14124,7 +14124,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -14266,7 +14266,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -14329,7 +14329,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -14361,7 +14361,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -14503,7 +14503,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -14566,7 +14566,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -14598,7 +14598,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -14740,7 +14740,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -14803,7 +14803,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -14835,7 +14835,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -14977,7 +14977,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -15040,7 +15040,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "125ce1231635486fb56a2db227583af3",
+              "boot_id": "ff3554aff1e047f48adb8366800d984a",
               "cooldown": 0,
               "episode": 1,
               "epoch": null,
@@ -15072,7 +15072,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+            "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -15214,7 +15214,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "9f1bb324eef9ff5d3b5643fce88bd6b99a659a7992479af0ed6eea551c880fe9",
+              "definition_hash": "1f4318aceb98666347b7a8ec9ef20f57e5889203ca0b1006151d7080e05005dc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -15280,7 +15280,7 @@
     },
     {
       "id": "DR29",
-      "title": "Gecikmi\u015f resync catchup f\u0131rsat de\u011fildir",
+      "title": "Gecikmiş resync catchup fırsat değildir",
       "passed": true,
       "expected": {
         "new_live_events": 0,
@@ -15297,7 +15297,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+        "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "50a61f3e88224f9593124f7a908aba33ca8c5ae22a531dbf5db57a3a25325a61",
         "data_proof": {
@@ -15324,7 +15324,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "504bafa6c2f445b2806fc6ab77ece27a",
+              "boot_id": "1f03c1184c66482fbda3de1926f7542f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -15357,7 +15357,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+            "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -15499,7 +15499,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+              "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -15558,7 +15558,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "504bafa6c2f445b2806fc6ab77ece27a",
+              "boot_id": "1f03c1184c66482fbda3de1926f7542f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -15591,7 +15591,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+            "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -15733,7 +15733,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+              "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
               "evaluated_data": {
                 "data_revision": 4,
                 "generation": 1,
@@ -15792,7 +15792,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "504bafa6c2f445b2806fc6ab77ece27a",
+              "boot_id": "1f03c1184c66482fbda3de1926f7542f",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -15825,7 +15825,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+            "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -15967,7 +15967,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "b4087db30998bdb5199cecff847ae4ae63708cae1cc3ac0d561c82d8e7e70243",
+              "definition_hash": "44886d669a43336e73e12234d403e7c2b7e0e56c7593ab544ee833eede43a403",
               "evaluated_data": {
                 "data_revision": 4,
                 "generation": 1,
@@ -16032,7 +16032,7 @@
     },
     {
       "id": "DR30",
-      "title": "Replay ayn\u0131 domain izi, ayr\u0131 yan etki alan\u0131",
+      "title": "Replay aynı domain izi, ayrı yan etki alanı",
       "passed": true,
       "expected": {
         "domain_event_ids_identical": true,
@@ -16051,7 +16051,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+        "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -16078,7 +16078,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "a34f4f2cf9e8487cb081b08540cc6d38",
+              "boot_id": "9d6a25200f2a461388e5185d4b0f1c82",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -16111,7 +16111,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+            "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -16253,7 +16253,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -16312,7 +16312,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "a34f4f2cf9e8487cb081b08540cc6d38",
+              "boot_id": "9d6a25200f2a461388e5185d4b0f1c82",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -16345,9 +16345,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+            "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
             "distance": "1/5",
-            "domain_event_id": "ec0b5e1246ccd1848a9cd2867dfe32ccca981a4672a1d09291743d68c43056bd",
+            "domain_event_id": "687fe8dc676126a1b2dd2cf400196e90cf6efc73ac3c510e91bcfb3aa52b8cdc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -16489,7 +16489,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -16518,7 +16518,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "0f0d3737c6ac98148f8855743a38ca5866fa90b92b9ec84d80a5b22f5c8c01ba",
+            "event_id": "20a955619eec4de53681916cc0e47f6a6a31203dd55ad589ccfb074c34015119",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -16548,7 +16548,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "9de3096586e54f31b9b585cdb88d884b",
+              "boot_id": "b84836697501421cad84c0f86e03d4c3",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -16581,7 +16581,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+            "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -16723,7 +16723,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -16782,7 +16782,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "9de3096586e54f31b9b585cdb88d884b",
+              "boot_id": "b84836697501421cad84c0f86e03d4c3",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -16815,9 +16815,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+            "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
             "distance": "1/5",
-            "domain_event_id": "ec0b5e1246ccd1848a9cd2867dfe32ccca981a4672a1d09291743d68c43056bd",
+            "domain_event_id": "687fe8dc676126a1b2dd2cf400196e90cf6efc73ac3c510e91bcfb3aa52b8cdc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -16959,7 +16959,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -16988,7 +16988,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "0b07a1e27c5af1dd69941c7fff4e300af23bd96577ea820c1bba15145bc92b5a",
+            "event_id": "f068f2288f5beff471511a28d78040d62898c87da1acff6e280ea21dfd87cc53",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -17018,7 +17018,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "9c60799bc4ba4cec981901912f3b5543",
+              "boot_id": "a73865f1e44e41bc864ed630d050b6aa",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -17051,7 +17051,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+            "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -17193,7 +17193,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "evaluated_data": {
                 "data_revision": 1,
                 "generation": 1,
@@ -17252,7 +17252,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "9c60799bc4ba4cec981901912f3b5543",
+              "boot_id": "a73865f1e44e41bc864ed630d050b6aa",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -17285,9 +17285,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+            "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
             "distance": "1/5",
-            "domain_event_id": "ec0b5e1246ccd1848a9cd2867dfe32ccca981a4672a1d09291743d68c43056bd",
+            "domain_event_id": "687fe8dc676126a1b2dd2cf400196e90cf6efc73ac3c510e91bcfb3aa52b8cdc",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -17429,7 +17429,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -17458,7 +17458,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "38c89c8456b57e4d650ce1898d8417e9b0587ef76c27b44765ddf8843d5af7df",
+            "event_id": "692944a7b4da78100f2f2be93672afb6a980cd81750e0d1da8d54b7029504967",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -17487,20 +17487,20 @@
         ],
         "events": [
           {
-            "event_id": "0f0d3737c6ac98148f8855743a38ca5866fa90b92b9ec84d80a5b22f5c8c01ba",
+            "event_id": "20a955619eec4de53681916cc0e47f6a6a31203dd55ad589ccfb074c34015119",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "direction": "ABOVE",
-              "domain_event_id": "ec0b5e1246ccd1848a9cd2867dfe32ccca981a4672a1d09291743d68c43056bd",
+              "domain_event_id": "687fe8dc676126a1b2dd2cf400196e90cf6efc73ac3c510e91bcfb3aa52b8cdc",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "339e67d84093440c9c5782a4fbde85ae",
+                "drawing_id": "c09474cc1e084358b3539828271e175f",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -17552,7 +17552,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "339e67d84093440c9c5782a4fbde85ae",
+                "object_id": "c09474cc1e084358b3539828271e175f",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -17561,20 +17561,20 @@
             "intent_state": "PENDING_FAKE"
           },
           {
-            "event_id": "0b07a1e27c5af1dd69941c7fff4e300af23bd96577ea820c1bba15145bc92b5a",
+            "event_id": "f068f2288f5beff471511a28d78040d62898c87da1acff6e280ea21dfd87cc53",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "direction": "ABOVE",
-              "domain_event_id": "ec0b5e1246ccd1848a9cd2867dfe32ccca981a4672a1d09291743d68c43056bd",
+              "domain_event_id": "687fe8dc676126a1b2dd2cf400196e90cf6efc73ac3c510e91bcfb3aa52b8cdc",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "339e67d84093440c9c5782a4fbde85ae",
+                "drawing_id": "c09474cc1e084358b3539828271e175f",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -17626,7 +17626,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "339e67d84093440c9c5782a4fbde85ae",
+                "object_id": "c09474cc1e084358b3539828271e175f",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -17635,20 +17635,20 @@
             "intent_state": "PENDING_FAKE"
           },
           {
-            "event_id": "38c89c8456b57e4d650ce1898d8417e9b0587ef76c27b44765ddf8843d5af7df",
+            "event_id": "692944a7b4da78100f2f2be93672afb6a980cd81750e0d1da8d54b7029504967",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "d43a28ae5b27613e2fda327b931de36be266193f0139629db7d0bf83684793f8",
+              "definition_hash": "7daeba373a6bb96974d9b046929d9f70a550c752ce1f58c4b3f5334ec4f2cfdc",
               "direction": "ABOVE",
-              "domain_event_id": "ec0b5e1246ccd1848a9cd2867dfe32ccca981a4672a1d09291743d68c43056bd",
+              "domain_event_id": "687fe8dc676126a1b2dd2cf400196e90cf6efc73ac3c510e91bcfb3aa52b8cdc",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "339e67d84093440c9c5782a4fbde85ae",
+                "drawing_id": "c09474cc1e084358b3539828271e175f",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -17700,7 +17700,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "339e67d84093440c9c5782a4fbde85ae",
+                "object_id": "c09474cc1e084358b3539828271e175f",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -17718,7 +17718,7 @@
     },
     {
       "id": "DR31",
-      "title": "Event+intent atomik; k\u00f6pr\u00fc tekrar\u0131na dayan\u0131kl\u0131",
+      "title": "Event+intent atomik; köprü tekrarına dayanıklı",
       "passed": true,
       "expected": {
         "lost_domain_events": 0,
@@ -17735,7 +17735,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+        "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -17762,7 +17762,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "e469cc883ced4bf3ae870baff82261d7",
+              "boot_id": "c711dfc7d9ba4aae8c5987f17394604a",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -17795,9 +17795,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+            "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
             "distance": "1/5",
-            "domain_event_id": "b51e939ff392cb4ec888feed2ff376a4657a666c04878422c19593444623a64d",
+            "domain_event_id": "a4a46f27e4ff1c05f5e64ed012a1ecb26137b5ea6784ff9adfe79610850bf4e1",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -17939,7 +17939,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+              "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -17968,7 +17968,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "8093398a973e05ca5af153ec1fcd54658a218ccce7f5d5f4c0345c5a67e4c57a",
+            "event_id": "7831bebb7f2c9584c2d6bb0d4f8adc854f0885bb89c1ddf969d805b90a71e55c",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -17998,7 +17998,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "e469cc883ced4bf3ae870baff82261d7",
+              "boot_id": "c711dfc7d9ba4aae8c5987f17394604a",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -18031,7 +18031,7 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+            "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -18173,7 +18173,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+              "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -18231,18 +18231,18 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "788c961fe64e48ccada8ecc4210e218f",
+              "boot_id": "21c12b3193bb42afb5b737864cd64631",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
               "last_payload_hash": "780f01c7aa3d85815923141c8b676ae54b3f7d641c12753bb5660695cbc973c6",
               "last_time": 1800000900,
               "lifecycle": "DISABLED_REPLAY",
-              "mono": 3029.531,
+              "mono": 2339.234,
               "paused": false,
               "phase": "TOUCH_LATCHED",
               "sequence": 1,
-              "wall": 1795187799.7734654
+              "wall": 1795739570.478782
             },
             "created": true,
             "data_proof": {
@@ -18264,9 +18264,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+            "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
             "distance": "1/5",
-            "domain_event_id": "b51e939ff392cb4ec888feed2ff376a4657a666c04878422c19593444623a64d",
+            "domain_event_id": "a4a46f27e4ff1c05f5e64ed012a1ecb26137b5ea6784ff9adfe79610850bf4e1",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -18408,7 +18408,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+              "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -18437,7 +18437,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "99d50636ae51722c444792297dd1ee6c838e828929dd805fa57b4c86fe627032",
+            "event_id": "0ab94fdd3700b2cbd9d63d3025046d235538cc6fbf51a156bc62bc0ead84e089",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -18466,20 +18466,20 @@
         ],
         "events": [
           {
-            "event_id": "8093398a973e05ca5af153ec1fcd54658a218ccce7f5d5f4c0345c5a67e4c57a",
+            "event_id": "7831bebb7f2c9584c2d6bb0d4f8adc854f0885bb89c1ddf969d805b90a71e55c",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+              "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
               "direction": "ABOVE",
-              "domain_event_id": "b51e939ff392cb4ec888feed2ff376a4657a666c04878422c19593444623a64d",
+              "domain_event_id": "a4a46f27e4ff1c05f5e64ed012a1ecb26137b5ea6784ff9adfe79610850bf4e1",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "6d7f48bffa7540dd9bb7eda4041ea8d5",
+                "drawing_id": "bcc9620718674ba89eb68b5b76ad093b",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -18531,7 +18531,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "6d7f48bffa7540dd9bb7eda4041ea8d5",
+                "object_id": "bcc9620718674ba89eb68b5b76ad093b",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -18540,20 +18540,20 @@
             "intent_state": "DELIVERED_FAKE"
           },
           {
-            "event_id": "99d50636ae51722c444792297dd1ee6c838e828929dd805fa57b4c86fe627032",
+            "event_id": "0ab94fdd3700b2cbd9d63d3025046d235538cc6fbf51a156bc62bc0ead84e089",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "f57868f8d8530132fd3a45ab137520fc96b6443c54e1c9c95780c95844f44771",
+              "definition_hash": "9c14c68db6ed4f298937055af7b157ddc9f3d61a63c2584953159b55c77540e0",
               "direction": "ABOVE",
-              "domain_event_id": "b51e939ff392cb4ec888feed2ff376a4657a666c04878422c19593444623a64d",
+              "domain_event_id": "a4a46f27e4ff1c05f5e64ed012a1ecb26137b5ea6784ff9adfe79610850bf4e1",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "6d7f48bffa7540dd9bb7eda4041ea8d5",
+                "drawing_id": "bcc9620718674ba89eb68b5b76ad093b",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -18605,7 +18605,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "6d7f48bffa7540dd9bb7eda4041ea8d5",
+                "object_id": "bcc9620718674ba89eb68b5b76ad093b",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -18623,7 +18623,7 @@
     },
     {
       "id": "DR32",
-      "title": "G\u00f6nderim sonucu belirsiz",
+      "title": "Gönderim sonucu belirsiz",
       "passed": true,
       "expected": {
         "delivery_state": "DELIVERY_UNKNOWN",
@@ -18640,7 +18640,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "8b8aa59fab512c6dfe3f699348ff086945b00e49b20d79da97e5c348695e9395",
+        "definition_hash": "e69cbdccfda0f746b1245a4d745f6b2c04d16c59739a61abc1f27dee42d1ed90",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -18667,7 +18667,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "e7f8f5012a7f44b88e935506515e4bbd",
+              "boot_id": "90b872a4b36d4f7c86bc787c58405e1b",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -18700,9 +18700,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "8b8aa59fab512c6dfe3f699348ff086945b00e49b20d79da97e5c348695e9395",
+            "definition_hash": "e69cbdccfda0f746b1245a4d745f6b2c04d16c59739a61abc1f27dee42d1ed90",
             "distance": "1/5",
-            "domain_event_id": "e0056f868cbda624b84031bf06bb970cc83ebfb331b6321281be398a704b79db",
+            "domain_event_id": "d95c9ab6ab408cda359e44cc910fb633bab974ed0d1e9edc7c4591d4258d9352",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -18844,7 +18844,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "8b8aa59fab512c6dfe3f699348ff086945b00e49b20d79da97e5c348695e9395",
+              "definition_hash": "e69cbdccfda0f746b1245a4d745f6b2c04d16c59739a61abc1f27dee42d1ed90",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -18873,7 +18873,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "7681e0cc8113298d180f4b11acb876ce3a2faedb363fbe183781d74a776c5a1e",
+            "event_id": "2eabcb0e9fceecfd51c8106f9ea2b14e95fc76e88fc9036479412a47072d2740",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -18902,20 +18902,20 @@
         ],
         "events": [
           {
-            "event_id": "7681e0cc8113298d180f4b11acb876ce3a2faedb363fbe183781d74a776c5a1e",
+            "event_id": "2eabcb0e9fceecfd51c8106f9ea2b14e95fc76e88fc9036479412a47072d2740",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "8b8aa59fab512c6dfe3f699348ff086945b00e49b20d79da97e5c348695e9395",
+              "definition_hash": "e69cbdccfda0f746b1245a4d745f6b2c04d16c59739a61abc1f27dee42d1ed90",
               "direction": "ABOVE",
-              "domain_event_id": "e0056f868cbda624b84031bf06bb970cc83ebfb331b6321281be398a704b79db",
+              "domain_event_id": "d95c9ab6ab408cda359e44cc910fb633bab974ed0d1e9edc7c4591d4258d9352",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "231c252229074ce28d58b642278a7a0c",
+                "drawing_id": "73442a6168674379803e390db5fa73b7",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -18967,7 +18967,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "231c252229074ce28d58b642278a7a0c",
+                "object_id": "73442a6168674379803e390db5fa73b7",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -18985,7 +18985,7 @@
     },
     {
       "id": "DR33",
-      "title": "Kanal yok/429/kal\u0131c\u0131 hata/TTL",
+      "title": "Kanal yok/429/kalıcı hata/TTL",
       "passed": true,
       "expected": {
         "local_receipt_supported": true,
@@ -19012,7 +19012,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+        "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -19039,7 +19039,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "babfdb6737fe4934b48ef9f2c0106725",
+              "boot_id": "f080ed8ef20f4b628feecd1bb0221c85",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -19072,9 +19072,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+            "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
             "distance": "1/5",
-            "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+            "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -19216,7 +19216,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -19245,7 +19245,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "b48313dd8d3cc1529858462f0c72240727e48749fd9c7af9b64b42a5c430989d",
+            "event_id": "d96ef4bdfa27973a703f193c5823751ef27e29f4890502426fa6806aaf84a758",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -19275,7 +19275,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "babfdb6737fe4934b48ef9f2c0106725",
+              "boot_id": "f080ed8ef20f4b628feecd1bb0221c85",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -19308,9 +19308,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+            "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
             "distance": "1/5",
-            "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+            "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -19452,7 +19452,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -19481,7 +19481,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "d18dcad8fd04110663a03bff46808c5607e8092b9eb541ba7d4b76b41556def4",
+            "event_id": "dfeb20d5015a5ef296942b62a81138104a35a466be0ea235a48a51455c44ea59",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -19511,7 +19511,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "babfdb6737fe4934b48ef9f2c0106725",
+              "boot_id": "f080ed8ef20f4b628feecd1bb0221c85",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -19544,9 +19544,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+            "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
             "distance": "1/5",
-            "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+            "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -19688,7 +19688,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -19717,7 +19717,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "25ffbeafc21c56ed1e13fe17d4947465e24dc71c7320cb92c1d12b0a37418a8e",
+            "event_id": "dc9fc7bc8a12d0052c6e55947a84a391a3e1e9b6539262445e3a0f6568251fc2",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -19747,7 +19747,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "babfdb6737fe4934b48ef9f2c0106725",
+              "boot_id": "f080ed8ef20f4b628feecd1bb0221c85",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -19780,9 +19780,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+            "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
             "distance": "1/5",
-            "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+            "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -19924,7 +19924,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -19953,7 +19953,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "d65d15f2cec0feb9e5ab0331c29fbd6f0eb6d72b045f9ee1533726bdf6574571",
+            "event_id": "7703c4261fe4f57c11ed060f13bca067b84367daebdb67b508ede5619a9641ca",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -19983,7 +19983,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "babfdb6737fe4934b48ef9f2c0106725",
+              "boot_id": "f080ed8ef20f4b628feecd1bb0221c85",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -20016,9 +20016,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+            "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
             "distance": "1/5",
-            "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+            "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -20160,7 +20160,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -20189,7 +20189,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "f1b8b9e12b6f2fa9e6edff1f861bed1b68058c02a303833c34060764efab7a11",
+            "event_id": "2d132de5c3082c143a72988a91e75eae198ccae7a2462a2deb41e99374c62657",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -20218,20 +20218,20 @@
         ],
         "events": [
           {
-            "event_id": "b48313dd8d3cc1529858462f0c72240727e48749fd9c7af9b64b42a5c430989d",
+            "event_id": "d96ef4bdfa27973a703f193c5823751ef27e29f4890502426fa6806aaf84a758",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "direction": "ABOVE",
-              "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+              "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "4afb961425994cb6a5633ca0008c58e5",
+                "drawing_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -20283,7 +20283,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "4afb961425994cb6a5633ca0008c58e5",
+                "object_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -20292,20 +20292,20 @@
             "intent_state": "CHANNEL_UNCONFIGURED"
           },
           {
-            "event_id": "d18dcad8fd04110663a03bff46808c5607e8092b9eb541ba7d4b76b41556def4",
+            "event_id": "dfeb20d5015a5ef296942b62a81138104a35a466be0ea235a48a51455c44ea59",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "direction": "ABOVE",
-              "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+              "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "4afb961425994cb6a5633ca0008c58e5",
+                "drawing_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -20357,7 +20357,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "4afb961425994cb6a5633ca0008c58e5",
+                "object_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -20366,20 +20366,20 @@
             "intent_state": "FAILED"
           },
           {
-            "event_id": "25ffbeafc21c56ed1e13fe17d4947465e24dc71c7320cb92c1d12b0a37418a8e",
+            "event_id": "dc9fc7bc8a12d0052c6e55947a84a391a3e1e9b6539262445e3a0f6568251fc2",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "direction": "ABOVE",
-              "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+              "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "4afb961425994cb6a5633ca0008c58e5",
+                "drawing_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -20431,7 +20431,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "4afb961425994cb6a5633ca0008c58e5",
+                "object_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -20440,20 +20440,20 @@
             "intent_state": "FAILED"
           },
           {
-            "event_id": "d65d15f2cec0feb9e5ab0331c29fbd6f0eb6d72b045f9ee1533726bdf6574571",
+            "event_id": "7703c4261fe4f57c11ed060f13bca067b84367daebdb67b508ede5619a9641ca",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "direction": "ABOVE",
-              "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+              "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "4afb961425994cb6a5633ca0008c58e5",
+                "drawing_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -20505,7 +20505,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "4afb961425994cb6a5633ca0008c58e5",
+                "object_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -20514,20 +20514,20 @@
             "intent_state": "EXPIRED"
           },
           {
-            "event_id": "f1b8b9e12b6f2fa9e6edff1f861bed1b68058c02a303833c34060764efab7a11",
+            "event_id": "2d132de5c3082c143a72988a91e75eae198ccae7a2462a2deb41e99374c62657",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "146d1755f9fe579c7f789eb1779489a1b79169d5aaa32239f104707f9c90d947",
+              "definition_hash": "f3900693d24a5a5a3d116d9ca7a46ffb6641b18db9205612b39eb317a1c3cfb8",
               "direction": "ABOVE",
-              "domain_event_id": "7a88ad2e69235107c284c6c9c83d71b942f68e6dbb5195cd24b66da15a1693a0",
+              "domain_event_id": "8162ef875b09e8379712a5b6e17773bb49649d1f1b8540e616d2e7f5002ec4b3",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "4afb961425994cb6a5633ca0008c58e5",
+                "drawing_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -20579,7 +20579,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "4afb961425994cb6a5633ca0008c58e5",
+                "object_id": "d3ea7ac3b21440aa889d38711ac1b101",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -20597,7 +20597,7 @@
     },
     {
       "id": "DR34",
-      "title": "Kuyrukta beklerken revision de\u011fi\u015fir",
+      "title": "Kuyrukta beklerken revision değişir",
       "passed": true,
       "expected": {
         "delivery_state": "CANCELED_SUPERSEDED",
@@ -20614,7 +20614,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+        "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -20641,7 +20641,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "a15cbc38877945f8aab86909525e77df",
+              "boot_id": "321cab85f66c49dc9237274b07f31af4",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -20674,9 +20674,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+            "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
             "distance": "1/5",
-            "domain_event_id": "2add9ba248fb5629fdd900a897e71d9d9fcad4bda931d7b8da49414079a9a267",
+            "domain_event_id": "c8fb6f915b28b3388015b7ee6e0acde584a16105839cf2b9c858b67182fb18f2",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -20818,7 +20818,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+              "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -20847,7 +20847,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "f8b2091b58029caa1a8452a1fae1b55f50ce2abf4bc6610bd624a55be95cdc99",
+            "event_id": "c076ae1bce322aba865abc043ea3700ec9dd408141d250ab4c526049d5b35044",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -20877,7 +20877,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "a15cbc38877945f8aab86909525e77df",
+              "boot_id": "321cab85f66c49dc9237274b07f31af4",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -20910,9 +20910,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+            "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
             "distance": "1/5",
-            "domain_event_id": "2add9ba248fb5629fdd900a897e71d9d9fcad4bda931d7b8da49414079a9a267",
+            "domain_event_id": "c8fb6f915b28b3388015b7ee6e0acde584a16105839cf2b9c858b67182fb18f2",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -21054,7 +21054,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+              "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -21083,7 +21083,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "bca830bcede9ead9b9cb42736e2e8b686978021664019e369f82722fe0563ab4",
+            "event_id": "ca00e560e3f096b03e6fa677f159bcff572bb93445c2110066b44e97ee9d6709",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -21112,20 +21112,20 @@
         ],
         "events": [
           {
-            "event_id": "f8b2091b58029caa1a8452a1fae1b55f50ce2abf4bc6610bd624a55be95cdc99",
+            "event_id": "c076ae1bce322aba865abc043ea3700ec9dd408141d250ab4c526049d5b35044",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+              "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
               "direction": "ABOVE",
-              "domain_event_id": "2add9ba248fb5629fdd900a897e71d9d9fcad4bda931d7b8da49414079a9a267",
+              "domain_event_id": "c8fb6f915b28b3388015b7ee6e0acde584a16105839cf2b9c858b67182fb18f2",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "29cfc34425ff4de6a3a38e5b200ed620",
+                "drawing_id": "5190b304e20f45a9acae2d52c5d184f3",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -21177,7 +21177,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "29cfc34425ff4de6a3a38e5b200ed620",
+                "object_id": "5190b304e20f45a9acae2d52c5d184f3",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -21186,20 +21186,20 @@
             "intent_state": "DELIVERED_FAKE"
           },
           {
-            "event_id": "bca830bcede9ead9b9cb42736e2e8b686978021664019e369f82722fe0563ab4",
+            "event_id": "ca00e560e3f096b03e6fa677f159bcff572bb93445c2110066b44e97ee9d6709",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "4a025f5d6071b77a6645e9371a399fddae3005986a31c119d6e00c8c3aa96a0c",
+              "definition_hash": "7c6ab91f069c6602d086d7a5cc2c4811a30beee453758d054330bc1d69d4e4e7",
               "direction": "ABOVE",
-              "domain_event_id": "2add9ba248fb5629fdd900a897e71d9d9fcad4bda931d7b8da49414079a9a267",
+              "domain_event_id": "c8fb6f915b28b3388015b7ee6e0acde584a16105839cf2b9c858b67182fb18f2",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "29cfc34425ff4de6a3a38e5b200ed620",
+                "drawing_id": "5190b304e20f45a9acae2d52c5d184f3",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -21251,7 +21251,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "29cfc34425ff4de6a3a38e5b200ed620",
+                "object_id": "5190b304e20f45a9acae2d52c5d184f3",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -21269,7 +21269,7 @@
     },
     {
       "id": "DR35",
-      "title": "Ayr\u0131 kural ba\u011f\u0131 ayr\u0131 olayd\u0131r",
+      "title": "Ayrı kural bağı ayrı olaydır",
       "passed": true,
       "expected": {
         "semantic_events": 2,
@@ -21284,7 +21284,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+        "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": "53ca8543664a8919fadfaa3367ab8373d92edb5b50c132e2790a6aaee0ae8e47",
         "data_proof": {
@@ -21311,7 +21311,7 @@
             "binding_id": "binding",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5af1091d6fa3466b9753e6db427a9735",
+              "boot_id": "6e1148890f7f4fa48a78f98c66bf83f0",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -21344,9 +21344,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+            "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
             "distance": "1/5",
-            "domain_event_id": "d35933e836efab985aa3f394028a3cdb0cc07aa0d94c7f47345e3f1777eeaa4c",
+            "domain_event_id": "49d181d4fa20d9f2e5665a23c8bb87f05caa0f11086a2ce67c0c44452286648a",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "binding",
@@ -21488,7 +21488,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+              "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -21517,7 +21517,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "1ec38f4e776450bddbf6e9b11e08a426f6748320a92af3364b698d5b3c3ea592",
+            "event_id": "d9e085ea067afb8a2c7fd80a4141757106541115b51b869a2f14ad55f12e229c",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -21547,7 +21547,7 @@
             "binding_id": "other",
             "binding_revision": 1,
             "checkpoint": {
-              "boot_id": "5af1091d6fa3466b9753e6db427a9735",
+              "boot_id": "6e1148890f7f4fa48a78f98c66bf83f0",
               "cooldown": 0,
               "episode": 1,
               "epoch": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -21580,9 +21580,9 @@
               "valid": true,
               "warmup_available_closed_bars": 13
             },
-            "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+            "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
             "distance": "1/5",
-            "domain_event_id": "0bf29e37cbd81cfbf53da80ad047727abb8bc151af7fa692baf65a10526ab51b",
+            "domain_event_id": "d3ec0e7db650618f7a737a81e84404ded38c0eb41dda670a58accf633cdf7e2d",
             "eligibility": {
               "activation": "DISABLED",
               "binding_id": "other",
@@ -21724,7 +21724,7 @@
                   "reason": null
                 }
               ],
-              "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+              "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
               "evaluated_data": {
                 "data_revision": 2,
                 "generation": 1,
@@ -21753,7 +21753,7 @@
             },
             "episode": 1,
             "event": "TOUCH",
-            "event_id": "bc978c52cf556723f644dba6df795f2f17f6898c6a14763e89f97f6b6e0bcff8",
+            "event_id": "283adccfe2a56b759e3d106b4d12b2f082e6de5d969ca1e9b4df60f210ef6ef4",
             "market": {
               "environment": "demo_public",
               "interval": "15m",
@@ -21782,20 +21782,20 @@
         ],
         "events": [
           {
-            "event_id": "1ec38f4e776450bddbf6e9b11e08a426f6748320a92af3364b698d5b3c3ea592",
+            "event_id": "d9e085ea067afb8a2c7fd80a4141757106541115b51b869a2f14ad55f12e229c",
             "body": {
               "binding_id": "binding",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+              "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
               "direction": "ABOVE",
-              "domain_event_id": "d35933e836efab985aa3f394028a3cdb0cc07aa0d94c7f47345e3f1777eeaa4c",
+              "domain_event_id": "49d181d4fa20d9f2e5665a23c8bb87f05caa0f11086a2ce67c0c44452286648a",
               "episode": 1,
               "identity_components": {
                 "binding_id": "binding",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "6064f3fab70c44ddb1a1c94ce2579af4",
+                "drawing_id": "8f9d5ceeff22445eb410eeacea177e7b",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -21847,7 +21847,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "6064f3fab70c44ddb1a1c94ce2579af4",
+                "object_id": "8f9d5ceeff22445eb410eeacea177e7b",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -21856,20 +21856,20 @@
             "intent_state": "PENDING_FAKE"
           },
           {
-            "event_id": "bc978c52cf556723f644dba6df795f2f17f6898c6a14763e89f97f6b6e0bcff8",
+            "event_id": "283adccfe2a56b759e3d106b4d12b2f082e6de5d969ca1e9b4df60f210ef6ef4",
             "body": {
               "binding_id": "other",
               "binding_revision": 1,
               "candle_time": 1800000900,
-              "definition_hash": "dc67d2e90b2a7d52812c01f79cc04049ef3a18af72edfc2a16835eb1978dc707",
+              "definition_hash": "abf25b4dde9a07424adbcde29fa9c0e6bd95b65ca28d1b0a43c8479ed8c2f5e4",
               "direction": "ABOVE",
-              "domain_event_id": "0bf29e37cbd81cfbf53da80ad047727abb8bc151af7fa692baf65a10526ab51b",
+              "domain_event_id": "d3ec0e7db650618f7a737a81e84404ded38c0eb41dda670a58accf633cdf7e2d",
               "episode": 1,
               "identity_components": {
                 "binding_id": "other",
                 "binding_version": "1",
                 "candle_open_time": "1800000900",
-                "drawing_id": "6064f3fab70c44ddb1a1c94ce2579af4",
+                "drawing_id": "8f9d5ceeff22445eb410eeacea177e7b",
                 "drawing_revision": "1",
                 "environment": "demo_public",
                 "event_kind": "TOUCH",
@@ -21921,7 +21921,7 @@
               "target": {
                 "content_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
                 "kind": "horizontal",
-                "object_id": "6064f3fab70c44ddb1a1c94ce2579af4",
+                "object_id": "8f9d5ceeff22445eb410eeacea177e7b",
                 "revision": 1,
                 "snapshot": null,
                 "type": "drawing"
@@ -21960,7 +21960,7 @@
       "evidence": {
         "binding_revision": 1,
         "target_revision": 1,
-        "definition_hash": "d36982201e7e39f34b68f52a062e40124a7828c0eefc8981eb75ebf2b9b09ea9",
+        "definition_hash": "1f3c0fe4a3f897aa0da1feeb5b0e38f42b2e4f00021f6269c19f3a633dda01b0",
         "geometry_hash": "76d1ca000e62727b31fd6299be3a1cfbdd0e20d7b674676c46a3091457fbe1f9",
         "context_hash": null,
         "data_proof": null,
@@ -21998,11 +21998,11 @@
     "agentrader/chart/binding_eligibility.py": "7290e67a1f8f9799e8f2bd06a1ecb054565664d19d3520c70ec6ec041dbe682c",
     "agentrader/chart/binding_catalog.py": "a149e59ed3e19012d540030280b54673a40cfb92f30608ef7a2a0abed54540b6",
     "agentrader/chart/chart_clock.py": "e6d4133cf15b8a0985042972f4b478fcb0e82be2b9f381142110aa0a9e67b412",
-    "agentrader/chart/chart_evidence.py": "fb29d3ff4ea935f5d6fd65a18a9ab8645dda26fd5e0ca2b83e438d498881070d",
+    "agentrader/chart/chart_evidence.py": "d7ca67375bb35731d0e8e92d0a2fa08a16f1ba53a4e38e1d2828b6e18890b7a7",
     "agentrader/chart/chart_precision.py": "c8b644b0bbb9be24c8e9defad1c1c03c4bcaf348265864415f79ab5c6863fba1",
-    "agentrader/migrations/__init__.py": "3a09746e74799a28019ea880f0188ed9bbd15e7b692b1d89bc7daf99649a96af",
-    "agentrader/chart/replay_report.py": "d6dc6e8f63b45b3f989c444e8af385900a9ab1367680ca766a12eb9c45b21e2d",
-    "agentrader/binding_evidence.json": "5bb08e4a25bd5e60194a59b151660ab10e13250117d5ec27fe775105e71496e3",
+    "agentrader/migrations/__init__.py": "d9c91d50779d0b4fb59d4de69baafc4e7d24b1d17fa2b0b8f7b5bfc42e18df16",
+    "agentrader/chart/replay_report.py": "8db8c78ef558958a8e581ba4878d6b26f247cef5520aee80f0d9b5d9a49badf5",
+    "agentrader/binding_evidence.json": "74ae11f6a42a5ad2e9b475c6c572837d3af2f7971d93420bedf3b7ab5a76d862",
     "scripts/chart/run_chart_p7.py": "2564b985ecbc5ca3eaffb3164e80e0c157b24d2d8b276e469d55eb6ef102051f",
     "docs/chart/contracts/chart-dry-run-v1.json": "2b3100ea24f6138707db2dca39222d401ad332047efc742cd259691beb62337e",
     "docs/chart/contracts/chart-bot-input-v1.json": "af22403bdb7870ec2af7096d722f4484191033588e943e117a800747b88916d3"

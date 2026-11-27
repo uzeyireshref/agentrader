@@ -18,6 +18,14 @@
 @media(max-width:1200px){.shell-workspace{display:none}.shell-execution{display:none}.shell-side{width:264px}.terminal .shell-header{gap:2px}.shell-divider{margin:0 3px}.shell-chart-kind{display:none}.terminal .intervals button{padding:6px;min-width:26px}}
 @media(max-width:760px){.terminal .chart-panel{grid-template-rows:auto minmax(0,1fr) 25px}.terminal .shell-header{min-height:45px;flex-wrap:wrap;padding-right:5px}.shell-header-end{margin-left:auto}.terminal .shell-symbol{min-width:105px;max-width:120px}.terminal .shell-header>.shell-menu summary span{display:none}.terminal .intervals{flex-basis:auto}.shell-side{position:absolute;right:40px;top:45px;bottom:25px;z-index:9;width:min(284px,calc(100vw - 84px));box-shadow:-8px 0 20px #0002}.shell-history,.terminal .loaded-count,.shell-last small{display:none}.terminal .statusbar>span:not(.update-time){display:none}.terminal .statusbar a{display:none}.terminal .chart-overlay{left:8px;right:75px}.terminal .ohlc{font-size:11px}.terminal .shell-state{display:none}.terminal .shell-last strong{font-size:13px}.terminal .chart-bottom{gap:4px;padding:0 5px}}
 
+/* The mobile drawer overlays the workbench, below the wrapped chart header. */
+@media(max-width:760px){
+ .terminal .shell-brand{height:45px}
+ .terminal .shell-workbench,.terminal .shell-workbench:has(.shell-side[hidden]){position:relative;grid-template-columns:44px minmax(0,1fr) 40px}
+ .terminal .shell-side{top:0;bottom:0}
+ .terminal .shell-last{flex-wrap:wrap;gap:4px 8px}
+}
+
 /* T07: selection and persistent drawing properties */
 .selection-caption{display:flex;align-items:center;justify-content:space-between;padding:9px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line)}.selection-caption button{font-size:11px;color:var(--accent)}
 .drawing-list-row{display:flex;align-items:center;gap:5px}.drawing-list-row>input{width:13px;height:13px;flex-shrink:0;accent-color:var(--accent)}.terminal .drawing-list-row>button{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:10px 7px;text-align:left;border-radius:4px;font-size:12px}.terminal .drawing-list-row>button.selected{background:var(--selected)}.terminal .drawing-list-row>button:hover{background:var(--surface-hover)}.drawing-list-row button>span{width:20px;color:var(--muted)}.drawing-list-row b{max-width:110px}.drawing-list-row small{max-width:140px;overflow:hidden;text-overflow:ellipsis}

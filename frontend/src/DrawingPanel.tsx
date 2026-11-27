@@ -121,7 +121,7 @@ export default function DrawingPanel({
             ? manager.message
               ? "Çizimler yüklenemedi"
               : "Çizimler yükleniyor…"
-            : manager.busy
+            : manager.showSaving
               ? "Kaydediliyor…"
               : manager.message
                 ? "Kayıt kontrolü gerekli"

@@ -6,11 +6,95 @@ import sqlite3
 import time
 from contextlib import closing
 from email.utils import parsedate_to_datetime
+from http.client import HTTPSConnection,HTTPResponse
 from pathlib import Path
+from contextlib import contextmanager
+from contextvars import ContextVar
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
+from urllib.request import HTTPSHandler
 
 from agentrader.shared.errors import ExchangeError
+from agentrader.shared.mutation_deadline import check_mutation_deadline
+
+_deadline=ContextVar('exchange_request_deadline',default=None)
+
+def remaining_budget(maximum):
+    deadline = _deadline.get()
+    return maximum if deadline is None else min(maximum, max(0., deadline-time.monotonic()))
+
+def response_json(response,method):
+    if _deadline.get() is None or not isinstance(response,HTTPResponse):
+        return json.load(response)
+    body=bytearray()
+    while response.fp is not None:
+        remaining=remaining_budget(15)
+        if remaining<=0:
+            raise ExchangeError('Yanıt için ayrılan süre doldu.',
+                                delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN')
+        sock=getattr(getattr(response.fp,'raw',None),'_sock',None)
+        if sock is not None:
+            sock.settimeout(remaining)
+        chunk=response.read1(65536)
+        if not chunk:break
+        body.extend(chunk)
+    return json.loads(body)
+
+class RequestBudgetExpired(ExchangeError):
+    def __init__(self,method):
+        super().__init__('Toplam istek bütçesi sona erdi; yeni istek gönderilmedi.',
+                         delivery_status='READ_FAILED' if method=='GET' else 'NOT_SENT',retryable=method=='GET')
+
+@contextmanager
+def request_budget(seconds=None):
+    if seconds is None:
+        yield;return
+    end=time.monotonic()+max(0,seconds)
+    inherited=_deadline.get()
+    token=_deadline.set(min(end,inherited) if inherited is not None else end)
+    try:yield
+    finally:_deadline.reset(token)
+
+
+class _AuthorityHTTPSConnection(HTTPSConnection):
+    """Check the financial request after connection setup and before its first write."""
+
+    _pending_method = None
+    _connecting = False
+
+    def request(self, method, *args, **kwargs):
+        self._pending_method = method if method != 'GET' else None
+        self._connecting = False
+        try:
+            return super().request(method, *args, **kwargs)
+        finally:
+            self._pending_method = None
+
+    def send(self, data):
+        method = self._pending_method
+        if method is not None and not self._connecting:
+            if self.sock is None and self.auto_open:
+                self._connecting = True
+                try:
+                    # A proxy tunnel may call send() for its CONNECT handshake.
+                    self.connect()
+                except OSError:
+                    raise ExchangeError('REST bağlantısı kurulamadı; istek gönderilmedi.',
+                                        delivery_status='NOT_SENT') from None
+                finally:
+                    self._connecting = False
+            check_mutation_deadline(method)
+            budget = _deadline.get()
+            if budget is not None and time.monotonic() >= budget:
+                raise RequestBudgetExpired(method)
+            self._pending_method = None
+        return super().send(data)
+
+
+class AuthorityHTTPSHandler(HTTPSHandler):
+    def do_open(self, http_class, req, **kwargs):
+        # Keep urllib's HTTPS configuration, certificate validation and proxy handling.
+        return super().do_open(_AuthorityHTTPSConnection, req, **kwargs)
 
 
 def retry_after_seconds(headers, now=None):
@@ -44,7 +128,7 @@ class RequestGovernor:
 
     def check(self,host):
         if not self.path.exists(): return
-        with closing(sqlite3.connect(self.path,timeout=5)) as db:
+        with closing(sqlite3.connect(self.path,timeout=remaining_budget(5))) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='host_limits'").fetchone(): return
             row = db.execute('SELECT until_ts FROM host_limits WHERE host=?',(host,)).fetchone()
         if row and row[0] > self.clock():
@@ -61,7 +145,7 @@ class RequestGovernor:
         observe(self,host,header_observations(limits),retry)
         self.path.parent.mkdir(parents=True,exist_ok=True)
         until = self.clock()+retry if retry is not None else 0
-        with closing(sqlite3.connect(self.path,timeout=5)) as db:
+        with closing(sqlite3.connect(self.path,timeout=remaining_budget(5))) as db:
             with db:
                 db.execute('''CREATE TABLE IF NOT EXISTS host_limits (
                     host TEXT PRIMARY KEY, until_ts REAL NOT NULL, headers TEXT NOT NULL)''')
@@ -83,6 +167,10 @@ class JsonTransport:
         host = urlsplit(base_url).netloc
         attempts = self.read_attempts if method=='GET' and allow_retries else 1
         for attempt in range(attempts):
+            deadline=_deadline.get()
+            remaining=deadline-time.monotonic() if deadline is not None else 15
+            if remaining<=0:
+                raise RequestBudgetExpired(method)
             try:
                 self.governor.check(host)
             except (sqlite3.Error,OSError):
@@ -94,14 +182,18 @@ class JsonTransport:
                 except (sqlite3.Error,OSError):
                     raise ExchangeError('Ortak istek bütçesi kaydedilemedi; istek gönderilmedi.',delivery_status='NOT_SENT') from None
             try:
-                with opener.open(request,timeout=15) as response:
+                if deadline is not None:
+                    remaining=deadline-time.monotonic()
+                    if remaining<=0:raise RequestBudgetExpired(method)
+                check_mutation_deadline(method)
+                with opener.open(request,timeout=min(15,remaining)) as response:
                     headers = getattr(response,'headers',{})
                     self.last_rate_headers = rate_headers(headers)
                     try:self.governor.record(host,headers)
                     except ExchangeError:
                         raise ExchangeError('İstek sınırı yanıtı kaydedilemedi; gönderim durumu doğrulanmalı.',
                             delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None
-                    result = json.load(response)
+                    result = response_json(response,method)
                 if not isinstance(result,(dict,list)):
                     raise ValueError('Invalid root type')
                 if isinstance(result,dict) and type(result.get('code')) is int and result['code']<0:
@@ -111,7 +203,7 @@ class JsonTransport:
             except HTTPError as exc:
                 code,body_message = None,''
                 try:
-                    payload=json.loads(exc.read())
+                    payload=response_json(exc.fp or exc,method)
                     if isinstance(payload,dict):
                         code=payload.get('code') if type(payload.get('code')) is int else None
                         body_message=payload.get('msg','')
@@ -148,6 +240,8 @@ class JsonTransport:
                 error=ExchangeError('Binance yanıtı geçerli JSON değil.',
                                     delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN')
             if method=='GET' and error.retryable and attempt+1<attempts:
-                self.sleep(.25 * 2**attempt)
+                delay=.25 * 2**attempt
+                if deadline is not None and time.monotonic()+delay>=deadline:raise error from None
+                self.sleep(delay)
                 continue
             raise error from None

@@ -96,13 +96,14 @@ def snapshot(rows, market, quality, *, symbol, interval, epoch, generation, revi
                'product': 'USD-M', 'price_type': 'LAST_PRICE', 'symbol': symbol, 'interval': interval,
                'stream_epoch': epoch, 'generation': generation, 'data_revision': revision,
                'market': market, 'quality': quality, 'rows': [canonical_row(r) for r in rows]}
+    payload_json = canonical(payload)
     proof = {'schema': SCHEMA, 'stream_epoch': epoch, 'generation': generation,
              'data_revision': revision, 'state': 'BLOCKED' if reasons else 'VERIFIED',
-             'blocked_reasons': reasons, 'snapshot_hash': digest(payload),
+             'blocked_reasons': reasons, 'snapshot_hash': hashlib.sha256(payload_json.encode()).hexdigest(),
              'grid_hash': digest({'interval': interval, 'times': [r['time'] for r in rows]}),
              'first_time': rows[0]['time'] if rows else None, 'last_time': rows[-1]['time'] if rows else None,
              **grid, 'live_eligible': False, 'order_authority': False}
-    return DataEvidence(canonical(payload), canonical(proof))
+    return DataEvidence(payload_json, canonical(proof))
 
 
 def require_warmup(evidence, required):

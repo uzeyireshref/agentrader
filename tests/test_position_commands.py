@@ -2,9 +2,12 @@ import copy
 import tempfile
 import time
 import unittest
+from contextlib import contextmanager
 from dataclasses import replace
+from datetime import datetime,timedelta,timezone
 from decimal import Decimal
 from pathlib import Path
+from functools import partial
 from unittest.mock import patch
 
 from agentrader.bot.exchange_commands import ExchangeCommands,validate_command
@@ -13,6 +16,7 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.bot.v2_runner import V2Runner
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared import mutation_deadline as clocks
 from agentrader.shared.state import StateStore
 from test_plan_v2 import plan_v2
 from test_multi_session import MultiExchange
@@ -20,6 +24,26 @@ from test_multi_session import MultiExchange
 
 def limits_json(cap='200'):
     return dict(max_trade_loss='5',max_total_loss='10',max_daily_loss='25',max_notional=cap,max_positions=1,max_age_seconds=15)
+
+
+@contextmanager
+def fixed_trade_clock(instant):
+    from agentrader.bot.reservations import ReservationBook
+    from agentrader.bot.v2_preflight import collect_flat_snapshot
+
+    # The injectable preflight and reservation defaults capture the original
+    # wall clock. Keep them aligned with session creation and exchange fills.
+    snapshot=partial(collect_flat_snapshot,clock=lambda:instant)
+    initialize_book=ReservationBook.__init__
+
+    def build_book(book,store,account_ref,clock=None):
+        initialize_book(book,store,account_ref,clock=clock or (lambda:instant))
+
+    with (patch('time.time',return_value=instant),
+          patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=snapshot),
+          patch('agentrader.bot.v2_preflight.collect_flat_snapshot',side_effect=snapshot),
+          patch.object(ReservationBook,'__init__',build_book)):
+        yield
 
 
 class PositionExchange(MultiExchange):
@@ -53,6 +77,267 @@ class HedgePositionExchange(PositionExchange):
         return super().request(method,path,params)
 
 
+class SourceCancellationTests(unittest.TestCase):
+    def setUp(self):
+        from test_cancel_scope_commands import CancelScopeTests
+        self.fixture=CancelScopeTests()
+        self.fixture.setUp()
+        self.addCleanup(self.fixture.tearDown)
+        f=self.fixture
+        self.runner,self.session=f.managed(True)
+        self.entry=self.session['entry_id']
+        target=copy.deepcopy(self.session['plan'])
+        target.update(plan_id='reverse-after-cancel',direction='SHORT',stop='81600',
+                      targets=[{'price':'78400','fraction':'1'}],
+                      expires_at=(datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat())
+        target['entry'].update(condition='IMMEDIATE',trigger_price=None)
+        created=self.runner.service.create(target,f.owner)
+        self.request=dict(schema_version=1,client_command_id='reverse-pending-source',environment='demo',
+                          exchange='binance',product='USD-M',account_ref=f.commands.account_ref,operation=REVERSE,
+                          scope={'symbol':'BTCUSDT'},parameters=dict(session_id=self.session['id'],
+                          next_plan_id=target['plan_id'],next_version=1,next_digest=created['digest'],risk_limits=limits_json()))
+
+    def test_lost_source_cancel_is_reconcilable_without_resending_after_restart(self):
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        f.x.lost_ids.add(self.entry)
+        report=f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(f.x.orders[self.entry]['status'],'CANCELED')
+        self.assertEqual([r[0] for r in f.store.db.execute('SELECT state FROM v2_cancellations')],['UNKNOWN'])
+        self.assertEqual(len(f.deletes()),1)
+        before=list(f.x.calls)
+        f.store.close()
+        f.store=StateStore(f.path)
+        f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        resolved=f.commands.reconcile(prepared['command_id'])
+        self.assertEqual(report['state'],'UNKNOWN')
+        self.assertEqual(report['result']['source_cancel']['delivery_state'],'UNKNOWN')
+        self.assertEqual(resolved['state'],'FINAL_WITH_ERRORS')
+        self.assertEqual(resolved['result']['source_cancel']['order_status'],'CANCELED')
+        self.assertEqual(resolved['result']['source_cancel']['delivery_state'],'UNKNOWN')
+        self.assertEqual(f.x.calls,before)
+        f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(f.x.calls,before)
+
+    def test_legacy_unlinked_source_cancel_can_be_reconciled_after_restart(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        f.x.lost_ids.add(self.entry)
+        report=f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(report['state'],'UNKNOWN')
+        # The previous implementation did not persist a parent/child link and
+        # incorrectly finalized the parent before the terminal read.
+        with f.store.db:
+            f.store.db.execute('DELETE FROM position_source_cancellations WHERE command_id=?',(prepared['command_id'],))
+            f.store.db.execute("UPDATE exchange_commands SET state='NOT_SENT' WHERE command_id=?",(prepared['command_id'],))
+            f.store.db.execute("DELETE FROM control WHERE name LIKE 'cancel_account:%'")
+        f.store.close();f.store=StateStore(f.path);f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        self.assertTrue(uncertain_financial(f.store))
+        before=list(f.x.calls)
+        self.assertEqual(f.commands.reconcile(prepared['command_id'])['state'],'NOT_SENT')
+        self.assertEqual(f.x.calls,before)
+        self.assertFalse(uncertain_financial(f.store))
+
+    def test_legacy_unlinked_open_or_wrong_broker_order_remains_uncertain(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        f.x.no_effect_ids.add(self.entry)
+        self.assertEqual(f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)['state'],'UNKNOWN')
+        with f.store.db:
+            f.store.db.execute('DELETE FROM position_source_cancellations WHERE command_id=?',(prepared['command_id'],))
+            f.store.db.execute("UPDATE exchange_commands SET state='NOT_SENT' WHERE command_id=?",(prepared['command_id'],))
+        before=list(f.x.calls)
+        self.assertEqual(f.commands.reconcile(prepared['command_id'])['state'],'NOT_SENT')
+        self.assertTrue(uncertain_financial(f.store))
+        f.x.orders[self.entry]['status']='CANCELED'
+        f.x.orders[self.entry]['orderId']+=100
+        with self.assertRaisesRegex(ValueError,'kanıtı'):
+            f.commands.reconcile(prepared['command_id'])
+        self.assertTrue(uncertain_financial(f.store))
+        self.assertEqual(f.x.calls,before)
+
+    def test_legacy_unlinked_cancel_rejects_different_api_key_binding(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+        from agentrader.bot.plans import digest
+        import json
+
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        f.x.lost_ids.add(self.entry)
+        self.assertEqual(f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)['state'],'UNKNOWN')
+        journal=digest(json.dumps(['/fapi/v1/order',{'symbol':self.session['symbol'],'origClientOrderId':self.entry}],sort_keys=True))
+        with f.store.db:
+            f.store.db.execute('DELETE FROM position_source_cancellations WHERE command_id=?',(prepared['command_id'],))
+            f.store.db.execute("UPDATE exchange_commands SET state='NOT_SENT' WHERE command_id=?",(prepared['command_id'],))
+            f.store.db.execute("UPDATE control SET value='different-key' WHERE name=?",('cancel_account:'+journal,))
+        before=list(f.x.calls)
+        with self.assertRaisesRegex(ValueError,'API anahtarına'):
+            f.commands.reconcile(prepared['command_id'])
+        self.assertTrue(uncertain_financial(f.store))
+        self.assertEqual(f.x.calls,before)
+
+    def test_expired_target_at_first_delete_is_definitely_not_sent(self):
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        cancel=V2Runner._cancel
+        uptime=[clocks.continuous_time()]
+
+        def expire_then_cancel(runner,*args,**kwargs):
+            uptime[0]+=31
+            return cancel(runner,*args,**kwargs)
+
+        before=list(f.x.calls)
+        with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
+              patch.object(V2Runner,'_cancel',expire_then_cancel)):
+            report=f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(report['state'],'NOT_SENT')
+        self.assertEqual(report['result']['source_cancel']['delivery_state'],'NOT_SENT')
+        self.assertEqual(f.x.calls,before)
+        self.assertEqual(f.x.orders[self.entry]['status'],'NEW')
+
+    def test_acknowledged_cancel_without_position_close_is_final_with_errors(self):
+        f=self.fixture
+        before=len(f.x.calls)
+        _,report=f.execute(self.request)
+        self.assertEqual(report['state'],'FINAL_WITH_ERRORS')
+        self.assertEqual(report['result']['source_cancel']['delivery_state'],'ACKNOWLEDGED')
+        self.assertEqual(report['result']['source_cancel']['order_status'],'CANCELED')
+        self.assertEqual([call[0] for call in f.x.calls[before:]],['DELETE'])
+
+    def test_open_source_order_leaves_reconciliation_pending_without_resend(self):
+        f=self.fixture
+        f.x.no_effect_ids.add(self.entry)
+        prepared,report=f.execute(self.request)
+        before=list(f.x.calls)
+        self.assertEqual(report['state'],'UNKNOWN')
+        observed=f.commands.reconcile(prepared['command_id'])
+        self.assertEqual(observed['state'],'UNKNOWN')
+        self.assertEqual(observed['result']['source_cancel']['order_status'],'NEW')
+        self.assertEqual(f.x.calls,before)
+
+    def test_process_interruption_after_delete_can_be_reconciled_without_resend(self):
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        send=f.x.request
+
+        def delete_then_interrupt(method,path,params):
+            result=send(method,path,params)
+            if method=='DELETE':raise KeyboardInterrupt
+            return result
+
+        with patch.object(f.x,'request',side_effect=delete_then_interrupt), self.assertRaises(KeyboardInterrupt):
+            f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(f.commands.show(prepared['command_id'])['state'],'SUBMITTING')
+        self.assertEqual([r[0] for r in f.store.db.execute('SELECT state FROM v2_cancellations')],['SUBMITTING'])
+        f.store.close()
+        f.store=StateStore(f.path)
+        f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        report=f.commands.reconcile(prepared['command_id'])
+        self.assertEqual(report['state'],'FINAL_WITH_ERRORS')
+        self.assertEqual(report['result']['source_cancel']['order_status'],'CANCELED')
+        self.assertEqual(len(f.deletes()),1)
+        self.assertEqual(f.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                            (self.session['id'],)).fetchone()[0],'COMMITTED')
+
+    def test_source_cancel_intent_transaction_failure_rolls_back_before_delete(self):
+        import sqlite3
+
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        f.store.db.execute("""CREATE TEMP TRIGGER interrupt_source_link
+            BEFORE INSERT ON position_source_cancellations
+            BEGIN SELECT RAISE(ABORT,'interrupt intent'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError,'interrupt intent'):
+            f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        f.store.close();f.store=StateStore(f.path);f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        self.assertEqual(f.store.db.execute('SELECT count(*) FROM v2_cancellations').fetchone()[0],0)
+        self.assertEqual(f.store.db.execute('SELECT count(*) FROM position_source_cancellations').fetchone()[0],0)
+        self.assertEqual(f.commands.show(prepared['command_id'])['state'],'SUBMITTING')
+        self.assertEqual(f.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                            (self.session['id'],)).fetchone()[0],'COMMITTED')
+        before=list(f.x.calls)
+        self.assertEqual(f.commands.reconcile(prepared['command_id'])['state'],'NOT_SENT')
+        self.assertEqual(f.x.calls,before)
+
+    def test_source_cancel_after_intent_commit_before_delete_remains_unknown(self):
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        original=f.x.request
+        def interrupt_before_delete(method,path,params):
+            if method=='DELETE':raise KeyboardInterrupt
+            return original(method,path,params)
+        with patch.object(f.x,'request',side_effect=interrupt_before_delete),self.assertRaises(KeyboardInterrupt):
+            f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        f.store.close();f.store=StateStore(f.path);f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        self.assertEqual(f.commands.show(prepared['command_id'])['state'],'SUBMITTING')
+        self.assertEqual(f.store.db.execute('SELECT state FROM v2_cancellations').fetchone()[0],'SUBMITTING')
+        self.assertEqual(f.store.db.execute('SELECT delivery_state FROM position_source_cancellations').fetchone()[0],'SUBMITTING')
+        self.assertEqual(f.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                            (self.session['id'],)).fetchone()[0],'COMMITTED')
+        before=list(f.x.calls)
+        self.assertEqual(f.commands.reconcile(prepared['command_id'])['state'],'UNKNOWN')
+        self.assertEqual(f.x.calls,before)
+
+    def test_source_cancel_reconcile_interruption_before_and_after_commit(self):
+        import sqlite3
+
+        f=self.fixture
+        prepared=f.commands.prepare(self.request)
+        f.x.lost_ids.add(self.entry)
+        self.assertEqual(f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)['state'],'UNKNOWN')
+        f.store.db.execute("""CREATE TEMP TRIGGER interrupt_terminal_observation
+            BEFORE UPDATE OF state ON v2_cancellations WHEN NEW.state='TERMINAL_OBSERVED'
+            BEGIN SELECT RAISE(ABORT,'interrupt reconcile'); END""")
+        before=list(f.x.calls)
+        with self.assertRaisesRegex(sqlite3.IntegrityError,'interrupt reconcile'):
+            f.commands.reconcile(prepared['command_id'])
+        f.store.close();f.store=StateStore(f.path);f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        self.assertEqual(f.store.db.execute('SELECT state FROM v2_cancellations').fetchone()[0],'UNKNOWN')
+        self.assertEqual(f.commands.show(prepared['command_id'])['state'],'UNKNOWN')
+        self.assertEqual(f.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                            (self.session['id'],)).fetchone()[0],'COMMITTED')
+        with patch.object(f.commands,'_finish',side_effect=KeyboardInterrupt),self.assertRaises(KeyboardInterrupt):
+            f.commands.reconcile(prepared['command_id'])
+        f.store.close();f.store=StateStore(f.path);f.commands=ExchangeCommands(f.x,f.store,f.owner)
+        self.assertEqual(f.store.db.execute('SELECT state FROM v2_cancellations').fetchone()[0],'TERMINAL_OBSERVED')
+        self.assertEqual(f.commands.show(prepared['command_id'])['state'],'UNKNOWN')
+        self.assertEqual(f.commands.reconcile(prepared['command_id'])['state'],'FINAL_WITH_ERRORS')
+        self.assertEqual(f.commands.reconcile(prepared['command_id'])['state'],'FINAL_WITH_ERRORS')
+        self.assertEqual(f.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                            (self.session['id'],)).fetchone()[0],'COMMITTED')
+        self.assertEqual(f.x.calls,before)
+
+    def test_target_expiry_after_acknowledged_delete_keeps_original_partial_fill(self):
+        f=self.fixture
+        order=f.x.orders[self.entry]
+        quantity=order['origQty']
+        order['origQty']='0.0003'
+        f.x.fill(self.entry)
+        order.update(origQty=quantity,status='PARTIALLY_FILLED')
+        prepared=f.commands.prepare(self.request)
+        uptime=[clocks.continuous_time()]
+        send=f.x.request
+
+        def cancel_then_expire(method,path,params):
+            result=send(method,path,params)
+            if method=='DELETE':uptime[0]+=31
+            return result
+
+        before=len(f.x.calls)
+        with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
+              patch.object(f.x,'request',side_effect=cancel_then_expire)):
+            result=f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(result['state'],'FINAL_WITH_ERRORS')
+        self.assertEqual(result['result']['source_cancel']['order_status'],'CANCELED')
+        self.assertEqual(f.x.amounts['BTCUSDT'],number('0.0003'))
+        self.assertEqual(self.runner.book.state(self.session['id']),'COMMITTED')
+        self.assertEqual([call[0] for call in f.x.calls[before:]],['DELETE'])
+
+
 class PositionCommandTests(unittest.TestCase):
     def setUp(self):
         self.folder=tempfile.TemporaryDirectory();self.path=Path(self.folder.name)/'state.db';self.store=StateStore(self.path)
@@ -73,8 +358,9 @@ class PositionCommandTests(unittest.TestCase):
     def execute(self,op=REDUCE,key='change',request=None):
         p=self.commands.prepare(request or self.request(op,key));return p,self.commands.apply(p['command_id'],p['digest'],execute=True)
     def changes(self):return [p for m,path,p in self.x.calls if m=='POST' and path.endswith('/order') and p['newClientOrderId'].startswith('agt-pos-')]
-    def next_plan(self):
+    def next_plan(self,*,expires_at=None):
         plan=copy.deepcopy(self.plan);plan.update(plan_id='reverse-plan',direction='SHORT',stop='81600',targets=[{'price':'78400','fraction':'1'}])
+        if expires_at is not None:plan['expires_at']=expires_at
         return self.service.create(plan,self.owner)
     def test_percentage_reduction_is_quantized_and_preserves_protection(self):
         p,r=self.execute();self.assertEqual(r['state'],'APPLIED');self.assertEqual(number(r['result']['filled_quantity']),number('.0001'))
@@ -120,6 +406,358 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(r['result']['source_plan_state'],'CLOSED');self.assertEqual(r['result']['next_plan_state'],'MANAGING')
         self.assertEqual(number(r['result']['remaining_quantity']),0)
         self.assertLess(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+
+    def test_reverse_owns_new_fills_when_previous_close_has_same_timestamp(self):
+        import json
+
+        self.x.supports_trade_cursor=True
+        self.next_plan()
+        instant=time.time()+.2
+        with fixed_trade_clock(instant):
+            _,report=self.execute(REVERSE)
+        result=report['result']
+        source=self.store.active_session(self.sid)
+        target=self.store.active_session(result['next_session_id'])
+        close=next(t for t in self.x.trades if t['orderId']==result['child_order_id'])
+        target_order=self.x.orders[target['entry_id']]
+        opening=next(t for t in self.x.trades if t['orderId']==target_order['orderId'])
+        self.assertIsNone(source)
+        self.assertEqual(close['time'],opening['time'])
+        self.assertEqual(close['time'],target['started_ms'])
+        self.assertNotEqual(close['orderId'],opening['orderId'])
+        self.assertLess(close['id'],opening['id'])
+        self.assertEqual(close['qty'],result['filled_quantity'])
+        self.assertEqual(self.x.amounts['BTCUSDT'],-number(opening['qty']))
+        self.assertEqual(self.store.intent(target['entry_id'])['state'],'FILLED')
+        checkpoint=self.store.db.execute('SELECT body FROM session_trade_checkpoints WHERE session_id=?',(target['id'],)).fetchone()
+        trades=json.loads(checkpoint['body'])['trades']
+        self.assertEqual([t['id'] for t in trades],[close['id'],opening['id']])
+        self.assertEqual(report['state'],'APPLIED',result)
+        self.assertEqual(result['source_plan_state'],'CLOSED')
+        self.assertEqual(result['next_plan_state'],'MANAGING')
+        self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+        self.assertEqual(self.runner.book.state(target['id']),'COMMITTED')
+        self.assertEqual(set(p['params']['clientAlgoId'] for p in target['protections']),
+                         {cid for cid,a in self.x.algos.items() if a['algoStatus']=='NEW'})
+        previous=next(s for s in self.store.sessions(False) if s['id']==self.sid)
+        self.assertIn(str(close['id']),previous['closed_trade_proof']['trades'])
+        self.assertNotIn(str(opening['id']),previous['closed_trade_proof']['trades'])
+
+    def test_partial_reverse_keeps_two_new_fills_and_protection_after_reopen(self):
+        import json
+
+        self.x.supports_trade_cursor=True
+        self.x.partial_next=True
+        self.next_plan()
+        instant=time.time()+.2
+        send=self.x.request
+
+        def split_opening(method,path,params):
+            response=send(method,path,params)
+            if method=='POST' and path=='/fapi/v1/order' and params['side']=='SELL' and 'reduceOnly' not in params:
+                fill=self.x.trades[-1]
+                self.x.trades.append(dict(fill,id=fill['id']+1,qty='0.0002'))
+                fill['qty']='0.0001'
+            return response
+
+        with fixed_trade_clock(instant),patch.object(self.x,'request',side_effect=split_opening):
+            prepared,report=self.execute(REVERSE)
+        self.assertEqual(report['state'],'APPLIED',report)
+        self.assertEqual(report['result']['phase'],'REVERSED_PARTIAL')
+        self.assertEqual(self.x.amounts['BTCUSDT'],number('-0.0003'))
+        target=report['result']['next_session_id']
+        self.store.close()
+        self.store=StateStore(self.path)
+        self.service=PlanService(self.store,self.owner)
+        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.commands=ExchangeCommands(self.x,self.store,self.owner)
+        before=list(self.x.calls)
+        with fixed_trade_clock(instant):
+            self.assertEqual(self.runner.manage(target,True)['state'],'MANAGING')
+            self.assertEqual(self.commands.reconcile(prepared['command_id'])['state'],'APPLIED')
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(self.runner.book.state(target),'COMMITTED')
+        self.assertEqual(sum(a['algoStatus']=='NEW' for a in self.x.algos.values()),2)
+        raw=json.loads(self.store.db.execute('SELECT body FROM session_trade_checkpoints WHERE session_id=?',
+                                             (target,)).fetchone()[0])['trades']
+        self.assertEqual([t['id'] for t in raw],[2,3,4])
+        self.assertEqual([t['qty'] for t in raw[1:]],['0.0001','0.0002'])
+
+    def test_guardian_read_resumes_trade_cursor_after_overlapping_reverse(self):
+        from agentrader.bot.recovery_guardian import RecoveryExchange
+
+        self.x.supports_trade_cursor=True
+        self.next_plan()
+        instant=time.time()+.2
+        with fixed_trade_clock(instant):
+            _,report=self.execute(REVERSE)
+        self.assertEqual(report['state'],'APPLIED',report)
+        sid=report['result']['next_session_id']
+        recovery=RecoveryExchange(self.x,self.store,sid,False)
+        runner=V2Runner(self.service,recovery,self.limits)
+        calls=list(self.x.calls)
+        read=self.x.get
+        history_queries=[]
+
+        def record_history(path,params=None):
+            if path=='/fapi/v1/userTrades':
+                history_queries.append(params)
+            return read(path,params)
+
+        with fixed_trade_clock(instant),patch.object(self.x,'get',side_effect=record_history):
+            self.assertEqual(runner.manage(sid,False)['state'],'MANAGING')
+        self.assertTrue(history_queries)
+        self.assertTrue(all(q.get('fromId')==self.x.trades[-1]['id']+1 for q in history_queries))
+        self.assertEqual(self.x.calls,calls)
+
+    def test_late_reverse_fill_is_recovered_after_database_reopen(self):
+        import json
+        from types import SimpleNamespace
+        from agentrader.application.bot_worker import monitor
+
+        self.x.supports_trade_cursor=True
+        self.x.partial_next=True
+        self.next_plan()
+        instant=time.time()+.2
+        send,read=self.x.request,self.x.get
+
+        def split_opening(method,path,params):
+            response=send(method,path,params)
+            if method=='POST' and path=='/fapi/v1/order' and params['side']=='SELL' and 'reduceOnly' not in params:
+                fill=self.x.trades[-1]
+                self.x.trades.append(dict(fill,id=fill['id']+1,qty='0.0002'))
+                fill['qty']='0.0001'
+            return response
+
+        def delayed_history(path,params=None):
+            rows=read(path,params)
+            return [t for t in rows if t['id']!=3] if path=='/fapi/v1/userTrades' else rows
+
+        with (fixed_trade_clock(instant),patch.object(self.x,'request',side_effect=split_opening),
+              patch.object(self.x,'get',side_effect=delayed_history)):
+            prepared,report=self.execute(REVERSE)
+        self.assertEqual(report['state'],'UNKNOWN')
+        self.assertEqual(report['result']['next_plan_state'],'NEEDS_REVIEW')
+        sid=report['result']['next_session_id']
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertFalse(any(a['algoStatus']=='NEW' for a in self.x.algos.values()))
+        failed_checkpoint=self.store.db.execute(
+            'SELECT body FROM session_trade_checkpoints WHERE session_id=?',(sid,)).fetchone()
+        self.store.close()
+        self.store=StateStore(self.path)
+        self.service=PlanService(self.store,self.owner)
+        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.commands=ExchangeCommands(self.x,self.store,self.owner)
+        before=list(self.x.calls)
+        self.x.mutation_sequence=len(before)
+        engine=SimpleNamespace(x=self.x,store=self.store,plans=self.service,limits=self.limits,
+                               owned_session=self.runner._session)
+        with fixed_trade_clock(instant),patch.object(self.x,'get',side_effect=delayed_history):
+            monitor(engine,{})
+        health=json.loads(self.store.db.execute('SELECT value FROM control WHERE name=?',
+                                                ('runtime_health:'+sid,)).fetchone()[0])
+        self.assertEqual(health['state'],'MONITOR_TRADE_HISTORY_PENDING')
+        self.assertEqual(self.x.calls,before)
+        with fixed_trade_clock(instant):
+            monitor(engine,{})
+            self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
+            reconciled=self.commands.reconcile(prepared['command_id'])
+        self.assertEqual(reconciled['state'],'APPLIED')
+        self.assertIsNone(failed_checkpoint)
+        self.assertEqual(self.x.amounts['BTCUSDT'],number('-.0003'))
+        protection_calls=self.x.calls[len(before):]
+        self.assertEqual([(m,p) for m,p,_ in protection_calls],[('POST','/fapi/v1/algoOrder')]*2)
+        self.assertEqual(sum(a['algoStatus']=='NEW' for a in self.x.algos.values()),2)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        raw=json.loads(self.store.db.execute(
+            'SELECT body FROM session_trade_checkpoints WHERE session_id=?',(sid,)).fetchone()[0])['trades']
+        self.assertEqual([t['id'] for t in raw],[2,3,4])
+
+    def native_stop_fill(self):
+        stop=next(a for a in self.x.algos.values() if a['type']=='STOP_MARKET')
+        order=self.x.request('POST','/fapi/v1/order',dict(
+            newClientOrderId='exchange-native-child',symbol='BTCUSDT',side='SELL',
+            positionSide='BOTH',type='MARKET',reduceOnly='true',quantity='0.0007'))
+        stop.update(algoStatus='FINISHED',actualOrderId=str(order['orderId']))
+        return stop,self.x.trades[-1]
+
+    def test_conditional_child_conflicting_fills_cannot_certify_close(self):
+        _,fill=self.native_stop_fill()
+        self.x.trades.extend([dict(fill,id=3,side='BUY',qty='0.0001'),
+                              dict(fill,id=4,side='SELL',qty='0.0001')])
+        self.assertEqual(self.x.amounts['BTCUSDT'],0)
+        before=list(self.x.calls)
+        with self.assertRaisesRegex(ValueError,'gerçekleşme'):
+            self.runner.manage(self.sid,True)
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+        self.assertNotIn('closed_trade_proof',self.store.active_session(self.sid))
+        self.assertNotEqual(self.service.show(self.plan['plan_id'],1)['state'],'CLOSED')
+
+    def test_conditional_child_with_two_fills_can_certify_close(self):
+        _,fill=self.native_stop_fill()
+        fill['qty']='0.0002'
+        self.x.trades.append(dict(fill,id=3,qty='0.0005'))
+        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
+        self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+        closed,=self.store.sessions(False)
+        self.assertEqual(set(closed['closed_trade_proof']['trades']),{'1','2','3'})
+
+    def test_conditional_child_requires_matching_broker_order_before_closing(self):
+        from agentrader.bot.history import PendingTradeHistory
+
+        stop,fill=self.native_stop_fill()
+        child=self.x.orders['exchange-native-child']
+        before=list(self.x.calls)
+        for altered,exception,error in (
+            (dict(child,orderId=999),ValueError,'kimliği'),
+            (dict(child,positionSide='SHORT'),ValueError,'tarafı'),
+            (dict(child,status='PARTIALLY_FILLED',origQty='.0008',quantity='0.0008'),ValueError,'terminal'),
+            (dict(child,executedQty='.0006',status='CANCELED'),ValueError,'miktarı'),
+        ):
+            with self.subTest(order=altered):
+                read=self.x.get
+                def broker(path,params=None):
+                    if path=='/fapi/v1/order' and params.get('orderId')==child['orderId']:
+                        return altered
+                    return read(path,params)
+                with patch.object(self.x,'get',side_effect=broker),self.assertRaisesRegex(exception,error):
+                    self.runner.manage(self.sid,True)
+                self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+                self.assertNotIn('closed_trade_proof',self.store.active_session(self.sid))
+        stop['actualOrderId']='999'
+        with self.assertRaises(PendingTradeHistory):
+            self.runner.manage(self.sid,True)
+        stop['actualOrderId']=str(child['orderId'])
+        fill['positionSide']='SHORT'
+        with self.assertRaisesRegex(ValueError,'gerçekleşme tarafı'):
+            self.runner.manage(self.sid,True)
+        self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+        self.assertNotIn('closed_trade_proof',self.store.active_session(self.sid))
+        self.assertEqual(self.x.calls,before)
+
+    def assert_unproven_reverse_overlap(self, alter):
+        self.next_plan()
+        instant=time.time()+.2
+        original=self.x.get
+
+        def read(path,params=None):
+            rows=original(path,params)
+            if path=='/fapi/v1/userTrades' and self.store.active_session(self.sid) is None:
+                return alter(rows)
+            return rows
+
+        with fixed_trade_clock(instant),patch.object(self.x,'get',side_effect=read):
+            _,report=self.execute(REVERSE)
+        self.assertEqual(report['state'],'UNKNOWN')
+        self.assertEqual(report['result']['next_plan_state'],'NEEDS_REVIEW')
+        self.assertEqual(self.runner.book.state(report['result']['next_session_id']),'COMMITTED')
+        self.assertIsNotNone(self.store.halt_reason())
+
+    def test_changed_predecessor_fill_is_not_excluded(self):
+        self.assert_unproven_reverse_overlap(lambda rows: [dict(rows[0],qty='0.0001'),*rows[1:]])
+
+    def test_unseen_predecessor_fill_is_not_excluded_by_order_id(self):
+        self.assert_unproven_reverse_overlap(lambda rows: [*rows,dict(rows[0],id=rows[-1]['id']+1)])
+
+    def test_foreign_fill_at_boundary_is_not_excluded(self):
+        self.assert_unproven_reverse_overlap(lambda rows: [*rows,dict(rows[-1],id=rows[-1]['id']+1,orderId=999)])
+
+    def test_wrong_side_on_known_order_does_not_pass_by_netting(self):
+        read=self.x.get
+
+        def mismatched_fills(path,params=None):
+            result=read(path,params)
+            if path=='/fapi/v1/userTrades':
+                fill=result[-1]
+                return [*result,dict(fill,id=fill['id']+1,qty='0.0001'),
+                        dict(fill,id=fill['id']+2,side='SELL',qty='0.0001')]
+            return result
+
+        with patch.object(self.x,'get',side_effect=mismatched_fills):
+            with self.assertRaisesRegex(ValueError,'gerçekleşme'):
+                self.runner.manage(self.sid,True)
+        self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+
+    def test_close_trade_proof_rolls_back_together_with_reservation_release(self):
+        import sqlite3
+
+        self.store.db.execute("""CREATE TEMP TRIGGER interrupt_closure BEFORE INSERT ON managed_sessions
+            WHEN NEW.active=0 BEGIN SELECT RAISE(ABORT,'simulated close failure'); END""")
+        try:
+            with self.assertRaisesRegex(sqlite3.IntegrityError,'simulated close failure'):
+                self.execute(CLOSE)
+            self.assertEqual(self.x.amounts['BTCUSDT'],0)
+            self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+            self.assertNotIn('closed_trade_proof',self.store.active_session(self.sid))
+        finally:
+            self.store.db.execute('DROP TRIGGER interrupt_closure')
+        before=list(self.x.calls)
+        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
+        self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+        closed=next(s for s in self.store.sessions(False) if s['id']==self.sid)
+        self.assertEqual(len(closed['closed_trade_proof']['trades']),2)
+        self.assertEqual(self.x.calls,before)
+
+    def test_elapsed_reverse_target_cannot_close_the_original_position(self):
+        self.next_plan(expires_at=(datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat())
+        prepared=self.commands.prepare(self.request(REVERSE))
+        before=copy.deepcopy(self.x.calls)
+        with patch.object(clocks,'continuous_time',return_value=clocks.continuous_time()+31):
+            result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(result['state'],'NOT_SENT')
+        self.assertEqual(self.x.amounts['BTCUSDT'],number('.0007'))
+        self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+
+    def test_reverse_rechecks_target_before_sending_first_leg(self):
+        self.next_plan(expires_at=(datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat())
+        prepared=self.commands.prepare(self.request(REVERSE))
+        uptime=[clocks.continuous_time()]
+
+        def dispatch(*args):
+            uptime[0]+=31
+            return clocks.send_mutation(*args)
+
+        with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
+              patch('agentrader.bot.position_commands.send_mutation',side_effect=dispatch)):
+            result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(result['state'],'NOT_SENT')
+        self.assertEqual(self.changes(),[])
+        self.assertEqual(self.x.amounts['BTCUSDT'],number('.0007'))
+
+    def test_reverse_keeps_confirmed_close_when_target_expires_after_first_write(self):
+        self.next_plan(expires_at=(datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat())
+        prepared=self.commands.prepare(self.request(REVERSE))
+        uptime=[clocks.continuous_time()]
+        request=self.x.request
+
+        def close_then_expire(method,path,params):
+            result=request(method,path,params)
+            if params.get('newClientOrderId','').startswith('agt-pos-'):
+                uptime[0]+=31
+            return result
+
+        with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
+              patch.object(self.x,'request',side_effect=close_then_expire)):
+            result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(result['state'],'UNKNOWN')
+        self.assertEqual(result['result']['phase'],'SECOND_LEG_AUTHORITY_EXPIRED')
+        self.assertEqual(result['result']['source_plan_state'],'CLOSED')
+        self.assertEqual(result['result']['next_entry_state'],'NOT_SUBMITTED')
+        self.assertEqual(len(self.changes()),1)
+        self.assertEqual(self.x.amounts['BTCUSDT'],0)
+        self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+
+    def test_reverse_missing_target_proof_leaves_existing_position_in_place(self):
+        self.next_plan()
+        prepared=self.commands.prepare(self.request(REVERSE))
+        with self.store.db:
+            self.store.db.execute('DELETE FROM control WHERE name=?',('plan_clock:plan:reverse-plan:1',))
+        result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
+        self.assertEqual(result['state'],'NOT_SENT')
+        self.assertEqual(self.changes(),[])
+        self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
     def test_reverse_partial_close_does_not_open_second_leg(self):
         self.next_plan();self.x.partial_change=True;_,r=self.execute(REVERSE)
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(r['result']['next_plan_state'],'PENDING_APPROVAL')

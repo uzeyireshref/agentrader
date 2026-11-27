@@ -7,6 +7,7 @@ import re
 from decimal import Decimal
 
 from agentrader.bot.risk import number
+from agentrader.bot.preflight_errors import PreflightRejection
 
 CONDITIONAL={'STOP','STOP_MARKET','TAKE_PROFIT','TAKE_PROFIT_MARKET','TRAILING_STOP_MARKET'}
 TYPES={'LIMIT','MARKET'}|CONDITIONAL
@@ -105,7 +106,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
     def check_price(field):
         value=number(params[field])
         if value<=0 or (tick and (value-low)%tick) or (low and value<low) or (high and value>high):
-            raise ValueError('Fiyat adımı veya aralığı geçersiz.')
+            raise PreflightRejection('PRICE_FILTER_REJECTED', 'Fiyat adımı veya aralığı geçersiz.')
         params[field]=str(value);return value
     for field in ('price','triggerPrice','activatePrice'):
         if field in params:check_price(field)
@@ -135,10 +136,10 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
             step=number(rule['stepSize'])
             minimum,maximum=number(rule['minQty']),number(rule['maxQty'])
             if step<0 or minimum<0 or maximum<minimum or not minimum<=q<=maximum or (step>0 and (q-minimum)%step):
-                raise ValueError('Miktar adımı veya lot sınırı geçersiz.')
+                raise PreflightRejection('LOT_SIZE_REJECTED', 'Miktar adımı veya lot sınırı geçersiz.')
         params['quantity']=str(q)
         if operation=='OPEN' and q*number(params.get('price',mark))<number(filters['MIN_NOTIONAL']['notional']):
-            raise ValueError('Yeni emir minimum nominal tutarın altında.')
+            raise PreflightRejection('MIN_NOTIONAL_REJECTED', 'Yeni emir minimum nominal tutarın altında.')
     if kind in ('LIMIT','STOP','TAKE_PROFIT'):
         if ('price' in params)==('priceMatch' in params):
             raise ValueError('Limit emir için fiyat veya priceMatch gerekli; birlikte kullanılamaz.')
@@ -176,7 +177,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
             stop_kind=kind in ('STOP','STOP_MARKET')
             fires_above=(side=='BUY')==stop_kind
             if (fires_above and trigger<=reference) or (not fires_above and trigger>=reference):
-                raise ValueError('Koşullu emir mevcut referans fiyatında hemen tetiklenir.')
+                raise PreflightRejection('TRIGGER_WOULD_FIRE', 'Koşullu emir mevcut referans fiyatında hemen tetiklenir.')
         if params.get('algoType','CONDITIONAL')!='CONDITIONAL':raise ValueError('Algo emir türü geçersiz.')
         params['algoType']='CONDITIONAL'
         for field in ('closePosition','priceProtect'):

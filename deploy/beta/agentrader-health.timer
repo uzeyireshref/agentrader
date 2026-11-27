@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Agentrader beta every five minutes
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=300
+Unit=agentrader-health.service
+
+[Install]
+WantedBy=timers.target

@@ -1,10 +1,12 @@
 from contextlib import closing
 import copy,tempfile,unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 from agentrader.migrations import migrate,connect
 from agentrader.chart.price_alerts import PriceAlerts,PriceAlertWorker,AlertError
 from agentrader.chart.drawings.service import DrawingConflict
 from agentrader.shared.market_data import SOURCE
+from agentrader.shared.market_feed import FeedCapacityUnavailable
 
 def definition(**kw):return dict(name='Test',symbol='BTCUSDT',interval='1m',operator='cross_up',price='100',frequency='bar_close',expires_at=None,message='Test',**kw)
 def context(n=0,old='98',new='99',epoch='epoch'):
@@ -45,6 +47,68 @@ class PriceAlertTests(unittest.TestCase):
             def binding_context(self,*args):return self.c
         h=Hub();w=PriceAlertWorker(self.s,h);w.tick();self.assertEqual(h.held,1);h.c=context(1,'99','101');w.tick();self.assertEqual(len(self.s.events()),1)
         self.s.action(a['id'],1,'pause');w.tick();self.assertEqual(h.held,0);w.close()
+
+    def test_worker_shares_context_and_reports_capacity(self):
+        first = self.make()
+        second = self.make()
+        self.make(symbol='ETHUSDT')
+        hub = Mock()
+
+        def acquire(symbol, _):
+            if symbol == 'ETHUSDT':
+                raise FeedCapacityUnavailable('capacity')
+            return object()
+
+        hub.acquire.side_effect = acquire
+        hub.binding_context.side_effect = lambda symbol, _: context() if symbol == 'BTCUSDT' else None
+        worker = PriceAlertWorker(self.s, hub)
+        worker.tick()
+        self.assertEqual(worker.error, 'MARKET_FEED_CAPACITY')
+        self.assertEqual(hub.binding_context.call_count, 2)
+        hub.binding_context.assert_any_call('BTCUSDT', '1m')
+        readiness = {a['id']: a['readiness'] for a in self.s.list()}
+        self.assertEqual([readiness[a['id']] for a in (first, second)], ['READY', 'READY'])
+        worker.close()
+
+    def test_unchanged_checkpoint_does_not_execute_update(self):
+        alarm = self.make()
+        self.s.process(alarm['id'], None, 'boot')
+        statements = []
+        db = connect(self.db)
+        db.set_trace_callback(statements.append)
+        with patch('agentrader.chart.price_alerts.connect', return_value=db):
+            self.s.process(alarm['id'], None, 'boot')
+        self.assertFalse(any('UPDATE ' in sql or 'BEGIN' in sql for sql in statements))
+
+    def test_event_insert_failure_rolls_back_checkpoint(self):
+        alarm = self.make(frequency='once')
+        self.s.process(alarm['id'], context(), 'boot')
+        with closing(connect(self.db)) as db, db:
+            before = db.execute('SELECT state,checkpoint FROM app_price_alerts').fetchone()
+            db.execute("""CREATE TRIGGER fail_alert_event BEFORE INSERT ON app_price_alert_events
+                          BEGIN SELECT RAISE(ABORT, 'simulated event failure'); END""")
+        import sqlite3
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.s.process(alarm['id'], context(1, '99', '101'), 'boot')
+        with closing(connect(self.db)) as db:
+            self.assertEqual(db.execute('SELECT state,checkpoint FROM app_price_alerts').fetchone(), before)
+        self.assertFalse(self.s.events())
+
+    def test_edit_during_alarm_calculation_keeps_new_revision_unseeded(self):
+        alarm = self.make(frequency='once')
+        self.s.process(alarm['id'], context(), 'boot')
+
+        def edit_then_deliver(_event, _definition, _now):
+            updated = {**alarm['definition'], 'price': '120'}
+            self.s.save(updated, alarm['id'], alarm['revision'])
+            return True
+
+        with patch('agentrader.chart.price_alerts.apply_notification_schedule', side_effect=edit_then_deliver):
+            self.s.process(alarm['id'], context(1, '99', '101'), 'boot')
+        updated = self.s.list()[0]
+        self.assertEqual(updated['revision'], alarm['revision'] + 1)
+        self.assertEqual((updated['state'], updated['readiness']), ('ACTIVE', 'WAITING_DATA'))
+        self.assertFalse(self.s.events())
     def test_bad_market_or_open_only_history_never_triggers(self):
         a=self.make();self.s.process(a['id'],context(),'boot')
         for alter in ('identity','exact','closed'):

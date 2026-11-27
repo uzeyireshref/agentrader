@@ -89,7 +89,7 @@ def main():
     def save():path.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
     save()
     with execution_lock():
-        store=StateStore(Path('data/execution.sqlite3'));x=DemoExchange(Config.load());owner='local:'+getpass.getuser()
+        store=StateStore();x=DemoExchange(Config.load());owner='local:'+getpass.getuser()
         service=PlanService(store,owner);runner=None;halt=store.halt_reason();deadline=time.time()+600
         try:
             if store.sessions() or store.unresolved_account_command() or any(v['state'] not in TERMINAL for v in store.intents()):

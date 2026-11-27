@@ -15,5 +15,14 @@ export function matchesCandle(expected:Candle|undefined,value:unknown):boolean{
  if(!expected||!value||typeof value!=='object')return false;
  const c=value as Partial<Candle>;return c.open===expected.open&&c.high===expected.high&&c.low===expected.low&&c.close===expected.close;
 }
-export function displayValue(value:number|undefined,digits=2):string{return value===undefined||!Number.isFinite(value)?'—':new Intl.NumberFormat('tr-TR',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value);}
+const numberFormats = new Map<number, Intl.NumberFormat>();
+export function displayValue(value: number | undefined, digits = 2): string {
+ if (value === undefined || !Number.isFinite(value)) return '—';
+ let format = numberFormats.get(digits);
+ if (!format) {
+  format = new Intl.NumberFormat('tr-TR', {minimumFractionDigits: digits, maximumFractionDigits: digits});
+  numberFormats.set(digits, format);
+ }
+ return format.format(value);
+}
 export function utcCandleTime(row:Candle|undefined){return row?new Date(row.time*1000).toISOString().slice(0,19).replace('T',' ')+' UTC':'—';}

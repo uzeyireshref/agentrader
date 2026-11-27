@@ -2,6 +2,7 @@
 import json
 
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 
 from agentrader.chart.drawings.service import DrawingError, DrawingService, management
 from agentrader.chart.drawings.contracts import registry, legacy_contract, capability, LEGACY_KINDS
@@ -74,12 +75,14 @@ def drawing_router(service: DrawingService):
     @router.post('/api/workspaces/{workspace_id}/drawing-packages/export')
     async def export_package(workspace_id:str,request:Request):
         data=await body(request,'symbol interval targets')
-        return DrawingPackages(service.database,service.owner,service.clock).export(workspace_id,**data)
+        packages = DrawingPackages(service.database, service.owner, service.clock)
+        return await run_in_threadpool(packages.export, workspace_id, **data)
 
     @router.post('/api/workspaces/{workspace_id}/drawing-packages/paste')
     async def paste_package(workspace_id:str,request:Request):
         data=await body(request,'request_id symbol interval package',limit=MAX_BYTES+4096)
-        return DrawingPackages(service.database,service.owner,service.clock,actor=request.state.drawing_actor).paste(workspace_id,**data)
+        packages = DrawingPackages(service.database, service.owner, service.clock, actor=request.state.drawing_actor)
+        return await run_in_threadpool(packages.paste, workspace_id, **data)
 
     @router.get('/api/drawings/{drawing_id}/history')
     def drawing_history(drawing_id:str,limit:int=50,offset:int=0):
@@ -92,12 +95,12 @@ def drawing_router(service: DrawingService):
     @router.put('/api/drawings/{drawing_id}/notes')
     async def save_note(drawing_id:str,request:Request):
         data=await body(request,'request_id expected_revision expected_drawing_revision text',limit=24576)
-        return notes(request).save_note(drawing_id,**data)
+        return await run_in_threadpool(notes(request).save_note, drawing_id, **data)
 
     @router.delete('/api/drawings/{drawing_id}/notes')
     async def delete_note(drawing_id:str,request:Request):
         data=await body(request,'request_id expected_revision expected_drawing_revision')
-        return notes(request).save_note(drawing_id,text='',deleted=True,**data)
+        return await run_in_threadpool(notes(request).save_note, drawing_id, text='', deleted=True, **data)
 
     @router.get('/api/chart-tools')
     def chart_tools():
@@ -118,7 +121,7 @@ def drawing_router(service: DrawingService):
     @router.put('/api/workspaces/{workspace_id}')
     async def save_workspace(workspace_id: str, request: Request):
         data = await body(request, 'request_id expected_revision preferences')
-        return service.save_workspace(workspace_id, **data)
+        return await run_in_threadpool(service.save_workspace, workspace_id, **data)
 
     @router.get('/api/workspaces/{workspace_id}/drawings')
     def drawings(workspace_id: str, symbol: str = 'BTCUSDT', format_version: int = 1):
@@ -134,13 +137,18 @@ def drawing_router(service: DrawingService):
         if format_version not in (4, 5, 6, 7, 8, 9, 10):
             raise DrawingFormatRequired()
         data = await body(request, 'request_id operations', limit=65536)
-        if isinstance(data['operations'], list):
-            for op in data['operations']:
-                if isinstance(op, dict) and op.get('drawing_id') is not None:
-                    format_check(service.show(op['drawing_id']), format_version)
-                if isinstance(op, dict) and isinstance(op.get('geometry'), dict):
-                    format_check({'geometry': op['geometry']}, format_version)
-        return acting(request).operations(workspace_id, **data)
+        actor_service = acting(request)
+
+        def apply_operations():
+            if isinstance(data['operations'], list):
+                for op in data['operations']:
+                    if isinstance(op, dict) and op.get('drawing_id') is not None:
+                        format_check(service.show(op['drawing_id']), format_version)
+                    if isinstance(op, dict) and isinstance(op.get('geometry'), dict):
+                        format_check({'geometry': op['geometry']}, format_version)
+            return actor_service.operations(workspace_id, **data)
+
+        return await run_in_threadpool(apply_operations)
 
     @router.post('/api/workspaces/{workspace_id}/drawings', status_code=201)
     async def create(workspace_id: str, request: Request, format_version: int = 1):
@@ -149,7 +157,7 @@ def drawing_router(service: DrawingService):
         data = await body(request, 'request_id geometry')
         if isinstance(data['geometry'], dict) and data['geometry'].get('schema') in ('chart-fibonacci-projection/1', FAMILY_SCHEMA, 'chart-line/1', 'chart-zone/1', 'chart-position/1', 'chart-channel/1', 'chart-fibonacci/1', 'chart-annotation/1'):
             format_check({'geometry': data['geometry']}, format_version)
-        return acting(request).create(workspace_id, data['request_id'], data['geometry'])
+        return await run_in_threadpool(acting(request).create, workspace_id, data['request_id'], data['geometry'])
 
     @router.get('/api/drawings/{drawing_id}')
     def show(drawing_id: str, format_version: int = 1):
@@ -157,16 +165,16 @@ def drawing_router(service: DrawingService):
 
     @router.patch('/api/drawings/{drawing_id}')
     async def update(drawing_id: str, request: Request, format_version: int = 1):
-        format_check(service.show(drawing_id), format_version)
+        format_check(await run_in_threadpool(service.show, drawing_id), format_version)
         data = await body(request, 'request_id expected_revision geometry')
         if isinstance(data['geometry'], dict) and data['geometry'].get('schema') in ('chart-fibonacci-projection/1', FAMILY_SCHEMA, 'chart-line/1', 'chart-zone/1', 'chart-position/1', 'chart-channel/1', 'chart-fibonacci/1', 'chart-annotation/1'):
             format_check({'geometry': data['geometry']}, format_version)
-        return acting(request).update(drawing_id, data['request_id'], data['expected_revision'], data['geometry'])
+        return await run_in_threadpool(acting(request).update, drawing_id, data['request_id'], data['expected_revision'], data['geometry'])
 
     @router.delete('/api/drawings/{drawing_id}')
     async def delete(drawing_id: str, request: Request, format_version: int = 1):
-        format_check(service.show(drawing_id), format_version)
+        format_check(await run_in_threadpool(service.show, drawing_id), format_version)
         data = await body(request, 'request_id expected_revision')
-        return acting(request).update(drawing_id, data['request_id'], data['expected_revision'], deleted=True)
+        return await run_in_threadpool(acting(request).update, drawing_id, data['request_id'], data['expected_revision'], deleted=True)
 
     return router

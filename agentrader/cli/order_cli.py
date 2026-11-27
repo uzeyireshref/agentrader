@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange,ExchangeError
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_database, execution_lock, execution_lock_path
 from agentrader.bot.order_amend import OrderAmendments
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits
@@ -16,7 +16,7 @@ from agentrader.shared.state import StateStore
 
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='agentrader orders',description=__doc__)
-    parser.add_argument('--database',default='data/execution.sqlite3')
+    parser.add_argument('--database',default=execution_database())
     parser.add_argument('--risk-profile',default='risk-demo.json')
     parser.add_argument('--order-transport',choices=('rest','ws'),default='rest')
     sub=parser.add_subparsers(dest='command',required=True)
@@ -36,7 +36,7 @@ def main(argv=None):
     if hasattr(args,'iterations')and((args.iterations is not None and args.iterations<0)or not 1<=args.interval<=60):
         parser.error('iterations >= 0 ve interval 1–60 olmalı.')
     try:
-        with execution_lock():
+        with execution_lock(execution_lock_path(args.database)):
             store=StateStore(Path(args.database))
             try:
                 owner='local:'+getpass.getuser();service=PlanService(store,owner)

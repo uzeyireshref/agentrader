@@ -13,6 +13,10 @@ export class WheelGestureAxis {
  private pinch=false;
  private totalX=0;
  private totalY=0;
+ settle():'horizontal'|'vertical'|null{
+  if(this.axis===null&&(this.totalX||this.totalY))this.axis=this.totalX>this.totalY?'horizontal':'vertical';
+  return this.axis;
+ }
  choose(dx:number,dy:number,pinch:boolean,now:number):'horizontal'|'vertical'|null{
   if(!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy))return null;
   if(now-this.last>200||pinch!==this.pinch){this.axis=null;this.totalX=0;this.totalY=0;}
@@ -31,22 +35,35 @@ export function installDominantWheel(host:HTMLElement):()=>void{
  const surface=host.parentElement??host;
  const forwarded=new WeakSet<Event>();
  const gesture=new WheelGestureAxis();
- const wheel=(event:WheelEvent)=>{
-  if(forwarded.has(event)||!event.target)return;
-  const inside=host.contains(event.target as Node);
-  const axis=gesture.choose(event.deltaX,event.deltaY,event.ctrlKey,performance.now());
-  // Pending intent must not leak the original event to the engine or browser.
-  if(axis===null){if(Number.isFinite(event.deltaX)&&Number.isFinite(event.deltaY)&&(event.deltaX||event.deltaY)){event.preventDefault();event.stopImmediatePropagation();}return;}
-  const target=inside?event.target:host.firstElementChild;
-  if(!target)return;
-  event.preventDefault();event.stopImmediatePropagation();
-  const horizontal=axis==='horizontal';
+ let pending:{event:WheelEvent;target:EventTarget;x:number;y:number}|null=null;
+ let timer:ReturnType<typeof setTimeout>|undefined;
+ const clear=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined;pending=null;};
+ const flush=(axis:'horizontal'|'vertical'|null)=>{
+  const batch=pending;clear();if(!batch||!axis)return;
+  const {event,target}=batch;
+  if(target instanceof Node&&!target.isConnected)return;
   const next=new WheelEvent('wheel',{bubbles:true,cancelable:true,composed:true,
-   deltaX:horizontal?event.deltaX:0,deltaY:horizontal?0:event.deltaY,deltaZ:event.deltaZ,deltaMode:event.deltaMode,
+   deltaX:axis==='horizontal'?batch.x:0,deltaY:axis==='vertical'?batch.y:0,deltaMode:0,
    clientX:event.clientX,clientY:event.clientY,screenX:event.screenX,screenY:event.screenY,
    ctrlKey:event.ctrlKey,shiftKey:event.shiftKey,altKey:event.altKey,metaKey:event.metaKey});
   forwarded.add(next);target.dispatchEvent(next);
  };
+ const wheel=(event:WheelEvent)=>{
+  if(forwarded.has(event)||!event.target)return;
+  const inside=host.contains(event.target as Node);
+  const unit=event.deltaMode===1?16:event.deltaMode===2?Math.max(1,host.clientHeight):1;
+  const dx=event.deltaX*unit,dy=event.deltaY*unit;
+  if(!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy))return;
+  const target=inside?event.target:host.firstElementChild;
+  if(!target)return;
+  event.preventDefault();event.stopImmediatePropagation();
+  if(pending&&pending.event.ctrlKey!==event.ctrlKey)flush(gesture.settle());
+  const axis=gesture.choose(dx,dy,event.ctrlKey,performance.now());
+  pending={event,target,x:(pending?.x??0)+dx,y:(pending?.y??0)+dy};
+  if(axis)flush(axis);
+  else if(timer===undefined)timer=setTimeout(()=>flush(gesture.settle()),40);
+ };
  surface.addEventListener('wheel',wheel,{capture:true,passive:false});
- return()=>surface.removeEventListener('wheel',wheel,true);
+ window.addEventListener('blur',clear);
+ return()=>{clear();surface.removeEventListener('wheel',wheel,true);window.removeEventListener('blur',clear);};
 }

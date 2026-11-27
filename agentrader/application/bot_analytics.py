@@ -60,7 +60,8 @@ def scenario(plan,snapshot,limits):
         result['liquidation']=[];reasons.append('CROSS_PORTFOLIO_REQUIRED')
     result.update(state='SCENARIO',constraints=list(dict.fromkeys(reasons)),execution_preflight_required=True,
                   requested_budget=plan['sizing']['amount'],execution_authorized=False,order_sent=False,
-                  account_leverage=snapshot['settings']['leverage'],account_margin=snapshot['settings']['marginType'])
+                  account_leverage=snapshot['settings']['leverage'],account_margin=snapshot['settings']['marginType'],
+                  account_position_mode=snapshot['position_mode'])
     return result
 
 
@@ -94,6 +95,10 @@ def indicative(plan,snapshot):
     minimum_entry=entry
     if grid:
         lo=number(plan['grid']['lower']);hi=number(plan['grid']['upper']);tick=number(filters['PRICE_FILTER']['tickSize'])
+        if tick <= 0:
+            result['estimate_unavailable'] = True
+            result['scenario_warnings'].append('PRICE_FILTER_REJECTED')
+            return result
         minimum_entry=lo if sign==1 else lo+(hi-lo)/count if plan['grid']['spacing']=='ARITHMETIC' else (lo*(hi/lo)**(Decimal(1)/count)/tick).to_integral_value(rounding=ROUND_FLOOR)*tick
     minimum_qty=number(lot['minQty']) if grid else max(number(lot['minQty']),number(market['minQty']))
     if rounded<=0 or rounded<minimum_qty or rounded*minimum_entry<number(filters['MIN_NOTIONAL']['notional']):

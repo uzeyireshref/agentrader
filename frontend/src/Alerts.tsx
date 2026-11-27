@@ -216,6 +216,7 @@ export default function Alerts({
   const [items, setItems] = useState<Alert[]>([]),
     [events, setEvents] = useState<Event[]>([]),
     [error, setError] = useState(""),
+    [workerError, setWorkerError] = useState(""),
     [busy, setBusy] = useState(false),
     [editing, setEditing] = useState<Alert | null>(null),
     [view, setView] = useState<"editor" | "list" | "history" | "notifications">(
@@ -265,8 +266,9 @@ export default function Alerts({
         })),
       );
       setEvents(d.events);
-      if (d.runtime_error)
-        setError("Alarm izleyicisi hata bildirdi. Veriyi kontrol et.");
+      setWorkerError(d.runtime_error === "MARKET_FEED_CAPACITY"
+        ? "Piyasa abonelik sınırına ulaşıldı. Bazı alarmlar veri bekliyor."
+        : d.runtime_error ? "Alarm izleyicisi hata bildirdi. Veriyi kontrol et." : "");
     }
   };
   useEffect(() => {
@@ -446,6 +448,7 @@ export default function Alerts({
           Bildirimler
         </button>
       </nav>
+      {workerError && <p role="status">{workerError}</p>}
       {error && (
         <p className="alert-error" role="alert">
           {error}

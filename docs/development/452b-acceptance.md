@@ -1,0 +1,7 @@
+# 4.5.2-B yerel kabul kaydı
+
+İlk ölçümde üretim monitor döngüsü ve JSON transport, geçici SQLite, kontrollü monoton saat ve ağ yerine süre tüketen GET ile çalıştırıldı. Sabit iş yükü scripts/acceptance/measure_monitor_turn.py içindedir. İki turda tek oturum 1 s, dört oturum 4 s, dört yavaş GET 20 s, iki timeout 60,5 s, retry/backoff 4,5 s ve etkin timer 2 s sürdü. Kuyrukta 12 s süren okuma modellendiğinde dört oturumun başarılı tur sonları arası 16 s oldu. Rate governor beklemeyi reddetti. Bozuk yanıt ilk turda 1 s tüketti. Boş guardian IDLE döndü.
+
+Uygulama öncesinde sabitlenen ortak monitor bütçesi 12 s: mevcut snapshot bütçesiyle aynı, ölçülen olağan dört oturum ve tek retry yükünü kapsıyor ve 15 s transport timeout'undan kısa. Kontrollü yükün üst sınırı 13 s: 1 s yerel zamanlayıcı toleransı mevcut timer güvenlik payı ve varsayılan worker aralığına eşit. Bu tolerans yeni gönderim yetkisini uzatmaz. İş kontrol noktaları aynı dış bütçeyi devralır. Gerçek ağ, DNS, işletim sistemi duraklaması veya disk gecikmesi için mutlak zaman garantisi yoktur.
+
+Heartbeat, ana döngü ve kuyruk eskimesi için mevcut 30 s worker tazelik penceresi, oturum son başarısı için mevcut 90 s monitor penceresi kullanılır. Restore, belirsiz teslimat, başarısız broker kontrolü ve bütçe tükenmesi hemen engel oluşturur. Başlatma sonrasında yeni özel worker kanıtı gerekir. Feed için mevcut stream freshness ve sekiz aktif anahtar sınırı geçerlidir.

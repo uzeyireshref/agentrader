@@ -1,4 +1,22 @@
 import { test } from "node:test";
+test('history timeout releases a hung transport and permits a clean retry',async()=>{
+ const h=harness(),session=h.start();h.send(h.packet);
+ const first=session.loadOlder(),original=h.state.current;
+ const timeout=[...h.later.values()][0];assert.ok(timeout);timeout();
+ assert.equal(await first,'TIMEOUT');assert.equal(h.busy.at(-1),false);
+ assert.equal(h.reads[0].signal?.aborted,true);assert.equal(h.state.current,original);
+ assert.equal(h.later.size,0);
+ const retry=session.loadOlder();assert.equal(h.reads.length,2);
+ h.resolve({...h.packet,candles:[],has_more:false});
+ assert.equal(await retry,'EXHAUSTED');assert.equal(h.later.size,0);session.close();
+});
+test('history deadline also bounds a response whose JSON body never completes',async()=>{
+ const h=harness(),session=h.start();h.send(h.packet);const pending=session.loadOlder(),original=h.state.current;
+ h.resolveResponse({ok:true,json:()=>new Promise(()=>{})} as Response);
+ await Promise.resolve();await Promise.resolve();
+ [...h.later.values()][0]();assert.equal(await pending,'TIMEOUT');
+ assert.equal(h.state.current,original);assert.equal(h.busy.at(-1),false);assert.equal(h.later.size,0);session.close();
+});
 import assert from "node:assert/strict";
 import fixture from "./fixtures/data-evidence.json";
 import {
@@ -65,7 +83,6 @@ function harness(now = () => 1000) {
     published: ChartState[] = [],
     busy: boolean[] = [],
     errors: boolean[] = [],
-    added: number[] = [],
     paints: boolean[] = [];
   let failPaint = false;
   const start = (symbol = "BTCUSDT", preview?:Pick<ChartState,'candles'|'market'|'quality'>) =>
@@ -80,7 +97,6 @@ function harness(now = () => 1000) {
           paints.push(full);
           if (failPaint) throw Error("paint");
         },
-        beforeHistory: () => (count) => added.push(count),
         historyBusy: (value) => busy.push(value),
         historyError: (value) => errors.push(value),
         hasMore: () => {},
@@ -119,12 +135,12 @@ function harness(now = () => 1000) {
     published,
     busy,
     errors,
-    added,
     paints,
     packet,
     send,
     resolve: (value: unknown) =>
       resolveFetch(new Response(JSON.stringify(value))),
+    resolveResponse:(response:Response)=>resolveFetch(response),
     reject:()=>rejectFetch(Error('network failed')),
     historyStates,
     fail: () => {
@@ -198,12 +214,13 @@ test("late history after a symbol switch cannot mutate state or clear the new se
   assert.equal(h.reads[0].signal?.aborted, true);
   const second = h.start("ETHUSDT"),
     current = h.state.current,
-    count = h.busy.length;
+    count = h.busy.length,
+    publications = h.published.length;
   h.resolve({ ...h.packet, candles: h.packet.candles, has_more: true });
   await pending;
   assert.equal(h.state.current, current);
   assert.equal(h.busy.length, count);
-  assert.deepEqual(h.added, []);
+  assert.equal(h.published.length, publications);
   second.close();
 });
 
@@ -229,7 +246,7 @@ test("history load deduplicates requests and preserves live candles", async () =
   await Promise.all([request, duplicate]);
   assert.equal(h.state.current.candles[0].time, older.time);
   assert.deepEqual(h.state.current.candles[1], old);
-  assert.deepEqual(h.added, [1]);
+  assert.equal(h.published.at(-1), h.state.current);
   assert.equal(h.busy.at(-1), false);
   session.close();
 });
@@ -248,7 +265,7 @@ test("wrong history identity is rejected and failed painting remains in recovery
   h.resolve({ ...h.packet, candles: [{...before[0],time:before[0].time-900,close_time:before[0].close_time-900000}], has_more: true });
   await request;
   assert.equal(h.state.current.status, "RENDER_ERROR");
-  assert.deepEqual(h.added, []);
+  assert.equal(h.state.current.candles, before);
   h.repair();
   h.send({ ...h.packet, type: "update", candles: undefined });
   assert.equal(h.state.current.status, "LIVE");
@@ -270,6 +287,19 @@ test("invalid advancing proof forces a fresh snapshot and cleanup cancels reconn
   session.close();
   assert.equal(h.later.size, 0);
   assert.equal(h.every.size, 0);
+});
+
+test("rejecting a new producer snapshot retains the last view and reconnects", () => {
+  const h = harness(), session = h.start();
+  h.send(h.packet);
+  const before = h.state.current.candles;
+  h.send({ ...h.packet, stream_epoch: "b".repeat(32), generation: h.packet.generation + 1 });
+  assert.equal(h.state.current.candles, before);
+  assert.equal(h.state.current.snapshot_required, true);
+  assert.equal(h.state.current.status, "RECONNECTING");
+  assert.deepEqual(h.paints, [true]);
+  assert.equal(h.later.size, 1);
+  session.close();
 });
 
 test("exhausted history also blocks viewport requests until a new session", async () => {
@@ -331,11 +361,12 @@ test("failed historical paint rolls back added candles until an explicit success
  const h=harness(),session=h.start();h.send(h.packet);const before=h.state.current.candles,first=before[0];
  const page={...h.packet,candles:[{...first,time:first.time-900,close_time:first.close_time-900000}],has_more:true};
  h.fail();let request=session.loadOlder();h.resolve(page);await request;
- assert.equal(h.state.current.candles,before);assert.deepEqual(h.added,[]);
+ assert.equal(h.state.current.candles,before);
  h.repair();h.send({...h.packet,type:'update',candles:undefined});
  assert.equal(h.state.current.candles,before);assert.equal(h.state.current.status,'LIVE');
  request=session.loadOlder();h.resolve(page);await request;
- assert.equal(h.state.current.candles[0].time,first.time-900);assert.deepEqual(h.added,[1]);session.close();
+ assert.deepEqual(h.state.current.candles, [...page.candles, ...before]);
+ session.close();
 });
 test("history rejects malformed UTC grid without silently accepting a partial page",async()=>{
  const h=harness(),session=h.start();h.send(h.packet);const before=h.state.current.candles,first=before[0];
@@ -370,7 +401,7 @@ test('successful history retry clears render error without needing a heartbeat',
  assert.equal(await pending,'RENDER_ERROR');assert.equal(h.state.current.status,'RENDER_ERROR');
  h.repair();pending=session.loadOlder();h.resolve(page);
  assert.equal(await pending,'READY');assert.equal(h.state.current.status,'LIVE');
- assert.equal(h.errors.at(-1),false);assert.deepEqual(h.added,[1]);session.close();
+ assert.equal(h.errors.at(-1),false);assert.equal(h.published.at(-1),h.state.current);session.close();
 });
 
 test('successful history retry preserves stale or disconnected transport status',async()=>{
@@ -400,7 +431,7 @@ test('out-of-bound and nonprogress history pages are invalid and explicitly retr
   let pending=session.loadOlder();
   h.resolve({...h.packet,candles:kind==='empty-more'?[]:[kind==='duplicate'?first:{...tail,time:tail.time+900,close_time:tail.close_time+900000}],has_more:true});
   assert.equal(await pending,'INVALID_DATA');assert.equal(h.state.current.candles,before);
-  assert.equal(h.errors.at(-1),true);assert.deepEqual(h.added,[]);
+   assert.equal(h.errors.at(-1),true);
   pending=session.loadOlder();assert.equal(h.reads.length,2);
   h.resolve({...h.packet,candles:[{...first,time:first.time-900,close_time:first.close_time-900000}],has_more:true});
   assert.equal(await pending,'READY');assert.equal(h.errors.at(-1),false);session.close();

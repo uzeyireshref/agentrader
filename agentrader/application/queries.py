@@ -50,17 +50,17 @@ def execution_status(database, owner, clock=time.time):
                     h = db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:' + row['session_id'],)).fetchone() if 'control' in tables else None
                     if h:
                         health = json.loads(h[0])
-                        stamp = float(health['observed_at'])
-                        if not math.isfinite(stamp):
-                            raise ValueError('Invalid health time')
-                        age = clock() - stamp
-                        stopped = health.get('service_stopped') is True or health.get('state') in ('CLOSED', 'MONITOR_STOPPED')
-                        item['monitor'] = {'health': 'STOPPED' if stopped else ('FRESH' if 0 <= age <= 90 and health.get('state')!='MONITOR_READ_RETRY' else 'STALE'),
-                                           'observed_at': stamp}
+                        from agentrader.shared.monitor_health import monitor_health
+                        item['monitor'] = {'health': monitor_health(health,clock()),
+                                           'observed_at': health['observed_at']}
                     else:
                         item['monitor'] = {'health': 'NOT_OBSERVED'}
                     sessions.append(item)
+            proof = db.execute("SELECT value FROM control WHERE name='worker_readiness'").fetchone()
+            from agentrader.shared.restore_fence import review_required
             return {'storage': 'AVAILABLE', 'observation': 'LOCAL_ONLY', 'exchange_access': 'NOT_CHECKED',
+                    'worker_evidence': json.loads(proof[0]) if proof else None,
+                    'restore_required':review_required(database,db),
                     'entry_halted': halted, 'active_sessions': sessions, 'intent_counts': counts}
     except (sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         raise StorageUnavailable('Yerel işlem durumu okunamadı.') from None

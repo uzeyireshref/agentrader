@@ -59,7 +59,7 @@
     },
     {
       "path": "agentrader/chart/chart_evidence.py",
-      "sha256": "fb29d3ff4ea935f5d6fd65a18a9ab8645dda26fd5e0ca2b83e438d498881070d"
+      "sha256": "d7ca67375bb35731d0e8e92d0a2fa08a16f1ba53a4e38e1d2828b6e18890b7a7"
     },
     {
       "path": "agentrader/chart/chart_precision.py",
@@ -67,7 +67,7 @@
     },
     {
       "path": "agentrader/shared/market_feed.py",
-      "sha256": "654e869a7c9526f402f1280d40d946966fc15888f30acdcfed742e8d680632f4"
+      "sha256": "f497d60f1f2723f9743816045a33e49010e08a9f1481e69f930a1a90818a00c9"
     },
     {
       "path": "agentrader/chart/local_chart_events.py",
@@ -83,11 +83,11 @@
     },
     {
       "path": "agentrader/integration/shadow_tracking.py",
-      "sha256": "7ab84e5e4fc750b5a46f24fb8c7afaabc36536f3d08e0ff3a9ab9cdd5dadb869"
+      "sha256": "193da2e58fa26e832e0e721cd3f59e933e78fb72db7edb295f0b1a4d59ac3067"
     },
     {
       "path": "agentrader/chart/chart_market.py",
-      "sha256": "13abf1f288b649260fd40f9f28297b91fec717cf812a6a7b320913be707511d5"
+      "sha256": "b4e23982fd4550b274e97967095a186224badddf9b191a6264d99fd83ebd644f"
     },
     {
       "path": "agentrader/chart/drawings/tool_access.py",
@@ -127,7 +127,7 @@
     },
     {
       "path": "agentrader/api/ui_sessions.py",
-      "sha256": "4991d29512c810029415675d0a0665246e658d2479e28f7aac77857c65105fb0"
+      "sha256": "9602e66c1ae5ba2ad7d110f5762c094fca4d991cf1fee2ef2a0590978fa560b8"
     },
     {
       "path": "agentrader/chart/drawings/actors.py",
@@ -139,7 +139,7 @@
     },
     {
       "path": "agentrader/api/drawings.py",
-      "sha256": "959c463ba7a725f7376de30063d2752f6c84ba237aaefdbcde90ecadbc37d997"
+      "sha256": "2ad6723c38e6ad7af4852bbc09ff76b308669c1763a042a45e24334782c66427"
     },
     {
       "path": "agentrader/chart/chart_profiles.py",
@@ -147,15 +147,15 @@
     },
     {
       "path": "agentrader/migrations/__init__.py",
-      "sha256": "3a09746e74799a28019ea880f0188ed9bbd15e7b692b1d89bc7daf99649a96af"
+      "sha256": "d9c91d50779d0b4fb59d4de69baafc4e7d24b1d17fa2b0b8f7b5bfc42e18df16"
     },
     {
       "path": "agentrader/application/settings.py",
-      "sha256": "ee97ff95c6d45812e36f62c2cb1ae8f033aa841ef5afaebbc8a8beece2eb23a7"
+      "sha256": "936023f4b01328a15b48200c6bb91dc09b5769229c4c170cb58a898b8d69efcb"
     },
     {
       "path": "agentrader/api/app.py",
-      "sha256": "3a6f8bfb1c0cc604d8398ad391bb62636292a4e9f49620f77e3d53f8d060ecae"
+      "sha256": "33fda4f83ac172a4f6af0d164f062acd4a20bf5d4b82752012297654df0093f8"
     },
     {
       "path": "agentrader/integration/chart_bot.py",
@@ -167,7 +167,7 @@
     },
     {
       "path": "agentrader/__main__.py",
-      "sha256": "1999ca018a96376de1da917bd8dea11977015ee005c7bedd9b09517cbbfe6c6e"
+      "sha256": "095c5311615f6533aea356d626378a5a95cb28dcfd46ab9e50f2f4bf84d542e3"
     },
     {
       "path": "agentrader/chart/drawings/projection.py",
