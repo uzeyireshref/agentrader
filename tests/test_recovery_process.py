@@ -1,5 +1,5 @@
 """Actual killed executor + independent guardian + shared loopback fake exchange."""
-from contextlib import closing
+from contextlib import ExitStack, closing
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json
 import os
@@ -21,8 +21,35 @@ from test_v2_preflight import SnapshotExchange
 ROOT=Path(__file__).resolve().parents[1]
 HELPER=ROOT/'tests/helpers/recovery_process.py'
 
+def stop_recovery_child(child):
+    child.stdin.close()
+    return child.wait(timeout=10)
+
 
 class RecoveryProcessTests(unittest.TestCase):
+    def test_eof_crashes_the_database_owner_before_wait_returns(self):
+        with tempfile.TemporaryDirectory(prefix='guardian-eof-') as folder:
+            folder=Path(folder)
+            db,ready=folder/'execution.db',folder/'ready'
+            code=(
+                'import runpy,sqlite3,sys,time; from pathlib import Path; '
+                'runpy.run_path(sys.argv[1])["watch_parent"](); '
+                'db=sqlite3.connect(sys.argv[2]); db.execute("CREATE TABLE proof(n)"); '
+                'db.commit(); Path(sys.argv[3]).touch(); time.sleep(20)'
+            )
+            child=subprocess.Popen([sys.executable,'-c',code,str(HELPER),str(db),str(ready)],
+                                   cwd=folder,stdin=subprocess.PIPE,
+                                   creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            try:
+                deadline=time.monotonic()+10
+                while not ready.exists() and child.poll() is None and time.monotonic()<deadline:
+                    time.sleep(.025)
+                self.assertTrue(ready.exists())
+            finally:
+                rc=stop_recovery_child(child)
+            self.assertEqual(rc,137)
+            db.unlink()
+
     def scenario(self,stage,*,pending=False,partial=False,expected='MANAGING'):
         with tempfile.TemporaryDirectory(prefix='guardian-crash-') as folder:
             folder=Path(folder);db=folder/'execution.db';marker=folder/'crash-stage'
@@ -48,7 +75,8 @@ class RecoveryProcessTests(unittest.TestCase):
                 def launch(role,extra=None):
                     output=(folder/(role+'.log')).open('w');logs.append(output)
                     child=subprocess.Popen([sys.executable,str(HELPER),role,'--database',str(db),'--url',url,*(extra or [])],
-                        cwd=folder,stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+                        cwd=folder,stdin=subprocess.PIPE,stdout=output,stderr=subprocess.STDOUT,
+                        creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                     children.append(child);return child
                 def wait(predicate,seconds=12):
                     deadline=time.monotonic()+seconds
@@ -70,7 +98,7 @@ class RecoveryProcessTests(unittest.TestCase):
                     with execution_lock(runtime_lock):
                         self.fail('Executor must hold the same OS lock as Guardian')
                 before=list(x.calls);time.sleep(.15);self.assertEqual(x.calls,before)
-                executor.kill();executor.wait(timeout=10)
+                self.assertEqual(stop_recovery_child(executor),137)
                 crashed_at=time.time()
                 def recovered():
                     if expected == 'ROLLED_BACK':
@@ -103,11 +131,14 @@ class RecoveryProcessTests(unittest.TestCase):
                         self.assertEqual(state.execute('SELECT state FROM intents LIMIT 1').fetchone()[0],'SUBMITTING')
                 self.assertTrue(guardian.poll() is None)
             finally:
-                for child in children:
-                    if child.poll() is None:child.kill()
-                    child.wait(timeout=10)
-                for output in logs:output.close()
-                server.shutdown();server.server_close();thread.join(3)
+                with ExitStack() as cleanup:
+                    cleanup.callback(thread.join,3)
+                    cleanup.callback(server.server_close)
+                    cleanup.callback(server.shutdown)
+                    for output in logs:
+                        cleanup.callback(output.close)
+                    for child in children:
+                        cleanup.callback(stop_recovery_child,child)
 
     def test_kill_after_risk_reservation_rolls_back_opening(self):self.scenario('after_reserve',expected='ROLLED_BACK')
     def test_kill_after_claim_rolls_back_opening(self):self.scenario('after_claim',expected='ROLLED_BACK')

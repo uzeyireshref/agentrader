@@ -131,6 +131,29 @@ def fetch_candles(client, symbol, interval, as_of_ms, bars=300):
     return [collected[t] for t in sorted(collected)], {'duplicates_removed': duplicates, 'reordered': reordered}
 
 
+CUMULATIVE_FIELDS = ('open', 'high', 'low', 'volume', 'quote_volume')
+
+
+def _cumulative_values(row):
+    return {key: Decimal(str(row[index])) for key, index in zip(CUMULATIVE_FIELDS, (1, 2, 3, 5, 7))}
+
+
+def _has_decimal_source(row):
+    return all(isinstance(row[index], str) for index in (1, 2, 3, 4, 5, 7))
+
+
+def cumulative_conflicts(previous, current):
+    """Compare two observations of the same, still accumulating candle."""
+    comparisons = (
+        current['open'] != previous['open'],
+        current['high'] < previous['high'],
+        current['low'] > previous['low'],
+        current['volume'] < previous['volume'],
+        current['quote_volume'] < previous['quote_volume'],
+    )
+    return {field for field, conflict in zip(CUMULATIVE_FIELDS, comparisons) if conflict}
+
+
 class CandleStore:
     _journal_lock = threading.Lock()
 
@@ -148,7 +171,12 @@ class CandleStore:
                 CREATE TABLE IF NOT EXISTS candles (
                   source TEXT NOT NULL,symbol TEXT NOT NULL,interval TEXT NOT NULL,
                   open_time INTEGER NOT NULL,close_time INTEGER NOT NULL,raw TEXT NOT NULL,
-                  observed_at INTEGER NOT NULL,PRIMARY KEY(source,symbol,interval,open_time));
+                  observed_at INTEGER NOT NULL,
+                  PRIMARY KEY(source,symbol,interval,open_time));
+                CREATE TABLE IF NOT EXISTS candle_authority (
+                  source TEXT NOT NULL,symbol TEXT NOT NULL,interval TEXT NOT NULL,
+                  open_time INTEGER NOT NULL,closed INTEGER NOT NULL,
+                  PRIMARY KEY(source,symbol,interval,open_time));
                 CREATE TABLE IF NOT EXISTS analysis_runs (
                   run_id INTEGER PRIMARY KEY,as_of_ms INTEGER NOT NULL,input_hash TEXT NOT NULL,
                   inputs TEXT NOT NULL,report TEXT NOT NULL);
@@ -157,26 +185,77 @@ class CandleStore:
             self.db.close()
             raise
 
-    def save(self, symbol, interval, rows, observed_at):
+    def save(self, symbol, interval, rows, observed_at, *, protect_live=False):
         normalized, _ = normalize(rows, interval)
-        if not normalized:
+        return self._save(symbol, interval, [(r, observed_at > r[6]) for r in normalized], observed_at,
+                          protect_live=protect_live)
+
+    def save_live(self, symbol, interval, event):
+        """Commit a normalized socket observation before publishing its proof."""
+        return self._save(symbol, interval, [(event['raw'], event['candle']['closed'])],
+                          event['event_time'], protect_live=True, socket=True)
+
+    def snapshot_changed(self, symbol, interval, rows, observed_at):
+        expected = {r[0]: (r[:8], observed_at > r[6]) for r in rows}
+        current = self.db.execute(
+            'SELECT open_time, raw, closed, close_time, observed_at FROM candles '
+            'LEFT JOIN candle_authority USING (source,symbol,interval,open_time) '
+            'WHERE source=? AND symbol=? AND interval=? AND open_time>=? AND observed_at>=?',
+            (SOURCE, symbol, interval, rows[0][0], observed_at),
+        )
+        for opened, raw, closed, ended, stamp in current:
+            state = bool(closed) if closed is not None else stamp > ended
+            if expected.get(opened) != (json.loads(raw)[:8], state):
+                return True
+        return False
+
+    def _save(self, symbol, interval, rows, observed_at, *, protect_live, socket=False):
+        if not rows:
             return 0
         revisions = 0
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
-            for row in normalized:
+            for row, closed in rows:
+                owned = protect_live
+                saved_closed = None
                 raw = json.dumps(row, separators=(',', ':'))
                 old = self.db.execute(
-                    'SELECT raw, observed_at FROM candles WHERE source=? AND symbol=? AND interval=? AND open_time=?',
+                    'SELECT raw, observed_at, closed FROM candles '
+                    'LEFT JOIN candle_authority USING (source,symbol,interval,open_time) '
+                    'WHERE source=? AND symbol=? AND interval=? AND open_time=?',
                     (SOURCE, symbol, interval, row[0]),
                 ).fetchone()
                 if old is not None:
-                    old_raw, old_observed_at = old
-                    if observed_at <= old_observed_at:
+                    old_raw, old_observed_at, saved_closed = old
+                    was_closed = bool(saved_closed) if saved_closed is not None else old_observed_at > row[6]
+                    owned = owned or saved_closed is not None
+                    previous = json.loads(old_raw)
+                    # The chart proof owns OHLC, both volumes, identity and closure.
+                    # Trade-count and taker metadata do not change that observation.
+                    same = was_closed == closed and all(previous[i] == row[i] for i in (0, 1, 2, 3, 4, 5, 6, 7))
+                    if owned:
+                        if was_closed and not closed or _has_decimal_source(previous) and (
+                            not _has_decimal_source(row) or not was_closed and
+                            cumulative_conflicts(_cumulative_values(previous), _cumulative_values(row))
+                        ):
+                            raise ValueError('CUMULATIVE_CANDLE_CONFLICT')
+                        if socket and not same and (was_closed or observed_at <= old_observed_at):
+                            raise ValueError('CUMULATIVE_CANDLE_CONFLICT')
+                        if protect_live and not socket and not same and (
+                            observed_at < old_observed_at or was_closed and observed_at == old_observed_at
+                        ):
+                            raise ValueError('CUMULATIVE_CANDLE_CONFLICT')
+                        if same and saved_closed is not None:
+                            continue
+                    if observed_at < old_observed_at or observed_at == old_observed_at and (not protect_live or same):
                         continue
-                    revisions += old_observed_at > row[6] and old_raw != raw
-                self.db.execute('INSERT OR REPLACE INTO candles VALUES (?,?,?,?,?,?,?)',
+                    revisions += was_closed and old_raw != raw
+                self.db.execute('INSERT OR REPLACE INTO candles '
+                                '(source,symbol,interval,open_time,close_time,raw,observed_at) VALUES (?,?,?,?,?,?,?)',
                                 (SOURCE, symbol, interval, row[0], row[6], raw, observed_at))
+                if owned and saved_closed != int(closed):
+                    self.db.execute('INSERT OR REPLACE INTO candle_authority VALUES (?,?,?,?,?)',
+                                    (SOURCE, symbol, interval, row[0], int(closed)))
         return revisions
 
     def load(self, symbol, interval, as_of_ms, bars=300):

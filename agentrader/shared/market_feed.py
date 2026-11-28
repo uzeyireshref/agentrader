@@ -13,7 +13,7 @@ from agentrader.chart.chart_evidence import snapshot
 from agentrader.chart.chart_clock import POLICY, StreamTiming
 from agentrader.chart.chart_precision import precision_summary
 from agentrader.chart.chart_market import InvalidMarket, MarketUnavailable, normalize_kline
-from agentrader.shared.market_data import CandleStore, INTERVALS, SOURCE
+from agentrader.shared.market_data import CUMULATIVE_FIELDS, CandleStore, INTERVALS, SOURCE, cumulative_conflicts
 
 from agentrader.shared.market_environment import KLINE_WS_BASE as WS_BASE
 MAX_STREAM_AGE_SECONDS = 20
@@ -114,7 +114,7 @@ class PublicSocket:
 
 class FeedState:
     """Deterministic reducer; closed bars and event times never move backwards."""
-    def __init__(self, symbol, interval, clock=time.time, monotonic=time.monotonic):
+    def __init__(self, symbol, interval, clock=time.time, monotonic=time.monotonic, *, live_feed=False):
         self.symbol, self.interval, self.clock = symbol, interval, clock
         self.monotonic = monotonic
         self.timing = StreamTiming(clock, monotonic)
@@ -131,6 +131,9 @@ class FeedState:
         self.state = 'CONNECTING'
         self.received_at = None
         self.last_event = 0
+        self.seed_replay_event = None
+        self.has_socket_observation = False
+        self.live_feed = live_feed
         self.server_time_at_seed = 0
         self.clock_at_seed = 0
         self.closed_keys = deque(maxlen=1000)
@@ -141,6 +144,7 @@ class FeedState:
         self.last_reconnect = None
         self.quality = {'state': 'UNKNOWN', 'missing_bars': 0}
         self.market = None
+        self.candle_resync_required = False
 
     def status(self, value):
         with self.lock:
@@ -152,19 +156,53 @@ class FeedState:
     def seed(self, history):
         with self.lock:
             had_stream=self.timing.event_time is not None
-            previous_tail=self.rows[-1]['time'] if self.rows else None
+            previous=self.rows[-1] if self.rows else None
+            previous_tail=previous['time'] if previous else None
+            rows=copy.deepcopy(history['candles'])
+            event_floor=history['server_time']
+            replay_event=None
+            continuity = previous is not None and (self.live_feed or self.has_socket_observation)
+            if continuity and (not rows or rows[-1]['time'] < previous_tail):
+                self._reject_candle()
+                raise FeedUnavailable('REST history is older than the observed candle')
+            if continuity:
+                for i, row in enumerate(rows):
+                    if row['time'] != previous_tail:
+                        continue
+                    if row['close_time'] != previous['close_time'] or previous['closed'] and not row['closed']:
+                        self._reject_candle()
+                        raise FeedUnavailable('REST history conflicts with observed candle identity or close')
+                    if previous['closed']:
+                        # A newer REST observation can revise completed history.
+                        # An older observation or unproven precision cannot do so.
+                        if (history['server_time'] <= self.last_event or
+                                previous.get('exact', {}).get('state') == 'VERIFIED' and
+                                row.get('exact', {}).get('state') != 'VERIFIED'):
+                            rows[i] = previous
+                    elif self._revision_conflicts(previous, row) or history['server_time'] <= self.last_event:
+                        if row['closed']:
+                            self._reject_candle()
+                            raise FeedUnavailable('REST close conflicts with the observed open candle')
+                        # Keep one whole observed candle. SYNCING still requires a new
+                        # socket event that extends this candle before LIVE returns.
+                        rows[i] = previous
+                        if self.last_event > event_floor:
+                            replay_event=self.last_event
+                        event_floor=max(event_floor,self.last_event-1)
+                    break
             self.timing.seed(history.get('clock_sample'))
             self.seed_mono = self.last_receipt_mono = self.monotonic()
-            self.rows = copy.deepcopy(history['candles'])
+            self.rows = rows
             self.market, self.quality = copy.deepcopy(history['market']), copy.deepcopy(history['quality'])
             self.stream_epoch = uuid.uuid4().hex
-            self.last_event = history['server_time']
+            self.last_event,self.seed_replay_event = event_floor,replay_event
             self.received_at = self.clock()
             self.server_time_at_seed = history['server_time']
             self.clock_at_seed = self.received_at
             self.generation += 1
             self.sequence += 1
             self.state = 'SYNCING'
+            self.candle_resync_required = False
             self._capture_evidence()
             # Historical closes are not emitted as new live signals.
             for item in self.rows:
@@ -174,35 +212,79 @@ class FeedState:
                     self.closed_keys.append(item['time'])
             self._notify()
 
-    def apply(self, raw):
-        event = normalize_kline(raw, self.symbol, self.interval)
-        item, stamp = event['candle'], event['event_time']
+    @staticmethod
+    def _revision_conflicts(previous, current):
+        old, new = (row.get('exact', {}) for row in (previous, current))
+        if old.get('state') == new.get('state') == 'VERIFIED':
+            old, new = ({key: Decimal(fields[key]) for key in CUMULATIVE_FIELDS} for fields in (old, new))
+        elif old.get('state') == 'VERIFIED':
+            return set(CUMULATIVE_FIELDS)
+        else:
+            old, new = previous, current
+        return cumulative_conflicts(old, new)
+
+    def _reject_candle(self, *, preserve_sequence=False):
+        self.candle_resync_required = True
+        if preserve_sequence:
+            # A discarded sub-display revision has no candle sequence. Packet
+            # cursors include transport state independently of that sequence.
+            if self.state != 'STALE':
+                self.state = 'STALE'
+                self._notify()
+        else:
+            self.status('STALE')
+
+    def apply(self, raw, *, persist=None):
         with self.lock:
+            if self.candle_resync_required:
+                raise FeedUnavailable('Inconsistent candle; REST resync required')
+            try:
+                event = normalize_kline(raw, self.symbol, self.interval)
+            except InvalidMarket:
+                self._reject_candle()
+                raise
+            item, stamp = event['candle'], event['event_time']
             if not self.rows:
                 raise FeedUnavailable()
             last = self.rows[-1]
             if stamp <= self.last_event or item['time'] < last['time']:
                 return None
+            if stamp == self.seed_replay_event and item != last:
+                return None
             expected_server_time = self.server_time_at_seed + max(0, self.monotonic() - self.seed_mono) * 1000
             if expected_server_time - stamp > MAX_STREAM_AGE_SECONDS * 1000:
                 raise FeedUnavailable('Delayed public event; REST resync required')
             if item['time'] == last['time']:
-                exact_volume = all(v.get('exact',{}).get('state')=='VERIFIED' for v in (item,last))
-                decreased = (Decimal(item['exact']['volume']) < Decimal(last['exact']['volume']) if exact_volume else item['volume'] < last['volume'])
-                if last['closed'] or decreased:
+                if last['closed']:
                     return None
+                conflicts = self._revision_conflicts(last, item)
+                invalid_time = item['close_time'] != last['close_time']
+                if invalid_time or conflicts:
+                    sub_display = not invalid_time and conflicts == {'volume'} and item['volume'] == last['volume']
+                    self._reject_candle(preserve_sequence=sub_display)
+                    if sub_display:
+                        return None
+                    raise FeedUnavailable('Inconsistent candle; REST resync required')
             else:
                 if item['time'] != last['time'] + INTERVALS[self.interval] // 1000 or not last['closed']:
                     raise FeedUnavailable('Missing candle/close; REST resync required')
             timing_error = self.timing.observe(stamp)
             if timing_error and self.timing.enforced:
                 raise FeedUnavailable(timing_error)
+            if persist is not None:
+                try:
+                    persist(event)
+                except Exception as exc:
+                    self._reject_candle()
+                    raise FeedUnavailable('Candle authority could not be committed; REST resync required') from exc
             if item['time'] == last['time']:
                 self.rows[-1] = item
             else:
                 self.rows.append(item)
                 self.rows = self.rows[-499:]
             self.last_event, self.received_at = stamp, self.clock()
+            self.seed_replay_event = None
+            self.has_socket_observation = True
             self.last_receipt_mono = self.monotonic()
             self.state = 'LIVE' if self.quality['state'] == 'OK' else 'GAP'
             self.sequence += 1
@@ -243,6 +325,8 @@ class FeedState:
                                  generation=self.generation, revision=self.data_revision)
 
     def require_fresh(self):
+        if self.candle_resync_required:
+            raise FeedUnavailable('Inconsistent candle; REST resync required')
         with self.lock:
             if self.last_receipt_mono is None or self.monotonic() - self.last_receipt_mono > MAX_STREAM_AGE_SECONDS:
                 raise FeedUnavailable('Stale public stream')
@@ -280,7 +364,7 @@ class SharedFeed:
     def __init__(self, market, symbol, interval, *, socket_factory=PublicSocket, clock=time.time, monotonic=time.monotonic, clock_refresher=None):
         self.market, self.symbol, self.interval = market, symbol, interval
         self.clock, self.socket_factory, self.monotonic = clock, socket_factory, monotonic
-        self.state = FeedState(symbol, interval, clock, monotonic)
+        self.state = FeedState(symbol, interval, clock, monotonic, live_feed=True)
         self.references = 0
         self.last_used = monotonic()
         self.stop_event = threading.Event()
@@ -319,6 +403,12 @@ class SharedFeed:
         while not self.stop_event.is_set():
             if self.references == 0 and self.monotonic() - self.last_used > 60:
                 break
+            store = None
+            def persist(event):
+                nonlocal store
+                if store is None:
+                    store = CandleStore(self.market.database)
+                store.save_live(self.symbol, self.interval, event)
             try:
                 self.state.status('CONNECTING' if failures == 0 else 'RECONNECTING')
                 self.state.status('SYNCING')
@@ -341,7 +431,6 @@ class SharedFeed:
                     raise FeedUnavailable('Unverified REST history; bounded resync required')
                 if not self.state.timing.enforced:
                     raise FeedUnavailable('CLOCK_UNTRUSTED')
-                last_flush = 0
                 while not self.stop_event.is_set():
                     if self.references == 0 and self.monotonic() - self.last_used > 60:
                         return
@@ -350,26 +439,24 @@ class SharedFeed:
                     self.state.require_fresh()
                     if raw is None:
                         continue
-                    event = self.state.apply(raw)
+                    event = self.state.apply(raw, persist=persist)
                     if event is None:
+                        if self.state.candle_resync_required:
+                            self.state.require_fresh()
                         continue
                     failures = 0
-                    # Closed bars are saved immediately; open bars at most every 2s.
-                    if event['candle']['closed'] or self.monotonic() - last_flush >= 2:
-                        store = CandleStore(self.market.database)
-                        try:
-                            store.save(self.symbol, self.interval, [event['raw']], event['event_time'])
-                        finally:
-                            store.close()
-                        last_flush = self.monotonic()
             except Exception as exc:
                 with self.state.lock:self.state.last_reconnect=dict(kind=type(exc).__name__,reason=str(exc)[:160] if isinstance(exc,FeedUnavailable) else 'STREAM_OR_HISTORY_FAILURE',observed_at_ms=int(self.clock()*1000))
                 failures += 1
                 self.state.status('RECONNECTING')
             finally:
-                if self.socket is not None:
-                    self.socket.close()
-                    self.socket = None
+                try:
+                    if store is not None:
+                        store.close()
+                finally:
+                    if self.socket is not None:
+                        self.socket.close()
+                        self.socket = None
             self.stop_event.wait(min(30, 2 ** min(failures, 5)))
         self.state.status('STOPPED')
 

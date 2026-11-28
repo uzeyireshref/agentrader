@@ -1,10 +1,12 @@
 """Versioned candle-series condition algebra. Independent of TradingView subscriptions."""
 from decimal import Decimal
+from fractions import Fraction
 import math
 from agentrader.chart.indicator_config import defaults_v4,validate_v4,series,multi_series
 from agentrader.chart.vwap import vwap_series
 from agentrader.chart.drawings.service import geometry
 from agentrader.chart.drawings.calculations import query
+from agentrader.chart.alarm_numbers import Bounds, UncertainComparison, indicator_bounds, order
 
 OPERATORS=('cross','cross_up','cross_down','above','below','equal','not_equal','inside','outside','enter','exit','move_up','move_down','move_up_pct','move_down_pct','rising','falling')
 FIELDS=('open','high','low','close','hl2','hlc3','ohlc4','volume','quote_volume')
@@ -55,25 +57,48 @@ def conditions(value,match,symbol):
         result.append(dict(left=left,right=right,upper=upper,operator=c['operator'],bars=c['bars']))
     return result
 
-def values(o,rows,interval,symbol):
+def _market_value(row, field, *, rational=False):
+    exact = row.get('exact', {})
+
+    def value(key):
+        raw = exact.get(key)
+        if raw is None:
+            raise ConditionUnavailable('EXACT_SOURCE_MISSING')
+        n = Decimal(raw)
+        if not n.is_finite():
+            raise ConditionUnavailable('NONFINITE_SOURCE')
+        return Fraction(n) if rational else n
+
+    fields = {'hl2': ('high', 'low'), 'hlc3': ('high', 'low', 'close'),
+              'ohlc4': ('open', 'high', 'low', 'close')}.get(field)
+    return sum(map(value, fields)) / len(fields) if fields else value(field)
+
+
+def values(o,rows,interval,symbol,*,comparison=False,exact=False):
     kind=o['type']
     if kind=='value':return [Decimal(o['value'])]*len(rows)
-    if kind=='market':
-        result=[]
-        for r in rows:
-            def v(key):
-                raw=r.get('exact',{}).get(key)
-                if raw is None:raise ConditionUnavailable('EXACT_SOURCE_MISSING')
-                n=Decimal(raw)
-                if not n.is_finite():raise ConditionUnavailable('NONFINITE_SOURCE')
-                return n
-            field=o['field'];result.append((v('high')+v('low'))/2 if field=='hl2' else (v('high')+v('low')+v('close'))/3 if field=='hlc3' else (v('open')+v('high')+v('low')+v('close'))/4 if field=='ohlc4' else v(field))
-        return result
+    if kind=='market':return [_market_value(row, o['field'], rational=comparison) for row in rows]
     if kind=='indicator':
         c=o['config']
         if c['kind'] in ('MACD','BB'):points=multi_series(rows,c,interval)[o['output']]
-        elif c['kind'] in ('SESSION_VWAP','ANCHORED_VWAP'):points=vwap_series(rows,c,interval,symbol)['plot']
+        elif c['kind'] in ('SESSION_VWAP','ANCHORED_VWAP'):points=vwap_series(rows,c,interval,symbol)['points']
         else:points=series(rows,c,interval)
+        if comparison and points and any(row.get('exact', {}).get('state') != 'VERIFIED' for row in rows):
+            raise ConditionUnavailable('EXACT_SOURCE_MISSING')
+        if comparison and c['kind'] == 'SMA' and points:
+            # The display series supplies grid and warm-up validation. Compare
+            # the mean of exact source prices with no Float64 conversion or tick band.
+            prices = [_market_value(row, c['source'], rational=True) for row in rows]
+            period = c['period']
+            total = sum(prices[:period])
+            result = [None] * (period - 1) + [total / period]
+            for i in range(period, len(prices)):
+                total += prices[i] - prices[i-period]
+                result.append(total / period)
+            return result
+        if comparison and c['kind'] != 'SMA':
+            return indicator_bounds(rows,c,o['output'],points,
+                                    lambda row,field:_market_value(row,field,rational=True),exact=exact)
         mapped={p['time']:Decimal(str(p['value'])) for p in points if 'value' in p and math.isfinite(p['value'])}
         return [mapped.get(r['time']) for r in rows]
     g=o['geometry'];op='boundsAt' if g['kind']=='parallel_channel' else 'level' if g['kind'] in ('fibonacci','fibonacci_extension') else 'priceAt';result=[]
@@ -81,41 +106,60 @@ def values(o,rows,interval,symbol):
         try:
             v=query(g,op,time=r['time'],times=[x['time'] for x in rows],interval=interval,ratio=o['ratio'])['value']
             if op=='boundsAt':v=v[o['output']]
-            result.append(Decimal(v['numerator'])/Decimal(v['denominator']))
+            result.append(Fraction(int(v['numerator']),int(v['denominator'])) if comparison else Decimal(v['numerator'])/Decimal(v['denominator']))
         except (ValueError,KeyError,TypeError):result.append(None)
     return result
 
 def evaluate(c,rows,interval,symbol,cache):
+    try:
+        return _evaluate(c,rows,interval,symbol,cache,exact=False)
+    except UncertainComparison:
+        # The live feed is bounded to 499 rows. Keep rational recursion on
+        # this slower path, with bounded input length and periods up to 500.
+        if len(rows)>499:
+            raise
+        return _evaluate(c,rows,interval,symbol,cache,exact=True)
+
+
+def _evaluate(c,rows,interval,symbol,cache,*,exact):
     import json
     def data(o):
         key=json.dumps(o,sort_keys=True)
-        if key not in cache:cache[key]=values(o,rows,interval,symbol)
+        refined=exact and o['type']=='indicator' and o['config']['kind']!='SMA'
+        if refined:
+            key=('exact',key)
+        if key not in cache:cache[key]=values(o,rows,interval,symbol,comparison=True,exact=refined)
         return cache[key]
     left,right=data(c['left']),data(c['right']);i=len(rows)-1;op=c['operator'];look=c['bars'] if op.startswith('move_') or op in ('rising','falling') else 1
     if i<look:raise ConditionUnavailable('WARMUP_REQUIRED')
     needed=left[i-look:i+1]+right[i-1:i+1]
-    if any(x is None or not x.is_finite() for x in needed):raise ConditionUnavailable('WARMUP_OR_SCOPE_REQUIRED')
-    a,b=left[i-1]-right[i-1],left[i]-right[i]
-    if op=='cross':return a<0<=b or a>0>=b
-    if op=='cross_up':return a<0<=b
-    if op=='cross_down':return a>0>=b
-    if op=='above':return b>0
-    if op=='below':return b<0
-    if op=='equal':return b==0
-    if op=='not_equal':return b!=0
+    if any(x is None or isinstance(x, Decimal) and not x.is_finite() for x in needed):raise ConditionUnavailable('WARMUP_OR_SCOPE_REQUIRED')
+    compare=order
+    if op in ('cross','cross_up','cross_down'):
+        a,b=(compare(x,y) for x,y in zip(left[-2:],right[-2:]))
+        return (op!='cross_down' and a<0<=b) or (op!='cross_up' and a>0>=b)
+    if op in ('above','below','equal','not_equal'):
+        b=compare(left[i],right[i])
+        return {'above':b>0,'below':b<0,'equal':b==0,'not_equal':b!=0}[op]
     if op in ('inside','outside','enter','exit'):
         upper=data(c['upper'])
-        if any(x is None for x in upper[-2:]) or any(right[j]>upper[j] for j in (i-1,i)):raise ConditionUnavailable('INVALID_CHANNEL_BOUNDS')
-        old=right[i-1]<=left[i-1]<=upper[i-1];now=right[i]<=left[i]<=upper[i]
+        if any(x is None for x in upper[-2:]) or any(compare(right[j],upper[j])>0 for j in (i-1,i)):raise ConditionUnavailable('INVALID_CHANNEL_BOUNDS')
+        old,now=(compare(right[j],left[j])<=0 and compare(left[j],upper[j])<=0 for j in (i-1,i))
         return now if op=='inside' else not now if op=='outside' else not old and now if op=='enter' else old and not now
-    if op in ('rising','falling'):return all((y>x if op=='rising' else y<x) for x,y in zip(left[i-look:i],left[i-look+1:i+1]))
-    change=left[i]-left[i-look]
+    if op in ('rising','falling'):return all(compare(y,x)==(1 if op=='rising' else -1) for x,y in zip(left[i-look:i],left[i-look+1:i+1]))
+    current, base = left[i], left[i-look]
+    if isinstance(current, Bounds) or isinstance(base, Bounds):
+        ns=type(current) if isinstance(current, Bounds) else type(base)
+        current,base=ns.of(current),ns.of(base)
+    elif isinstance(current, Fraction) or isinstance(base, Fraction):
+        current, base = Fraction(current), Fraction(base)
+    change=current-base
     if op.endswith('_pct'):
-        if left[i-look]==0:raise ConditionUnavailable('ZERO_PERCENT_BASE')
-        change=change/abs(left[i-look])*100
+        if compare(base,0)==0:raise ConditionUnavailable('ZERO_PERCENT_BASE')
+        change=change/(base.absolute() if isinstance(base,Bounds) else abs(base))*100
     amount=right[i]
-    if amount<0:raise ConditionUnavailable('NEGATIVE_MOVEMENT_THRESHOLD')
-    return change>=amount if op in ('move_up','move_up_pct') else -change>=amount
+    if compare(amount,0)<0:raise ConditionUnavailable('NEGATIVE_MOVEMENT_THRESHOLD')
+    return compare(change if op in ('move_up','move_up_pct') else -change,amount)>=0
 
 def evaluate_all(definition,rows,aligned=None):
     caches={};checks=[]

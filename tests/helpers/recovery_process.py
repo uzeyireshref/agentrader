@@ -2,8 +2,10 @@
 import argparse
 from contextlib import ExitStack, contextmanager
 import json
+import os
 from pathlib import Path
 import sys
+import threading
 import time
 from urllib.parse import urlparse
 from urllib.request import Request,build_opener,ProxyHandler
@@ -24,12 +26,23 @@ from test_plan_v2 import plan_v2
 from test_v2_preflight import snapshot
 
 
+def watch_parent():
+    # Like the ChartBot fixture, let EOF reach the real interpreter through
+    # the Windows venv launcher. This scenario requires a hard crash.
+    def crash_on_eof():
+        sys.stdin.buffer.read()
+        os._exit(137)
+
+    threading.Thread(target=crash_on_eof, daemon=True).start()
+
+
 def main():
     p=argparse.ArgumentParser();p.add_argument('role',choices=['guardian','executor'])
     p.add_argument('--database',required=True);p.add_argument('--url',required=True);p.add_argument('--stage');p.add_argument('--marker')
     args=p.parse_args();target=urlparse(args.url)
     if target.scheme!='http' or target.hostname!='127.0.0.1' or target.path not in ('','/'):
         raise ValueError('Loopback fake exchange only')
+    watch_parent()
     opener=build_opener(ProxyHandler({}),NoRedirect())
     runtime_lock=execution_lock_path(args.database)
     def pause(stage):

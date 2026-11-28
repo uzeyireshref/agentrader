@@ -67,7 +67,7 @@
     },
     {
       "path": "agentrader/shared/market_feed.py",
-      "sha256": "f497d60f1f2723f9743816045a33e49010e08a9f1481e69f930a1a90818a00c9"
+      "sha256": "edd06ed618b20cc2fdc1fdeaaebe7a771116c77273d9a18601bb939f1c04942d"
     },
     {
       "path": "agentrader/chart/local_chart_events.py",
@@ -87,7 +87,11 @@
     },
     {
       "path": "agentrader/chart/chart_market.py",
-      "sha256": "b4e23982fd4550b274e97967095a186224badddf9b191a6264d99fd83ebd644f"
+      "sha256": "f69206ea500b9d3304a08eaa1bf431146b0d42f40c24e1162a1461801b7f5629"
+    },
+    {
+      "path": "agentrader/shared/market_data.py",
+      "sha256": "399ca58cc4dd8e5a9a219c9661ede45f600cff89ad2faa1f4eaea238925b116f"
     },
     {
       "path": "agentrader/chart/drawings/tool_access.py",

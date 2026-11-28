@@ -15,7 +15,7 @@ def build():
  sources=['agentrader/chart/drawings/coordinates.py','agentrader/chart/drawings/channel_family.py','agentrader/chart/drawings/service.py','agentrader/chart/drawings/contracts.py','agentrader/chart/chart_bindings.py','agentrader/chart/binding_catalog.py','agentrader/chart/drawings/calculations.py','agentrader/chart/drawings/channel.py','agentrader/chart/drawings/position.py','agentrader/chart/drawings/fibonacci.py','agentrader/chart/indicator_config.py','agentrader/chart/vwap.py']
  sources+=['agentrader/chart/binding_eligibility.py','agentrader/chart/chart_clock.py','agentrader/chart/chart_evidence.py','agentrader/chart/chart_precision.py','agentrader/shared/market_feed.py']
  sources+=['agentrader/chart/local_chart_events.py','agentrader/chart/chart_replay.py']
- sources+=['agentrader/shared/market_environment.py','agentrader/integration/shadow_tracking.py','agentrader/chart/chart_market.py']
+ sources+=['agentrader/shared/market_environment.py','agentrader/integration/shadow_tracking.py','agentrader/chart/chart_market.py','agentrader/shared/market_data.py']
  sources+=['agentrader/chart/drawings/tool_access.py']
  sources+=['agentrader/chart/chart_context.py','agentrader/api/chart_context.py']
  sources+=['agentrader/chart/chart_queries.py','agentrader/api/chart_queries.py']

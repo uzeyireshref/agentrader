@@ -240,6 +240,167 @@ class ChartFeedTests(unittest.TestCase):
         with self.assertRaises(FeedUnavailable):
             state.apply(event(t=START+STEP*2))
 
+    def test_inconsistent_open_kline_requires_an_authoritative_reseed(self):
+        history = self.history()
+        for change in ({'o': '101'}, {'h': '109'}, {'l': '91'}, {'v': '9'}, {'q': '1049'},
+                       {'o': '101', 'h': '107', 'l': '95', 'q': '1049'}):
+            with self.subTest(change=change):
+                state = FeedState('BTCUSDT', '15m')
+                state.seed(history)
+                good = event()
+                state.apply(good)
+                rows = copy.deepcopy(state.rows)
+                proof, epoch = state.evidence, state.stream_epoch
+                later = event(stamp=START+4000)
+                later['k'].update(change)
+                with self.assertRaises(FeedUnavailable):
+                    state.apply(later)
+                self.assertEqual(state.state, 'STALE')
+                self.assertEqual(state.rows, rows)
+                self.assertIs(state.evidence, proof)
+                with self.assertRaises(FeedUnavailable):
+                    state.apply(event(stamp=START+STEP, closed=True))
+                self.assertIsNone(state.last_close)
+                state.seed(history)
+                self.assertNotEqual(state.stream_epoch, epoch)
+                self.assertIsNone(state.last_close)
+                self.assertIsNotNone(state.apply(good))
+                self.assertEqual(state.state, 'LIVE')
+
+    def test_invalid_ohlc_blocks_the_feed_without_replacing_the_last_bar(self):
+        state = FeedState('BTCUSDT', '15m')
+        state.seed(self.history())
+        rows = copy.deepcopy(state.rows)
+        invalid = event()
+        invalid['k']['c'] = '111'
+        with self.assertRaises(InvalidMarket):
+            state.apply(invalid)
+        self.assertEqual(state.rows, rows)
+        self.assertEqual(state.state, 'STALE')
+
+    def test_reconnect_cannot_replace_live_cumulative_evidence_with_older_rest_content(self):
+        from contextlib import closing
+        from agentrader.shared.market_data import CandleStore
+
+        history = self.history()
+        for field, trusted, regressed in (
+            ('o', '100', '101'), ('h', '122', '118'), ('l', '88', '95'),
+            ('v', '11.000000000000000000002', '11.000000000000000000001'), ('q', '1200', '1100'),
+        ):
+            with self.subTest(field=field):
+                state = FeedState('BTCUSDT', '15m')
+                state.seed(history)
+                good = event()
+                good['k'][field] = trusted
+                observed = state.apply(good)
+                snapshot = copy.deepcopy(history)
+                after = event(stamp=START+4000)
+                after['k'][field] = regressed
+                snapshot['candles'][-1] = normalize_kline(after, 'BTCUSDT', '15m')['candle']
+                snapshot['server_time'] = START+3500
+                proof = copy.deepcopy(state.rows[-1])
+                state.seed(snapshot)
+                self.assertEqual(state.state, 'SYNCING')
+                self.assertEqual(state.rows[-1], proof)
+                try:
+                    self.assertIsNone(state.apply(after))
+                except FeedUnavailable:
+                    pass
+                self.assertEqual(state.state, 'STALE')
+                self.assertEqual(state.rows[-1], proof)
+                state.seed(snapshot)
+                fresh = copy.deepcopy(good)
+                fresh['E'] = START+5000
+                self.assertIsNotNone(state.apply(fresh))
+                self.assertEqual(state.state, 'LIVE')
+                if field == 'h':
+                    with closing(CandleStore(self.market.database)) as cache:
+                        cache.save('BTCUSDT', '15m', [observed['raw']], good['E'])
+                        with self.assertRaisesRegex(ValueError, 'CUMULATIVE_CANDLE_CONFLICT'):
+                            cache.save('BTCUSDT', '15m', [normalize_kline(after, 'BTCUSDT', '15m')['raw']],
+                                       after['E'], protect_live=True)
+                        self.assertEqual(cache.load('BTCUSDT', '15m', after['E'])[-1][2], '122')
+
+    def test_sub_display_rejection_notifies_health_without_consuming_a_candle_cursor(self):
+        state = FeedState('BTCUSDT', '15m')
+        state.seed(self.history())
+        state.apply(event(volume='11.000000000000000000002'))
+        row = copy.deepcopy(state.rows[-1])
+        cursor = (state.stream_epoch, state.generation, state.sequence, state.state)
+        listener = Mock()
+        state.subscribe(listener)
+        self.assertIsNone(state.apply(event(stamp=START+4000, volume='11.000000000000000000001')))
+        listener.assert_called_once()
+        self.assertEqual(state.packet(state.generation, state.stream_epoch, unchanged=cursor)['status'], 'STALE')
+        self.assertEqual(state.sequence, cursor[2])
+        self.assertEqual(state.rows[-1], row)
+        with self.assertRaises(FeedUnavailable):
+            state.require_fresh()
+
+    def test_published_socket_candle_remains_authoritative_in_new_cache_and_feed(self):
+        from contextlib import closing
+        from agentrader.shared.market_data import CandleStore
+
+        previous = self.history()
+        state = FeedState('BTCUSDT', '15m')
+        state.seed(previous)
+        with closing(CandleStore(self.market.database)) as store:
+            def persist(update):
+                store.save_live('BTCUSDT', '15m', update)
+
+            trusted = event(stamp=START+3000)
+            trusted['k'].update(h='122', l='89', v='12', q='1250')
+            state.apply(trusted, persist=persist)
+            changes = store.db.total_changes
+            duplicate = copy.deepcopy(trusted)
+            duplicate['E'] += 100
+            duplicate['k']['n'] += 1
+            state.apply(duplicate, persist=persist)
+            self.assertEqual(store.db.total_changes, changes)
+
+        stale = row()
+        stale[2:4] = ['117','89']
+        stale[5], stale[7] = '12', '1250'
+        newest = [START+4000, stale]
+        self.market.clock = lambda: newest[0]/1000
+        previous_response = self.client.get.side_effect
+        self.client.get.side_effect = lambda path, params=None: (
+            previous_response(path, params) if path.endswith('/exchangeInfo') else
+            {'serverTime':newest[0]} if path.endswith('/time') else [row(START-STEP),newest[1]])
+        new_market = ChartMarket(self.market.database, client_factory=lambda:self.client, clock=self.market.clock)
+        with self.assertRaises(MarketUnavailable):
+            new_market.history('BTCUSDT','15m',limit=2,force=True)
+        with closing(CandleStore(self.market.database)) as reopened:
+            self.assertEqual(reopened.load('BTCUSDT','15m',START+4000)[-1][2], '122')
+        newest[1] = stale.copy()
+        newest[1][2] = '122'
+        clean = new_market.history('BTCUSDT','15m',limit=2,force=True)
+        restarted = FeedState('BTCUSDT','15m')
+        restarted.seed(clean)
+        self.assertEqual(restarted.state,'SYNCING')
+        earlier = event(stamp=START+5000)
+        earlier['k'].update(h='118', l='89', v='12', q='1250')
+        with self.assertRaises(FeedUnavailable):
+            restarted.apply(earlier)
+        self.assertEqual(restarted.state,'STALE')
+        self.assertEqual(restarted.rows[-1]['exact']['high'],'122')
+        self.assertIsNone(restarted.last_close)
+
+    def test_failed_authority_commit_keeps_old_candle_and_proof(self):
+        import sqlite3
+
+        state = FeedState('BTCUSDT','15m')
+        state.seed(self.history())
+        old_rows, old_proof = state.rows.copy(), state.evidence
+        persist = Mock(side_effect=sqlite3.OperationalError('synthetic write failure'))
+        with self.assertRaisesRegex(FeedUnavailable,'authority could not be committed'):
+            state.apply(event(stamp=START+STEP,closed=True),persist=persist)
+        self.assertEqual(state.state,'STALE')
+        self.assertEqual(state.rows,old_rows)
+        self.assertIs(state.evidence,old_proof)
+        self.assertIsNone(state.last_close)
+        persist.assert_called_once()
+
     def test_reconnect_seed_does_not_emit_historical_closes_as_new_signals(self):
         state = FeedState('BTCUSDT', '15m')
         h = self.history()

@@ -10,10 +10,11 @@ from agentrader.chart.chart_precision import decimal_text
 from agentrader.shared.market_data import INTERVALS,SOURCE
 from agentrader.shared.market_feed import BindingContextBatch, age_binding_context
 from agentrader.chart.alert_timeframes import align,intervals
-from agentrader.chart.alert_intrabar import step as intrabar_step
+from agentrader.chart.alert_intrabar import step as intrabar_step, supersede_pending
 from agentrader.chart.alert_channels import validate_channels
 from agentrader.chart.alert_schedule import validate_schedule,apply_notification_schedule
-from agentrader.chart.alert_conditions import conditions,evaluate_all,ConditionUnavailable
+from agentrader.chart.alert_conditions import conditions,evaluate_all
+from agentrader.chart.alarm_numbers import UncertainComparison
 
 class AlertError(DrawingError):code='INVALID_ALERT'
 
@@ -64,7 +65,16 @@ class PriceAlerts:
     def __init__(self,database,owner,clock=time.time):self.database,self.owner,self.clock=database,owner,clock
     def list(self):
         with closing(connect(self.database)) as db:
-            return [dict(id=r['id'],revision=r['revision'],definition=json.loads(r['body']),state=r['state'],readiness=json.loads(r['checkpoint']).get('readiness','WAITING_DATA')) for r in db.execute('SELECT * FROM app_price_alerts WHERE owner=? ORDER BY rowid DESC',(self.owner,))]
+            items = []
+            for row in db.execute('SELECT * FROM app_price_alerts WHERE owner=? ORDER BY rowid DESC',(self.owner,)):
+                checkpoint = json.loads(row['checkpoint'])
+                item = dict(id=row['id'],revision=row['revision'],definition=json.loads(row['body']),
+                            state=row['state'],readiness=checkpoint.get('readiness','WAITING_DATA'))
+                for key in ('pending_calculation','unresolved_calculation'):
+                    if key in checkpoint:
+                        item[key] = {field:checkpoint[key][field] for field in ('time','reason')}
+                items.append(item)
+            return items
     def events(self):
         with closing(connect(self.database)) as db:return [json.loads(r['body']) for r in db.execute('SELECT body FROM app_price_alert_events WHERE owner=? ORDER BY created_at DESC,rowid DESC LIMIT 100',(self.owner,))]
     def save(self,value,alert_id=None,revision=0):
@@ -156,25 +166,42 @@ class PriceAlerts:
             if not valid:state.update(readiness='WAITING_DATA',reseed=True);store();return
             latest=closed[-1]['time'];epoch=c.get('stream_epoch')
             if not epoch:state.update(readiness='WAITING_DATA',reseed=True);store();return
-            if state.get('boot')!=boot or state.get('epoch')!=epoch or state.get('reseed'):
+            pending=state.get('pending_calculation')
+            continuous=state.get('epoch')==epoch and not state.get('reseed')
+            retry=continuous and pending is not None and pending['time']==latest
+            last=state.get('last_time', pending['time'] if pending else latest)
+            if continuous and latest < (pending['time'] if pending else last):return
+            if pending and not retry:supersede_pending(state)
+            if not continuous or state.get('boot')!=boot and not retry or retry and pending['seed']:
                 readiness='READY'
                 if d.get('schema') in ('technical-alert/2','technical-alert/3'):
                     try:evaluate_all(d,closed,c.get('_aligned_rows'))
+                    except UncertainComparison as exc:
+                        state.update(boot=boot,epoch=epoch,reseed=False,readiness='WAITING_CALCULATION',
+                                     pending_calculation=dict(time=latest,reason=str(exc),seed=True));store();return
                     except (ValueError,TypeError,KeyError,ArithmeticError):readiness='WAITING_CALCULATION'
+                state.pop('pending_calculation',None)
                 state.update(boot=boot,epoch=epoch,last_time=latest,reseed=False,readiness=readiness);store();return
-            if latest<=state['last_time']:return
+            if not retry and latest<=last:return
             state['readiness']='READY'
-            if latest-state['last_time']!=INTERVALS[d['interval']]//1000:
+            previous_attempt=pending['time'] if pending and not retry else last
+            if not retry and latest-previous_attempt!=INTERVALS[d['interval']]//1000:
                 state['last_time']=latest;store();return
             old,cur=closed[-2:];checks=None
             if d.get('schema') in ('technical-alert/2','technical-alert/3'):
                 try:hit,checks=evaluate_all(d,closed,c.get('_aligned_rows'))
+                except UncertainComparison as exc:
+                    state.update(boot=boot,readiness='WAITING_CALCULATION',
+                                 pending_calculation=dict(time=latest,reason=str(exc),seed=False));store();return
                 except (ValueError,TypeError,KeyError,ArithmeticError):
+                    if retry:
+                        state.update(readiness='WAITING_CALCULATION');store();return
                     state.update(readiness='WAITING_CALCULATION',last_time=latest);store();return
             else:
                 a,b=Decimal(old['exact']['close']),Decimal(cur['exact']['close']);level=Decimal(d['price'])
                 hit={'cross':a<level<=b or a>level>=b,'cross_up':a<level<=b,'cross_down':a>level>=b,'above':b>level,'below':b<level}[d['operator']]
-            state['last_time']=latest
+            state.pop('pending_calculation',None)
+            state.update(last_time=latest,boot=boot)
             if hit:
                 event_id=hashlib.sha256(json.dumps([self.owner,alert_id,r['revision'],latest],separators=(',',':')).encode()).hexdigest()
                 event=dict(id=event_id,alert_id=alert_id,revision=r['revision'],name=d['name'],symbol=d['symbol'],interval=d['interval'],operator=d.get('operator','compound'),level=d.get('price',''),conditions=checks,definition=d,source_closes={k:v[-1]['time'] for k,v in c.get('_aligned_rows',{}).items()},close=cur['exact']['close'],candle_time=latest,created_at=now,message=d['message'],delivery='LOCAL_HISTORY',order_authority=False)

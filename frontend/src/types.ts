@@ -1,6 +1,7 @@
 import {marketSource,marketEnvironment} from './marketEnvironment';
 import {canonical,verifyEvidence,type DataProof} from './evidence';
 import {validTiming,type TimeProof} from './timing';
+import {decimalRational,subtract} from './exactGeometry';
 export type Interval = '1m' | '5m' | '30m' | '15m' | '1h' | '4h' | '1d' | '1w';
 export type Candle = {exact?:Record<string,unknown>;time:number; open:number; high:number; low:number; close:number; volume:number; quote_volume:number; close_time:number; closed:boolean};
 export type Market = {exact?:Record<string,unknown>;symbol:string; base_asset:string; quote_asset:string; tick_size:string; contract_type:string};
@@ -12,6 +13,27 @@ export function initialState(symbol:string, interval:Interval):ChartState { retu
 export function beginStream(state:ChartState):ChartState{return {...state,status:'RECONNECTING',snapshot_required:true,...(!state.stream_epoch?{generation:-1,sequence:-1}:{})};}
 export function validCandle(c:Candle):boolean { return Boolean(c && typeof c==='object') && Number.isSafeInteger(c.time) && c.time>0 && c.time<=32503680000 && typeof c.closed==='boolean' && Number.isSafeInteger(c.close_time) && c.close_time>=c.time*1000 && [c.open,c.high,c.low,c.close,c.volume,c.quote_volume].every(Number.isFinite) && Math.min(c.open,c.high,c.low,c.close)>0 && c.low<=Math.min(c.open,c.close) && c.high>=Math.max(c.open,c.close) && c.volume>=0 && c.quote_volume>=0; }
 export function mergeHistory(current:Candle[], incoming:Candle[]):Candle[] { const byTime = new Map<number,Candle>(); for (const c of incoming) if(validCandle(c)) byTime.set(c.time,c); for(const c of current) byTime.set(c.time,c); return [...byTime.values()].sort((a,b)=>a.time-b.time).slice(-4000); }
+
+/** Same-epoch kline continuity. A proven REST reseed starts a new epoch. */
+function consistentCandleUpdate(previous:Candle, next:Candle):boolean {
+  if(previous.close_time!==next.close_time||previous.closed&&!next.closed)return false;
+  const exact=previous.exact?.state==='VERIFIED'&&next.exact?.state==='VERIFIED';
+  const compare=(key:'open'|'high'|'low'|'close'|'volume'|'quote_volume')=>{
+    let delta:number|bigint=next[key]-previous[key];
+    if(exact){
+      const a=previous.exact![key] as string,b=next.exact![key] as string;
+      if(Number(a)!==previous[key]||Number(b)!==next[key])throw Error('Inconsistent exact candle');
+      delta=subtract(decimalRational(b),decimalRational(a)).n;
+    }
+    return delta>0?1:delta<0?-1:0;
+  };
+  try{
+    const close=compare('close');
+    return compare('open')===0 && (previous.closed
+      ? compare('high')===0 && compare('low')===0 && close===0 && compare('volume')===0 && compare('quote_volume')===0
+      : compare('high')>=0 && compare('low')<=0 && compare('volume')>=0 && compare('quote_volume')>=0);
+  }catch{return false;}
+}
 
 // Published candle arrays are replaced on data changes. Never reuse evidence for a different array.
 const verifiedEvidence = new WeakMap<Candle[], string>();
@@ -55,6 +77,10 @@ export function applyPacket(state:ChartState,p:Packet,mono=performance.now(),wal
     if (lastClosed !== undefined && p.candles.at(-1)!.time < lastClosed) return state;
     const closed = new Set(closedTimes);
     if(p.candles.some(c=>closed.has(c.time)&&!c.closed))return state;
+    if(strict&&!snapshot){
+      const prior=new Map(state.candles.map(c=>[c.time,c]));
+      if(p.candles.some(c=>{const old=prior.get(c.time);return old&&!consistentCandleUpdate(old,c);}))return state;
+    }
     const older=state.candles.filter(c=>c.time<p.candles![0].time);
     candles=[...older,...p.candles].slice(-4000);
   } else if(!heartbeat&&(p.tail?.length || p.candle)) {
@@ -70,6 +96,7 @@ export function applyPacket(state:ChartState,p:Packet,mono=performance.now(),wal
       }
       if (current[index]?.time === candle.time) {
         if (current[index].closed && !candle.closed) return state;
+        if (strict && !consistentCandleUpdate(current[index],candle)) return state;
         index++;
       }
       candles.push(candle);

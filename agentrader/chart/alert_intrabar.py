@@ -6,6 +6,15 @@ import json
 from agentrader.shared.market_data import INTERVALS, SOURCE, bucket
 from agentrader.chart.alert_timeframes import intervals
 from agentrader.chart.alert_conditions import evaluate_all
+from agentrader.chart.alarm_numbers import UncertainComparison
+
+
+def supersede_pending(state):
+    pending = state.pop('pending_calculation', None)
+    if pending is not None:
+        state['unresolved_calculation'] = {
+            'time': pending['time'], 'reason': pending['reason'],
+        }
 
 
 def live_sample(definition, contexts):
@@ -69,21 +78,39 @@ def step(definition, contexts, state, boot):
         return None
     rows = sample['rows']
     latest, stamp = rows[-1]['time'], sample['stamp']
-    seed = (state.get('boot') != boot or state.get('epoch') != sample['epoch'] or state.get('reseed')
-            or stamp-state.get('sample_time', stamp) > 20000
-            or latest-state.get('last_time', latest) > INTERVALS[definition['interval']]//1000)
-    if not seed and (stamp < state['sample_time'] or sample['revision'] < state['sample_revision'] or latest < state['last_time']):
+    pending = state.get('pending_calculation')
+    continuous = state.get('epoch') == sample['epoch'] and not state.get('reseed')
+    same_pending = continuous and pending is not None and pending['token'] == sample['token']
+    observed_stamp = pending['stamp'] if continuous and pending else state.get('sample_time', stamp)
+    observed_revision = pending['revision'] if continuous and pending else state.get('sample_revision', sample['revision'])
+    observed_time = pending['time'] if continuous and pending else state.get('last_time', latest)
+    seed = (not continuous or state.get('boot') != boot and not same_pending
+            or stamp-observed_stamp > 20000 or latest-observed_time > INTERVALS[definition['interval']]//1000
+            or same_pending and pending['seed'])
+    if continuous and (stamp < observed_stamp or sample['revision'] < observed_revision or latest < observed_time):
         return None
     if not seed and sample['token'] == state.get('sample_token'):
         return None
-    state.update(boot=boot, epoch=sample['epoch'], reseed=False, last_time=latest,
-                 sample_time=stamp, sample_revision=sample['revision'], sample_token=sample['token'])
+    if pending and not same_pending:
+        supersede_pending(state)
+    state.update(boot=boot, epoch=sample['epoch'], reseed=False)
     try:
         hit, checks = evaluate_all(definition, rows, sample['aligned'])
+    except UncertainComparison as exc:
+        state.update(readiness='WAITING_CALCULATION', pending_calculation=dict(
+            time=latest, reason=str(exc), token=sample['token'], stamp=stamp,
+            revision=sample['revision'], seed=bool(seed)))
+        return None
     except (KeyError, ValueError, TypeError, ArithmeticError):
         state.update(readiness='WAITING_CALCULATION')
+        if same_pending:
+            return None
+        state.pop('pending_calculation', None)
+        state.update(last_time=latest, sample_time=stamp, sample_revision=sample['revision'], sample_token=sample['token'])
         return None
-    state['readiness'] = 'READY'
+    state.pop('pending_calculation', None)
+    state.update(readiness='READY',last_time=latest,sample_time=stamp,
+                 sample_revision=sample['revision'],sample_token=sample['token'])
     if seed or not hit:
         return None
     frequency = definition['frequency']

@@ -19,6 +19,67 @@ def val(v):return dict(type='value',value=str(v))
 def condition(operator='above',left=None,right=None,upper=None,bars=1):return dict(left=left or op(),operator=operator,right=right or val(100),upper=upper,bars=bars)
 def alert(cs,match='all'):return dict(schema='technical-alert/2',name='Multi',symbol='BTCUSDT',interval='1m',match=match,conditions=cs,frequency='bar_close',expires_at=None,message='Test')
 class ConditionTests(unittest.TestCase):
+    def test_long_ema_crossing_is_proven_and_persisted_for_closed_and_open_samples(self):
+        cfg = next(c for c in defaults_v4() if c['kind']=='EMA')
+        cfg.update(period=2, source='close')
+        cond = condition('cross_up', left=dict(type='indicator', config=cfg, output='value'))
+        prices = [99, 99] + [100]*400
+        base = rows(prices)
+        moved = rows(prices+[101])
+        self.assertTrue(evaluate_all(definition(alert([cond])), moved)[0])
+        for intrabar in (False, True):
+            with self.subTest(intrabar=intrabar), tempfile.TemporaryDirectory() as folder:
+                db = Path(folder)/'app.db'
+                migrate(db)
+                service = PriceAlerts(db, 'owner')
+                body = {**alert([cond]), 'frequency':'once'}
+                if intrabar:
+                    body.update(schema='technical-alert/4', evaluation='intrabar',
+                                conditions=[{**cond, 'interval':'1m'}])
+                saved = service.save(body)
+                for sample, revision, boot in ((base,1,'b'),(moved,2,'b'),(moved,2,'b'),(moved,2,'restart')):
+                    sample = copy.deepcopy(sample)
+                    context = dict(identity=dict(source=SOURCE,environment='demo_public',product='USD-M',
+                                                 price_type='LAST_PRICE',symbol='BTCUSDT',interval='1m'),
+                                   transport_state='LIVE',timing={'state':'FRESH'},quality={'state':'OK'},
+                                   stream_epoch='epoch',rows=sample)
+                    if intrabar:
+                        if revision == 1:
+                            sample.append({**moved[-1], 'exact':base[-1]['exact'], 'close':100})
+                        sample[-1]['closed'] = False
+                        context.update(event_time=sample[-1]['time']*1000+revision*1000,data_revision=revision)
+                        context = {'_source_contexts':{'1m':context}}
+                    service.process(saved['id'], context, boot)
+                events=service.events()
+                self.assertEqual([e['candle_time'] for e in events], [moved[-1]['time']])
+                self.assertFalse(events[0]['order_authority'])
+
+    def test_pending_closed_comparison_can_resolve_without_consuming_its_cursor(self):
+        from unittest.mock import patch
+        from agentrader.chart.alarm_numbers import UncertainComparison
+
+        with tempfile.TemporaryDirectory() as folder:
+            db=Path(folder)/'app.db'
+            migrate(db)
+            service=PriceAlerts(db,'owner')
+            saved=service.save({**alert([condition('cross_up')]),'frequency':'once'})
+            context=dict(identity=dict(source=SOURCE,environment='demo_public',product='USD-M',
+                                       price_type='LAST_PRICE',symbol='BTCUSDT',interval='1m'),
+                         transport_state='LIVE',timing={'state':'FRESH'},quality={'state':'OK'},
+                         stream_epoch='epoch',rows=rows([98,99]))
+            service.process(saved['id'],context,'boot')
+            latest={**context,'rows':rows([98,99,101])}
+            with patch('agentrader.chart.price_alerts.evaluate_all',
+                       side_effect=UncertainComparison('INDICATOR_THRESHOLD_UNCERTAIN')):
+                service.process(saved['id'],latest,'boot')
+            self.assertEqual(service.events(),[])
+            self.assertEqual(service.list()[0]['pending_calculation']['time'],T+120)
+            service=PriceAlerts(db,'owner')
+            service.process(saved['id'],latest,'restart')
+            service.process(saved['id'],latest,'restart')
+            self.assertEqual([e['candle_time'] for e in service.events()],[T+120])
+            self.assertNotIn('pending_calculation',service.list()[0])
+
     def test_all_operators_independent_numeric_examples(self):
         cases=[('cross',[99,100],100,None,True),('cross_up',[100,101],100,None,False),('cross_down',[101,100],100,None,True),('above',[100,101],100,None,True),('below',[100,99],100,None,True),('equal',[99,100],100,None,True),('not_equal',[99,101],100,None,True),('inside',[99,101],100,105,True),('outside',[101,110],100,105,True),('enter',[99,100],100,105,True),('exit',[105,106],100,105,True),('move_up',[100,105],5,None,True),('move_down',[100,95],5,None,True),('move_up_pct',[100,105],5,None,True),('move_down_pct',[100,95],5,None,True),('rising',[100,101],0,None,True),('falling',[101,100],0,None,True)]
         for operator,ps,r,u,expected in cases:
@@ -96,6 +157,110 @@ class CompoundApiTests(unittest.TestCase):
 
 
 class AdditionalConditionTests(unittest.TestCase):
+    def test_all_indicator_families_use_original_flat_series_at_the_threshold(self):
+        sample = rows([.11]*80)
+        for r in sample:
+            for key in ('high','low'):
+                r[key]=.11
+                r['exact'][key]='0.11'
+        for config in defaults_v4():
+            kind=config['kind']
+            if kind=='EMA':config['period']=2
+            if kind=='ANCHORED_VWAP':config['params'].update(anchor_time=T,anchor_symbol='BTCUSDT')
+            outputs=('macd','signal','histogram') if kind=='MACD' else ('basis','upper','lower') if kind=='BB' else ('value',)
+            expected='0' if kind in ('MACD','ATR') else '100' if kind=='RSI' else '0.11'
+            for output in outputs:
+                left=dict(type='indicator',config=config,output=output)
+                for op,answer in [('equal',True),('above',False),('below',False),('cross_up',False),('cross_down',False)]:
+                    with self.subTest(kind=kind,output=output,op=op):
+                        self.assertIs(evaluate_all(definition(alert([condition(op,left=left,right=val(expected))])),sample)[0],answer)
+
+    def test_ema_keeps_exact_differences_smaller_than_float_display(self):
+        sample=rows([.11]*8)
+        for r in sample:
+            r.update(high=.12,low=.10)
+            r['exact'].update(high='0.12',low='0.10')
+            r['exact']['close']='0.110000000000000000000001'
+        left=dict(type='indicator',config={**defaults_v4()[0],'period':2},output='value')
+        self.assertTrue(evaluate_all(definition(alert([condition('above',left=left,right=val('0.11'))])),sample)[0])
+        self.assertFalse(evaluate_all(definition(alert([condition('above',left=left,right=val('0.110000000000000000000001'))])),sample)[0])
+
+    def test_flat_ema_never_creates_a_false_once_event(self):
+        sample=rows([.11]*8)
+        for r in sample:
+            r.update(high=.12,low=.10)
+            r['exact'].update(high='0.12',low='0.10')
+        left=dict(type='indicator',config={**defaults_v4()[0],'period':2},output='value')
+        d={**alert([condition('above',left=left,right=val('0.11'))]),'frequency':'once'}
+        def context(rows_):
+            return dict(rows=rows_,identity=dict(source=SOURCE,environment='demo_public',product='USD-M',price_type='LAST_PRICE',symbol='BTCUSDT',interval='1m'),transport_state='LIVE',stream_epoch='epoch',timing=dict(state='FRESH'),quality=dict(state='OK'))
+        with tempfile.TemporaryDirectory() as folder:
+            db=Path(folder)/'ema.db';migrate(db)
+            service=PriceAlerts(db,'owner');aid=service.save(d)['id']
+            service.process(aid,context(sample[:5]),'first')
+            service.process(aid,context(sample[:6]),'first')
+            service=PriceAlerts(db,'owner')
+            service.process(aid,context(sample[:6]),'restart')
+            service.process(aid,context(sample[:7]),'restart')
+            self.assertEqual(service.events(),[])
+            self.assertEqual(service.list()[0]['state'],'ACTIVE')
+            sample[7].update(close=.12,high=.12)
+            sample[7]['exact'].update(close='0.12',high='0.12')
+            service.process(aid,context(sample),'restart')
+            service.process(aid,context(sample),'restart')
+            self.assertEqual(len(service.events()),1)
+
+    def test_sma_comparison_uses_exact_source_and_preserves_real_distances(self):
+        config = {**defaults_v4()[3], 'period': 3}
+        operand = dict(type='indicator', config=config, output='value')
+        for price in ('0.09', '0.00000000000000000000009', '9000000000000000000000'):
+            with self.subTest(price=price):
+                sample = rows([100] * 7)
+                for row in sample:
+                    row.update({key: float(price) for key in ('open', 'high', 'low', 'close')})
+                    row['exact'].update({key: price for key in ('open', 'high', 'low', 'close')})
+                def check(operator, threshold):
+                    return evaluate_all(definition(alert([condition(operator, left=operand, right=val(threshold))])), sample)[0]
+                self.assertTrue(check('equal', price))
+                self.assertFalse(check('above', price))
+                self.assertFalse(check('below', price))
+                self.assertFalse(check('cross_up', price))
+                self.assertTrue(check('above', Decimal(price) * Decimal('.99999999999999999999')))
+                self.assertTrue(check('below', Decimal(price) * Decimal('1.00000000000000000001')))
+                sample[-1]['exact']['state'] = 'UNPROVEN'
+                with self.assertRaises(ConditionUnavailable):
+                    check('equal', price)
+
+    def test_constant_sma_does_not_consume_a_once_alarm_across_restart(self):
+        sample = rows([0.09] * 8)
+        for row in sample:
+            for key in ('high', 'low'):
+                row[key] = .09
+                row['exact'][key] = '0.09'
+        operand = dict(type='indicator', config={**defaults_v4()[3], 'period': 3}, output='value')
+        definition_value = {**alert([condition('above', left=operand, right=val('0.09'))]), 'frequency': 'once'}
+        def ctx(data):
+            return dict(identity=dict(source=SOURCE,environment='demo_public',product='USD-M',price_type='LAST_PRICE',symbol='BTCUSDT',interval='1m'),transport_state='LIVE',timing=dict(state='FRESH'),quality=dict(state='OK'),stream_epoch='a',rows=data)
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / 'app.db'
+            migrate(db)
+            service = PriceAlerts(db, 'owner')
+            alert_id = service.save(definition_value)['id']
+            service.process(alert_id, ctx(sample[:6]), 'first')
+            service.process(alert_id, ctx(sample[:7]), 'first')
+            service = PriceAlerts(db, 'owner')
+            service.process(alert_id, ctx(sample[:7]), 'restart')
+            service.process(alert_id, ctx(sample), 'restart')
+            self.assertEqual(service.events(), [])
+            self.assertEqual(service.list()[0]['state'], 'ACTIVE')
+            advanced = rows([0.09] * 8 + [0.12])[-1]
+            advanced['low'] = 0.12
+            advanced['exact']['low'] = '0.12'
+            service.process(alert_id, ctx([*sample, advanced]), 'restart')
+            service.process(alert_id, ctx([*sample, advanced]), 'restart')
+            self.assertEqual(len(service.events()), 1)
+            self.assertFalse(service.events()[0]['order_authority'])
+
     def test_decimal_exact_volume_band_transitions_and_signed_indicator_values(self):
         r=rows([100,101]);r[0]['exact']['close']='0.100000000000000001';r[1]['exact']['close']='0.100000000000000002'
         d=definition(alert([condition('cross_up',right=val('0.100000000000000002'))]));self.assertTrue(evaluate_all(d,r)[0])

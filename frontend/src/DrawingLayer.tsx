@@ -6,8 +6,9 @@ import {
   isPitchfork,
   FamilyCalculationError,
   familyLogAxis,
+  type FamilyModel,
 } from "./channelFamily";
-import { renderFamily, renderFamilyUnavailable } from "./channelFamilyRender";
+import { renderFamily, renderFamilyUnavailable, type RegressionViewport } from "./channelFamilyRender";
 import { isAnnotation, annotationLines } from "./annotations";
 import { nativeViewScale, supportsView, type ViewScale } from "./viewScale";
 import { isFibonacci, fibLevels, tryFibValue } from "./fibonacci";
@@ -116,6 +117,7 @@ export default function DrawingLayer(props: Props) {
     let labelsRevision=-1,labelContext='';
     let labelBounds:LabelBoundsCache={boxes:new WeakMap()};
     let labelSize='', labelFont='';
+    const regressionModels = new WeakMap<Geometry,{rows:Candle[];model:FamilyModel}>();
     const draw = () => {
       const p = latest.current;
       if (svg.current && p.chart && p.series) {
@@ -145,22 +147,32 @@ export default function DrawingLayer(props: Props) {
                 : null;
             try {
               if (!allowed) throw Error("SCALE");
-              const model = familyModel(
-                  geometry,
-                  p.rows,
-                  mode === "LOG" ? familyLogAxis : undefined,
-                ),
-                project = (point: { x: number; y: number }) => {
+              const regression = geometry.kind === 'regression_channel';
+              const prior = regression ? regressionModels.get(geometry) : undefined;
+              const model = prior?.rows === p.rows ? prior.model : familyModel(
+                geometry, p.rows, mode === 'LOG' && !regression ? familyLogAxis : undefined,
+              );
+              if (regression && prior?.rows !== p.rows) regressionModels.set(geometry,{rows:p.rows,model});
+              const scale = p.chart.timeScale();
+              const project = (point: { x: number; y: number }) => {
                   const x = projectLogical(point.x, (index) =>
-                      candleCoordinate(p.rows, index, p.chart!.timeScale()),
+                      candleCoordinate(p.rows, index, scale),
                     ),
                     y = p.series!.priceToCoordinate(point.y);
                   return x === null || y === null ? null : { x, y };
-                },
-                signature = JSON.stringify([
+              };
+              let viewport: RegressionViewport | undefined;
+              if (regression && mode === 'LOG') {
+                const left = candleLogicalAt(p.rows,0,scale), right = candleLogicalAt(p.rows,size.width,scale);
+                const upper = p.series.coordinateToPrice(0), lower = p.series.coordinateToPrice(size.height);
+                if(left===null||right===null||lower===null||upper===null||!(lower<upper)||!(upper>0))throw Error('REGRESSION_PROJECTION_UNAVAILABLE');
+                viewport = {logical:[left,right],prices:[Math.max(lower,Number.MIN_VALUE),upper],tick:Number(p.tick),priceAt:y=>p.series!.coordinateToPrice(y)};
+              }
+              const signature = JSON.stringify([
                   geometry,
                   model,
                   size,
+                  viewport,
                   model.handles.map(project),
                   model.lines.map((l) => [project(l.a), project(l.b)]),
                 ]);
@@ -175,6 +187,7 @@ export default function DrawingLayer(props: Props) {
                   project,
                   size.width,
                   size.height,
+                  viewport,
                 );
             } catch (error) {
               g.style.display = "";

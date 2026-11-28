@@ -19,6 +19,7 @@ test('history deadline also bounds a response whose JSON body never completes',a
 });
 import assert from "node:assert/strict";
 import fixture from "./fixtures/data-evidence.json";
+import {canonical,canonicalRow,sha256,verifyEvidence} from '../src/evidence';
 import {
   startChartMarketSession,
   type MarketSocket,
@@ -151,6 +152,32 @@ function harness(now = () => 1000) {
     },
   };
 }
+
+test('a valid snapshot hash cannot conceal contradictory same-epoch kline revisions',()=>{
+  const rehash=(packet:Packet,rows:Candle[]):Packet=>{
+    const {source,environment,product,price_type,symbol,interval,stream_epoch,generation,market,quality}=packet;
+    const proof={...packet.data_proof!,data_revision:packet.sequence};
+    proof.closed_count=proof.warmup_available_closed_bars=rows.filter(r=>r.closed).length;
+    proof.snapshot_hash=sha256(canonical({schema:'chart-data-snapshot/1',source,environment,product,price_type,symbol,interval,stream_epoch,generation,data_revision:proof.data_revision,market,quality,rows:rows.map(canonicalRow)}));
+    assert.equal(verifyEvidence(rows,market!,quality!,symbol,interval,stream_epoch!,generation,proof),true);
+    return {...packet,data_proof:proof};
+  };
+  const h=harness(), session=h.start();
+  const rows=h.packet.candles!, last=rows.at(-1)!;
+  const revised=(fields:Partial<Candle>)=>({...last,...fields,closed:false,exact:{...last.exact,...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,String(v)]))}});
+  const initial=[...rows.slice(0,-1),revised({open:100,high:110,low:90,close:105,volume:10,quote_volume:1000})];
+  h.send({...rehash(h.packet,initial),candles:initial});
+  assert.equal(h.state.current.status,'LIVE');
+  const update=[...rows.slice(0,-1),revised({open:100,high:111,low:89,close:106,volume:11,quote_volume:1100})];
+  h.send({...rehash({...h.packet,type:'update',sequence:2,candles:undefined},update),tail:update.slice(-1)});
+  assert.equal(h.state.current.candles.at(-1)!.close,106);
+  const bad=[...rows.slice(0,-1),revised({open:101,high:107,low:95,close:106,volume:12,quote_volume:990})];
+  h.send({...rehash({...h.packet,type:'update',sequence:3,candles:undefined},bad),tail:bad.slice(-1)});
+  assert.equal(h.state.current.status,'RECONNECTING');
+  assert.equal(h.state.current.snapshot_required,true);
+  assert.equal(h.state.current.candles.at(-1)!.high,111);
+  session.close();
+});
 
 test("session accepts proven snapshots, does not repaint healthy heartbeats, and retires stale socket callbacks", () => {
   const h = harness(),

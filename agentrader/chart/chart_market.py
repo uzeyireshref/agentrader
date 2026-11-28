@@ -2,7 +2,7 @@
 from agentrader.shared.market_environment import ENVIRONMENT
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 import copy
 import math
 from pathlib import Path
@@ -155,9 +155,15 @@ class ChartMarket:
             with self._lock:
                 cached = self._history_cache.get(key)
             now = self.clock()
-            if not force and cached and 0 <= now - cached[0] <= 2:
-                return copy.deepcopy(cached[1])
             try:
+                if not force and cached and 0 <= now - cached[0] <= 2:
+                    snapshot = cached[1]
+                    rows = cached[2]
+                    if end_time is not None or not rows:
+                        return copy.deepcopy(snapshot)
+                    with closing(CandleStore(self.database)) as store:
+                        if not store.snapshot_changed(symbol, interval, rows, snapshot['server_time']):
+                            return copy.deepcopy(snapshot)
                 client = self.client_factory()
                 if force and end_time is None:
                     # Latest klines do not depend on a clock request. Keep clients
@@ -191,7 +197,7 @@ class ChartMarket:
                 missing_tail = bool(rows) and rows[-1][0] != bucket(cutoff, interval)
                 store = CandleStore(self.database)
                 try:
-                    store.save(symbol, interval, rows, server_time)
+                    store.save(symbol, interval, rows, server_time, protect_live=True)
                 finally:
                     store.close()
                 result = {'source': SOURCE, 'environment': ENVIRONMENT, 'product': 'USD-M',
@@ -203,7 +209,7 @@ class ChartMarket:
                                       'short_history': len(rows) < limit, **normalized}}
                 result['precision'] = precision_summary(result['candles'], market)
                 with self._lock:
-                    self._history_cache[key] = (self.clock(), result)
+                    self._history_cache[key] = (self.clock(), result, copy.deepcopy(rows))
                     self._history_cache.move_to_end(key)
                     while len(self._history_cache) > 24:
                         self._history_cache.popitem(last=False)
