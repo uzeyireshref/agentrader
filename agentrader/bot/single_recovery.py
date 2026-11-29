@@ -351,6 +351,28 @@ def refresh_protection_views(exchange, evidence):
     verify_protection_views(current, exchange.get('/fapi/v1/openAlgoOrders'))
 
 
+def refresh_active_protections(exchange, store, session_id, proposals, evidence):
+    """Refresh the recorded active protections after the venue filter reads."""
+    if not proposals:
+        return
+    conflicts = read_protection_conflicts(store, session_id)
+    details = {}
+    for proposal in proposals:
+        params = proposal['params']
+        cid = params['clientAlgoId']
+        saved = intent_for(store, proposal)
+        if saved is None or cid not in evidence:
+            raise ProtectionEvidenceError(params, 'DETAIL', 'Gönderim için kayıtlı etkin koruma eksik.', status='MISSING')
+        prior = bind_protection(evidence[cid], params, json.loads(saved['response'] or '{}'))
+        current = bind_protection(exchange.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}), params, prior)
+        if current['algoStatus'] != 'NEW':
+            raise ProtectionEvidenceError(params, 'DETAIL', 'Gönderim öncesinde koruma etkin değil.', ('DETAIL', current))
+        details[cid] = (params, prior, current)
+    listing = exchange.get('/fapi/v1/openAlgoOrders')
+    for cid, (params, prior, current) in details.items():
+        corroborate_protection(current, listing, params, prior, conflict=conflicts.get(cid))
+
+
 def refresh_normal_views(exchange, evidence):
     current = {}
     for cid, prior in evidence.items():

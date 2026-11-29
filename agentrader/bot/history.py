@@ -108,19 +108,28 @@ def verify_order_trades(orders, trades):
         raise IncompleteHistory('Emir gerçekleşme miktarı geçersiz.') from exc
 
 
+_CHILD_REQUIRED_STATES = frozenset({'TRIGGERING', 'TRIGGERED', 'FINISHED'})
+_NO_CHILD_ID = (None, '', '0', 0)
+
+
+def native_child_identity_pending(algos):
+    return any(algo.get('algoStatus') in _CHILD_REQUIRED_STATES
+               and algo.get('actualOrderId') in _NO_CHILD_ID for algo in algos.values())
+
+
 def conditional_child(runner, algo, *, terminal=False):
     """Resolve the normal-order identity under an already scoped algo intent."""
     from agentrader.bot.single_recovery import OrderEvidence, broker_id
 
     child_id = algo.get('actualOrderId')
     status = algo.get('algoStatus')
-    if child_id in (None, '', '0', 0):
-        if terminal and status in ('TRIGGERING', 'TRIGGERED', 'FINISHED'):
+    if child_id in _NO_CHILD_ID:
+        if terminal and status in _CHILD_REQUIRED_STATES:
             raise PendingTradeHistory('Koşullu alt emir gerçekleşme kanıtı henüz eksik.')
         return None
     if (type(algo.get('algoId')) is not int or algo['algoId'] <= 0
             or not str(child_id).isascii() or not str(child_id).isdigit() or int(child_id) <= 0
-            or status not in {'TRIGGERING', 'TRIGGERED', 'FINISHED', 'CANCELED', 'EXPIRED', 'REJECTED'}):
+            or status not in _CHILD_REQUIRED_STATES | {'CANCELED', 'EXPIRED', 'REJECTED'}):
         raise IncompleteHistory('Koşullu alt emir kimliği/durumu geçersiz.')
     saved = runner.store.intent(algo['clientAlgoId'])
     previous = (json.loads(saved['response']) or {}) if saved and saved['response'] else {}
@@ -155,7 +164,7 @@ def conditional_child(runner, algo, *, terminal=False):
         valid = False
     if not valid:
         raise IncompleteHistory('Koşullu alt emir gerçekleşme miktarı geçersiz.')
-    if terminal and order['status'] not in TERMINAL_ORDER_STATES:
+    if (terminal or status == 'FINISHED') and order['status'] not in TERMINAL_ORDER_STATES:
         raise IncompleteHistory('Koşullu alt emir terminal değil; kapanış kanıtı oluşturulamaz.')
     return order
 

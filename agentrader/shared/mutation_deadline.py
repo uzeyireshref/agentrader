@@ -170,8 +170,8 @@ def check_execution_authority(*deadlines):
             deadline.check()
 
 
-def send_mutation(exchange, method, path, params, deadline):
-    deadlines = (deadline,) if deadline is not None else ()
+def send_mutation(exchange, method, path, params, deadline, *, market_mark=None):
+    deadlines = tuple(bound for bound in (deadline, market_mark) if bound is not None)
     token = _sending.set((*_sending.get(), *_authority.get(), *deadlines))
     try:
         check_mutation_deadline(method)

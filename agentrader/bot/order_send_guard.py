@@ -5,7 +5,8 @@ from agentrader.bot.order_rules import CONDITIONAL,validate_order
 from agentrader.bot.risk import number
 
 
-def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,additional_order=True,clock=None):
+def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,additional_order=True,clock=None,
+                         market_guard=None):
     clock=time.time if clock is None else clock
     if type(max_age_seconds) not in (int,float) or number(max_age_seconds)<=0:
         raise ValueError('Gönderim doğrulama yaşı geçersiz.')
@@ -32,6 +33,7 @@ def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,addi
         contract=exchange.get('/fapi/v2/ticker/price',{'symbol':symbol})
     mark=exchange.get('/fapi/v1/premiumIndex',{'symbol':symbol})
     end=clock();now=int(end*1000)+getattr(exchange,'offset_ms',0)
+    market_mark = market_guard(mark) if market_guard is not None else None
     if (not 0<=end-start<=max_age_seconds or not isinstance(mark,dict) or mark.get('symbol')!=symbol or
             type(mark.get('time')) is not int or not -1000<=now-mark['time']<=max_age_seconds*1000):
         raise ValueError('Gönderim öncesi fiyat/görünüm eskidi veya sembolü uyuşmuyor.')
@@ -40,3 +42,4 @@ def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,addi
                        contract_price=contract,order_counts=counts,additional_order=additional_order,max_age_seconds=max_age_seconds)
         if counts is not None and additional_order:
             counts['algo' if proposal['params']['type'] in CONDITIONAL else 'normal']+=1
+    return market_mark

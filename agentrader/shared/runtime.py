@@ -27,6 +27,27 @@ def monitor_session(runner, session_id, *, execute=False, iterations=1, interval
         sleep(interval)
 
 
+# These read-only results have passed the ownership and protection checks
+# necessary for monitoring. Some still call for a separately guarded action.
+_RECONCILED_MONITOR_STATES = frozenset({
+    'ENTRY_PENDING', 'MANAGING', 'STOP_MOVE_REQUIRED', 'TARGET_CANCEL_REQUIRED',
+    'TARGET_EXIT_REQUIRED', 'EXIT_REQUIRED',
+    'GRID_RUNNING', 'GRID_DRAINING', 'GRID_ACTION_REQUIRED', 'GRID_PARTIAL_CANCEL_REQUIRED',
+    'GRID_STOP_MOVE_REQUIRED', 'GRID_CLOSE_REQUIRED', 'GRID_CLEANUP_REQUIRED',
+    'GRID_CANCEL_REQUIRED', 'GRID_CHILD_CANCEL_REQUIRED', 'GRID_ENTRY_CANCEL_REQUIRED',
+    'NEUTRAL_RUNNING', 'NEUTRAL_DRAINING', 'NEUTRAL_ACTION_REQUIRED',
+    'NEUTRAL_PARTIAL_CANCEL_REQUIRED', 'NEUTRAL_CONFLICT_CANCEL_REQUIRED',
+    'NEUTRAL_CLOSE_REQUIRED', 'NEUTRAL_CLEANUP_REQUIRED', 'NEUTRAL_CANCEL_REQUIRED',
+    'NEUTRAL_CHILD_CANCEL_REQUIRED', 'NEUTRAL_PROTECTION_RETIRE_REQUIRED',
+})
+
+
+def monitor_baseline_reconciled(result, session_id):
+    return (result.get('session_id') == session_id and not result.get('executed')
+            and not result.get('reconciliation_pending')
+            and result.get('state') in _RECONCILED_MONITOR_STATES)
+
+
 def _manage_turn(runner, session_id, execute):
     try:
         return runner.manage(session_id, execute=execute)

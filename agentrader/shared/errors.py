@@ -10,3 +10,12 @@ class ExchangeError(Exception):
         self.retry_after = retry_after
         self.retryable = retryable
         self.rate_limit_headers = rate_limit_headers or {}
+
+
+class MarketDataDeferred(ExchangeError):
+    """A verified market observation is unavailable before a financial write."""
+
+    reason = 'MARKET_DATA_DEFERRED'
+
+    def __init__(self):
+        super().__init__('Güncel ve sıralı strateji mark fiyatı bekleniyor.', delivery_status='NOT_SENT')

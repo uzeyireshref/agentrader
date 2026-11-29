@@ -11,7 +11,7 @@ import time
 import uuid
 from urllib.parse import urlencode
 
-from agentrader.shared.errors import ExchangeError
+from agentrader.shared.errors import ExchangeError, MarketDataDeferred
 from agentrader.shared.mutation_deadline import MutationDeadlineExpired, check_mutation_deadline
 from agentrader.shared.rate_budget import charges, reserve, observe
 
@@ -170,7 +170,7 @@ class WsOrders:
             delivery = (exc.delivery_status or 'UNKNOWN') if started else 'NOT_SENT'
             if started and delivery == 'NOT_SENT': delivery = 'UNKNOWN' if mutation else 'READ_FAILED'
             if mutation: self._state(ident, delivery, delivery, fault=started and exc.http_status is None)
-            if not started and isinstance(exc, MutationDeadlineExpired):
+            if not started and isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                 raise
             raise ExchangeError('WS isteği tamamlanamadı; gönderim kaydıyla doğrulanmalı.',
                                 exc.code,exc.http_status,delivery_status=delivery,retry_after=exc.retry_after) from None

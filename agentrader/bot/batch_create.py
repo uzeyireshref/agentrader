@@ -9,6 +9,8 @@ import time
 import re
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import MarketDataDeferred
+from agentrader.bot.strategy_market import EntryPriceDeferred
 from agentrader.bot.order_journal import OrderJournal
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import canonical,digest,transaction
@@ -62,7 +64,7 @@ class NativeBatchCreate:
         self.store.event('native_batch_created',report)
         return report
 
-    def submit(self,proposals,authorize,*,deadline=None):
+    def submit(self,proposals,authorize,*,deadline=None,market_guard=None):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         if not isinstance(proposals,list)or not 1<=len(proposals)<=5 or not callable(authorize):
             raise ValueError('Toplu oluşturma 1–5 doğrulanmış emir ve kapsam denetimi gerektirir.')
@@ -86,6 +88,9 @@ class NativeBatchCreate:
             raise ValueError('Toplu oluşturma sembol/yön/kimlik alanları geçersiz.')
         ids=[p['newClientOrderId']for p in params]
         if len(set(ids))!=len(ids):raise ValueError('Toplu oluşturma farklı kimlikler gerektirir.')
+        symbols = {p['symbol'] for p in params}
+        if market_guard is not None and len(symbols) != 1:
+            raise ValueError('Strateji mark kontrolü tek sembol gerektirir.')
         params.sort(key=lambda p:p['newClientOrderId'])
         base={'account_ref':self.account_ref,'session_id':self.session_id,'params':params}
         if self.owners is not None:
@@ -107,29 +112,38 @@ class NativeBatchCreate:
             db.execute('INSERT INTO order_create_batches VALUES(?,?,?)',(bid,canonical(body),'SUBMITTING'))
             for p in params:db.execute('INSERT INTO intents(client_id,path,params,state)VALUES(?,?,?,?)',
                                       (p['newClientOrderId'],'/fapi/v1/order',json.dumps(p),'SUBMITTING'))
+        market_mark = None
         try:
-            from agentrader.bot.order_send_guard import validate_before_send
-            for symbol in sorted({p['symbol'] for p in params}):
-                group=[p for p in params if p['symbol']==symbol]
-                validate_before_send(self.x,[{'params':p,'operation':operations[p['newClientOrderId']]} for p in group],
-                                     'one-way' if all(p['positionSide']=='BOTH' for p in group) else 'hedge',self.max_age_seconds)
-            if authorize(params,'before_send')is not True or digest(params)!=fingerprint:
+            if market_guard is not None and (authorize(params, 'before_send') is not True or digest(params) != fingerprint):
                 raise ValueError('Gönderim öncesi toplu emir yetkisi değişti.')
-        except (ValueError,ExchangeError):
-            for p in params:self.store.update(p['newClientOrderId'],'REJECTED',{'delivery_status':'NOT_SENT'})
+            from agentrader.bot.order_send_guard import validate_before_send
+            for symbol in sorted(symbols):
+                group=[p for p in params if p['symbol']==symbol]
+                market_mark = validate_before_send(
+                    self.x, [{'params':p,'operation':operations[p['newClientOrderId']]} for p in group],
+                    'one-way' if all(p['positionSide']=='BOTH' for p in group) else 'hedge', self.max_age_seconds,
+                    market_guard=market_guard)
+            if market_guard is None and (authorize(params, 'before_send') is not True or digest(params) != fingerprint):
+                raise ValueError('Gönderim öncesi toplu emir yetkisi değişti.')
+        except (ValueError, ExchangeError) as exc:
+            evidence = {'delivery_status': 'NOT_SENT'}
+            if isinstance(exc, (EntryPriceDeferred, MarketDataDeferred)):
+                evidence['reason'] = exc.reason
+            for p in params:self.store.update(p['newClientOrderId'], 'REJECTED', evidence)
             with self.store.db:self.store.db.execute("UPDATE order_create_batches SET state='NOT_SENT'WHERE batch_id=?",(bid,))
             raise
         request={'batchOrders':json.dumps(params,separators=(',',':'))}
         try:
-            reply=(send_mutation(self.x,'POST','/fapi/v1/batchOrders',request,deadline) if deadline is not None
-                   else self.x.request('POST','/fapi/v1/batchOrders',request))
+            reply = (send_mutation(self.x, 'POST', '/fapi/v1/batchOrders', request, deadline, market_mark=market_mark)
+                     if deadline is not None or market_mark is not None
+                     else self.x.request('POST', '/fapi/v1/batchOrders', request))
         except ExchangeError as exc:
             evidence = {'code':exc.code,'delivery_status':exc.delivery_status}
-            if isinstance(exc, MutationDeadlineExpired):
+            if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                 evidence['reason'] = exc.reason
             for p in params:self.store.update(p['newClientOrderId'],'REJECTED'if exc.delivery_status in('NOT_SENT','REJECTED')else'UNKNOWN',
                                             evidence)
-            if isinstance(exc, MutationDeadlineExpired):
+            if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                 with self.store.db:self.store.db.execute("UPDATE order_create_batches SET state='NOT_SENT' WHERE batch_id=?",(bid,))
                 raise
             return self._reconcile(body)

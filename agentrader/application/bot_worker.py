@@ -205,12 +205,18 @@ def _monitor_sessions(engine,timers):
                 engine.owned_session(sid)
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
                 baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retrying else None
-                report = baseline if baseline and (baseline['state']=='CLOSED' or baseline.get('service_stopped')) else next(monitor_session(runner,sid,execute=True,iterations=1))
+                if baseline and (baseline['state'] in ('CLOSED', 'MARKET_DATA_DEFERRED') or baseline.get('service_stopped')):
+                    report = baseline
+                else:
+                    report = next(monitor_session(runner, sid, execute=True, iterations=1))
             if report['state'] == 'MONITOR_BUDGET_DEFERRED':
                 from agentrader.shared.mutation_deadline import suspend_monitor_entries
                 suspend_monitor_entries()
                 if timers and remaining_budget(12)>0:
                     report['state'] = 'MONITOR_TIMER_DEFERRED'
+            elif report['state'] == 'MARKET_DATA_DEFERRED':
+                from agentrader.shared.mutation_deadline import suspend_monitor_entries
+                suspend_monitor_entries()
             elif retrying:
                 with engine.store.db:
                     engine.store.db.execute('DELETE FROM control WHERE name=?',(retry_key,))

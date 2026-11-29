@@ -254,10 +254,10 @@ class ExecutionDeadlineTests(unittest.TestCase):
         with self.fixture(grid.GridRunnerTests) as f:
             f.authorize()
 
-            def expire_batch(exchange, method, path, params, deadline):
+            def expire_batch(exchange, method, path, params, deadline, *, market_mark=None):
                 if path == '/fapi/v1/batchOrders':
                     deadline = MutationDeadline(100.0, lambda: 100.0)
-                return send_mutation(exchange, method, path, params, deadline)
+                return send_mutation(exchange, method, path, params, deadline, market_mark=market_mark)
 
             with patch('agentrader.shared.mutation_deadline.send_mutation', side_effect=expire_batch):
                 result = f.runner.open(f.plan['plan_id'], 1, execute=True)

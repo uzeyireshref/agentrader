@@ -4,6 +4,8 @@ import time
 
 from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import MarketDataDeferred
+from agentrader.bot.strategy_market import EntryPriceDeferred, no_send_reason
 from agentrader.bot.neutral_plan import compile_neutral,validate_neutral
 from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.order_rules import validate_order
@@ -56,10 +58,14 @@ class NeutralGridRunner(V2Runner):
         return row
 
     def _opening_deadline(self,s,row):
-        first=self.store.intent(s['orders'][0]['proposal']['params']['newClientOrderId']) if s['orders'] else None
-        first_sent=(first is not None and first['state'] in ('NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')
-                    and first.get('response') and json.loads(first['response']).get('orderId') is not None)
-        return self.service.entry_deadline(row, first=not first_sent)
+        for order in s['orders']:
+            if order['kind'] != 'OPEN':
+                continue
+            first = self.store.intent(order['proposal']['params']['newClientOrderId'])
+            if (first and first['state'] in ('NEW','PARTIALLY_FILLED','FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')
+                    and json.loads(first['response'] or '{}').get('orderId') is not None):
+                return self.service.entry_deadline(row, first=False)
+        return self.service.entry_deadline(row)
 
     def _session(self,sid):
         rows=[s for s in self.store.sessions() if s['id']==sid and s.get('engine')=='neutral-v2']
@@ -165,8 +171,8 @@ class NeutralGridRunner(V2Runner):
             if saved is None or saved['state']=='REJECTED':
                 a=p|dict(clientOrderId=cid,origQty=p['quantity'],executedQty='0',status='REJECTED',updateTime=0)
                 previous=json.loads(saved['response']) if saved and saved['response'] else {}
-                if previous.get('reason')=='AUTHORITY_EXPIRED' and previous.get('delivery_status')=='NOT_SENT':
-                    a.update(reason='AUTHORITY_EXPIRED',delivery_status='NOT_SENT')
+                if reason := no_send_reason(previous):
+                    a.update(reason=reason, delivery_status='NOT_SENT')
             elif saved['state']=='FILLED' and saved.get('response'):a=json.loads(saved['response'])
             else:a=self.x.get('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})
             if (saved and (saved['path']!='/fapi/v1/order' or json.loads(saved['params'])!=p) or
@@ -225,6 +231,8 @@ class NeutralGridRunner(V2Runner):
         return self.store.db.execute('SELECT 1 FROM v2_cancellations WHERE command_id=?',(cid,)).fetchone() is not None
 
     def _ensure_protections(self,s,amounts,algos,mark,info,execute):
+        from agentrader.bot.history import native_child_identity_pending
+
         for p in s['protections']:
             a=algos.get(p['params']['clientAlgoId'])
             if p.get('retired_flat') and a is not None and (a.get('algoStatus') not in ('CANCELED','EXPIRED') or
@@ -239,7 +247,9 @@ class NeutralGridRunner(V2Runner):
                 if not amounts[side] and a is not None:
                     cid=p['params']['clientAlgoId'];status=a.get('algoStatus')
                     if status=='NEW':
-                        if not execute:return {'state':'NEUTRAL_PROTECTION_RETIRE_REQUIRED','session_id':s['id'],'executed':False}
+                        if not execute:
+                            return {'state':'NEUTRAL_PROTECTION_RETIRE_REQUIRED','session_id':s['id'],
+                                    'executed':False,'reconciliation_pending':native_child_identity_pending(algos)}
                         self._cancel('/fapi/v1/algoOrder',{'clientAlgoId':cid})
                         retired=self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid})
                         if retired.get('algoStatus') not in ('CANCELED','EXPIRED') or retired.get('actualOrderId') not in (None,'','0',0):
@@ -300,6 +310,28 @@ class NeutralGridRunner(V2Runner):
             raise ValueError('Neutral iki tarafının toplam stop/masraf riski güncel işlem sınırını aşıyor.')
         return result
 
+    def _in_band(self, s, price):
+        band = s['plan']['grid']
+        return number(band['lower']) < price < number(band['upper'])
+
+    def _global_stop_crossed(self, s, price):
+        stop = s['plan']['stop']
+        return price <= number(stop['lower']) or price >= number(stop['upper'])
+
+    def _passive_open(self, params, price):
+        limit = number(params['price'])
+        return limit < price if params['positionSide'] == 'LONG' else limit > price
+
+    def _entry_mark(self, s, params, data):
+        mark = self._strategy_mark(s, data)
+        if self._global_stop_crossed(s, mark.price):
+            self._stop(s, 'Neutral global stop sınırı gönderim öncesi aşıldı.')
+            raise EntryPriceDeferred('Neutral global stop sınırı aşıldı.')
+        self._scope(s, entry=True)
+        if not self._in_band(s, mark.price) or not self._passive_open(params, mark.price):
+            raise EntryPriceDeferred('Neutral açılış fiyatı güncel banda/pasif tarafa uymuyor.')
+        return mark
+
     def _submit(self,s,kind,slot,side,quantity,mark,info,results):
         import copy
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
@@ -330,31 +362,33 @@ class NeutralGridRunner(V2Runner):
                 if self._conflicts(params,refreshed):raise ValueError('Neutral son kontrolde kendi emriyle eşleşme riski var.')
             if kind!='CLOSE':
                 latest_algos=self._algos(base)
-                if any(not p.get('retired_flat') and latest_algos.get(p['params']['clientAlgoId'],{}).get('algoStatus')!='NEW'
-                       for p in base['protections']):
+                active = [p for p in base['protections'] if not p.get('retired_flat')]
+                if any(latest_algos.get(p['params']['clientAlgoId'], {}).get('algoStatus') != 'NEW' for p in active):
                     self._stop(s,'Neutral son gönderim kontrolünde koruma tüketildi.')
                     raise ValueError('Neutral koruma değişti; yeni normal emir gönderilmedi.')
-            latest=self.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
-            fresh(latest,s['symbol'],int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
-            price=number(latest['markPrice'])
-            if kind=='OPEN' and (not number(s['plan']['grid']['lower'])<price<number(s['plan']['grid']['upper']) or
-                (side=='LONG' and number(params['price'])>=price) or (side=='SHORT' and number(params['price'])<=price)):
-                raise ValueError('Neutral açılış fiyatı güncel banda/pasif tarafa uymuyor.')
             self.book.mark_submitted(s['id'])
             if kind=='OPEN':self._scope(s,entry=True)
             if not 0<=time.time()-started<=self.limits.max_age_seconds:
                 raise ValueError('Neutral gönderim öncesi görünümü eskidi.')
             from agentrader.bot.order_send_guard import validate_before_send
-            validate_before_send(self.x,[p],'hedge',self.limits.max_age_seconds)
-            if kind=='OPEN':self._scope(s,entry=True)
-        except (ValueError,ExchangeError):
-            self.store.update(cid,'REJECTED',{'delivery_status':'NOT_SENT'});raise
+            guard = (lambda data: self._entry_mark(s, params, data)) if kind == 'OPEN' else None
+            market_mark = validate_before_send(self.x, [p], 'hedge', self.limits.max_age_seconds, market_guard=guard)
+            if kind == 'OPEN':
+                from agentrader.bot.single_recovery import refresh_active_protections
+                refresh_active_protections(self.x, self.store, s['id'], active, latest_algos)
+                self._scope(s, entry=True)
+        except (ValueError, ExchangeError) as exc:
+            evidence = {'delivery_status': 'NOT_SENT'}
+            if isinstance(exc, (EntryPriceDeferred, MarketDataDeferred)):
+                evidence['reason'] = exc.reason
+            self.store.update(cid, 'REJECTED', evidence)
+            raise
         try:
-            reply = (send_mutation(self.x, 'POST', '/fapi/v1/order', params, deadline) if deadline is not None
-                     else self.x.request('POST','/fapi/v1/order',params))
+            reply = (send_mutation(self.x, 'POST', '/fapi/v1/order', params, deadline, market_mark=market_mark)
+                     if deadline is not None else self.x.request('POST','/fapi/v1/order',params))
         except ExchangeError as exc:
             evidence={'delivery_status':exc.delivery_status,'code':exc.code}
-            if isinstance(exc,MutationDeadlineExpired):
+            if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                 self.store.update(cid,'REJECTED',evidence|{'reason':exc.reason})
                 raise
             self.store.update(cid,'REJECTED' if exc.delivery_status in ('NOT_SENT','REJECTED') else 'UNKNOWN',evidence)
@@ -377,6 +411,7 @@ class NeutralGridRunner(V2Runner):
 
     def _cleanup(self,s,results,algos,mark,info,execute):
         from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+        from agentrader.bot.history import native_child_identity_pending
 
         def statuses(amounts, pending=()):
             if info is None:
@@ -398,6 +433,7 @@ class NeutralGridRunner(V2Runner):
         if pending:
             if not execute:
                 return {'state':'NEUTRAL_CANCEL_REQUIRED','session_id':s['id'],'executed':False,
+                        'reconciliation_pending':native_child_identity_pending(algos),
                         'close_status':statuses(self._owned(s),pending)}
             for offset in range(0,len(pending),10):
                 chunk=pending[offset:offset+10]
@@ -412,10 +448,12 @@ class NeutralGridRunner(V2Runner):
         for a in self.x.get('/fapi/v1/openOrders'):
             if a['symbol']!=s['symbol']:continue
             if str(a['orderId']) not in children:raise ValueError('Neutral temizliğinde yabancı alt emir var.')
-            if not execute:return {'state':'NEUTRAL_CHILD_CANCEL_REQUIRED','session_id':s['id'],'executed':False}
+            if not execute:
+                return {'state':'NEUTRAL_CHILD_CANCEL_REQUIRED','session_id':s['id'],'executed':False,
+                        'reconciliation_pending':native_child_identity_pending(algos)}
             query={'symbol':s['symbol'],'origClientOrderId':a['clientOrderId']};self._cancel('/fapi/v1/order',query)
             if self.x.get('/fapi/v1/order',query)['status'] not in NORMAL_TERMINAL:raise ValueError('Neutral alt emir terminal değil.')
-        if any(a.get('algoStatus') in ('TRIGGERING','TRIGGERED') and a.get('actualOrderId') in (None,'','0',0) for a in algos.values()):
+        if native_child_identity_pending(algos):
             return {'state':'NEUTRAL_NATIVE_PENDING','session_id':s['id'],'executed':False}
         amounts=self._owned(s)
         if any(amounts.values()):
@@ -463,17 +501,18 @@ class NeutralGridRunner(V2Runner):
                     for order in results.values())):
                 return self._cleanup(dict(s, phase='STOPPING'), results, algos, None, None, False)
             return {'state': 'RESTORE_RECONCILIATION_REQUIRED', 'session_id': sid, 'executed': False}
-        amounts=self._owned(s);mark=self.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
-        fresh(mark,s['symbol'],int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
-        info=next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol']==s['symbol']);price=number(mark['markPrice'])
-        if self.store.halt_reason() or price<=number(s['plan']['stop']['lower']) or price>=number(s['plan']['stop']['upper']):
+        amounts = self._owned(s)
+        observed_mark = self._read_strategy_mark(s)
+        mark, price = observed_mark.data, observed_mark.price
+        info=next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol']==s['symbol'])
+        if self.store.halt_reason() or self._global_stop_crossed(s, price):
             self._stop(s,'Neutral global stop/hesap durdurması.')
         if s['phase']=='ACTIVE' and (self.service.entry_deadline(self._scope(s), first=False).remaining()<=0 or
                 self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):
             s.update(phase='DRAINING',stop_reason='Neutral yeni giriş yetkisi sona erdi.');self._save(s)
         for cid,a in results.items():
-            if a.get('reason')=='AUTHORITY_EXPIRED' and a.get('delivery_status')=='NOT_SENT':
-                if s['phase']=='ACTIVE':
+            if reason := no_send_reason(a):
+                if reason == 'AUTHORITY_EXPIRED' and s['phase'] == 'ACTIVE':
                     self._drain_expired_entries(s)
                 continue
             if a['status']=='REJECTED' or a['status'] in ('CANCELED','EXPIRED','EXPIRED_IN_MATCH') and not self._cancelled_by_us('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid}):
@@ -509,10 +548,10 @@ class NeutralGridRunner(V2Runner):
             inventory=self._inventory(s,cells,slot['index']);kind='REDUCE' if inventory else 'OPEN'
             from agentrader.shared.mutation_deadline import monitor_entry_allowed
             if kind=='OPEN' and not monitor_entry_allowed():continue
-            if kind=='OPEN' and (s['phase']!='ACTIVE' or not number(s['plan']['grid']['lower'])<price<number(s['plan']['grid']['upper'])):continue
+            if kind=='OPEN' and (s['phase']!='ACTIVE' or not self._in_band(s, price)):continue
             q=str(inventory) if inventory else slot['quantity'];side=slot['position_side']
             params=self._params(s,kind,slot['index'],side,q,len(s['orders']))
-            if kind=='OPEN' and ((side=='LONG' and number(params['price'])>=price) or (side=='SHORT' and number(params['price'])<=price)):continue
+            if kind=='OPEN' and not self._passive_open(params, price):continue
             conflicts=self._conflicts(params,active_orders)
             if conflicts:
                 if kind!='REDUCE' or any(cid not in opening for cid in conflicts):continue
@@ -531,6 +570,12 @@ class NeutralGridRunner(V2Runner):
             try:self._submit(s,kind,slot['index'],side,q,mark,info,results)
             except MutationDeadlineExpired:
                 return self._drain_expired_entries(s)
+            except EntryPriceDeferred:
+                if s['phase'] == 'STOPPING':
+                    return self._cleanup(s, self._results(s), self._algos(s), mark, info, True)
+                return {'state': EntryPriceDeferred.reason, 'session_id': sid, 'executed': False}
+            except MarketDataDeferred:
+                raise
             except ValueError:
                 self._stop(s,'Neutral gönderim öncesi yetki/risk/envanter denetimi yeni emri durdurdu.')
                 return self._cleanup(s,self._results(s),self._algos(s),mark,info,True)
@@ -542,8 +587,9 @@ class NeutralGridRunner(V2Runner):
             s['status']='PROTECTED' if any(amounts.values()) else 'RUNNING';self._save(s)
             self.service.outcome(s['plan_ref']['plan_id'],s['plan_ref']['version'],'MANAGING')
             current=self._results(s);current_amounts=self._owned(s);current_algos=self._algos(s)
-            if any(a['status']=='REJECTED' or a['status'] in ('CANCELED','EXPIRED','EXPIRED_IN_MATCH') and
-                   not self._cancelled_by_us('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid}) for cid,a in current.items()):
+            if any(not no_send_reason(a) and (a['status']=='REJECTED' or a['status'] in ('CANCELED','EXPIRED','EXPIRED_IN_MATCH') and
+                   not self._cancelled_by_us('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid}))
+                   for cid,a in current.items()):
                 self._stop(s,'Neutral gönderilen emir reddedildi veya STP/kullanıcı tarafından sonlandı.')
                 return self._cleanup(s,current,current_algos,mark,info,True)
             protection=self._ensure_protections(s,current_amounts,current_algos,mark,info,True)

@@ -208,22 +208,27 @@ class BotEngine:
         s=self.owned_session(payload['session_id'])
         if payload['kind']=='RESUME_MONITOR':
             from agentrader.bot.uncertainty import uncertain_financial
+            from agentrader.bot.strategy_market import capture_strategy_marks
+            from agentrader.shared.errors import MarketDataDeferred
             from agentrader.bot.single_recovery import ProtectionEvidenceError
             from agentrader.bot.close_status import unresolved_closes
             if uncertain_financial(self.store):raise BotError('MONITOR_UNCERTAIN_MUTATION',409)
             pause_key = 'bot_monitor_paused:'+s['id']
             health_key = 'runtime_health:'+s['id']
+            mark_key = 'strategy_mark_time:'+s['id']
 
             def monitor_state(db):
-                return dict(db.execute('SELECT name,value FROM control WHERE name IN (?,?)',
-                                       (pause_key,health_key)))
+                return dict(db.execute("SELECT name,value FROM control WHERE name IN (?,?,?,'halt')",
+                                       (pause_key, health_key, 'service_stop:'+s['id'])))
 
             before = monitor_state(self.store.db)
+            started = time.monotonic()
             self.x.sync_time()
             runner=runner_for(self.plans,self.x,self.limits,s)
-            from agentrader.shared.runtime import monitor_session
+            from agentrader.shared.runtime import monitor_baseline_reconciled, monitor_session
             try:
-                baseline=next(monitor_session(runner,s['id'],execute=False,iterations=1))
+                with capture_strategy_marks(self.store, s['id']) as marks:
+                    baseline=next(monitor_session(runner,s['id'],execute=False,iterations=1))
             except ProtectionEvidenceError as error:
                 if pause_key in before and not error.temporal:
                     observed = time.time()
@@ -236,16 +241,26 @@ class BotEngine:
             temporal_rejection = any(order.get('temporal_rejection') for leg in closing
                                      for order in leg.get('local_protections', []))
             if (baseline.get('service_stopped') or temporal_rejection
-                    or baseline['state'] in ('SESSION_REVIEW_REQUIRED','CLOSED')):
+                    or not monitor_baseline_reconciled(baseline, s['id'])):
                 if pause_key in before and closing:
                     self.store.runtime_health(s['id'],dict(state='SESSION_REVIEW_REQUIRED',
                         service_stopped=True,diagnostic={'category':'PROTECTION_EVIDENCE'},
                         close_status=closing),time.time())
                 raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
+            mark = marks[-1] if marks else None
             with transaction(self.store) as db:
                 deadline.check()
-                if monitor_state(db) != before:
-                    raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
+                if uncertain_financial(self.store):
+                    raise BotError('MONITOR_UNCERTAIN_MUTATION', 409)
+                current_mark = db.execute('SELECT value FROM control WHERE name=?', (mark_key,)).fetchone()
+                if (monitor_state(db) != before or mark is None or current_mark is None
+                        or current_mark[0] != str(mark.timestamp)
+                        or not 0 <= time.monotonic() - started <= self.limits.max_age_seconds):
+                    raise BotError('MONITOR_RECONCILIATION_REQUIRED', 409)
+                try:
+                    mark.check()
+                except MarketDataDeferred:
+                    raise BotError('MONITOR_RECONCILIATION_REQUIRED', 409) from None
                 db.execute('DELETE FROM control WHERE name IN (?,?)',(pause_key,'bot_monitor_retry:'+s['id']))
                 # Only this monitor's halt can be released, after an exact
                 # protected baseline for the sole active session.

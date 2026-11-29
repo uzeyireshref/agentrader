@@ -4,7 +4,7 @@ Supports bounded SINGLE market/limit entries, staged targets and break-even stop
 Every POST identity is reserved before delivery. Lost responses are queried only.
 Caller holds execution_lock. Nothing in this module enables live trading.
 """
-from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_session_trades, conditional_child,
+from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_session_trades, conditional_child, native_child_identity_pending,
                                    record_closed_trade_proof, save_trade_checkpoints)
 import hashlib
 import json
@@ -12,6 +12,8 @@ import time
 from contextlib import contextmanager, nullcontext
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import MarketDataDeferred
+from agentrader.bot.strategy_market import EntryPriceDeferred, StrategyMark, record_mark
 from agentrader.bot.order_journal import OrderJournal
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.order_rules import validate_order
@@ -70,6 +72,14 @@ class V2Runner:
 
     def _collect_snapshot(self,symbol,**options):
         return collect_flat_snapshot(self.x,symbol,self.limits,**options)
+
+    def _read_strategy_mark(self, session):
+        return self._strategy_mark(session, self.x.get('/fapi/v1/premiumIndex', {'symbol': session['symbol']}))
+
+    def _strategy_mark(self, session, data):
+        mark = StrategyMark(data, session['symbol'], getattr(self.x, 'offset_ms', 0), self.limits.max_age_seconds)
+        record_mark(self.store, session['id'], mark)
+        return mark
 
     def _snapshot(self,symbol,exclude_session=None):
         from agentrader.bot.account_ownership import AccountOwnership
@@ -190,7 +200,7 @@ class V2Runner:
         return row
 
     def _post(self, session, proposal, *, entry=False, deadline=None, recovery_amount=None, absent=(), exit_check=None,
-              protection_evidence=None, normal_evidence=None, defer_budget=False):
+              protection_evidence=None, normal_evidence=None, defer_budget=False, market_guard=None):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         from agentrader.shared.transport import PreDispatchBudgetExpired
 
@@ -236,7 +246,9 @@ class V2Runner:
                         self._scope(session, entry=True)
                         prepare_single(current['plan'], snapshot, self.limits)
                         require_guardian(self.store.path,self.service.owner,self.x,self.limits)
-                validate_before_send(self.x,[proposal],session['plan']['position_mode'],self.limits.max_age_seconds)
+                send_args = (self.x, [proposal], session['plan']['position_mode'], self.limits.max_age_seconds)
+                market_mark = (validate_before_send(*send_args, market_guard=market_guard) if market_guard is not None
+                               else validate_before_send(*send_args))
                 self._scope(session,entry=entry)
                 if entry:
                     if session['plan'].get('analysis_ref','').startswith('shadow-event:'):
@@ -264,12 +276,15 @@ class V2Runner:
                     if not reserved:
                         raise ValueError('V2 emir kimliği başka yürütücüde ayrılmış.')
                 delivery_started=True
-                result = (send_mutation(self.x, 'POST', path, params, deadline) if deadline is not None
-                          else self.x.request('POST', path, params))
+                result = (send_mutation(self.x, 'POST', path, params, deadline, market_mark=market_mark)
+                          if deadline is not None or market_mark is not None else self.x.request('POST', path, params))
             except ValueError as exc:
                 if not reserved:
                     raise
-                not_sent = ((normal_evidence is not None and not delivery_started) or
+                if isinstance(exc, EntryPriceDeferred):
+                    self.store.update(cid, 'REJECTED', {'delivery_status': 'NOT_SENT', 'reason': exc.reason})
+                    raise
+                not_sent = (((normal_evidence is not None or market_guard is not None) and not delivery_started) or
                             recovery_amount is not None and isinstance(exc, ExchangeError)
                             and exc.delivery_status == 'NOT_SENT')
                 state = 'UNKNOWN' if recovery_amount is not None and delivery_started and not not_sent else 'REJECTED'
@@ -280,7 +295,7 @@ class V2Runner:
                     raise
                 rejected = not delivery_started or exc.delivery_status in ('NOT_SENT', 'REJECTED')
                 evidence = {'code': exc.code, 'delivery_status': exc.delivery_status if delivery_started else 'NOT_SENT'}
-                if isinstance(exc, MutationDeadlineExpired):
+                if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                     self.store.update(cid, 'REJECTED', evidence | {'reason': exc.reason})
                     raise
                 if defer_budget and not entry and delivery_started and isinstance(exc, PreDispatchBudgetExpired):
@@ -607,6 +622,8 @@ class V2Runner:
             # worker's read-only barrier, without poisoning other sessions.
             from agentrader.bot.uncertainty import uncertain_financial
             after = getattr(self.x, 'mutation_sequence', None)
+            if isinstance(exc, MarketDataDeferred) and not uncertain_financial(self.store):
+                return {'state': exc.reason, 'session_id': sid, 'executed': False, 'automatic_resend': False}
             if isinstance(exc, ProtectionBudgetDeferred):
                 if execute and before is not None and after == before + 1 and not uncertain_financial(self.store):
                     raise
@@ -1133,11 +1150,9 @@ class V2Runner:
         if entry['status'] not in NORMAL_TERMINAL:
             if s['prepared']['entry']['params']['type'] == 'LIMIT' and number(entry['executedQty']) == 0:
                 row = self._scope(s)
-                mark = self.x.get('/fapi/v1/premiumIndex', {'symbol': s['symbol']})
-                fresh(mark, s['symbol'], int(time.time()*1000)+getattr(self.x, 'offset_ms', 0),
-                      self.limits.max_age_seconds)
+                observed_mark = self._read_strategy_mark(s)
+                mark, price = observed_mark.data, observed_mark.price
                 sign = 1 if s['plan']['direction'] == 'LONG' else -1
-                price = number(mark['markPrice'])
                 in_range = (sign*(price-number(s['plan']['stop'])) > 0
                             and sign*(number(s['plan']['targets'][-1]['price'])-price) > 0)
                 params=s['prepared']['entry']['params']
@@ -1259,7 +1274,8 @@ class V2Runner:
                                   algos,self.book.state(sid),orders,store=self.store,
                                   open_algos=native_listing if failure else read_open_protections(self.x,algos),
                                   owner=self.service.owner,failure=failure)
-            report = {'state':'EXIT_REQUIRED','session_id':sid,'executed':False,'close_status':[status]}
+            report = {'state':'EXIT_REQUIRED','session_id':sid,'executed':False,'close_status':[status],
+                      'reconciliation_pending':native_child_identity_pending(algos)}
             if failure:
                 report['service_stopped'] = True
             return report
@@ -1363,11 +1379,10 @@ class V2Runner:
             else:self._save(s)
             state = self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])['state']
             return {'state': state, 'executed': execute, 'session_id': sid}
-        mark = self.x.get('/fapi/v1/premiumIndex', {'symbol': s['symbol']})
+        observed_mark = self._read_strategy_mark(s)
+        mark, price = observed_mark.data, observed_mark.price
         now_ms = int(time.time()*1000)+getattr(self.x, 'offset_ms', 0)
-        fresh(mark, s['symbol'], now_ms, self.limits.max_age_seconds)
         sign = 1 if s['plan']['direction'] == 'LONG' else -1
-        price = number(mark['markPrice'])
         applied = [t for t in transitions if t['state'] in ('VERIFIED', 'APPLIED', 'PROTECTION_LOST')]
         pending = transitions[-1] if transitions else None
         retry_stop = pending is not None and pending['proposal']['params']['clientAlgoId'] in unsent_repairs

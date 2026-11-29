@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import sqlite3
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -159,9 +160,25 @@ class HardeningTests(unittest.TestCase):
         readonly=set(re.findall(r'''["']([A-Z_]+)["']''',reads))
         self.assertEqual(readonly,{op for op in operations if not OPERATIONS[op]['mutates']})
 
+    def _resume_runner(self, result):
+        from agentrader.bot.strategy_market import StrategyMark, record_mark
+
+        def read_baseline(session_id, *, execute=False):
+            offset = getattr(self.f.x, 'offset_ms', 0)
+            timestamp = int(time.time() * 1000) + offset
+            quote = dict(symbol='BTCUSDT', time=timestamp, markPrice='80000')
+            mark = StrategyMark(quote, 'BTCUSDT', offset, self.engine.limits.max_age_seconds)
+            record_mark(self.store, session_id, mark)
+            return result | {'session_id': session_id}
+
+        runner = Mock()
+        runner.manage.side_effect = read_baseline
+        runner.manage.return_value = result
+        return runner
+
     def test_resume_monitor_uses_readonly_barrier_and_keeps_halt(self):
         self.engine.owned_session=Mock(return_value=dict(id='session',engine='v2',symbol='BTCUSDT',status='PROTECTED'))
-        runner=Mock();runner.manage.return_value={'state':'MANAGING'}
+        runner = self._resume_runner({'state': 'MANAGING'})
         with self.store.db:
             self.store.db.execute("INSERT INTO control VALUES('bot_monitor_paused:session','true')")
         self.store.halt('existing halt')
@@ -196,7 +213,7 @@ class HardeningTests(unittest.TestCase):
     def test_resume_clears_only_monitor_halt_after_verified_protection(self):
         session=dict(id='session',active=True,engine='v2',symbol='BTCUSDT',status='PROTECTED')
         self.store.save_session(session);self.engine.owned_session=Mock(return_value=session)
-        runner=Mock();runner.manage.return_value=dict(state='MANAGING',status='protected',protections_verified=2)
+        runner = self._resume_runner(dict(state='MANAGING', status='protected', protections_verified=2))
         def confirm(rid):
             payload=dict(kind='RESUME_MONITOR',session_id='session',close_position=False)
             job=self.f.job('PREVIEW_CONTROL',payload,rid)
