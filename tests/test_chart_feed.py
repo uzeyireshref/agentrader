@@ -84,6 +84,15 @@ class ChartFeedTests(unittest.TestCase):
         self.market.catalog()
         self.assertEqual(self.client.get.call_count, 1)
 
+    def test_catalog_preserves_exact_native_order_price_bounds(self):
+        self.symbol['filters'][0].update(minPrice='0.01', maxPrice='1000.01', tickSize='0.02')
+        market, = self.market.catalog()['markets']
+        self.assertEqual(market['order_price_filter'], {
+            'minPrice': '0.01', 'maxPrice': '1000.01', 'tickSize': '0.02',
+        })
+        self.assertEqual(market['exact']['tick_size'], '0.02')
+        self.assertNotIn('order_price_filter', self.market.selection('BTCUSDT', '15m'))
+
     def test_selected_symbol_is_detached_and_uses_refreshed_catalog(self):
         selected = self.market.selection('BTCUSDT', '15m')
         selected['exact']['tick_size'] = '99'

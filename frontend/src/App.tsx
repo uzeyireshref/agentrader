@@ -1456,7 +1456,7 @@ export default function App() {
             onDraft={setBotDraft}
             onChart={openBotChart}
             symbols={markets.map((m) => m.symbol)}
-            priceTick={markets.find((m) => m.symbol === botDraft.symbol)?.tick_size}
+            priceFilter={markets.find((m) => m.symbol === botDraft.symbol)?.order_price_filter}
             sourceChanged={botSourceChanged}
           />
         </Suspense>
@@ -1472,7 +1472,7 @@ export default function App() {
               onDraft={setBotDraft}
               onChart={openBotChart}
               symbols={markets.map((m) => m.symbol)}
-            priceTick={markets.find((m) => m.symbol === botDraft.symbol)?.tick_size}
+            priceFilter={markets.find((m) => m.symbol === botDraft.symbol)?.order_price_filter}
               sourceChanged={botSourceChanged}
             />
           </Suspense>

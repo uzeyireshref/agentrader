@@ -1,4 +1,4 @@
-import {decimalRational,add,rational,subtract} from './exactGeometry';
+import {decimalRational,add,rational,subtract,divide,multiply,type Rational} from './exactGeometry';
 // Browser-only design model. Never an exchange validation or executable plan.
 export type GridDraft={lower:string;upper:string;intervals:string;spacing:'ARITHMETIC'|'GEOMETRIC';budget:string;sizing:'NOTIONAL'|'MARGIN'|'MAX_LOSS';upperStop:string;longPercent:string};
 export const priceMatches=['OPPONENT','OPPONENT_5','OPPONENT_10','OPPONENT_20','QUEUE','QUEUE_5','QUEUE_10','QUEUE_20'] as const;
@@ -8,35 +8,130 @@ export const defaultExecution:ExecutionDraft={leverage:'3',margin:'ISOLATED',pos
 export type BotDraft={symbol:string;side:'Long'|'Short';kind:'SINGLE'|'GRID'|'NEUTRAL';entry:string;stop:string;target:string;amount:string;grid?:GridDraft;options?:LimitOptions;execution?:ExecutionDraft;orderType?:'LIMIT'|'MARKET';sizing?:'NOTIONAL'|'MARGIN'|'MAX_LOSS';targets?:{price:string;percent:string}[];breakEven?:string;response?:'ACK'|'RESULT';trailing?:{activation:string;distance:string;step:string;nativeStop:boolean};source?:{drawingId:string;revision:number;workspace:string}};
 export const defaultGrid:GridDraft={lower:'89000',upper:'91000',intervals:'10',spacing:'ARITHMETIC',budget:'100',sizing:'MARGIN',upperStop:'92000',longPercent:'50'};
 export const initialBotDraft:BotDraft={symbol:'BTCUSDT',side:'Long',kind:'SINGLE',entry:'90000',stop:'88000',target:'94000',amount:'100'};
-export function draftError(d:BotDraft){
+function positiveDraftDecimal(value: unknown): value is string {
+ return typeof value === 'string' && value.length <= 128 && /^\d+(\.\d+)?$/.test(value) && /[1-9]/.test(value);
+}
+
+// Mirror plans.positive for decimal text sent directly to the plan schema.
+function planDecimalError(value: string | undefined): string {
+ if (value && value.length > 40) return 'En fazla 40 karakterlik bir ondalık sayı girin.';
+ if (!positiveDraftDecimal(value)) return 'Sıfırdan büyük bir sayı girin. Ondalık ayırıcı olarak nokta kullanın.';
+ const [whole, fraction = ''] = value.split('.');
+ const adjusted = whole.length - (whole + fraction).search(/[1-9]/) - 1;
+ return adjusted < -18 || adjusted > 18 ? 'Sayı desteklenen ondalık aralığın dışında.' : '';
+}
+
+function compareDraftDecimal(a: string, b: string): bigint {
+ return subtract(decimalRational(a),decimalRational(b)).n;
+}
+
+function draftFields(d: BotDraft): Record<string, string> {
+ const errors: Record<string, string> = {};
+ const positive = (field: string, value: string | undefined) => {
+  const error = planDecimalError(value);
+  if (error) errors[field] = error;
+ };
+
+ positive('entry', d.entry);
+ positive('stop', d.stop);
+ if (d.kind !== 'NEUTRAL') positive('target', d.target);
+
+ const sign = d.side === 'Long' ? 1n : -1n;
+ if (d.kind !== 'NEUTRAL' && !errors.entry && !errors.stop && sign * compareDraftDecimal(d.stop, d.entry) >= 0n) {
+  const reference = d.kind === 'SINGLE' ? 'girişin' : 'referansın';
+  errors.stop = d.side === 'Long' ? `Long stop fiyatı ${reference} altında olmalı.` : `Short stop fiyatı ${reference} üstünde olmalı.`;
+ }
+ if (d.kind === 'SINGLE') {
+  positive('amount', d.amount);
+  for (const [index, target] of (d.targets ?? []).entries()) {
+   if (index !== 0 || target.price !== d.target) positive(`targets.${index}.price`, target.price);
+  }
+  if (!errors.entry && !errors.target && sign * compareDraftDecimal(d.target, d.entry) <= 0n)
+   errors.target = d.side === 'Long' ? 'Long hedef fiyatı girişin üstünde olmalı.' : 'Short hedef fiyatı girişin altında olmalı.';
+ } else {
+  const g = d.grid;
+  for (const key of ['lower', 'upper', 'budget'] as const) positive('grid.' + key, g?.[key]);
+  const maxIntervals = d.kind === 'NEUTRAL' ? 20 : 100;
+  const intervals = g?.intervals ?? '';
+  if (!/^\d+$/.test(intervals) || Number(intervals) < 2 || Number(intervals) > maxIntervals)
+   errors['grid.intervals'] = `2–${maxIntervals} arasında tam sayı girin.`;
+  if (g && !errors['grid.lower'] && !errors['grid.upper']) {
+   if (compareDraftDecimal(g.lower, g.upper) >= 0n) errors['grid.upper'] = 'Üst bant alt banttan büyük olmalı.';
+   else if (!errors.entry) {
+    const fromLower = compareDraftDecimal(d.entry, g.lower);
+    if (compareDraftDecimal(d.entry, g.upper) >= 0n || (d.kind === 'NEUTRAL' ? fromLower <= 0n : fromLower < 0n))
+     errors.entry = d.kind === 'NEUTRAL' ? 'Merkez iki bant sınırının arasında olmalı.' : 'Referans fiyatı grid bandında olmalı; üst sınır dahil değildir.';
+   }
+  }
+  if (d.kind === 'NEUTRAL') {
+   positive('grid.upperStop', g?.upperStop);
+   if (!positiveDraftDecimal(g?.longPercent)) errors['grid.longPercent'] = 'Pozitif bir LONG bütçe payı girin.';
+   if (g && !errors.stop && !errors['grid.lower'] && compareDraftDecimal(d.stop, g.lower) >= 0n)
+    errors.stop = 'Alt stop fiyatı alt bandın altında olmalı.';
+   if (g && !errors['grid.upperStop'] && !errors['grid.upper'] && compareDraftDecimal(g.upperStop, g.upper) <= 0n)
+    errors['grid.upperStop'] = 'Üst stop fiyatı üst bandın üstünde olmalı.';
+   if (g && !errors['grid.longPercent'] && compareDraftDecimal(g.longPercent, '100') >= 0n)
+    errors['grid.longPercent'] = 'LONG payı 0 ile 100 arasında olmalı; iki yöne de pay ayrılmalı.';
+  } else {
+   if (g && !errors.target && !errors['grid.lower'] && !errors['grid.upper'] &&
+       (d.side === 'Long' ? compareDraftDecimal(d.target, g.upper) < 0n : compareDraftDecimal(d.target, g.lower) > 0n))
+    errors.target = d.side === 'Long' ? 'Son hedef üst bantta veya üstünde olmalı.' : 'Short son hedef alt bantta veya altında olmalı.';
+   else if (d.side === 'Short' && !errors.target && !errors.entry && compareDraftDecimal(d.target, d.entry) >= 0n)
+    errors.target = 'Short son hedef referansın altında olmalı.';
+  }
+ }
+
+ const e = d.execution ?? defaultExecution;
+ if (!/^\d+$/.test(e.leverage) || !Number.isSafeInteger(Number(e.leverage)) || Number(e.leverage) < 1)
+  errors['execution.leverage'] = 'Kaldıraç pozitif tam sayı olmalı.';
+ if (planDecimalError(e.driftBps) || compareDraftDecimal(e.driftBps, '100') > 0n)
+  errors['execution.driftBps'] = 'Sapma toleransı 0’dan büyük, en fazla 100 bps olmalı.';
+ if (e.condition !== 'IMMEDIATE') positive('execution.trigger', e.trigger);
+ if (d.trailing) positive('trailing.activation', d.trailing.activation);
+ return errors;
+}
+
+export function validateBotDraft(d: BotDraft) {
+ const fields = draftFields(d);
+ return {fields, message: Object.values(fields)[0] ?? draftOptionsError(d)};
+}
+
+export function draftError(d: BotDraft) {
+ return validateBotDraft(d).message;
+}
+
+function draftOptionsError(d:BotDraft){
  const executionError=validateExecution(d);if(executionError)return executionError;
  if(d.trailing){const t=d.trailing;
  if(d.kind==='NEUTRAL')return 'NEUTRAL takip stopu desteklenmiyor.';
- if([t.activation,t.distance,t.step].some(v=>!/^\d+(\.\d+)?$/.test(v)||!Number.isFinite(Number(v))||Number(v)<=0)||Number(t.distance)<1||Number(t.distance)>5000||Number(t.step)<1||Number(t.step)>Number(t.distance))return 'Takip mesafesi 1–5000 bps, güncelleme 1–mesafe arasında olmalı.';
- const sign=d.side==='Long'?1:-1,last=d.kind==='SINGLE'&&d.targets?.length?d.targets.at(-1)!.price:d.target;
- if(sign*(Number(t.activation)-Number(d.entry))<0||sign*(Number(last)-Number(t.activation))<=0)return 'Takip aktivasyonu referans ile son hedef arasında olmalı.';
+ if(planDecimalError(t.distance)||planDecimalError(t.step)||compareDraftDecimal(t.distance,'1')<0n||compareDraftDecimal(t.distance,'5000')>0n||compareDraftDecimal(t.step,'1')<0n||compareDraftDecimal(t.step,t.distance)>0n)return 'Takip mesafesi 1–5000 bps, güncelleme 1–mesafe arasında olmalı.';
+ const sign=d.side==='Long'?1n:-1n,last=d.kind==='SINGLE'&&d.targets?.length?d.targets.at(-1)!.price:d.target;
+ if(sign*compareDraftDecimal(t.activation,d.entry)<0n||sign*compareDraftDecimal(last,t.activation)<=0n)return 'Takip aktivasyonu referans ile son hedef arasında olmalı.';
  if(t.nativeStop&&d.kind!=='GRID')return 'Borsada stop yenileme yalnız yönlü GRID içindir.';
  }
- if(d.kind!=='SINGLE')return gridError(d);
+ if(d.kind!=='SINGLE'){
+  const g=d.grid;
+  if(d.kind==='NEUTRAL'&&g?.spacing==='ARITHMETIC'&&!arithmeticCenter(d.entry,g))
+   return 'Merkez bir iç grid seviyesine denk gelmeli. Kesin tick uyumu backend tarafından doğrulanacak.';
+  return '';
+ }
  const o=d.options;
  if(d.orderType==='MARKET'&&o)return 'Market emrinde Limit seçenekleri bulunamaz.';
  if(o?.priceMatch&&!priceMatches.includes(o.priceMatch))return 'priceMatch seçimi desteklenmiyor.';
  if(o?.stp&& !['GTC','IOC','GTD'].includes(o.tif))return 'STP yalnız GTC, IOC ve GTD ile kullanılabilir.';
  if(o?.tif==='GTD'&&(!o.expires||!Number.isFinite(Date.parse(o.expires))||Date.parse(o.expires)<=Date.now()+600000))return 'GTD için en az 10 dakika ileride bir son geçerlilik zamanı seçin.';
- const values=[d.entry,d.stop,d.target,d.amount];
- if(values.some(v=>!/^\d+(\.\d+)?$/.test(v)||!Number.isFinite(Number(v))||Number(v)<=0))return 'Fiyat ve miktar alanlarına sıfırdan büyük sayılar girin.';
  const targets=d.targets??[{price:d.target,percent:'100'}];
  if(targets.length<1||targets.length>8)return '1–8 hedef girin.';
- let total=rational(0n),previous=Number(d.entry);
- for(const t of targets){
-  if(!/^\d+(\.\d+)?$/.test(t.price)||!Number.isFinite(Number(t.price))||Number(t.price)<=0||!/^\d+(\.\d+)?$/.test(t.percent)||t.percent.length>40||Number(t.percent)<=0)return 'Hedef fiyatları ve payları pozitif olmalı.';
-  if(d.side==='Long'?Number(t.price)<=previous:Number(t.price)>=previous)return 'Hedefler işlem yönünde sıralanmalı.';
-  previous=Number(t.price);total=add(total,decimalRational(t.percent));
+ let total=rational(0n),previous=d.entry;
+ for(const [i,t] of targets.entries()){
+  if(!positiveDraftDecimal(t.percent)||t.percent.length>40)return 'Hedef payları pozitif olmalı.';
+  if((i!==0||t.price!==d.target)&&
+     (d.side==='Long'?compareDraftDecimal(t.price,previous)<=0n:compareDraftDecimal(t.price,previous)>=0n))
+   return 'Hedefler işlem yönünde sıralanmalı.';
+  previous=t.price;total=add(total,decimalRational(t.percent));
  }
  if(subtract(total,rational(100n)).n!==0n)return 'Hedef payları toplamı tam %100 olmalı.';
  if(d.breakEven&&(!/^\d+$/.test(d.breakEven)||Number(d.breakEven)<1||Number(d.breakEven)>=targets.length))return 'Girişe stop için son hedeften önce geçerli bir hedef seçin.';
- const [entry,stop,target]=values.map(Number);
- if(d.side==='Long'?(stop>=entry||target<=entry):(stop<=entry||target>=entry))return 'Stop ve hedef fiyatlarını seçtiğiniz yöne göre düzenleyin.';
  return '';
 }
 
@@ -61,33 +156,49 @@ export function updateBotDraft(draft:BotDraft,patch:Partial<BotDraft>):BotDraft{
 
 function validateExecution(d:BotDraft){
  const e=d.execution??defaultExecution;
- if(!/^\d+$/.test(e.leverage)||!Number.isSafeInteger(Number(e.leverage))||Number(e.leverage)<1)return 'Kaldıraç pozitif tamsayı olmalı. Hesaba uygun üst sınır preflight ile belirlenir.';
- if(!/^\d+(\.\d+)?$/.test(e.driftBps)||!Number.isFinite(Number(e.driftBps))||Number(e.driftBps)<=0||Number(e.driftBps)>100)return 'Fiyat sapma toleransı 0’dan büyük ve en fazla 100 bps olmalı.';
  if(d.kind==='NEUTRAL'&&e.positionMode!=='hedge')return 'NEUTRAL için hedge modu gerekir; hesap modu otomatik değiştirilmez.';
  if(d.kind==='SINGLE'&&d.orderType!=='MARKET'&&e.condition!=='IMMEDIATE')return 'Koşullu başlatma yalnız Market girişinde desteklenir.';
  if(e.condition!=='IMMEDIATE'){
-  if(!/^\d+(\.\d+)?$/.test(e.trigger)||!Number.isFinite(Number(e.trigger))||Number(e.trigger)<=0)return 'Koşullu başlatma için pozitif tetik fiyatı gerekli.';
-  const t=Number(e.trigger),stop=Number(d.stop);
+  const t=e.trigger,stop=d.stop;
+  const upper=d.kind==='NEUTRAL'?d.grid?.upperStop:d.kind==='SINGLE'?(d.targets?.[0]?.price??d.target):d.target;
+  if(upper===undefined)return 'Tetik fiyatının sınırlarını doldurun.';
   if(d.kind==='NEUTRAL'){
-   if(!(stop<t&&t<Number(d.grid?.upperStop)))return 'NEUTRAL tetik fiyatı iki global stop arasında olmalı.';
-  }else if(d.side==='Long'?!(stop<t&&t<Number(d.target)):!(Number(d.target)<t&&t<stop))return 'Tetik fiyatı stop ve son hedef arasında olmalı.';
+   if(!(compareDraftDecimal(stop,t)<0n&&compareDraftDecimal(t,upper)<0n))return 'NEUTRAL tetik fiyatı iki global stop arasında olmalı.';
+  }else if(d.side==='Long'?!(compareDraftDecimal(stop,t)<0n&&compareDraftDecimal(t,upper)<0n):!(compareDraftDecimal(upper,t)<0n&&compareDraftDecimal(t,stop)<0n))return 'Tetik fiyatı stop ve ilk hedef arasında olmalı.';
  }
  return '';
 }
 
-function gridError(d:BotDraft){
- const g=d.grid;if(!g)return 'Grid parametrelerini doldurun.';
- const fields=[g.lower,g.upper,g.budget,d.entry,d.stop,...(d.kind==='NEUTRAL'?[g.upperStop,g.longPercent]:[d.target])];
- if(fields.some(v=>!/^\d+(\.\d+)?$/.test(v)||!Number.isFinite(Number(v))||Number(v)<=0))return 'Grid fiyatları ve bütçesi pozitif sayılar olmalı.';
- const lo=Number(g.lower),hi=Number(g.upper),ref=Number(d.entry),stop=Number(d.stop),count=Number(g.intervals);
- if(!/^\d+$/.test(g.intervals)||count<2||count>(d.kind==='NEUTRAL'?20:100))return d.kind==='NEUTRAL'?'NEUTRAL 2–20 aralık destekler.':'GRID 2–100 aralık destekler.';
- if(!(lo<=ref&&ref<hi))return 'Referans fiyatı alt sınır dahil, üst sınır hariç grid bandında olmalı.';
- if(d.kind==='NEUTRAL'){
-  if(!(stop<lo&&lo<ref&&ref<hi&&hi<Number(g.upperStop)))return 'NEUTRAL stopları bandın dışında, merkez bandın içinde olmalı.';
-  if(Number(g.longPercent)>=100)return 'LONG payı %0 ile %100 arasında olmalı; kalan pay SHORT içindir.';
-  const step=g.spacing==='ARITHMETIC'?(hi-lo)/count:Math.log(hi/lo)/count;
-  const index=g.spacing==='ARITHMETIC'?(ref-lo)/step:Math.log(ref/lo)/step;
-  if(!Number.isFinite(index)||Math.abs(index-Math.round(index))>1e-7)return 'Merkez bir iç grid seviyesine denk gelmeli. Kesin tick uyumu backend tarafından doğrulanacak.';
- }else if(d.side==='Long'?!(stop<ref&&Number(d.target)>=hi):!(stop>ref&&Number(d.target)<=lo))return 'GRID stopu yönle uyumlu, son hedefi çıkış bandında veya dışında olmalı.';
- return '';
+// grid.arithmetic_levels uses Python Decimal's default precision (28) and half-even.
+// Round each positive intermediate in the same order as the compiler.
+function roundGridDecimal(value: Rational): Rational {
+ const digits = value.n.toString().length - value.d.toString().length;
+ const atLeastPower = digits < 0
+  ? value.n * 10n ** BigInt(-digits) >= value.d
+  : value.n >= value.d * 10n ** BigInt(digits);
+ const adjusted = atLeastPower ? digits : digits - 1;
+ const exponent = 27 - adjusted;
+ const scale = exponent >= 0 ? rational(10n ** BigInt(exponent)) : rational(1n, 10n ** BigInt(-exponent));
+ const scaled = multiply(value, scale);
+ const whole = scaled.n / scaled.d;
+ const twiceRemainder = 2n * (scaled.n % scaled.d);
+ const roundUp = twiceRemainder > scaled.d || (twiceRemainder === scaled.d && whole % 2n !== 0n);
+ return divide(rational(roundUp ? whole + 1n : whole), scale);
+}
+
+function arithmeticCenter(entry: string, grid: GridDraft): boolean {
+ const lower = decimalRational(grid.lower);
+ const width = roundGridDecimal(subtract(decimalRational(grid.upper), lower));
+ const count = BigInt(grid.intervals);
+ const spacing = roundGridDecimal(divide(width, rational(count)));
+ const center = decimalRational(entry);
+ let previous = roundGridDecimal(lower);
+ let centerFound = false;
+ for (let i = 1n; i <= count; i++) {
+  const level = roundGridDecimal(add(lower, roundGridDecimal(multiply(spacing, rational(i)))));
+  if (subtract(level, previous).n <= 0n) return false;
+  if (i < count && level.n === center.n && level.d === center.d) centerFound = true;
+  previous = level;
+ }
+ return centerFound;
 }

@@ -240,7 +240,7 @@ export default function BotLiveCommands({
 }: {
   snapshot: BotSnapshot | null;
   symbol: string;
-  disabled: boolean;
+  disabled: (operation: string) => boolean;
   readDisabled: boolean;
   preview: (c: CommandInput) => void;
   read: (c: CommandInput) => void;
@@ -322,6 +322,7 @@ export default function BotLiveCommands({
       <form
         onSubmit={(e) => {
           e.preventDefault();
+          if (readOnly.has(op) ? readDisabled : disabled(op)) return;
           try {
             const c = liveCommand(op, symbol, v, snapshot, selected, members);
             setError("");
@@ -375,7 +376,7 @@ export default function BotLiveCommands({
           </p>
           <fieldset
             className="bot-live-fieldset"
-            disabled={readOnly.has(op) ? readDisabled : disabled}
+            disabled={readOnly.has(op) ? readDisabled : disabled(op)}
           >
             <div className="bot-field-grid">
               {sessions && (

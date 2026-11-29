@@ -117,7 +117,7 @@ test('lost confirmation response can be looked up without another submission', a
  const host = document.createElement('div');
  document.body.append(host);
  const root = createRoot(host), previous = globalThis.fetch;
- const snapshot = {account_ref:'a'.repeat(64), observed_at:Date.now()/1000, account:{}, positions:[], orders:[], algo_orders:[], sessions:[], plans:[], commands:[], risk_limits:{}};
+ const snapshot = {account_ref:'a'.repeat(64), observed_at:Date.now()/1000, account:{}, positions:[], orders:[], algo_orders:[], sessions:[], plans:[], commands:[], risk_limits:{}, entry_halted:false};
  const review = {kind:'PLAN', account_ref:snapshot.account_ref, expires_at:Date.now()/1000+60, review_digest:'b'.repeat(64), payload:{draft:initialBotDraft}, data:{preflight:{state:'READY'}}, risk_limits:{}};
  let confirmations = 0, lookups = 0;
  globalThis.fetch = async (input, init) => {
@@ -189,7 +189,7 @@ test('automatic account reads run only in the active visible view and never subm
  globalThis.fetch=async(input,init)=>{requests++;const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
-  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={job_id:'job-auto-'+actions.length,state:'SUCCEEDED',result:{observed_at:Date.now()/1000,account:{totalWalletBalance:'100'},account_ref:'a'.repeat(64),positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],entry_halted:false}};}
+  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={job_id:'job-auto-'+actions.length,state:'SUCCEEDED',result:{observed_at:Date.now()/1000,account:{totalWalletBalance:'100'},account_ref:'a'.repeat(64),positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false}};}
   else data={jobs:[]};return new Response(JSON.stringify(data),{status:200});};
  const render=(active:boolean)=>root.render(<BotConnected active={active} draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>);
  try{t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});await act(async()=>render(false));assert.equal(requests,0);
@@ -302,7 +302,7 @@ test('archived closing protection is displayed as an earlier observation',async(
  const leg={position_side:'LONG',direction:'LONG',broker_verified:{position_amount:'0.002',market_lot:null,
   protections:[{type:'STOP_MARKET',state:'NEW',broker_algo_id:42}]},
   effective_lot:null,next_quantity:'0',reservation_state:'COMMITTED',pending_orders:[]};
- const snapshot={account_ref:'a'.repeat(64),observed_at:stamp,account:{},positions:[],orders:[],algo_orders:[],commands:[],plans:[],
+ const snapshot={account_ref:'a'.repeat(64),observed_at:stamp,account:{},positions:[],orders:[],algo_orders:[],commands:[],plans:[],risk_limits:{},entry_halted:false,
   sessions:[{session_id:'archived',symbol:'BTCUSDT',engine:'neutral-v2',state:'PROTECTED',
    plan_ref:{plan_id:'p',version:1,digest:'d'},plan:{plan_id:'p',version:1,symbol:'BTCUSDT',direction:'NEUTRAL'},
    runtime_health:{state:'NEUTRAL_CLOSE_REQUIRED',observed_at:stamp-90,close_status:[leg],net_position_amount:'0.002'}}]};

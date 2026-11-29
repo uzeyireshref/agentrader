@@ -267,9 +267,14 @@ class BotInbox:
                     run_seconds=max(0,(now if finished is None else finished)-started))
 
     def recent(self, *, summary=False, include_snapshots=True):
-        # The summary never reads or decodes large result bodies. Details retain
+        # The summary projects only scalar fields. Details retain
         # payload/result verification; a list row cannot authorize any action.
         columns = 'j.job_id,j.action,j.state,j.created_at,j.updated_at,j.error_code,o.result_state,t.started_at,t.finished_at' if summary else 'j.*'
+        if summary:
+            # Read only bounded exchange diagnostics, never large successful results.
+            diagnostic = "j.state='FAILED' AND j.error_code='BOT_EXCHANGE_UNAVAILABLE' AND length(j.result)<=4096"
+            columns += f", CASE WHEN {diagnostic} THEN j.result END AS exchange_result"
+            columns += f", CASE WHEN {diagnostic} THEN j.result_hash END AS exchange_result_hash"
         join = 'LEFT JOIN app_bot_job_outcomes o ON o.job_id=j.job_id LEFT JOIN app_bot_job_timing t ON t.job_id=j.job_id' if summary else ''
         snapshot_filter = '' if include_snapshots else "AND j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN')"
         with closing(connect(self.settings.application_database)) as db:
@@ -279,8 +284,24 @@ class BotInbox:
             ).fetchall()
         if summary:
             now=self.clock()
-            return [dict(r) | {'result': None, 'result_loaded': False, 'automatic_resend': False,
-                     'timing':self._timing(r,now)} for r in rows]
+            summaries = []
+            for row in rows:
+                summary_row = dict(row)
+                body = summary_row.pop('exchange_result')
+                expected_hash = summary_row.pop('exchange_result_hash')
+                delivery = None
+                if body and isinstance(body, str) and hashlib.sha256(body.encode()).hexdigest() == expected_hash:
+                    try:
+                        diagnostic = json.loads(body).get('diagnostic')
+                        if isinstance(diagnostic, dict) and diagnostic.get('category') == 'EXCHANGE':
+                            status = diagnostic.get('delivery_status')
+                            if isinstance(status, str) and len(status) <= 64:
+                                delivery = status
+                    except (ValueError, AttributeError, RecursionError):
+                        pass
+                summaries.append(summary_row | {'result': None, 'result_loaded': False, 'automatic_resend': False,
+                                                'delivery_status': delivery, 'timing': self._timing(row, now)})
+            return summaries
         return [self._public_view(r) for r in rows]
 
     def recover(self):

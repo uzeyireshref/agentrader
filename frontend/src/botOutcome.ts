@@ -18,9 +18,24 @@ const outcomes: Record<string, string> = {
   MANAGING: "Pozisyon yönetiliyor",
   CLOSED: "Kapandı",
   AUTHORIZED: "Plan yetkilendirildi",
+  PENDING_APPROVAL: "Plan onay bekliyor",
+  MONITOR_RESUMED: "Otomatik izleme sürüyor",
+  PREPARED: "Ön kontrol hazır",
+  SUBMITTING: "Teslimat bekleniyor",
 };
+export function commandOutcome(state: string): string {
+  return Object.hasOwn(outcomes,state) ? outcomes[state] : 'Sonuç doğrulanamadı · ' + state;
+}
+
 export function jobOutcome(job: BotJob): string {
-  if (job.state !== "SUCCEEDED") return states[job.state] ?? job.state;
+  if (job.state === "FAILED") {
+    const diagnostic = (job.result as {diagnostic?: {category?: string; delivery_status?: string}} | null)?.diagnostic;
+    const delivery = diagnostic?.category === 'EXCHANGE' ? diagnostic.delivery_status : job.delivery_status;
+    if (delivery === 'REJECTED') return 'Borsa reddetti';
+    if (delivery && ['UNKNOWN', 'NOT_SENT', 'READ_FAILED'].includes(delivery)) return outcomes[delivery];
+    if (delivery || job.error_code === 'BOT_EXCHANGE_UNAVAILABLE') return 'Borsa teslimatı doğrulanamadı';
+  }
+  if (job.state !== "SUCCEEDED") return Object.hasOwn(states,job.state) ? states[job.state] : "İş durumu doğrulanamadı · " + job.state;
   const value: unknown = job.result;
   if (
     value &&
@@ -28,8 +43,8 @@ export function jobOutcome(job: BotJob): string {
     "state" in value &&
     typeof value.state === "string"
   )
-    return outcomes[value.state] ?? "Talep işlendi · " + value.state;
+    return commandOutcome(value.state);
   return job.result_state
-    ? (outcomes[job.result_state] ?? "Talep işlendi · " + job.result_state)
+    ? commandOutcome(job.result_state)
     : states.SUCCEEDED;
 }

@@ -65,3 +65,27 @@ test('all supported price matching methods retain a risk reference',()=>{
   assert.notEqual(draftError({...d,entry:''}),'');
  }
 });
+
+test('exact draft relations preserve narrow prices in both directions and in grid boundaries',()=>{
+ const p=(n:number)=>'100.'+String(n).padStart(18,'0');
+ const long={...initialBotDraft,stop:p(1),entry:p(3),target:p(5),targets:[{price:p(5),percent:'50'},{price:p(7),percent:'50'}],
+  trailing:{activation:p(4),distance:'10',step:'1',nativeStop:false}};
+ const short={...long,side:'Short' as const,stop:p(7),entry:p(5),target:p(3),targets:[{price:p(3),percent:'50'},{price:p(1),percent:'50'}],
+  trailing:{...long.trailing,activation:p(4)}};
+ for(const draft of [long,short]){
+  assert.equal(draftError(draft),'');
+  assert.notEqual(draftError({...draft,stop:draft.entry}),'');
+  assert.notEqual(draftError({...draft,targets:[...draft.targets].reverse()}),'');
+  assert.notEqual(draftError({...draft,trailing:{...draft.trailing,activation:draft.targets[1].price}}),'');
+ }
+ const market={...long,orderType:'MARKET' as const,execution:{...defaultExecution,condition:'MARK_AT_OR_ABOVE' as const,trigger:p(2)}};
+ assert.equal(draftError(market),'');
+ assert.notEqual(draftError({...market,execution:{...market.execution,trigger:market.stop}}),'');
+ const grid={...defaultGrid,lower:p(3),upper:p(7),upperStop:p(9),intervals:'2'};
+ const directional={...initialBotDraft,kind:'GRID' as const,grid,entry:grid.lower,stop:p(1),target:grid.upper};
+ assert.equal(draftError(directional),'');
+ assert.notEqual(draftError({...directional,entry:grid.upper}),'');
+ assert.equal(draftError({...directional,kind:'NEUTRAL',entry:p(5)}),'');
+ assert.notEqual(draftError({...directional,kind:'NEUTRAL',entry:p(4)}),'');
+ assert.notEqual(draftError({...long,targets:[{price:'9'.repeat(129),percent:'100'}]}),'');
+});

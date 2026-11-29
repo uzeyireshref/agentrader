@@ -1,11 +1,11 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type RefObject} from 'react';
 import {useModalDialog} from './useModalDialog';
 import BotReview from './BotReview';
 import BotCommandSummary from './BotCommandSummary';
 import {BotApiError,type BotJob,type BotReviewResult} from './botApi';
 import {jobOutcome} from './botOutcome';
-export default function BotLiveReview({review,onClose,onConfirm,pending,canExecute,error,onRepreview,confirmationAttempted=false,confirmation,onCheckConfirmation,onShowRecords}:{review:BotReviewResult;onClose:()=>void;onConfirm:()=>void;pending:boolean;canExecute:boolean;error?:string;onRepreview?:()=>void;confirmationAttempted?:boolean;confirmation?:BotJob;onCheckConfirmation?:()=>void;onShowRecords?:()=>void}){
- const ref=useRef<HTMLDialogElement>(null);useModalDialog(ref);const [ack,setAck]=useState(false),[now,setNow]=useState(Date.now());
+export default function BotLiveReview({review,onClose,onConfirm,pending,canExecute,error,onRepreview,confirmationAttempted=false,confirmation,onCheckConfirmation,onShowRecords,returnFocus,fallbackFocus}:{review:BotReviewResult;onClose:()=>void;onConfirm:()=>void;pending:boolean;canExecute:boolean;error?:string;onRepreview?:()=>void;confirmationAttempted?:boolean;confirmation?:BotJob;onCheckConfirmation?:()=>void;onShowRecords?:()=>void;returnFocus?:HTMLElement|null;fallbackFocus?:RefObject<HTMLElement|null>}){
+ const ref=useRef<HTMLDialogElement>(null);useModalDialog(ref,{opener:returnFocus,fallback:fallbackFocus});const [ack,setAck]=useState(false),[now,setNow]=useState(Date.now());
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),500);return()=>clearInterval(timer);},[]);
  useEffect(()=>{setAck(false);},[review.review_digest]);
  const attempted=confirmationAttempted||Boolean(confirmation);

@@ -10,7 +10,8 @@ export type BotJob<T = unknown> = {
   automatic_resend: false;
   result_loaded?: boolean;
   result_state?: string | null;
-  timing?:{started_at:number;finished_at:number|null;queue_seconds:number;run_seconds:number};
+  delivery_status?: string | null;
+  timing?:null|{started_at:number;finished_at:number|null;queue_seconds:number;run_seconds:number};
 };
 export type BotStatus = {
   progress?:{phase:string;updated_at:number}|null;
@@ -201,7 +202,7 @@ const messages: Record<string, string> = {
 };
 export class BotApiError extends Error {
   constructor(public code: string,diagnostic?:unknown) {
-    super((code==='BOT_VALIDATION_OR_PREFLIGHT_REJECTED'?preflightDiagnosticMessage(diagnostic):null) ?? exchangeDiagnosticMessage(diagnostic) ?? messages[code] ?? "İşlem tamamlanamadı: " + code);
+    super((code==='BOT_VALIDATION_OR_PREFLIGHT_REJECTED'?preflightDiagnosticMessage(diagnostic):null) ?? exchangeDiagnosticMessage(diagnostic) ?? exchangeDeliveryMessage(diagnostic) ?? messages[code] ?? "İşlem tamamlanamadı: " + code);
   }
 }
 export function preflightDiagnosticMessage(value:unknown):string|null{
@@ -251,9 +252,22 @@ export function exchangeDiagnosticMessage(value:unknown):string|null{
  };
  return typeof d.code==='number'?explanations[d.code]??null:null;
 }
-export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000): Promise<T> {
+
+function exchangeDeliveryMessage(value: unknown): string | null {
+ const diagnostic = value as {category?: string; delivery_status?: string} | null;
+ if (diagnostic?.category !== 'EXCHANGE') return null;
+ switch (diagnostic.delivery_status) {
+  case 'NOT_SENT': return 'Borsaya gönderilmedi. Kayıtlı talebin ayrıntılarını inceleyin.';
+  case 'UNKNOWN': return messages.BOT_EXCHANGE_UNAVAILABLE;
+  case 'READ_FAILED': return 'Borsa sorgusu doğrulanamadı.';
+  case 'REJECTED': return 'Borsa talebi reddetti. Kayıtlı ayrıntıları inceleyin.';
+  default: return null;
+ }
+}
+export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000, signal?:AbortSignal): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
   try {
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
@@ -261,11 +275,11 @@ export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
-    signal: controller.signal,
+    signal: requestSignal,
   });
   const data = await response.json();
   if (!response.ok)
-    throw new BotApiError(data.error?.code ?? "HTTP_" + response.status);
+    throw new BotApiError(data?.error?.code ?? "HTTP_" + response.status);
   return data;
   } finally { clearTimeout(timeout); }
 }
@@ -281,6 +295,7 @@ export async function runBotJob<T = unknown>(
   action: string,
   payload: Record<string, unknown>,
   onQueued?: (job: BotJob<T>) => void,
+  signal?: AbortSignal,
 ): Promise<BotJob<T>> {
   const requestId=crypto.randomUUID();
   let job:BotJob<T>;
@@ -288,7 +303,7 @@ export async function runBotJob<T = unknown>(
     request_id: requestId,
     action,
     payload,
-  }); } catch(error) {
+  }, undefined, signal); } catch(error) {
     if(error instanceof BotApiError)throw error;
     throw new BotJobTrackingError(requestId,null,error);
   }
@@ -296,6 +311,7 @@ export async function runBotJob<T = unknown>(
   const deadline=performance.now()+90000;
   for (let i = 0; i < 90 && performance.now()<deadline && ["PENDING", "RUNNING"].includes(job.state); i++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
+    signal?.throwIfAborted();
     try { job = await botRequest<BotJob<T>>(
       "/api/bot/jobs/" + encodeURIComponent(job.job_id),
     ); } catch(error) { throw new BotJobTrackingError(requestId,job.job_id,error); }
@@ -316,4 +332,27 @@ export function draftForServer(draft: BotDraft) {
       },
     };
   return copy;
+}
+
+
+export function parseJobSummary(value: unknown): BotJob[] {
+ const jobs = (value as {jobs?:unknown} | null)?.jobs;
+ if (!Array.isArray(jobs) || !jobs.every(validJobSummaryRow))
+  throw new Error('İş kayıtları doğrulanamadı.');
+ return jobs;
+}
+
+function validJobSummaryRow(value: unknown): value is BotJob {
+ if (!value || typeof value !== 'object') return false;
+ const row = value as Partial<BotJob>;
+ const timing = row.timing;
+ return typeof row.job_id === 'string' && row.job_id.length > 0 &&
+  typeof row.action === 'string' && typeof row.state === 'string' &&
+  Number.isFinite(row.created_at) && Number.isFinite(row.updated_at) &&
+  (row.error_code === null || typeof row.error_code === 'string') &&
+  (row.result_loaded === undefined || typeof row.result_loaded === 'boolean') &&
+  (row.result_state == null || typeof row.result_state === 'string') &&
+  (row.delivery_status == null || typeof row.delivery_status === 'string') &&
+  (timing == null || (Number.isFinite(timing.started_at) && Number.isFinite(timing.queue_seconds) &&
+   Number.isFinite(timing.run_seconds) && (timing.finished_at === null || Number.isFinite(timing.finished_at))));
 }

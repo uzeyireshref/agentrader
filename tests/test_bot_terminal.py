@@ -20,6 +20,25 @@ from test_exchange_commands import CommandExchange
 
 
 class BotTerminalTests(unittest.TestCase):
+    def test_job_summary_projects_only_verified_exchange_delivery(self):
+        deliveries = ('UNKNOWN', 'NOT_SENT', 'REJECTED', 'READ_FAILED')
+        for delivery in deliveries:
+            row = self.job('CONTEXT', {}, delivery)
+            self.assertEqual(self.inbox.claim()['job_id'], row['job_id'])
+            self.inbox.finish(row['job_id'], {'diagnostic': {'category': 'EXCHANGE',
+                              'delivery_status': delivery}}, error='BOT_EXCHANGE_UNAVAILABLE')
+        rows = {row['job_id']: row for row in self.inbox.recent(summary=True)}
+        self.assertEqual({row['delivery_status'] for row in rows.values()}, set(deliveries))
+        self.assertTrue(all(row['result'] is None and not row['result_loaded']
+                            and not row['automatic_resend'] for row in rows.values()))
+        corrupted = next(jid for jid, row in rows.items() if row['delivery_status'] == 'UNKNOWN')
+        with closing(sqlite3.connect(self.settings.application_database)) as db, db:
+            db.execute("UPDATE app_bot_jobs SET result_hash='invalid' WHERE job_id=?", (corrupted,))
+        after = next(row for row in self.inbox.recent(summary=True) if row['job_id'] == corrupted)
+        self.assertIsNone(after['delivery_status'])
+        with self.assertRaises(BotError):
+            self.inbox.show(corrupted)
+
     def test_command_summary_does_not_copy_large_result_and_detail_is_local(self):
         p=self.preview();command_id=p['result']['payload']['command_id']
         large={'payload':'audit-large-result-'*50000}

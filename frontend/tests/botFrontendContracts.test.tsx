@@ -1,0 +1,306 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {JSDOM} from 'jsdom';
+import {act} from 'react';
+import BotConnected from '../src/BotConnected';
+import BotPlanForm from '../src/BotPlanForm';
+import {initialBotDraft} from '../src/botPrototype';
+import {workerCanExecute} from '../src/botConnection';
+import type {BotJob, BotStatus} from '../src/botApi';
+
+const healthy: BotStatus = {
+  enabled: true, worker: 'FRESH', execution_enabled: true, protection_enabled: true,
+  readiness: {state:'READY', reasons:[], live:true, progressing:true}, error_code:null,
+  product:'USD-M', environment:'demo',
+};
+const proofFault: BotStatus = {...healthy, execution_enabled:false,
+  error_code:'WORKER_READINESS_STORAGE_UNAVAILABLE',
+  readiness:{...healthy.readiness!, state:'NOT_READY', reasons:['WORKER_READINESS_STORAGE_UNAVAILABLE']},
+};
+const readOnly: BotStatus = {...healthy, execution_enabled:false, protection_enabled:false,
+  readiness:{...healthy.readiness!, state:'NOT_READY', reasons:['READ_ONLY']},
+};
+const snapshot = () => ({
+  account_ref:'synthetic', observed_at: Date.now()/1000, account:{availableBalance:'0'},
+  positions:[], orders:[], algo_orders:[], plans:[], commands:[], entry_halted:false, risk_limits:{},
+  sessions:[{session_id:'fixture', symbol:'BTCUSDT', engine:'v2', state:'MANAGING',
+    plan:{plan_id:'fixture-plan',version:1,symbol:'BTCUSDT',direction:'LONG',execution:{strategy:'SINGLE'}}, monitor_paused:false}],
+});
+const job = (job_id: string, state: string, fields: Partial<BotJob> = {}): BotJob => ({
+  job_id, state, action:'CONFIRM', created_at:1, updated_at:2, result:null,
+  error_code:null, automatic_resend:false, ...fields,
+});
+const review = () => job('review','SUCCEEDED',{action:'PREVIEW_CONTROL',result:{
+  kind:'CONTROL', account_ref:'synthetic-owner', expires_at:Date.now()/1000+60,
+  review_digest:'test-digest', risk_limits:{}, payload:{kind:'HALT_ENTRY',close_position:false},
+  data:{symbol:'BTCUSDT',session_id:'fixture',engine:'v2',state:'MANAGING'},
+}});
+
+async function mount(section:string, fetcher?: typeof fetch) {
+  const dom = new JSDOM('<html><body><div id="root"></div></body></html>',{url:'http://localhost/?view=bot&section='+encodeURIComponent(section),pretendToBeVisual:true});
+  Object.assign(globalThis,{window:dom.window,document:dom.window.document,
+    HTMLElement:dom.window.HTMLElement, HTMLDialogElement:dom.window.HTMLDialogElement,
+    HTMLDetailsElement:dom.window.HTMLDetailsElement, IS_REACT_ACT_ENVIRONMENT:true,
+    requestAnimationFrame:dom.window.requestAnimationFrame.bind(dom.window)});
+  Object.assign(dom.window.HTMLDialogElement.prototype,{
+    showModal(this:HTMLDialogElement){this.open=true;this.querySelector('button')?.focus();},
+    close(this:HTMLDialogElement){this.open=false;},
+  });
+  const {createRoot}=await import('react-dom/client');
+  const host=document.getElementById('root')!;
+  const root=createRoot(host);
+  const original=globalThis.fetch;
+  if(fetcher)globalThis.fetch=fetcher;
+  return {host,root,dom,cleanup:async()=>{await act(async()=>root.unmount());globalThis.fetch=original;dom.window.close();}};
+}
+const terminal = <BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>;
+function button(host:ParentNode,label:string) {
+  const value = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === label);
+  assert.ok(value, label);
+  return value;
+}
+const disabled = (b:HTMLButtonElement) => b.matches(':disabled');
+
+test('proof-only failure keeps terminal read and protective preview, fails closed for increase and recovers', async () => {
+  let status = proofFault;
+  const posts:string[]=[];
+  const ctx=await mount('Yönetim',async (url,init) => {
+    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/bot/status')return Response.json(status);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
+    if(init?.body){
+      const data=JSON.parse(String(init.body));
+      posts.push(data.action);
+      assert.equal(data.action,'SNAPSHOT');
+      return Response.json(job('read','SUCCEEDED',{result:snapshot()}),{status:202});
+    }
+    return Response.json({jobs:[]});
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    assert.equal(disabled(button(ctx.host,'Hesabı yenile')),false);
+    assert.equal(disabled(button(ctx.host,'Hesapta ön kontrol yap')),false);
+    await act(async()=>button(ctx.host,'Hesabı yenile').click());
+    assert.deepEqual(posts,['SNAPSHOT']);
+    const op = ctx.host.querySelector('select')!;
+    assert.equal(op.value,'REDUCE_POSITION');
+    await act(async()=>{op.value='INCREASE_POSITION';op.dispatchEvent(new ctx.dom.window.Event('change',{bubbles:true}));});
+    assert.equal(disabled(button(ctx.host,'Hesapta ön kontrol yap')),true);
+    await act(async()=>button(ctx.host,'Kayıtlar').click());
+    const poll=async()=>{await act(async()=>document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));};
+    status=healthy;
+    await poll();
+    await act(async()=>button(ctx.host,'Yönetim').click());
+    assert.equal(disabled(button(ctx.host,'Hesapta ön kontrol yap')),false);
+    status={...healthy,worker:'NOT_READY'};
+    await poll();
+    assert.equal(disabled(button(ctx.host,'Hesabı yenile')),true);
+    assert.equal(workerCanExecute({...proofFault,protection_enabled:undefined},true),false);
+    assert.equal(workerCanExecute({...healthy,readiness:{...healthy.readiness!,reasons:['ENTRY_HALTED']}}),false);
+  } finally {await ctx.cleanup();}
+});
+
+test('terminal job list and details distinguish broker delivery without a fresh submission', async () => {
+  const codes=['UNKNOWN','NOT_SENT','REJECTED','FUTURE_CODE'];
+  const rows=codes.map(code=>job(code,'FAILED',{delivery_status:code,result_loaded:false,error_code:'BOT_EXCHANGE_UNAVAILABLE'}));
+  const ctx=await mount('Kayıtlar',async (url, init)=>{
+    assert.equal(init?.body,undefined);
+    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/bot/status')return Response.json(readOnly);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),commands:[
+      {command_id:'cmd-unknown',operation:'REDUCE_POSITION',state:'UNKNOWN'},
+      {command_id:'cmd-missed',operation:'REDUCE_POSITION',state:'NOT_SENT'},
+    ]}});
+    if(String(url).includes('/api/bot/jobs/')){
+      const code=String(url).split('/').at(-1)!;
+      return Response.json(job(code,'FAILED',{error_code:'BOT_EXCHANGE_UNAVAILABLE',
+        result:{diagnostic:{category:'EXCHANGE',delivery_status:code}}}));
+    }
+    return Response.json({jobs:[...rows,job('pending','PENDING'),job('review-needed','NEEDS_REVIEW'),job('success','SUCCEEDED')]});
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    const labels=()=>[...ctx.host.querySelectorAll('.bot-job-state')].map(node=>node.textContent);
+    const expected=['Sonuç belirsiz · inceleme gerekiyor','Gönderilmedi','Borsa reddetti',
+      'Borsa teslimatı doğrulanamadı','Sırada','İnceleme gerekiyor','Talep işlendi'];
+    assert.deepEqual(labels(),expected);
+    assert.match(ctx.host.textContent!,/REDUCE_POSITION · Sonuç belirsiz/);
+    assert.match(ctx.host.textContent!,/REDUCE_POSITION · Gönderilmedi/);
+    await act(async()=>ctx.host.querySelector('summary')!.click());
+    assert.deepEqual(labels(),expected);
+  } finally {await ctx.cleanup();}
+});
+
+test('terminal preserves independent reads and recovers invalid successful job summaries', async () => {
+  let response:unknown={unexpected:[]};
+  const ctx=await mount('Kayıtlar',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/bot/status')return Response.json(healthy);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
+    if(init?.body)return Response.json(job('snapshot','SUCCEEDED',{result:snapshot()}));
+    return Response.json(response);
+  });
+  const poll=async()=>{await act(async()=>document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));};
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    assert.match(ctx.host.textContent!,/İş kayıtları doğrulanamadı/);
+    assert.doesNotMatch(ctx.host.textContent!,/henüz işlem kaydı yok/);
+    assert.equal(disabled(button(ctx.host,'Hesabı yenile')),false);
+    response={jobs:[job('tracked','PENDING')]};
+    await poll();
+    assert.match(ctx.host.textContent!,/Sırada/);
+    response={jobs:[null]};
+    await poll();
+    assert.match(ctx.host.textContent!,/önceki okumaya ait/);
+    assert.match(ctx.host.textContent!,/Sırada/);
+    response={jobs:[]};
+    await poll();
+    assert.match(ctx.host.textContent!,/henüz işlem kaydı yok/);
+    assert.doesNotMatch(ctx.host.textContent!,/İş kayıtları doğrulanamadı/);
+  } finally {await ctx.cleanup();}
+});
+
+test('late terminal review loses authority after logout and reauthentication', async () => {
+  let authed=true, aborted:AbortSignal|null|undefined;
+  let release:((r:Response)=>void)|undefined;
+  const ctx=await mount('Hesap',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:authed,enabled:true});
+    if(url==='/api/bot/status')return Response.json(readOnly);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
+    if(init?.body){
+      assert.equal(JSON.parse(String(init.body)).action,'PREVIEW_CONTROL');
+      aborted=init.signal;
+      return new Promise(resolve=>{release=resolve;});
+    }
+    return Response.json({jobs:[]});
+  });
+  const poll=async()=>{await act(async()=>document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));};
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    await act(async()=>button(ctx.host,'Yeni girişleri durdur').click());
+    assert.ok(release);
+    authed=false;
+    await poll();
+    assert.ok(aborted?.aborted);
+    assert.match(ctx.host.textContent!,/Yerel oturum kapalı/);
+    authed=true;
+    await poll();
+    await act(async()=>release!(Response.json(review(),{status:202})));
+    assert.equal(ctx.host.querySelector('dialog'),null);
+    assert.doesNotMatch(ctx.host.textContent!,/synthetic-ow/);
+  } finally {await ctx.cleanup();}
+});
+
+test('asynchronous terminal review Escape restores the initiating key control', async () => {
+  const ctx=await mount('Hesap',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/bot/status')return Response.json(readOnly);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
+    if(init?.body) {
+      assert.equal(JSON.parse(String(init.body)).action,'PREVIEW_CONTROL');
+      button(ctx.host,'Yeni girişleri durdur').blur();
+      return Response.json(review(),{status:202});
+    }
+    return Response.json({jobs:[]});
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    const opener=button(ctx.host,'Yeni girişleri durdur');
+    opener.focus();
+    await act(async()=>opener.click());
+    const dialog=ctx.host.querySelector('dialog')!;
+    assert.equal(dialog.open,true);
+    await act(async()=>dialog.dispatchEvent(new ctx.dom.window.Event('cancel',{cancelable:true})));
+    assert.equal(ctx.host.querySelector('dialog'),null);
+    assert.equal(document.activeElement,opener);
+  } finally {await ctx.cleanup();}
+});
+
+test('SINGLE order form uses exact broker origin, bounds and an explicit mark copy', async () => {
+  const ctx=await mount('Yeni işlem');
+  let previews=0, changed:string|undefined;
+  const floor={minPrice:'0.000000000000000001',maxPrice:'0.000000000000000021',tickSize:'0.000000000000000002'};
+  const render=(entry:string, filter= floor)=>ctx.root.render(<BotPlanForm priceFilter={filter}
+    marketPrice="0.000000000000000006" draft={{...initialBotDraft,entry,stop:'0.000000000000000003',target:'0.000000000000000019'}}
+    onDraft={value=>{changed=value.entry;}} onPreview={()=>{previews++;}}/>);
+  const preview=async()=>{await act(async()=>button(ctx.host,'Hesapta ön kontrol yap').click());};
+  try {
+    await act(async()=>render('0.000000000000000006'));
+    await preview();
+    assert.equal(previews,0);
+    assert.equal(ctx.host.querySelector('input[name=entry]')?.getAttribute('aria-invalid'),'true');
+    await act(async()=>render('0.000000000000000007'));
+    await preview();
+    assert.equal(previews,1);
+    assert.equal(changed,undefined);
+    await act(async()=>button(ctx.host,'Referans fiyatına aktar').click());
+    assert.equal(changed,'0.000000000000000007');
+    await act(async()=>render('0.000000000000000007',{...floor,maxPrice:'0.000000000000000005'}));
+    await preview();
+    assert.equal(previews,1);
+  } finally {await ctx.cleanup();}
+});
+
+test('fine tick at an ordinary price keeps the exact terminal draft through preview', async () => {
+  const ctx=await mount('Yeni işlem',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/bot/status')return Response.json(readOnly);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),sessions:[]}});
+    if(init?.body){
+      const jobInput=JSON.parse(String(init.body));
+      assert.equal(jobInput.action,'PREVIEW_PLAN');
+      observed = jobInput.payload.draft;
+      return Response.json(job('preview','NEEDS_REVIEW'),{status:202});
+    }
+    return Response.json({jobs:[]});
+  });
+  const draft={...initialBotDraft,entry:'100.000000000000000003',stop:'100.000000000000000001',target:'100.000000000000000005'};
+  let observed:unknown;
+  try {
+    await act(async()=>ctx.root.render(<BotConnected draft={draft} onDraft={()=>{}} onChart={()=>{}}
+      priceFilter={{minPrice:'0.000000000000000001',maxPrice:'10000.01',tickSize:'0.000000000000000002'}}/>));
+    await act(async()=>button(ctx.host,'Hesapta ön kontrol yap').click());
+    assert.deepEqual(observed,draft);
+  } finally {await ctx.cleanup();}
+});
+
+test('invalid snapshot cache and successful worker payload are isolated and later reads recover',async()=>{
+  const incomplete={account_ref:'fixture',observed_at:Date.now()/1000};
+  let cache:unknown=incomplete;
+  let payload:unknown={...snapshot(),sessions:[],account:{availableBalance:'0'}};
+  let requests=0;
+  const ctx=await mount('Hesap',async(url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/bot/status')return Response.json(healthy);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:cache});
+    if(init?.body){
+      assert.equal(JSON.parse(String(init.body)).action,'SNAPSHOT');
+      requests++;
+      return Response.json(job('snapshot','SUCCEEDED',{result:payload}),{status:202});
+    }
+    return Response.json({jobs:[]});
+  });
+  const refresh=()=>act(async()=>button(ctx.host,'Hesabı yenile').click());
+  try{
+    await act(async()=>ctx.root.render(terminal));
+    assert.equal(requests,1);
+    assert.match(ctx.host.textContent!,/Açık pozisyon yok/);
+    assert.equal(ctx.host.querySelectorAll('.bot-metrics strong')[1]?.textContent,'0');
+    payload={...snapshot(),sessions:[{...snapshot().sessions[0],runtime_health:{
+      state:'MANAGING',observed_at:Date.now()/1000,close_status:[{position_side:'BOTH'}],
+    }}]};
+    await refresh();
+    assert.match(ctx.host.textContent!,/Hesap görünümü doğrulanamadı/);
+    assert.doesNotMatch(ctx.host.textContent!,/Açık pozisyon yok|Demo işlemleri açık/);
+    assert.equal(ctx.host.querySelectorAll('.bot-metrics strong')[1]?.textContent,'—');
+    await act(async()=>button(ctx.host,'Kayıtlar').click());
+    assert.match(ctx.host.textContent!,/henüz işlem kaydı yok/);
+    payload={...snapshot(),sessions:[],account:{availableBalance:'125.50'}};
+    await refresh();
+    await act(async()=>button(ctx.host,'Hesap').click());
+    assert.doesNotMatch(ctx.host.textContent!,/Hesap görünümü doğrulanamadı/);
+    assert.match(ctx.host.textContent!,/Açık pozisyon yok/);
+    assert.match(ctx.host.querySelectorAll('.bot-metrics strong')[1]?.textContent??'',/125,5/);
+    assert.equal(requests,3);
+  } finally {await ctx.cleanup();}
+});

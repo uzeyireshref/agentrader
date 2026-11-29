@@ -95,17 +95,21 @@ class ChartMarket:
                         or not re.fullmatch(r'[A-Z0-9]{2,20}USDT', item.get('symbol', ''))):
                     continue
                 filters = {v['filterType']: v for v in item.get('filters', [])}
-                tick = filters.get('PRICE_FILTER', {}).get('tickSize')
+                price_filter = filters.get('PRICE_FILTER', {})
+                tick = price_filter.get('tickSize')
                 if tick is None or not 0 < float(tick) < float('inf'):
                     continue
                 markets.append({'symbol': item['symbol'], 'base_asset': item['baseAsset'],
                                 'quote_asset': 'USDT', 'contract_type': 'PERPETUAL', 'tick_size': tick, 'exact': exact_tick(tick)})
+                if all(isinstance(price_filter.get(key), str) for key in ('minPrice', 'maxPrice', 'tickSize')):
+                    markets[-1]['order_price_filter'] = {key: price_filter[key] for key in ('minPrice', 'maxPrice', 'tickSize')}
             if not markets:
                 raise ValueError()
             markets.sort(key=lambda m: (m['symbol'] != 'BTCUSDT', m['symbol'] != 'ETHUSDT', m['symbol']))
             by_symbol = {}
             for market in markets:
-                by_symbol.setdefault(market['symbol'], market)
+                by_symbol.setdefault(market['symbol'], {key: value for key, value in market.items()
+                                                        if key != 'order_price_filter'})
             self._catalog = {'source': SOURCE, 'environment': ENVIRONMENT, 'product': 'USD-M',
                              'price_type': 'LAST_PRICE', 'observed_at': int(now * 1000),
                              'intervals': list(INTERVALS), 'markets': markets}

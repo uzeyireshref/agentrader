@@ -1,6 +1,6 @@
 import BotPlanAnalytics from './BotPlanAnalytics';
 import { useVisiblePolling } from "./useVisiblePolling";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import BotPlanForm from "./BotPlanForm";
 import BotFeedback from "./BotFeedback";
 import BotLiveReview from "./BotLiveReview";
@@ -10,6 +10,7 @@ import {
   BotApiError,
   runBotJob,
   draftForServer,
+  parseJobSummary,
   type BotJob,
   type BotStatus,
   type BotSnapshot,
@@ -17,15 +18,17 @@ import {
   type CommandInput,
   type CommandResult,
 } from "./botApi";
-import { jobOutcome } from "./botOutcome";
-import {workerCanRead,workerIssue,monitorIsStale} from "./botConnection";
-import { draftError, updateBotDraft, defaultExecution, type BotDraft } from "./botPrototype";
+import { parseBotSnapshot, parseCachedBotSnapshot, validSnapshotCommand } from "./botSnapshot";
+import { commandOutcome, jobOutcome } from "./botOutcome";
+import {isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue,monitorIsStale} from "./botConnection";
+import type {OrderPriceFilter} from "./botReferencePrice";
+import { updateBotDraft, defaultExecution, type BotDraft } from "./botPrototype";
 type Props = {
   draft: BotDraft;
   onDraft: (d: BotDraft) => void;
   onChart: (s: string) => void;
   symbols?: string[];
-  priceTick?: string;
+  priceFilter?: OrderPriceFilter;
   sourceChanged?: boolean;
   compact?: boolean;
   onTerminal?: () => void;
@@ -36,7 +39,7 @@ export default function BotConnected({
   onDraft,
   onChart,
   symbols,
-  priceTick,
+  priceFilter,
   sourceChanged,
   compact,
   onTerminal,
@@ -49,7 +52,10 @@ export default function BotConnected({
     [token, setToken] = useState(""),
     [status, setStatus] = useState<BotStatus | null>(null),
     [snapshot, setSnapshot] = useState<BotSnapshot | null>(null),
+    [snapshotIssue, setSnapshotIssue] = useState<string | null>(null),
     [jobs, setJobs] = useState<BotJob[]>([]),
+    [jobsIssue,setJobsIssue] = useState<string | null>(null),
+    [jobsReady,setJobsReady] = useState(false),
     [showReadings,setShowReadings] = useState(false),
     [busy, setBusy] = useState(false),
     [refreshing, setRefreshing] = useState(false),
@@ -72,10 +78,40 @@ export default function BotConnected({
     [review, setReview] = useState<{
       job: BotJob;
       value: BotReviewResult;
+    opener?: HTMLElement | null;
     } | null>(null),
     [now, setNow] = useState(Date.now());
   const [confirmationAttempt,setConfirmationAttempt] = useState<{reviewId:string;jobId?:string}|null>(null);
   const gate = useRef(false);
+  const sessionWork = useRef<AbortController | null>(null);
+  const surface = useRef<HTMLElement>(null);
+  const visible = useRef(active);
+  const jobsView = useRef(showReadings);
+  jobsView.current = showReadings;
+
+  function clearSessionWork() {
+    sessionWork.current?.abort();
+    sessionWork.current = null;
+    accountSerial.current++;
+    accountReading.current = false;
+    nextAccountRead.current = 0;
+    gate.current = false;
+    setStatus(null);
+    setSnapshot(null);
+    setSnapshotIssue(null);
+    setJobs([]);
+    setJobsIssue(null);
+    setJobsReady(false);
+    setReview(null);
+    setConfirmationAttempt(null);
+    setError('');
+    setBusy(false);
+    setRefreshing(false);
+  }
+
+  function currentWork(work: AbortController | null) {
+    return Boolean(work && sessionWork.current === work && !work.signal.aborted && live.current && visible.current);
+  }
   const noticeRef = useRef<HTMLParagraphElement>(null);
   const live = useRef(true);
   const refreshSerial = useRef(0);
@@ -87,6 +123,7 @@ export default function BotConnected({
     accountSerial.current++;
     nextAccountRead.current=0;
     setSnapshot(null);
+    setSnapshotIssue(null);
   },[draft.symbol]);
   const fail = (e: unknown) => {
     if (live.current)
@@ -96,7 +133,7 @@ export default function BotConnected({
           : "Bağlantı doğrulanamadı. Kayıtlı iş kimliğini kontrol edin.",
       );
   };
-  async function statusRefresh(includeSnapshots=showReadings) {
+  async function statusRefresh(includeSnapshots=showReadings, onStatus?: (status: BotStatus) => Promise<void>) {
     const generation = ++refreshSerial.current;
     let s = await botRequest<{
       enabled: boolean;
@@ -113,111 +150,174 @@ export default function BotConnected({
         throw Error("Yerel oturum açılamadı. Sayfayı yenileyin.");
       s = await response.json();
     }
-    if (!live.current || generation !== refreshSerial.current) return;
+    if (!live.current || !visible.current || generation !== refreshSerial.current) return;
     setSession(s);
-    if (!s.authenticated) {
-      setStatus(null);
-      setSnapshot(null);
-      setJobs([]);
-      setReview(null);
-      accountSerial.current++;
+    if (s.authenticated !== true) {
+      if (sessionWork.current) clearSessionWork();
+      return;
     }
-    if (s.authenticated) {
-      const [st, j] = await Promise.all([
-        botRequest<BotStatus>("/api/bot/status"),
-        botRequest<{ jobs: BotJob[] }>("/api/bot/jobs?summary=true&include_snapshots="+includeSnapshots),
-      ]);
-      if (live.current && generation === refreshSerial.current) {
+    const work = sessionWork.current ??= new AbortController();
+    const current = () => currentWork(work) && generation === refreshSerial.current;
+    const statusRead = botRequest<BotStatus>("/api/bot/status", undefined, undefined, work.signal)
+      .then(async st => {
+        if (!current()) return;
         setStatus(st);
-        setJobs((previous) =>
-          j.jobs.map((row) =>
-            row.result_loaded === false
-              ? {
-                  ...row,
-                  result:
-                    previous.find(
-                      (old) =>
-                        old.job_id === row.job_id &&
-                        old.updated_at === row.updated_at,
-                    )?.result ?? null,
-                }
-              : row,
-          ),
-        );
-        return st;
-      }
-    }
+        await onStatus?.(st);
+      })
+      .catch(error => {
+        if (!current()) return;
+        setStatus(null);
+        if (!handleSessionError(error, work)) fail(error);
+      });
+    const jobsRead = botRequest<unknown>("/api/bot/jobs?summary=true&include_snapshots="+includeSnapshots,
+      undefined, undefined, work.signal)
+      .then(parseJobSummary)
+      .then(rows => {
+        if (!current()) return;
+        setJobsIssue(null);
+        setJobsReady(true);
+        setJobs(previous => {
+          const prior = new Map(previous.map(row => [row.job_id,row]));
+          return rows.map(row => {
+            const old = prior.get(row.job_id);
+            if (old && old.updated_at > row.updated_at) return old;
+            if (row.result_loaded === false && old?.updated_at === row.updated_at && old.result != null)
+              return {...row,result:old.result};
+            return row;
+          });
+        });
+      })
+      .catch(error => {
+        if (!current()) return;
+        if (!handleSessionError(error, work)) {
+          setJobsReady(false);
+          setJobsIssue('İş kayıtları doğrulanamadı. Gösterilen kayıtlar önceki okumaya ait olabilir.');
+        }
+      });
+    await Promise.all([statusRead, jobsRead]);
   }
-  useEffect(() => {
+
+  function handleSessionError(error: unknown, work: AbortController) {
+    if (!currentWork(work)) return false;
+    if (error instanceof BotApiError && error.code === 'UNAUTHORIZED') {
+      clearSessionWork();
+      setSession(previous => previous && {...previous,authenticated:false});
+      return true;
+    }
+    return false;
+  }
+
+  useLayoutEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
       refreshSerial.current++;
       accountSerial.current++;
+      sessionWork.current?.abort();
+      sessionWork.current = null;
     };
   }, []);
+  useLayoutEffect(() => {
+    visible.current = active;
+    if (!active) {
+      refreshSerial.current++;
+      clearSessionWork();
+      setSession(null);
+    }
+  }, [active]);
+
   useVisiblePolling(async () => {
     if (!active) return;
     setNow(Date.now());
-    const st = await statusRefresh();
-    if (workerCanRead(st) && !review &&
-        !gate.current && Date.now() >= nextAccountRead.current) {
-      if (!analyticsReading.current) await refreshAccount();
-    }
-  }, fail, 5000, active);
+    await statusRefresh(showReadings, async st => {
+      if (workerCanRead(st) && !review && !gate.current &&
+          Date.now() >= nextAccountRead.current && !analyticsReading.current) await refreshAccount();
+    });
+  }, error => {
+    if (!visible.current) return;
+    setStatus(null);
+    fail(error);
+  }, 5000, active);
 
   async function refreshAccount(force = false) {
-    if (!active || !live.current || accountReading.current || gate.current ||
+    const work = sessionWork.current;
+    if (!work || !currentWork(work) || accountReading.current || gate.current ||
         document.visibilityState === "hidden") return;
     accountReading.current = true;
     const generation = ++accountSerial.current;
     nextAccountRead.current = Date.now() + 10000;
     setRefreshing(true);
     try {
-      const cached=force?{snapshot:null}:await botRequest<{snapshot?:BotSnapshot|null}>('/api/bot/snapshot?symbol='+encodeURIComponent(draft.symbol),undefined,1500)
-        .catch((error:unknown)=>{if(error instanceof BotApiError&&error.code==='UNAUTHORIZED')throw error;return {snapshot:null};});
-      if (!live.current || generation !== accountSerial.current) return;
-      if(cached.snapshot){
-        const age=Date.now()/1000-cached.snapshot.observed_at;
-        if(age>=0&&age<=60){setSnapshot(cached.snapshot);setNow(Date.now());}
-        if(age>=0&&age<5){nextAccountRead.current=cached.snapshot.observed_at*1000+5000;return;}
+      const current = () => currentWork(work) && generation === accountSerial.current;
+      const path = '/api/bot/snapshot?symbol=' + encodeURIComponent(draft.symbol);
+      const response = force ? {snapshot:null} : await botRequest<unknown>(path,undefined,1500,work.signal)
+        .catch((error:unknown) => {
+          if (error instanceof BotApiError && error.code === 'UNAUTHORIZED') throw error;
+          return {snapshot:null};
+        });
+      if (!current()) return;
+      let cached: BotSnapshot | null = null;
+      try { cached = parseCachedBotSnapshot(response,draft.symbol); }
+      catch (error) {
+        setSnapshot(null);
+        setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
       }
-      const job = await runBotJob<BotSnapshot>("SNAPSHOT", { symbol: draft.symbol });
-      if (!live.current || generation !== accountSerial.current) return;
-      if (job.state !== "SUCCEEDED" || !job.result)
-        throw Error("Hesap görünümü henüz doğrulanamadı. Hesabı yenileyin.");
-      setSnapshot(job.result);
+      if (cached) {
+        const age = Date.now()/1000 - cached.observed_at;
+        if (age >= 0 && age <= 60) {
+          setSnapshot(cached);
+          setSnapshotIssue(null);
+          setNow(Date.now());
+        }
+        if (age >= 0 && age < 5) {
+          nextAccountRead.current = cached.observed_at * 1000 + 5000;
+          return;
+        }
+      }
+      const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal);
+      if (!current()) return;
+      if (job.state !== 'SUCCEEDED') throw Error('Hesap görünümü henüz doğrulanamadı. Hesabı yenileyin.');
+      const verified = parseBotSnapshot(job.result,draft.symbol);
+      setSnapshot(verified);
+      setSnapshotIssue(null);
       setNow(Date.now());
-      nextAccountRead.current = Math.max(job.result.observed_at * 1000 + 5000,Date.now()+1000);
+      nextAccountRead.current = Math.max(verified.observed_at * 1000 + 5000,Date.now()+1000);
     } catch (error) {
-      nextAccountRead.current = Date.now() + 30000;
-      fail(error);
+      if (currentWork(work) && generation === accountSerial.current && !handleSessionError(error, work)) {
+        nextAccountRead.current = Date.now() + 30000;
+        setSnapshot(null);
+        setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
+      }
     } finally {
-      accountReading.current = false;
-      if (live.current) setRefreshing(false);
+      if (currentWork(work)) {
+        accountReading.current = false;
+        setRefreshing(false);
+      }
     }
   }
 
   async function task<T = unknown>(
     action: string,
     payload: Record<string, unknown>,
-    done?: (j: BotJob<T> & { result: T }) => void,
+    done?: (j: BotJob<T> & { result: T; opener: HTMLElement | null }) => void,
   ) {
-    if (gate.current) return;
+    const work = sessionWork.current;
+    if (!work || !currentWork(work) || gate.current) return;
     gate.current = true;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setBusy(true);
     setError("");
     try {
       const j = await runBotJob<T>(action, payload, (j) => {
-        if (!live.current) return;
+        if (!currentWork(work)) return;
         setJobs((prev) => [j, ...prev.filter((x) => x.job_id !== j.job_id)]);
         if (action === "CONFIRM" && typeof payload.review_id === "string")
           setConfirmationAttempt({reviewId:payload.review_id,jobId:j.job_id});
-      });
-      if (live.current) {
+      }, work.signal);
+      if (currentWork(work)) {
         setJobs((prev) => [j, ...prev.filter((x) => x.job_id !== j.job_id)]);
         if (j.state === "SUCCEEDED" && j.result !== null)
-          done?.({ ...j, result: j.result });
+          done?.({ ...j, result: j.result, opener });
         else
           setError(
             "İş " +
@@ -225,46 +325,51 @@ export default function BotConnected({
               " durumunda. Yeni emir göndermeden kayıtlı sonucu kontrol edin.",
           );
       }
-      await statusRefresh();
+      if (currentWork(work)) await statusRefresh(jobsView.current);
     } catch (e) {
-      fail(e);
-      setTimeout(() => noticeRef.current?.focus(), 0);
+      if (currentWork(work) && !handleSessionError(e, work)) {
+        fail(e);
+        setTimeout(() => { if (currentWork(work)) noticeRef.current?.focus(); }, 0);
+      }
     } finally {
-      gate.current = false;
-      if (live.current) setBusy(false);
+      if (currentWork(work)) { gate.current = false; setBusy(false); }
     }
   }
   async function checkConfirmation(reviewId: string) {
-    if (gate.current) return;
+    const work = sessionWork.current;
+    if (!work || !currentWork(work) || gate.current) return;
     gate.current = true;
     setBusy(true);
     try {
-      const job = await botRequest<BotJob>('/api/bot/reviews/' + encodeURIComponent(reviewId) + '/confirmation');
-      if (!live.current) return;
+      const job = await botRequest<BotJob>('/api/bot/reviews/' + encodeURIComponent(reviewId) + '/confirmation',undefined,undefined,work.signal);
+      if (!currentWork(work)) return;
       setConfirmationAttempt({reviewId, jobId: job.job_id});
       setJobs(previous => [job, ...previous.filter(row => row.job_id !== job.job_id)]);
       setError('');
     } catch (error) {
-      if (!live.current) return;
+      if (!currentWork(work) || handleSessionError(error, work)) return;
       if (error instanceof BotApiError && error.code === 'BOT_JOB_NOT_FOUND' && !confirmationAttempt?.jobId) {
         setConfirmationAttempt(null);
         setError('Bu önizleme için kayıtlı onay bulunamadı. Süresi geçerliyse aynı önizlemeyi tekrar onaylayabilirsiniz.');
       } else fail(error);
     } finally {
-      gate.current = false;
-      if (live.current) setBusy(false);
+      if (currentWork(work)) { gate.current = false; setBusy(false); }
     }
   }
 
   const refresh = () => { void refreshAccount(true); };
   const preview = (command: CommandInput) =>
     task<BotReviewResult>("PREVIEW_COMMAND", command, (j) =>
-      setReview({ job: j, value: j.result }),
+      setReview({ job: j, value: j.result, opener: j.opener }),
     );
   const read = (command: CommandInput) => task("READ_COMMAND", command);
   const snapshotAge=snapshot?now/1000-snapshot.observed_at:Infinity;
   const stale = !snapshot || snapshotAge<0 || snapshotAge>15;
-  const workerReady = workerCanRead(status);
+  const workerReady = session?.authenticated === true && workerCanRead(status);
+  const entryAvailable = !snapshotIssue && !snapshot?.entry_halted;
+  const newRiskPreview = workerReady && entryAvailable && workerCanPreviewNewRisk(status);
+  const canProtect = workerReady && workerCanExecute(status,true);
+  const canIncrease = workerReady && entryAvailable && workerCanExecute(status);
   async function pair(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -288,6 +393,14 @@ export default function BotConnected({
     (j) => ["PENDING", "RUNNING"].includes(j.state) && j.action === "CONFIRM",
   );
   const controlsDisabled = busy || refreshing || !workerReady || stale || queued;
+  const protectiveDisabled = controlsDisabled || !(canProtect || newRiskPreview);
+  const commandDisabled = (operation: string) => isProtectiveOperation(operation)
+    ? protectiveDisabled : controlsDisabled || !newRiskPreview || !jobsReady;
+  const reviewCanExecute = Boolean(review && workerReady && !snapshotIssue && (
+    review.value.kind === "CONTROL" || (review.value.kind === "COMMAND" &&
+      isProtectiveOperation(review.value.data.request?.operation ?? ""))
+      ? canProtect : jobsReady && canIncrease
+  ) && !(review.value.kind === "PLAN" && sourceChanged));
   useEffect(() => {
     if (compact || !active) return;
     const url = new URL(window.location.href);
@@ -310,6 +423,8 @@ export default function BotConnected({
 
   return (
     <section
+      ref={surface}
+      tabIndex={-1}
       className={
         "bot-terminal bot-connected" +
         (compact ? " bot-connected-compact" : "") +
@@ -349,11 +464,15 @@ export default function BotConnected({
             ? "Yerel oturum kapalı"
             : status
               ? status.worker === "FRESH"
-                ? status.execution_enabled
+                ? canIncrease
                   ? "Demo işlemleri açık"
-                  : status.readiness && !status.readiness.reasons.includes("READ_ONLY")
-                    ? "Yeni risk beklemede · " + status.readiness.reasons.join(", ")
-                    : "Demo hesabı · salt okunur"
+                  : snapshotIssue
+                    ? "Yeni risk beklemede · hesap görünümü doğrulanamadı"
+                    : status.error_code === "WORKER_READINESS_STORAGE_UNAVAILABLE"
+                    ? "Yeni risk beklemede · readiness kaydı doğrulanamadı"
+                    : Array.isArray(status.readiness?.reasons) && !status.readiness.reasons.includes("READ_ONLY")
+                      ? "Yeni risk beklemede · " + status.readiness.reasons.join(", ")
+                      : "Demo hesabı · salt okunur"
                 : "Hesap bağlantısı kapalı"
               : "Bağlantı kontrol ediliyor"}
         </span>
@@ -362,6 +481,7 @@ export default function BotConnected({
       {status?.worker==='FRESH'&&status.progress&&now/1000-status.progress.updated_at>30&&<p role="alert" className="bot-live-notice">Worker bağlantısı canlı; {status.progress.phase==='MONITORING'?'oturum uzlaştırması':'mevcut iş'} {Math.floor(now/1000-status.progress.updated_at)} saniyedir tamamlanmadı. Talep yeniden gönderilmedi.</p>}
       {snapshot?.sessions.some(s=>s.monitor_paused)&&<p role="alert" className="bot-live-notice">Bir bot oturumunun otomatik takibi duraklatılmış. Worker bağlantısının hazır olması bu oturumun izlendiği anlamına gelmez. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.<button onClick={()=>setTab("Hesap")}>Oturumu incele</button></p>}
       {snapshot?.sessions.some(s=>!s.monitor_paused&&monitorIsStale(s.runtime_health,now))&&<p role="alert" className="bot-live-notice">Oturumun başarılı izleme kaydı güncel değil. Worker bağlantısı tek başına korumaların yeniden doğrulandığını göstermez.<button onClick={()=>setTab('Hesap')}>İzleme zamanını incele</button></p>}
+      {snapshotIssue && <p role="alert" className="bot-live-notice">{snapshotIssue}</p>}
       {error && (
         <p ref={noticeRef} tabIndex={-1} role="alert" className="bot-live-notice">
           {error}
@@ -435,7 +555,7 @@ export default function BotConnected({
               <strong className="bot-data-time">
                 {snapshot
                   ? new Date(snapshot.observed_at * 1000).toLocaleTimeString('tr-TR')
-                  : "Bağlantı hazır"}
+                  : snapshotIssue ? "Doğrulanamadı" : "—"}
               </strong>
               <small>
                 {stale
@@ -516,10 +636,14 @@ export default function BotConnected({
                     ? workerIssue(status)
                     : refreshing
                       ? "Güncel hesap verileri alınıyor…"
+                    : snapshotIssue
+                    ? "Hesap görünümü kullanılamıyor. Hesabı yenileyin."
                     : !snapshot
                     ? "Hesap görünümü otomatik alınıyor."
                     : stale
                       ? "Hesap görünümü eski. Ön kontrol için tekrar yenileyin."
+                      : canProtect && !canIncrease
+                        ? "Yeni risk kapalı. Hesap ve izinli risk azaltma işlemleri kullanılabilir."
                       : !status?.execution_enabled
                         ? "Salt okunur bağlantı · Hesabı inceleyebilir ve plan önizleyebilirsiniz. Emir gönderimi kapalı."
                         : ""}
@@ -539,7 +663,7 @@ export default function BotConnected({
                     <small>
                       {snapshot?.positions.filter(
                         (p) => Number(p.positionAmt) !== 0,
-                      ).length ?? 0}
+                      ).length ?? "—"}
                     </small>
                   </h2>
                   {snapshot && (
@@ -603,7 +727,7 @@ export default function BotConnected({
                     )}
                   <h2>
                     Botun yönettiği oturumlar{" "}
-                    <small>{snapshot?.sessions.length ?? 0}</small>
+                    <small>{snapshot?.sessions.length ?? "—"}</small>
                   </h2>
                   {snapshot?.sessions.length === 0 && (
                     <p>Bu günlükte doğrulanmış bot oturumu yok.</p>
@@ -626,7 +750,7 @@ export default function BotConnected({
                       )}
                       {s.monitor_paused && (
                         <button
-                          disabled={busy || !workerReady || queued}
+                          disabled={busy || !workerReady || queued || !(canProtect || newRiskPreview)}
                           onClick={() =>
                             task<BotReviewResult>(
                               "PREVIEW_CONTROL",
@@ -635,7 +759,7 @@ export default function BotConnected({
                                 kind: "RESUME_MONITOR",
                                 close_position: false,
                               },
-                              (j) => setReview({ job: j, value: j.result }),
+                              (j) => setReview({ job: j, value: j.result, opener: j.opener }),
                             )
                           }
                         >
@@ -692,7 +816,7 @@ export default function BotConnected({
                         </small>
                       )}
                       <button
-                        disabled={controlsDisabled}
+                        disabled={protectiveDisabled}
                         onClick={() =>
                           task<BotReviewResult>(
                             "PREVIEW_CONTROL",
@@ -701,7 +825,7 @@ export default function BotConnected({
                               kind: "HALT_ENTRY",
                               close_position: false,
                             },
-                            (j) => setReview({ job: j, value: j.result }),
+                            (j) => setReview({ job: j, value: j.result, opener: j.opener }),
                           )
                         }
                       >
@@ -710,7 +834,7 @@ export default function BotConnected({
                       {["grid-v2", "neutral-v2"].includes(s.engine) && (
                         <>
                           <button
-                            disabled={controlsDisabled}
+                            disabled={protectiveDisabled}
                             onClick={() =>
                               task<BotReviewResult>(
                                 "PREVIEW_CONTROL",
@@ -719,14 +843,14 @@ export default function BotConnected({
                                   kind: "STOP_GRID",
                                   close_position: false,
                                 },
-                                (j) => setReview({ job: j, value: j.result }),
+                                (j) => setReview({ job: j, value: j.result, opener: j.opener }),
                               )
                             }
                           >
                             Gridi durdur · korumayı bırak
                           </button>
                           <button
-                            disabled={controlsDisabled}
+                            disabled={protectiveDisabled}
                             onClick={() =>
                               task<BotReviewResult>(
                                 "PREVIEW_CONTROL",
@@ -735,7 +859,7 @@ export default function BotConnected({
                                   kind: "STOP_GRID",
                                   close_position: true,
                                 },
-                                (j) => setReview({ job: j, value: j.result }),
+                                (j) => setReview({ job: j, value: j.result, opener: j.opener }),
                               )
                             }
                           >
@@ -764,7 +888,7 @@ export default function BotConnected({
                           {(ns === "NORMAL"
                             ? snapshot?.orders
                             : snapshot?.algo_orders
-                          )?.length ?? 0}
+                          )?.length ?? "—"}
                         </small>
                       </h3>
                       <div className="bot-table-scroll">
@@ -811,7 +935,7 @@ export default function BotConnected({
                                 <td>
                                   <button
                                     disabled={
-                                      controlsDisabled ||
+                                      protectiveDisabled ||
                                       !(o.clientOrderId ?? o.clientAlgoId)
                                     }
                                     onClick={() =>
@@ -848,7 +972,7 @@ export default function BotConnected({
                 <BotLiveCommands
                   snapshot={snapshot}
                   symbol={draft.symbol}
-                  disabled={controlsDisabled}
+                  disabled={commandDisabled}
                   readDisabled={busy || !workerReady}
                   preview={preview}
                   read={read}
@@ -863,7 +987,9 @@ export default function BotConnected({
                     otomatik yeniden gönderilmez.
                   </p>
                   <label className="bot-check"><input type="checkbox" checked={showReadings} onChange={e=>{setShowReadings(e.target.checked);void statusRefresh(e.target.checked).catch(fail);}}/>Otomatik okumaları ve hesaplamaları da göster</label><p className="bot-note">{showReadings?'Son 100 talep gösteriliyor.':'Son 100 işlem talebi gösteriliyor; otomatik okumalar ve hesaplamalar gizli.'}</p>
-                  {jobs.length===0&&<p className="bot-empty">Bu filtrede henüz işlem kaydı yok.</p>}
+                  {jobsIssue && <p role="alert">{jobsIssue}</p>}
+                  {!jobsIssue&&!jobsReady&&<p role="status">İş kayıtları okunuyor…</p>}
+                  {jobsReady&&jobs.length===0&&<p className="bot-empty">Bu filtrede henüz işlem kaydı yok.</p>}
                   {jobs.map((j) => (
                     <article className="bot-live-session" key={j.job_id}>
                       <strong>{names[j.action] ?? j.action}</strong>
@@ -873,26 +999,27 @@ export default function BotConnected({
                       <time>
                         {new Date(j.updated_at * 1000).toLocaleString("tr-TR")}
                       </time>
-                      {j.error_code && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic).message}</p>}
+                      {j.error_code && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic ?? (j.delivery_status ? {category:"EXCHANGE", delivery_status:j.delivery_status} : undefined)).message}</p>}
                       {j.timing&&<small>Kuyruk: {j.timing.queue_seconds.toFixed(1)} sn · Yürütme: {j.timing.run_seconds.toFixed(1)} sn</small>}
                       <details>
                         <summary
                           onClick={() => {
-                            if (j.result_loaded === false && !j.result)
+                            const work = sessionWork.current;
+                            if (work && currentWork(work) && j.result_loaded === false && !j.result)
                               botRequest<BotJob>(
-                                "/api/bot/jobs/" + encodeURIComponent(j.job_id),
+                                "/api/bot/jobs/" + encodeURIComponent(j.job_id),undefined,undefined,work.signal,
                               )
                                 .then((detail) => {
-                                  if (live.current)
+                                  if (currentWork(work))
                                     setJobs((rows) =>
                                       rows.map((row) =>
-                                        row.job_id === detail.job_id
+                                        row.job_id === detail.job_id && row.updated_at <= detail.updated_at
                                           ? detail
                                           : row,
                                       ),
                                     );
                                 })
-                                .catch(fail);
+                                .catch(error => { if (currentWork(work) && !handleSessionError(error, work)) fail(error); });
                           }}
                         >
                           Sonuç ve işlem kimliği
@@ -906,7 +1033,7 @@ export default function BotConnected({
                   {snapshot?.commands.map((c) => (
                     <article className="bot-live-session" key={c.command_id}>
                       <strong>
-                        {c.operation ?? c.request?.operation} · {c.state}
+                        {c.operation ?? c.request?.operation} · {commandOutcome(c.state)}
                       </strong>
                       <small>{c.command_id}</small>
                       <button
@@ -919,7 +1046,7 @@ export default function BotConnected({
                       </button>
                       <details>
                         <summary>Komut ayrıntısı</summary>
-                        {c.result_loaded===false&&<button disabled={busy||!workerReady} onClick={()=>void task<CommandResult>('COMMAND_DETAIL',{command_id:c.command_id},j=>setSnapshot(previous=>previous?{...previous,commands:previous.commands.map(item=>item.command_id===c.command_id?j.result:item)}:previous))}>Kayıtlı ayrıntıyı yükle</button>}
+                        {c.result_loaded===false&&<button disabled={busy||!workerReady} onClick={()=>void task<CommandResult>('COMMAND_DETAIL',{command_id:c.command_id},j=>{if (!validSnapshotCommand(j.result) || j.result.command_id!==c.command_id) { fail(Error('Komut ayrıntısı doğrulanamadı.')); return; } setSnapshot(previous=>previous?{...previous,commands:previous.commands.map(item=>item.command_id===c.command_id?j.result:item)}:previous);})}>Kayıtlı ayrıntıyı yükle</button>}
                         <pre>{JSON.stringify(c, null, 2)}</pre>
                       </details>
                     </article>
@@ -932,17 +1059,12 @@ export default function BotConnected({
                 draft={draft}
                 onDraft={onDraft}
                 symbols={symbols}
-                priceTick={priceTick}
+                priceFilter={priceFilter}
                 pending={busy}
                 marketPrice={snapshot?.mark?.symbol===draft.symbol&&now/1000-snapshot.mark.observed_at<=15?snapshot.mark.price:undefined}
                 canSave={workerReady && !busy}
-                canPreview={!busy && workerReady && !queued && !sourceChanged}
+                canPreview={!busy && newRiskPreview && jobsReady && !queued && !sourceChanged}
                 onPreview={(mode) => {
-                  const invalid = draftError(draft);
-                  if (invalid) {
-                    setError(invalid);
-                    return;
-                  }
                   task<BotReviewResult>(
                     mode ?? "PREVIEW_PLAN",
                     { draft: draftForServer(draft) },
@@ -950,7 +1072,7 @@ export default function BotConnected({
                       if (mode === "SAVE_PLAN") {
                         setSnapshot(null);
                         setTab("Kayıtlar");
-                      } else setReview({ job: j, value: j.result });
+                      } else setReview({ job: j, value: j.result, opener: j.opener });
                     },
                   );
                 }}
@@ -960,6 +1082,7 @@ export default function BotConnected({
           {sourceChanged && (
             <p role="alert">Kaynak çizim değişti; grafikten yeniden aktarın.</p>
           )}
+          {jobsIssue && tab !== "Kayıtlar" && <p role="alert">{jobsIssue}</p>}
           {jobs.some((j) => j.state === "NEEDS_REVIEW") && (
             <p role="alert">
               Kesintiye uğramış işler var. Kayıtlardaki kimlikleri ve oturumları
@@ -973,7 +1096,7 @@ export default function BotConnected({
           )}
         </>
       )}
-      {review && (
+      {active && session?.authenticated && review && (
         <BotLiveReview
           key={review.job.job_id}
           review={review.value}
@@ -983,22 +1106,19 @@ export default function BotConnected({
           onCheckConfirmation={() => void checkConfirmation(review.job.job_id)}
           onShowRecords={()=>{setReview(null);setTab("Kayıtlar");}}
           pending={busy}
-          canExecute={
-            (Boolean(status?.execution_enabled) || Boolean(status?.protection_enabled &&
-              (review.value.kind === "CONTROL" || (review.value.kind === "COMMAND" &&
-               ["REDUCE_POSITION","CLOSE_POSITION","CREATE_NATIVE_TRAILING","DISABLE_CANCEL_TIMER","REFRESH_CANCEL_TIMER","CANCEL_SELECTED_ORDERS","BATCH_CANCEL_ORDERS"].includes(review.value.data.request?.operation ?? ""))))) &&
-            !(review.value.kind === "PLAN" && sourceChanged)
-          }
-          onRepreview={review.value.kind === "PLAN" && !sourceChanged ? () => {
+          canExecute={reviewCanExecute}
+          returnFocus={review.opener}
+          fallbackFocus={surface}
+          onRepreview={review.value.kind === "PLAN" && newRiskPreview && jobsReady && !sourceChanged ? () => {
             const previous = review.value;
             if (previous.kind !== "PLAN") return;
             task<BotReviewResult>(previous.payload.authorize_only ? "PREVIEW_PLAN_AUTHORIZATION" : "PREVIEW_PLAN",
               {draft: draftForServer(previous.payload.draft)},
-              (j) => {setConfirmationAttempt(null);setReview({job:j,value:j.result});});
+              (j) => {setConfirmationAttempt(null);setReview({job:j,value:j.result,opener:review.opener});});
           } : undefined}
           onClose={() => setReview(null)}
           onConfirm={() => {
-            if (gate.current || confirmationAttempt?.reviewId===review.job.job_id) return;
+            if (!reviewCanExecute || gate.current || confirmationAttempt?.reviewId===review.job.job_id) return;
             setConfirmationAttempt({reviewId:review.job.job_id});
             void task(
               "CONFIRM",
