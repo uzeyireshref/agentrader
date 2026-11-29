@@ -155,3 +155,25 @@ Birleşik kaynak `351a8b600d69b44783c78feee878aca83f737a34`, ebeveyn `58be4f1e72
 **6.4.3 kaynak sabitlemesi.** Altı onaylı dosya `3434dd1bcab6b564c51d461dfcab052abcf33e00` revizyonunda sabitlendi. Ebeveyn `b2a933ec6c01dd415c0d87a21b7496cfffd29141`. Kanonik 1128 dosya R.2 projeksiyonuyla eşleşti. Temiz build wheel’i, resmî yerel yayın ve test kökeni [doğrulama kaydında](VERIFICATION_STATUS.md). Teknik belge güncellemesi ayrı teslimdir. R.2 ilk Windows fixture sıralama hatası, WinError 32 ve dış ortam koşulları kanıtlarıyla açık takipte kaldı.
 
 **Mühendislik dersi.** İş sonucu üretimi, domain teslim kanıtı ve sonuç commit’i ayrı otoritelerdir. Olağan exception da claim’e bağlı tamamlanma kaydı üretmelidir. Başarısız proof yazımı risk yetkisini kapatırken güvenli işlerin kendi kontrollerinden geçmesine izin verir. [İşçi](../agentrader/application/bot_worker.py) · [Inbox](../agentrader/application/bot_inbox.py) · [Readiness](../agentrader/application/worker_readiness.py)
+
+## 6.5 Frontend ve kullanıcı deneyimi
+
+**Başlangıç.** Üretim `3434dd1bcab6b564c51d461dfcab052abcf33e00` ve kanonik belge `c4f479a5d75f08c424143c87fbe9b2814464986c`. 6.5 denetimi iki P1 ve dört P2 bulgusu üretti. Grafik ve işlem terminali için fiziksel cihaz koşulları dış kabulde kaldı. Kanıt kökleri `.tmp/frontend-6.5/` ve `.tmp/frontend-6.5.1/`.
+
+| Bulgu | Özgün davranış ve kabul edilen çözüm |
+| --- | --- |
+| F65-01 · P1 | Tek worker kapısı readiness kaydı arızasında hesap okumayı ve risk azaltma ön kontrolünü engelliyordu. Okuma, yeni risk ve koruma kabiliyetleri ayrıldı. Artırım kapalıyken izinli azaltmanın ön kontrolü ve okuma ilerler. |
+| F65-02 · P1 | UNKNOWN ve NOT_SENT aynı kesin başarısızlık etiketiyle görünüyordu. Ortak sonuç etiketleri ve hash doğrulamalı iş özeti bilinmeyen teslimi, kesin gönderilmeyeni ve reddi ayırıyor. |
+| F65-03 · P2 | Sıfır kökenli tick geçerli offset fiyatı reddediyordu. Tam ve kompakt panel aynı broker minimum, maksimum ve adımı tüketir. Ortak taslak doğrulaması exact sıralamayı, plan şemasını ve NEUTRAL aritmetik merkezini aynı şekilde uygular. Açık mark aktarımı dışında fiyat metni değişmez. |
+| F65-04 · P2 | Oturum kapanınca gecikmiş iş yanıtı review’u yeniden açabiliyordu. Geçerli oturum ve yüzey nesli, abort ve geç yanıt denetimleri state yazımını ve onayı sınırlar. |
+| F65-05 · P2 | Escape kapanışta odağı BODY’ye bırakıyordu. Modal açıcı etkileşim sırasında saklanır. Kapanışta geçerli açıcı, üst modal veya terminal yüzeyi kullanılır. |
+| F65-06 · P2 | Eksik iş zarfı ve eksik hesap snapshot’ı uygulama kabuğunu düşürüyordu. İş özeti ile hesap snapshot’ı kendi sınırlarında doğrulanır. Cache ve worker aynı snapshot doğrulayıcısını kullanır. Kısmi veri izole edilir, sahte sıfır gösterilmez, gezinme ve Kayıtlar çalışır, sonraki geçerli veri toparlar. |
+
+| Tur | Karşı örnek ve sonuç |
+| --- | --- |
+| 6.5.1 → 6.5.2 | Özgün altı tekrar adayda geçti. Bağımsız 6.5.2, ince SINGLE fiyatları yuvarlayan iki karşılaştırmayı ve cache/worker snapshot’ındaki eksik koleksiyon sorununu buldu. F65-03 ve F65-06 açık kaldı. |
+| R.1 → R.2 | R.1, exact karşılaştırmayı genişletti ve ortak snapshot runtime doğrulamasını ekledi. R.2 iki snapshot taşıması, toparlanma ve geç oturum cevabında F65-06’yı kapattı. Modelden geçen GRID ve NEUTRAL fiyatları formdaki ayrı Number karşılaştırmalarında reddedildi. |
+| R.3 → R.4 | R.3 alan hata ve model sonucunu ortak exact doğrulamaya bağladı. Formun ayrı fiyat ilişkisi kuralları, ikinci preview denetimi ve yinelenen ilk hedef filtre kontrolü çıkarıldı. R.4 bu düzeltmeyi doğruladı. Gerçek NEUTRAL derleyicisinin kabul ettiği aritmetik merkez frontend’de reddedildi. Broker filtresinden geçen plan şeması dışı 45 karakter fiyat da gönderildi. F65-03 bağımsız FAIL kaldı. |
+| R.5 → R.6 | R.5, NEUTRAL aritmetiğinde backend’in 28 basamaklı yarım-çift işlem sırasını izledi ve birleşen seviyeleri reddetti. Ortak girişte 40 karakter ve adjusted exponent −18…+18 sınırı uygulandı. Backend sözleşmesi korundu. R.6 özgün karşı örnekleri iki yüzeyde yeniden üretti, adayda kapanışı doğruladı ve 6.5 nihai bağımsız yerel PASS verdi. |
+
+**Kanıt ve sabitleme.** R.6 gerçek Chromium tam/kompakt terminalde 14 HTTP payload’ını üç üretim derleyicisinde yeniden çalıştırdı. 1.121 aritmetik etiketin backend kökeni ve 1.064 ayrı yeni girdi ile 78 alan kontrolü doğrulandı. Sabit üretim `7baaf507f8ffd2fe072bd9f1e6fc74895215e39f` ve 1130 kanonik yol. Wheel SHA-256 `1ad246d24efe027d3e8bf8f09ec7b923229d60d55818cbace3530fe7950bc6eb`. Taze 573 frontend testi ve iki koruma entegrasyonu, 232 eş wheel üyesi ve RECORD ile resmi yerel yayın kapısı doğrulandı. Kanıtlar `.tmp/frontend-6.5.2-r6/6.5.2-R.6-bagimsiz-kabul.md` ve `.tmp/frontend-6.5.3/6.5.3-sabit-revizyon-raporu.md` altında.

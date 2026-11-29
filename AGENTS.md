@@ -14,6 +14,10 @@ Tek kullanıcı, tek Binance hesabı ve hedefte tek Linux VPS. Geliştirme ortam
 4. Implementasyon, bağımsız kabul ve kaynak sabitlemesi ayrı teslimlerdir. Kanıtı kaynak, ortam, artefakt ve ilgili assertion eşleşmesiyle yeniden kullan. Teorik riski gözlenen kusurdan ayır. Yeni somut P0/P1 bulgusunu kabul ölçütleriyle ele al. Etkilenmeyen kanıt için gereksiz tekrar ve tek karşı örneğe özgü yamalardan kaçın.
 5. Başlangıç HEAD, çalışma ağacı ve index’i doğrula. Önceki kabulleri ve dış takipleri koru. Yalnız yetki verilmiş kesin kapsamı stage et. Kanonik Git arşivini, çalışma ağacı baytlarını, satır sonlarını, wheel/RECORD, binding ve replay kanıtlarını ayrı doğrula. Kaynak ve yayın sözleşmesini kontrol ettikten sonra sıradaki alana geç.
 
+## GitHub yayın politikası
+
+Her ana uzmanlık aşamasında nihai bağımsız kabul, kaynak sabitlemesi ve kanonik dokümantasyon güncellemesi başarıyla tamamlandıktan sonra ilgili commit’leri GitHub’a normal push ile gönder. Ara implementasyon ve başarısız kabul turlarında push yapma. Push öncesinde kapsamı, hassas içeriği, temiz Git durumunu ve uzak dalın geçmişini denetle. GitHub yayını finansal yürütme ve VPS dağıtımı için yetki vermez.
+
 ## Dokümantasyonu güncelleme
 
 Tamamlanan uzmanlık denetimi, önemli düzeltme veya kaynak sabitlemesinden sonra [teknik geçmişi](docs/DEVELOPMENT_HISTORY.md), [doğrulama durumunu](docs/VERIFICATION_STATUS.md) ve [yol haritasını](docs/ROADMAP.md) güncelle. Ürün veya bileşen ilişkisi değiştiğinde [proje bağlamını](docs/PROJECT_CONTEXT.md), önemli karar değiştiğinde [karar kaydını](docs/ARCHITECTURE_DECISIONS.md) güncelle. Tarihsel FAIL’in kapanışını yeni kanıt ve revizyona bağla. Ham log, finansal veri veya gizli değerleri belgeye taşıma. Küçük değişikliklerde yalnız etkilenen kanonik bilgiyi güncelle.

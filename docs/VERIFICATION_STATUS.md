@@ -15,6 +15,7 @@ Aşağıdaki satırlar doğrudan ebeveyn zincirinde sıralıdır. Kanıt yollar�
 | 6.2 / 6.2.3 R.1 | Bağımsız yerel ve kaynak sabitlemesi PASS. `6b7b59064c5f4808842776db2252d53aad27dfd1` | 1119 / `65d8654f39ac3d1731a03fd84ac2b27d5791accc9e717323d69d51ea56b12cc1` | `.tmp/finance-6.2.2-r10/6.2.2-r10-nihai-bagimsiz-kapanis.md`, `.tmp/623-r1/6.2.3-r1-sabit-revizyon-raporu.md` |
 | 6.3 / 6.3.3 | Bağımsız yerel F-01–F-03 ve kaynak sabitlemesi PASS. `6d311d36715a159b4a64e61078a639f26b180b82` | 1122 / `a441d124e372dccb11496f33a195198c6a75c393e43b130d929c287aeed345b3` | `.tmp/strategy-6.3.2-r6/6.3.2-r6-bagimsiz-kabul.md`, `.tmp/633/6.3.3-sabit-revizyon-raporu.md` |
 | 6.4 / 6.4.3 | R.2 bağımsız yerel ve kaynak sabitlemesi PASS. Üretim `3434dd1bcab6b564c51d461dfcab052abcf33e00`, doğrudan ebeveyn `b2a933ec6c01dd415c0d87a21b7496cfffd29141`. | 1128 / `e0d9f661b7d33909081ff336b4454537342d4debcc9b57c6addf5fbd4e1b83b5` | `.tmp/backend-6.4.2-r2/6.4.2-R.2-nihai-bagimsiz-kabul.md`, `.tmp/backend-6.4.3/6.4.3-sabit-revizyon-raporu.md` |
+| 6.5 / 6.5.3 | R.6 nihai bağımsız yerel PASS, altı bulgu kapalı. Üretim `7baaf507f8ffd2fe072bd9f1e6fc74895215e39f`, doğrudan ebeveyn `c4f479a5d75f08c424143c87fbe9b2814464986c`. | 1130 / `1ad246d24efe027d3e8bf8f09ec7b923229d60d55818cbace3530fe7950bc6eb` | `.tmp/frontend-6.5.2-r6/6.5.2-R.6-bagimsiz-kabul.md`, `.tmp/frontend-6.5.3/6.5.3-sabit-revizyon-raporu.md` |
 
 - 5.5 R.4 adayı Windows ve kilitli WSL’de ayrı ayrı **2206/2206**, reliability **306/306** ve güvenlik **83/83**. 5.6 sabit WSL tam **2210/2210** ve yayın/bakım **42/42**. 5.6 Windows tam koşusu önceki adayın kanıtıdır.
 - 6.1 R.5 adayı iki ortamda **2224/2224**. R.6 iki ortamda **92/92** taze odaklı, ayrıca **120/120** finansal koruma. 6.2 R.9 adayı iki ortamda **2320/2320** tam ve **616/616** odaklı koştu. R.10 bu sonuçları kaynak, artefakt ve ortam eşleşmesiyle kullandı. 6.2.3 R.1 sabitlemesinde yayın/bakım **42/42**.
@@ -38,7 +39,7 @@ Aşağıdaki satırlar doğrudan ebeveyn zincirinde sıralıdır. Kanıt yollar�
 | Tarihsel Windows ve WSL anomalileri | 5.5 R.1–R.4, 5.6, 6.1 R.4/R.6, 6.2 R.2/R.10 ve 6.3 R.6. Erken WSS 1008, Windows WinError 32/5 ve reliability fixture, WSL batch/guardian ve grafik saat/zamanlama ilk koşumlarını ilgili loglarıyla koru. Tekrar koşusunun geçtiği yerlerde sonuç ve ilk anomali ayrı kayıttır. | Gözlenen tarihsel kayıtlar, güncel koşum kanıtı ve gerçek ortam izlemesi ayrı. |
 | B64-03 · Grafik risk profili | Grafik önizlemesi ve terminal profil yolu aynı ayarda ayrışabiliyor. Ayrı tüketici takibi sürüyor. Hash ve onay sınırı korunuyor. | 6.4 yerel kabulü geçerli. |
 | B64-05 · Sağlık API kabiliyet etiketi | Eski strateji etiketi için API uyumluluğu takibi açık. Yürütme hazırlığı bot status üzerinden belirlenir. | 6.4 yerel kabulü geçerli. |
-| AI entegrasyonu | [Yol haritası](ROADMAP.md). Tasarım hazırlığı 6.7, özellik çalışması 7. | Mevcut yürütme yetkisini genişletmez. |
+| AI entegrasyonu | [Yol haritası](ROADMAP.md). Tasarım hazırlığı 6.8, gerçek entegrasyon 7. | Mevcut yürütme yetkisini genişletmez. |
 
 6.3.3 kanonik kaynak envanteri SHA-256 `330f6bb8185854fd7768a4bb53cb8e7c45a7d3473ee571dc02ed51c99b760995`.
 
@@ -61,4 +62,12 @@ Aşağıdaki satırlar doğrudan ebeveyn zincirinde sıralıdır. Kanıt yollar�
 
 **Fixture kayıtları.** R.2 ve 6.4.3 Windows ilk hedefli koşumlarında eşit created_at, onayın readiness arıza trigger’ı kurulmadan önce seçilmesine yol açtı. Kontrollü eşit/sıralı zaman ve değişikliksiz başarılı tekrar ayrı saklandı. Windows WinError 32, elle çalıştırılan WSS fixture cleanup zincirinde açık kalan SQLite bağlantısıyla ilişkilendirildi. Bu iki test düzeneği takibi açık.
 
-Sıradaki çalışma 6.5 Frontend ve kullanıcı deneyimi. 6.4.3 üretim ve onu izleyen dokümantasyon revizyonu ayrı referanslardır.
+## 6.5 frontend kabulü ve 6.5.3 kaynak sabitlemesi
+
+F65-01–F65-06 bağımsız yerel PASS. R.2 F65-03, R.4 aritmetik merkez ve fiyat metni FAIL kayıtları R.6 bağımsız kanıtıyla kapandı. Tam ve kompakt Chromium, 14 gerçek HTTP payload’ı ve üretim derleyicileriyle doğrulandı. 1.121 önceki aritmetik etiket gerçek backend ile yeniden üretildi, 1.064 yeni vektör ve 78 şema alanı eşleşti. Canlı finansal yetki kapalıydı.
+
+6.5.3, R.6 kabulündeki 23 üretim/test yolunu `7baaf507f8ffd2fe072bd9f1e6fc74895215e39f` revizyonunda sabitledi. Kanonik 1130 dosyalık envanter SHA-256 `15a495cf363631401fffadc1efbccbbc53238dffc107704d6f5212e9eeff50d8`. Adayla üretim arşivi arasında üç belge sürümü farkı var. 349 çalışma ağacı ve kanonik satır sonu farkı ayrı denetlendi. İki eş offline wheel, 24 web varlığı, 232 üye ve RECORD bayt eşliği, 46 binding ve 36 paketli replay, 23 kilitli bağımlılık ve kurulu CLI/API doğrulandı. Yeni commit epoch’u ve 10 ZIP üye izin kaydı metadata farkını açıklıyor.
+
+**Yerel yayın.** Sabit wheel SHA-256 `1ad246d24efe027d3e8bf8f09ec7b923229d60d55818cbace3530fe7950bc6eb`. 573/573 frontend, 2/2 koruma entegrasyonu ve 103/103 hedefli Python testi taze. Yayın kapısı 717 kaynak girdisiyle `LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING`. Bozuk kaynak hash’i `SOURCE_EVIDENCE_STALE` ile reddedildi. 4.2 CONDITIONAL PASS, B64-03, B64-05 ve dış ortam takipleri geçerli.
+
+**6.6 giriş referansı.** Performans ve kaynak kullanımı için bu üretim revizyonu, yukarıdaki wheel ve onu izleyen belge revizyonu başlangıçtır. Ayırıcı kabul koşulları yol haritasındadır.

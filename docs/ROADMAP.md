@@ -9,13 +9,15 @@
 | 6.3.4 | Tamamlandı. Teknik geçmiş, güncel bağlam ve AI çalışma kuralları birleştirildi. |
 | 6.4 / 6.4.3 | Backend mimarisi bağımsız yerel PASS. Üretim kaynak sabitlemesi ve ayrı teknik hafıza güncellemesi tamamlandı. |
 
+| 6.5 / 6.5.3 | Tamamlandı. Frontend ve kullanıcı deneyimi R.6 bağımsız yerel PASS. Sabit üretim `7baaf507f8ffd2fe072bd9f1e6fc74895215e39f`. |
+
 ## Sonraki çalışmalar
 
-1. **6.5 Frontend ve kullanıcı deneyimi.** 6.4.3 sabit üretim revizyonu `3434dd1bcab6b564c51d461dfcab052abcf33e00` ve onu izleyen kanonik belge revizyonuyla başla. Grafik ve işlem terminalinin kullanıcı akışlarını, durum açıklamalarını ve fiziksel etkileşim koşullarını incele.
-2. **6.6 Performans ve kaynak kullanımı.** Hedef işletim ölçeğinde ölçüm ve sonlu bütçe matrisi çıkar.
-3. **6.7 AI entegrasyonuna hazırlık.** Veri/karar sözleşmelerini, açık insan onayını ve entegrasyon sınırlarını incele.
-4. **7 Yeni özellikler ve AI entegrasyonu.** Önceki hazırlığın sonuçlarına bağlı ürün çalışmaları.
+1. **6.6 Performans ve kaynak kullanımı.** 6.5.3 sabit üretim revizyonu ve onu izleyen kanonik belge revizyonundan başla. Hedef işletim ölçeğinde ölçüm ve sonlu bütçe matrisi çıkar.
+2. **6.7 Bütünsel mimari denetim ve kod sadeleştirme.** Önce salt okunur bütünsel denetim ve davranış envanteri. Ardından teknik borç ve AI slop temizliği dahil kontrollü sadeleştirme, davranış eşdeğerliği, bağımsız kabul ve kaynak sabitlemesi.
+3. **6.8 AI entegrasyonuna hazırlık.** Veri ve karar sözleşmelerini, açık insan onayını ve entegrasyon sınırlarını incele.
+4. **7 Gerçek AI entegrasyonu.** 6.8 hazırlık kabulüne göre ilerle.
 5. **Linux VPS ve Binance Demo kabulü.** Servis izolasyonunu, gerçek broker geçmişini, pozisyon ve emir davranışını doğrula.
-6. **Ayrı gerçek Binance kabulü.** Gerçek hesap ve finansal yetki için ayrıca kapsam ve geçiş kararı gerekir.
+6. **Ayrı gerçek Binance kabulü.** Gerçek hesap ve finansal yürütme için ayrı kapsam ve geçiş kararı gerekir.
 
 Giriş revizyonları, bağımsız kabuller ve dış koşullar [doğrulama durumunda](VERIFICATION_STATUS.md).
