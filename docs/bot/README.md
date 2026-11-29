@@ -2,7 +2,7 @@
 
 Emir, risk, grid, hesap ve Demo kabul belgeleri.
 
-Güncel: [Araştırmaya dayalı borsa geliştirme planı](../development/exchange-operations-20261115/PLAN.md), [uygulama ilerlemesi](../development/exchange-operations-20261115/PROGRESS.md).
+[Güncel strateji sözleşmeleri](../PROJECT_CONTEXT.md#trading-sözleşmeleri) ve [kabul durumu](../VERIFICATION_STATUS.md). Kasım ayındaki [borsa geliştirme planı](../development/exchange-operations-20261115/PLAN.md) ve [uygulama ilerlemesi](../development/exchange-operations-20261115/PROGRESS.md) tarihsel kayıtlardır.
 
 - [05-KALDIRACLI-GRID-KAPSAMI](history/05-KALDIRACLI-GRID-KAPSAMI.md)
 - [06-BINANCE-DEMO-YETENEK-ENVANTERI-VE-GELISTIRME-SIRASI](history/06-BINANCE-DEMO-YETENEK-ENVANTERI-VE-GELISTIRME-SIRASI.md)

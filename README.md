@@ -1,25 +1,12 @@
-# Agentrader
+# AgentTrader
 
-Binance USD-M Demo bot çekirdeği ve yerel grafik terminali.
+AgentTrader, tek kullanıcının tek Binance hesabı için geliştirdiği yerel analiz ve işlem terminalidir. Binance USD‑M Futures Demo hedefinde SINGLE, yönlü GRID ve iki taraflı NEUTRAL planları, hesap ve emir izleme, koruma ve kurtarma akışları bulunur. Yerel grafik terminali mumlar, göstergeler, çizimler, alarmlar ve replay sunar. Grafik bağlamı plan önizlemesine aktarılabilir. Yürütme ayrı bir onay ve yetki zincirine bağlıdır.
 
-## Proje yapısı
+React/TypeScript arayüzü Python HTTP API’sini kullanır. API, worker ve bağımsız guardian ayrı yaşam döngülerine sahiptir. SQLite, planların, emir kanıtının, rezervasyonların ve grafik durumunun kalıcılığını sağlar. Ayrıntılar [proje bağlamında](docs/PROJECT_CONTEXT.md).
 
-| Konum | İçerik |
-| --- | --- |
-| [agentrader/bot](agentrader/bot/) | Emir, risk, plan, grid, hesap ve kurtarma çekirdeği |
-| [agentrader/chart](agentrader/chart/) | Grafik verisi, çizimler, göstergeler, alarmlar ve replay |
-| [agentrader/integration](agentrader/integration/) | Grafik bağlamından bot önizlemesi ve onaylı yürütmeye geçiş |
-| [agentrader/shared](agentrader/shared/) | Yapılandırma, borsa erişimi, veri, kilit ve kalıcı durum |
-| [agentrader/cli](agentrader/cli/) | Komut satırı girişleri |
-| [agentrader/api](agentrader/api/) · [application](agentrader/application/) | HTTP ve uygulama servisleri |
-| [frontend](frontend/) | React/TypeScript grafik arayüzü ve arayüz testleri |
-| [tests](tests/) | Python regresyonları ve ortak test yardımcıları |
-| [scripts](scripts/) | Bot, grafik, entegrasyon ve bakım komutları |
-| [docs](docs/) | Alanlara ayrılmış planlar, sözleşmeler ve teslim geçmişi |
+## Yerel çalışma
 
-## Çalıştırma
-
-Proje kökünde:
+Python 3.12+ ile depo kökünde:
 
 ```powershell
 python -m pip install -e ".[web-test]"
@@ -28,43 +15,14 @@ python -m agentrader web --help
 python -m agentrader web serve
 ```
 
-Arayüz geliştirme için Python ortamı etkin olan ayrı terminalde:
+Arayüz geliştirmede önce depo kökünden `python scripts/chart/generate_indicator_reference.py`, ardından `frontend` dizininde `npm ci` ve `npm run dev` çalıştırılır. Paketli arayüz için `npm run build` çıktısı `agentrader/web_assets` altına gider. Yerel kaynak ve belge bağlantılarını çevrimdışı denetlemek için `python scripts/maintenance/check_project_layout.py` kullanılır. Komutların kapsamı ve dağıtım girdileri [betik rehberinde](scripts/README.md) ve [Linux dağıtım taslağında](deploy/beta/README.md).
 
-```powershell
-python scripts/chart/generate_indicator_reference.py
-cd frontend
-npm ci
-npm run dev
-```
+## Kabul ve teknik dokümantasyon
 
-Temiz kaynakta önce `python scripts/chart/generate_indicator_reference.py` komutu bağımsız gösterge referansını üretir. Ardından üretim arayüzü `frontend` içinde `npm run build` ile `agentrader/web_assets` dizinine derlenir. Python paket verileri ve API'nin bu dizini kullanması korunmuştur. Çalışma verileri `data/`, yerel kanıtlar `reports/`, günlükler `logs/` altında kalır. Yerel risk profili `risk-demo.json` ve `.env` kökteki mevcut yollarını kullanır.
-
-## Doğrulama
-
-```powershell
-python -m pytest
-python scripts/maintenance/check_project_layout.py
-python scripts/chart/build_binding_evidence.py
-python scripts/chart/run_chart_p7.py
-python scripts/chart/generate_indicator_reference.py
-cd frontend
-npm test
-npm run build
-```
-
-Python regresyonu ve kabul betikleri pytest kullanır. Eski `unittest discover` komutu kullanımdan kalktı. Pytest, finansal testler için depodan ayrı geçici yürütme yetkisi fixture’ını yükler.
-
-## Belgeler
+5, 6.1, 6.2 ve 6.3 bağımsız yerel PASS. 4.2 CONDITIONAL PASS. Resmî yerel yayın `LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING` durumundadır. Linux VPS, Binance Demo dış kabulü ve gerçek Binance kabulü açıktır. Finansal yürütme yetkisi kapalıdır. Sabit revizyon, testlerin kökeni ve takipler [doğrulama durumunda](docs/VERIFICATION_STATUS.md).
 
 - [Belge dizini](docs/README.md)
-- [Bot belgeleri](docs/bot/README.md)
-- [Grafik planı](docs/chart/PLAN.md)
-- [Bot–grafik entegrasyon planı](docs/integration/history/46-BOT-GRAFIK-ORTAK-ARAYUZ-VE-CIZIM-ADAPTORU-GELISTIRME-PLANI.md)
-- [Düzenleme analizi ve doğrulama](docs/project/REORGANIZATION.md)
-- [Önceki geliştirme günlüğü ve ayrıntılı kullanım](docs/project/DEVELOPMENT-HISTORY.md)
-
-REA araçları ve yüklü skill dizinleri bu düzenlemenin dışında tutulmuştur.
-
-## Güncel sağlamlaştırma
-
-[17 Kasım mevcut kod sağlamlaştırması ve doğrulama](docs/development/hardening-20261117/README.md). Güncel sürüm kabulü: `python scripts/acceptance/run_hardening.py`, ardından `python scripts/acceptance/verify_local_release.py`.
+- [Teknik geçmiş](docs/DEVELOPMENT_HISTORY.md)
+- [Mimari kararlar ve invariantlar](docs/ARCHITECTURE_DECISIONS.md)
+- [Yol haritası](docs/ROADMAP.md)
+- [AI çalışma rehberi](AGENTS.md)
