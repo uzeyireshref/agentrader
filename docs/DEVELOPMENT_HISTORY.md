@@ -1,6 +1,6 @@
 # AgentTrader teknik gelişim geçmişi
 
-Bu tarihçe 6.3.3 sabit revizyonuna kadar ürünün değişimlerini ve kapanış kararlarını izler. [Güncel kabul](VERIFICATION_STATUS.md), [mimari](PROJECT_CONTEXT.md) ve [invariantlar](ARCHITECTURE_DECISIONS.md) ayrı kanonik belgelerdir. Tarihli belgeler ve yerel `.tmp` kayıtları bağlamlarında okunur. Yerel kanıt yolları yeni klonda mevcut olmayabilir. Özgün önce/sonra ağacı eksik olduğunda doğrulanabilir birleşik kaynak, deney ve güncel davranış kaydedildi.
+Bu tarihçe 6.4.3 sabit üretim revizyonuna kadar ürünün değişimlerini ve kapanış kararlarını izler. [Güncel kabul](VERIFICATION_STATUS.md), [mimari](PROJECT_CONTEXT.md) ve [invariantlar](ARCHITECTURE_DECISIONS.md) ayrı kanonik belgelerdir. Tarihli belgeler ve yerel `.tmp` kayıtları bağlamlarında okunur. Yerel kanıt yolları yeni klonda mevcut olmayabilir. Özgün önce/sonra ağacı eksik olduğunda doğrulanabilir birleşik kaynak, deney ve güncel davranış kaydedildi.
 
 ## İlk ürün, grafik ve terminal
 
@@ -138,4 +138,20 @@ Birleşik kaynak `351a8b600d69b44783c78feee878aca83f737a34`, ebeveyn `58be4f1e72
 
 6.3.4 dokümantasyon konsolidasyonu tamamlandı. İlk ürün kararları, uzmanlık denetimlerinin karşı örnekleri, revizyon zinciri ve açık takipler kanonik belgelere aktarıldı. AI oturumları AGENTS.md ve orada belirtilen kanonik belgelerle başlar. Eski planlar, tarihli kanıtlar ve eksik tarihsel kaynak sınırları kendi bağlamında korunur.
 
-Sıradaki aşama 6.4 Backend mimarisi uzmanlık denetimidir. Üretim kabul referansı `6d311d36715a159b4a64e61078a639f26b180b82` ve 6.3.4 dokümantasyonu birlikte başlangıç bağlamını oluşturur.
+6.4 Backend mimarisi denetimi bu dokümantasyon ve 6.3.3 üretim kabulüyle başladı.
+
+## 6.4 Backend mimarisi
+
+**Denetim.** 6.4, API, kuyruk, worker, guardian, kalıcılık ve karar otoritesini kaynak ve sentetik deneyler üzerinden inceledi. B64-01 ve B64-02 P1, B64-03 ve B64-04 P2, B64-05 P3 olarak doğrulandı. P0 gözlenmedi. Grafik önizleme ve terminalin risk profili ayrımı B64-03, eski sağlık kabiliyeti etiketi B64-05 olarak açık kaldı. Kanıt kökü `.tmp/backend-6.4`.
+
+| Tur | Karşı örnek, kök neden ve çözüm |
+| --- | --- |
+| 6.4.1 · B64-01 | SQLite yazım kilidi domain işi tamamlandıktan sonra sonuç transaction’ını kesti. Worker sonucu bellekte kaybetti. Sonraki iş tamamlandı, önceki RUNNING kaldı ve 30 saniye sonrasında readiness’i engelledi. Sonuç ve claim kimliği tek bekleyen kayıtla aynı worker’da tutulur. Sonuç, hash, timing ve outcome koşullu transaction ile yazılır. Lock çözülünce yalnız yazım yinelenir. |
+| 6.4.1 · B64-02 ve B64-04 | Yalnız readiness INSERT arızası işle aynı hata sınırını paylaşınca sağlıklı CONTEXT kuyruğa takıldı. Readiness yetkisi başarılı commit sonrasında kuruldu, yazım hatası önceki proof’u geçersiz bıraktı ve güvenli işler kendi kapılarıyla ilerledi. Yeni risk engellendi. HTTP sayı taşması ve sonlu olmayan girdiler için 422 ve sıfır kuyruk yazımı doğrulandı. |
+| 6.4.2 · Bağımsız FAIL, B64-06 | Özgün SQLite yazım arızası kapanmıştı. HTTP 202 ile alınan liste biçimindeki GRID alanı, claim sonrası derleyicide AttributeError üretti. Exception dış döngüye ulaştı ve tamamlanma kaydı hiç oluşmadı. Sonraki CONTEXT başarılı olsa da yaşlı RUNNING yeni risk hazırlığını bloke etti. B64-02 ve sayı doğrulaması bu kabulde bağımsız PASS aldı. |
+| 6.4.2 R.1 · Ortak sonuçlandırma | Derleyici tüketilen iç şekilleri alan erişiminden önce doğrular. Olağan exception aynı claim bağlı sonuç sınırına ulaşır. Olası finansal etkiden sonra belirsizlik NEEDS_REVIEW ve mevcut domain journal’da kalır. İlk turdaki geniş sınıflandırma salt okunur recovery retlerini değiştirdi. İkinci tur hata tipini iç helper’da dönüştürünce doğrudan koruma assertion’ları bozuldu. Son çözüm yalnız terminal CONFIRM’in salt okunur RESUME_MONITOR yolunda beklenen ret kodunu korudu. Doğrudan recovery hata tipleri ve test assertion’ları korundu. |
+| 6.4.2 R.2 · Nihai bağımsız PASS | Hatalı GRID, HTTP 202 ve gerçek RUNNING sonrasında FAILED / INVALID_GRID_INTERVALS oldu. Geçerli GRID ve takip eden CONTEXT tamamlandı. Gerçek 30 saniye eşiği sonrasında eski iş yeni risk hazırlığını engellemedi. Tekrarlanan SQLite lock, commit sonrası okuma arızası ve stale finalizer kontrolü geçti. Child kesintisinde NEEDS_REVIEW, domain UNKNOWN ve manuel HALT korundu. Bir önceki sentetik gönderimin ardından ek gönderim sıfır. İki ortamda 10/10 bağımsız ve 331/331 taze hedefli test. |
+
+**6.4.3 kaynak sabitlemesi.** Altı onaylı dosya `3434dd1bcab6b564c51d461dfcab052abcf33e00` revizyonunda sabitlendi. Ebeveyn `b2a933ec6c01dd415c0d87a21b7496cfffd29141`. Kanonik 1128 dosya R.2 projeksiyonuyla eşleşti. Temiz build wheel’i, resmî yerel yayın ve test kökeni [doğrulama kaydında](VERIFICATION_STATUS.md). Teknik belge güncellemesi ayrı teslimdir. R.2 ilk Windows fixture sıralama hatası, WinError 32 ve dış ortam koşulları kanıtlarıyla açık takipte kaldı.
+
+**Mühendislik dersi.** İş sonucu üretimi, domain teslim kanıtı ve sonuç commit’i ayrı otoritelerdir. Olağan exception da claim’e bağlı tamamlanma kaydı üretmelidir. Başarısız proof yazımı risk yetkisini kapatırken güvenli işlerin kendi kontrollerinden geçmesine izin verir. [İşçi](../agentrader/application/bot_worker.py) · [Inbox](../agentrader/application/bot_inbox.py) · [Readiness](../agentrader/application/worker_readiness.py)

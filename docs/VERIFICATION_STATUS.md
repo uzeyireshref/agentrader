@@ -14,10 +14,11 @@ Aşağıdaki satırlar doğrudan ebeveyn zincirinde sıralıdır. Kanıt yollar�
 | 6.1 / 6.1.3 | Bağımsız yerel ve kaynak sabitlemesi PASS. `e5e739c24d64fed9b33a01ddb1544032e7a0607a` | 1109 / `4ece5a1af13608cdbcaefd3a7e9ee262c7fe882a4b616f1f18ef2545c285f144` | `.tmp/612r6/6.1.2-R6-bagimsiz-kapanis.md`, `.tmp/613/6.1.3-sabit-revizyon-raporu.md` |
 | 6.2 / 6.2.3 R.1 | Bağımsız yerel ve kaynak sabitlemesi PASS. `6b7b59064c5f4808842776db2252d53aad27dfd1` | 1119 / `65d8654f39ac3d1731a03fd84ac2b27d5791accc9e717323d69d51ea56b12cc1` | `.tmp/finance-6.2.2-r10/6.2.2-r10-nihai-bagimsiz-kapanis.md`, `.tmp/623-r1/6.2.3-r1-sabit-revizyon-raporu.md` |
 | 6.3 / 6.3.3 | Bağımsız yerel F-01–F-03 ve kaynak sabitlemesi PASS. `6d311d36715a159b4a64e61078a639f26b180b82` | 1122 / `a441d124e372dccb11496f33a195198c6a75c393e43b130d929c287aeed345b3` | `.tmp/strategy-6.3.2-r6/6.3.2-r6-bagimsiz-kabul.md`, `.tmp/633/6.3.3-sabit-revizyon-raporu.md` |
+| 6.4 / 6.4.3 | R.2 bağımsız yerel ve kaynak sabitlemesi PASS. Üretim `3434dd1bcab6b564c51d461dfcab052abcf33e00`, doğrudan ebeveyn `b2a933ec6c01dd415c0d87a21b7496cfffd29141`. | 1128 / `e0d9f661b7d33909081ff336b4454537342d4debcc9b57c6addf5fbd4e1b83b5` | `.tmp/backend-6.4.2-r2/6.4.2-R.2-nihai-bagimsiz-kabul.md`, `.tmp/backend-6.4.3/6.4.3-sabit-revizyon-raporu.md` |
 
 - 5.5 R.4 adayı Windows ve kilitli WSL’de ayrı ayrı **2206/2206**, reliability **306/306** ve güvenlik **83/83**. 5.6 sabit WSL tam **2210/2210** ve yayın/bakım **42/42**. 5.6 Windows tam koşusu önceki adayın kanıtıdır.
 - 6.1 R.5 adayı iki ortamda **2224/2224**. R.6 iki ortamda **92/92** taze odaklı, ayrıca **120/120** finansal koruma. 6.2 R.9 adayı iki ortamda **2320/2320** tam ve **616/616** odaklı koştu. R.10 bu sonuçları kaynak, artefakt ve ortam eşleşmesiyle kullandı. 6.2.3 R.1 sabitlemesinde yayın/bakım **42/42**.
-- Son tam Python **2420/2420** her platformda 6.3.2 R.5 adayında çalıştı. **2378** resmî test ve **42** bağımsız vaka içerir. R.6 her platformda **468/468** ve üç ek terminal vakası çalıştırdı. 6.3.3 temiz Git arşivinde Windows ve kilitli Ubuntu 24.04 WSL’de ayrı ayrı **513/513** taze odaklı sonuç var. Önceki tam, 311 reliability ve 557 frontend testleri eşleşen kanıt üzerinden yeniden kullanıldı.
+- 6.3 kapsamındaki tam Python **2420/2420** her platformda 6.3.2 R.5 adayında çalıştı. **2378** resmî test ve **42** bağımsız vaka içerir. R.6 her platformda **468/468** ve üç ek terminal vakası çalıştırdı. 6.3.3 temiz Git arşivinde Windows ve kilitli Ubuntu 24.04 WSL’de ayrı ayrı **513/513** taze odaklı sonuç var. Önceki tam, 311 reliability ve 557 frontend testleri eşleşen kanıt üzerinden yeniden kullanıldı.
 - 6.3.3 arşivinde 46 binding ve 14 replay kaynak referansı, taze replay **36/36**, iki eş wheel, 23 kilitli runtime bağımlılığı, offline wheel kurulumu ve kaynak dışı CLI/API geçti. Resmî doğrulama 713 kaynak, 251 yayın girdisi ve wheel ile 224 ortak dosya kaydetti. Bozuk kanıt `SOURCE_EVIDENCE_STALE` ile reddedildi. Kanıtlar `.tmp/633/source-manifest.json`, `release-proof.json`, `installed.json`, `windows-hedefli.log` ve `wsl-hedefli.log` altında.
 
 ## Açık takipler
@@ -35,6 +36,8 @@ Aşağıdaki satırlar doğrudan ebeveyn zincirinde sıralıdır. Kanıt yollar�
 | Stratejiler ve gecikmeli broker kanıtı | 6.3 R.6 ve 6.3.3. Demo’da kısmi fill, conditional child görünürlüğü, kayıp yanıt, mark akış kesintisi, tekli/batch davranışı ve mutasyon tekrarı ölçülür. | 6.3 yerel PASS geçerli, dış kabul açık. |
 | Fiziksel tarayıcı ve gerçek GPU | 6.1 R.6 ve eski B5 kayıtları. Gerçek tarayıcı, fiziksel trackpad/gesture ve GPU ile ölç. | Grafik dış ortam kabulü. |
 | Tarihsel Windows ve WSL anomalileri | 5.5 R.1–R.4, 5.6, 6.1 R.4/R.6, 6.2 R.2/R.10 ve 6.3 R.6. Erken WSS 1008, Windows WinError 32/5 ve reliability fixture, WSL batch/guardian ve grafik saat/zamanlama ilk koşumlarını ilgili loglarıyla koru. Tekrar koşusunun geçtiği yerlerde sonuç ve ilk anomali ayrı kayıttır. | Gözlenen tarihsel kayıtlar, güncel koşum kanıtı ve gerçek ortam izlemesi ayrı. |
+| B64-03 · Grafik risk profili | Grafik önizlemesi ve terminal profil yolu aynı ayarda ayrışabiliyor. Ayrı tüketici takibi sürüyor. Hash ve onay sınırı korunuyor. | 6.4 yerel kabulü geçerli. |
+| B64-05 · Sağlık API kabiliyet etiketi | Eski strateji etiketi için API uyumluluğu takibi açık. Yürütme hazırlığı bot status üzerinden belirlenir. | 6.4 yerel kabulü geçerli. |
 | AI entegrasyonu | [Yol haritası](ROADMAP.md). Tasarım hazırlığı 6.7, özellik çalışması 7. | Mevcut yürütme yetkisini genişletmez. |
 
 6.3.3 kanonik kaynak envanteri SHA-256 `330f6bb8185854fd7768a4bb53cb8e7c45a7d3473ee571dc02ed51c99b760995`.
@@ -43,4 +46,19 @@ Aşağıdaki satırlar doğrudan ebeveyn zincirinde sıralıdır. Kanıt yollar�
 
 6.3.4 tamamlandı. Üretim kabul referansı `6d311d36715a159b4a64e61078a639f26b180b82` ve üstteki wheel bu revizyona aittir. Belge revizyonunun envanteri, 6.3.3’ün 1122 dosyalık arşiv kaydından ayrı tutulur. Yeni bir beta paketi üretildiğinde kök README dahil paket manifesti ve ilgili yayın kanıtları o paketin girdilerinden yeniden oluşturulur.
 
-Sıradaki çalışma 6.4 Backend mimarisi uzmanlık denetimidir.
+6.4 backend denetimi bu belge revizyonundan başladı.
+
+## 6.4 backend kabulü ve 6.4.3 kaynak sabitlemesi
+
+- **B64-01 PASS.** SQLite sonuç kilidi kalktığında aynı claim sonucu kalıcı oldu. Sonuç yazımı tekrarlandı, iş ve broker gönderimi yinelenmedi.
+- **B64-02 PASS.** Yalnız readiness yazımı arızalandığında yeni risk kapalı kaldı. Salt okunur iş ve yetkili risk azaltma kendi kontrollerinden geçti.
+- **B64-06 PASS.** Hatalı GRID HTTP 202 ile alındıktan sonra FAILED / INVALID_GRID_INTERVALS oldu. Gerçek 30 saniye eşiğinden sonra sağlıklı iş ilerledi ve readiness engellenmedi.
+- **B64-04 PASS.** HTTP sayı taşması ve sonlu olmayan girdiler reddedildi. Geçerli sayı ve kesin ondalık dize kabulü korundu.
+
+**Kanıt kökeni.** R.1 adayında Windows ve kilitli Ubuntu 24.04 WSL ayrı ayrı **2404/2404** resmî test. R.2 aynı adayda iki ortamda **331/331** taze hedefli ve **10/10** bağımsız. 6.4.3 temiz üretim arşivinde iki ortamda **331/331** taze hedefli ve **51/51** yayın/bakım testi. Tam ve bağımsız kanıt, kanonik 1128 kaynak baytı, wheel payload ve ortam eşleşmesiyle yeniden kullanıldı. Tarihsel 2420, o turdaki 2378 resmî kimlik ile dört bağımsız dosyadaki 42 vakayı içerir. 2404 koleksiyonu sonraki 2389 resmî vaka ve 15 yeni iş yaşam döngüsü vakasından oluşur.
+
+**Kanonik yayın.** İki eş offline build, 23 kilitli bağımlılık, kaynak dışı CLI/API, RECORD, iki UID, 46 binding ve 14 replay kaynak bağı ve paketli 36/36 replay doğrulandı. Adaydan sabit wheel’e 232 üye payload ve RECORD eşleşti. Yeni epoch ve altı ZIP dosya modu metadata farkını açıklar. Resmî yerel yayın LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING. Kök README yayın manifestine dahil. Dosya ve wheel kanıtları `.tmp/backend-6.4.3/source-sha256.json`, `.tmp/backend-6.4.3/wheel-diff.json` ve `.tmp/backend-6.4.3/release-proof.json`.
+
+**Fixture kayıtları.** R.2 ve 6.4.3 Windows ilk hedefli koşumlarında eşit created_at, onayın readiness arıza trigger’ı kurulmadan önce seçilmesine yol açtı. Kontrollü eşit/sıralı zaman ve değişikliksiz başarılı tekrar ayrı saklandı. Windows WinError 32, elle çalıştırılan WSS fixture cleanup zincirinde açık kalan SQLite bağlantısıyla ilişkilendirildi. Bu iki test düzeneği takibi açık.
+
+Sıradaki çalışma 6.5 Frontend ve kullanıcı deneyimi. 6.4.3 üretim ve onu izleyen dokümantasyon revizyonu ayrı referanslardır.
