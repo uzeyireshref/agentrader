@@ -1,5 +1,6 @@
 """Worker-owned evidence for admission. Shared queue observations can only block."""
 import json
+import sqlite3
 import time
 
 from agentrader.shared.errors import ExchangeError
@@ -7,7 +8,7 @@ from agentrader.shared.monitor_health import monitor_health
 from agentrader.shared.mutation_deadline import MutationDeadline
 from agentrader.shared.restore_fence import review_required
 from agentrader.bot.uncertainty import uncertain_financial
-from .bot_inbox import BotError
+from .bot_inbox import BotError, READINESS_STORAGE_UNAVAILABLE
 
 
 class WorkerReadiness:
@@ -16,6 +17,12 @@ class WorkerReadiness:
         self.account = None
         self.deadline = None
         self.reasons = ['WORKER_STARTING']
+
+    def invalidate(self, reason):
+        self.account_until = 0
+        self.account = None
+        self.deadline = None
+        self.reasons = [reason]
 
     def financial_blockers(self, engine, now):
         store = engine.store
@@ -47,23 +54,31 @@ class WorkerReadiness:
             reasons.append('WORKER_QUEUE_DELAYED')
         if completed is not True:
             reasons.append('MONITOR_BUDGET_EXHAUSTED')
-        if not reasons and (self.account != engine.account_ref or time.monotonic() >= self.account_until):
+        account, account_until = self.account, self.account_until
+        if not reasons and (account != engine.account_ref or time.monotonic() >= account_until):
             try:
                 engine.x.sync_time()
                 if engine.x.get('/fapi/v1/accountConfig').get('canTrade') is not True:
                     raise ValueError('ACCOUNT_NOT_READY')
-                self.account = engine.account_ref
-                self.account_until = time.monotonic()+30
+                account = engine.account_ref
+                account_until = time.monotonic()+30
             except (ExchangeError, OSError, ValueError, AttributeError):
                 reasons.append('BROKER_ACCOUNT_UNVERIFIED')
         if reasons:
-            self.account_until = 0
-        self.reasons = list(dict.fromkeys(reasons))
-        ttl = max(0, min(30, self.account_until-time.monotonic()))
-        self.deadline = MutationDeadline(now+ttl)
-        evidence = dict(observed_at=now, expires_at=now+ttl, reasons=self.reasons)
-        with store.db:
-            store.db.execute("INSERT OR REPLACE INTO control VALUES('worker_readiness',?)",(json.dumps(evidence),))
+            account_until = 0
+        reasons = list(dict.fromkeys(reasons))
+        ttl = max(0, min(30, account_until-time.monotonic()))
+        deadline = MutationDeadline(now+ttl)
+        evidence = dict(observed_at=now, expires_at=now+ttl, reasons=reasons)
+        try:
+            with store.db:
+                store.db.execute("INSERT OR REPLACE INTO control VALUES('worker_readiness',?)",(json.dumps(evidence),))
+        except sqlite3.Error:
+            self.invalidate(READINESS_STORAGE_UNAVAILABLE)
+            return False
+        self.account, self.account_until = account, account_until
+        self.reasons, self.deadline = reasons, deadline
+        return True
 
     def admit(self, engine, review, created_at, inbox):
         if review.get('kind') == 'CONTROL':

@@ -17,6 +17,7 @@ def connect(path):
 ACTIONS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','COMMAND_DETAIL','READ_COMMAND','SAVE_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_PLAN','PREVIEW_COMMAND','PREVIEW_CONTROL','CONFIRM','RECONCILE'}
 READS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','RECONCILE'}
 QUEUED_JOB_INTEGRITY_ERROR = 'BOT_QUEUED_JOB_INTEGRITY'
+READINESS_STORAGE_UNAVAILABLE = 'WORKER_READINESS_STORAGE_UNAVAILABLE'
 
 
 def encoded(value):
@@ -74,7 +75,8 @@ class BotInbox:
         return dict(enabled=self.settings.bot_enabled,environment='demo',product='USD-M',
                     authenticated_access_required=True,worker='FRESH' if fresh else 'NOT_READY',
                     execution_enabled=ready, protection_enabled=bool(fresh and advancing and row['mode']=='EXECUTE_DEMO'
-                        and not row['error_code'] and not execution.get('restore_required') and execution.get('storage')=='AVAILABLE'),
+                        and row['error_code'] in (None, READINESS_STORAGE_UNAVAILABLE)
+                         and not execution.get('restore_required') and execution.get('storage')=='AVAILABLE'),
                     readiness=dict(state='READY' if ready else 'NOT_READY',
                     live=fresh,progressing=advancing,reasons=list(dict.fromkeys(reasons)),observed_at=proof.get('observed_at')),
                     error_code=row['error_code'] if row else None,
@@ -122,12 +124,16 @@ class BotInbox:
         rid,action,p=request['request_id'],request['action'],request['payload']
         if not isinstance(rid,str) or not re.fullmatch('[A-Za-z0-9_-]{1,64}',rid):raise BotError('INVALID_BOT_JOB')
         self._validate_payload(action, p)
-        body=encoded(p)
+        try:
+            body = encoded(p)
+            h = checksum([self.settings.owner, action, p])
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            raise BotError('INVALID_BOT_PAYLOAD') from None
         if len(body.encode())>32768:raise BotError('BOT_PAYLOAD_TOO_LARGE',413)
         # One irreversible consent job per review, even across double-clicks/tabs.
         jid = (self.confirmation_id(p['review_id']) if action == 'CONFIRM'
                else 'job-' + checksum([self.settings.owner, ['request', rid]])[:40])
-        h=checksum([self.settings.owner,action,p]);now=self.clock()
+        now=self.clock()
         with closing(connect(self.settings.application_database)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             old=db.execute('SELECT * FROM app_bot_jobs WHERE job_id=?',(jid,)).fetchone()
@@ -334,14 +340,26 @@ class BotInbox:
                 job.pop('has_timing')
                 return job | {'state': 'RUNNING', 'updated_at': now}
 
-    def finish(self,jid,result=None,error=None):
+    def finish(self,jid,result=None,error=None,*,claimed_at=None,needs_review=False):
         if error and result is None:
             category = 'STORAGE' if error=='BOT_STORAGE_UNAVAILABLE' else 'VALIDATION' if error=='BOT_VALIDATION_OR_PREFLIGHT_REJECTED' else 'CONTROL'
             result = {'diagnostic': {'category':category,'correlation_id':jid,'code':error}}
-        body=encoded(result) if result is not None else None
+        try:
+            body = encoded(result) if result is not None else None
+        except (ValueError, TypeError, RecursionError, OverflowError):
+            if claimed_at is None:
+                raise
+            error, needs_review = 'BOT_RESULT_UNAVAILABLE', True
+            result = {'diagnostic': {'category': 'STORAGE', 'correlation_id': jid, 'code': error}}
+            body = encoded(result)
+        result_hash = hashlib.sha256(body.encode()).hexdigest() if body is not None else None
+        terminal_state = 'NEEDS_REVIEW' if needs_review else 'FAILED' if error else 'SUCCEEDED'
         with closing(connect(self.settings.application_database)) as db,db:
-            changed = db.execute("UPDATE app_bot_jobs SET state=?,result=?,result_hash=?,error_code=?,updated_at=? WHERE job_id=? AND owner=? AND state='RUNNING'",
-                       ('FAILED' if error else 'SUCCEEDED',body,checksum(result) if body else None,error,self.clock(),jid,self.settings.owner))
+            changed = db.execute("""UPDATE app_bot_jobs SET state=?,result=?,result_hash=?,error_code=?,updated_at=?
+                WHERE job_id=? AND owner=? AND state='RUNNING'
+                  AND (? IS NULL OR EXISTS (SELECT 1 FROM app_bot_job_timing
+                      WHERE job_id=app_bot_jobs.job_id AND started_at=? AND finished_at IS NULL))
+                """, (terminal_state,body,result_hash,error,self.clock(),jid,self.settings.owner,claimed_at,claimed_at))
             if changed.rowcount:
                 db.execute('UPDATE app_bot_job_timing SET finished_at=? WHERE job_id=?',(self.clock(),jid))
                 state = result.get('state') if isinstance(result,dict) else None

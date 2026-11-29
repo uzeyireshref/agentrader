@@ -32,7 +32,10 @@ def verified_store(path):
 def make_plan(draft,identity,now):
     from agentrader.bot.plan_v2 import validate_v2
     if not isinstance(draft,dict) or set(draft)-set('symbol side kind entry stop target amount grid options execution orderType sizing targets breakEven response trailing source'.split()):raise BotError('INVALID_TERMINAL_DRAFT')
-    strategy={'SINGLE':'SINGLE','GRID':'GRID','NEUTRAL':'NEUTRAL_GRID'}.get(draft.get('kind'))
+    kind = draft.get('kind')
+    if not isinstance(kind, str):
+        raise BotError('INVALID_PLAN_KIND')
+    strategy={'SINGLE':'SINGLE','GRID':'GRID','NEUTRAL':'NEUTRAL_GRID'}.get(kind)
     if not strategy:raise BotError('INVALID_PLAN_KIND')
     e=draft.get('execution') or dict(leverage='3',margin='ISOLATED',positionMode='hedge',condition='IMMEDIATE',trigger='90000',driftBps='50')
     if not isinstance(e,dict):raise BotError('INVALID_EXECUTION')
@@ -44,7 +47,10 @@ def make_plan(draft,identity,now):
     entry=dict(condition=condition,reference_price=draft['entry'],trigger_price=draft['entry'] if condition=='LIMIT' else None if condition=='IMMEDIATE' else e['trigger'],max_drift_bps=e['driftBps'])
     if single and draft.get('response'):entry['order_response_type']=draft['response']
     if single and condition=='LIMIT' and draft.get('options'):
-        o=draft['options'];opts={'time_in_force':o['tif']}
+        o = draft['options']
+        if not isinstance(o, dict):
+            raise BotError('INVALID_TERMINAL_DRAFT')
+        opts={'time_in_force':o['tif']}
         if o.get('stp'):opts['self_trade_prevention_mode']=o['stp']
         if o.get('priceMatch'):opts['price_match']=o['priceMatch']
         if o['tif']=='GTD':
@@ -54,13 +60,21 @@ def make_plan(draft,identity,now):
         entry['order_options']=opts
     elif single and order=='MARKET' and draft.get('options'):raise BotError('MARKET_LIMIT_OPTIONS_FORBIDDEN')
     g=draft.get('grid') or {}
+    if not single and not isinstance(g, dict):
+        raise BotError('INVALID_GRID_INTERVALS')
+    if single and (draft_targets := draft.get('targets')):
+        if not isinstance(draft_targets, list) or any(not isinstance(target, dict) for target in draft_targets):
+            raise BotError('INVALID_TERMINAL_DRAFT')
     targets=[] if neutral else [{'price':t['price'],'fraction':str(number(t['percent'])/100)} for t in (draft.get('targets') or [dict(price=draft['target'],percent='100')])] if single else [dict(price=draft['target'],fraction='1')]
     if draft.get('breakEven') and (not isinstance(draft['breakEven'],str) or not re.fullmatch('[0-9]+',draft['breakEven'])):raise BotError('INVALID_BREAK_EVEN')
     if not single and (not isinstance(g.get('intervals'),str) or not re.fullmatch('[0-9]+',g['intervals'])):raise BotError('INVALID_GRID_INTERVALS')
     management=dict(break_even_after_target=int(draft['breakEven']) if single and draft.get('breakEven') else None,
                     allow_scale_in=not single,allow_reverse=False,allow_reentry=not single)
     if draft.get('trailing'):
-        t=draft['trailing'];management['trailing']=dict(activation_price=t['activation'],distance_bps=t['distance'],min_step_bps=t['step'])
+        t = draft['trailing']
+        if not isinstance(t, dict):
+            raise BotError('INVALID_TERMINAL_DRAFT')
+        management['trailing']=dict(activation_price=t['activation'],distance_bps=t['distance'],min_step_bps=t['step'])
         if not single:management['trailing']['native_stop']=t.get('nativeStop',False)
         elif t.get('nativeStop'):raise BotError('NATIVE_GRID_STOP_ONLY')
     # datetime rounds fractional timestamps to microseconds. On a coarse clock
@@ -94,8 +108,12 @@ class BotEngine:
     def risk(self):return json.loads(encoded(asdict(self.limits)))
 
     def check_source(self,draft):
+        if not isinstance(draft, dict):
+            raise BotError('INVALID_TERMINAL_DRAFT')
         source=draft.get('source')
         if not source:return
+        if not isinstance(source, dict):
+            raise BotError('INVALID_TERMINAL_DRAFT')
         from agentrader.chart.drawings.service import DrawingService
         item=DrawingService(self.settings.application_database,self.settings.owner).show(source['drawingId'])
         g=item['geometry']
@@ -304,7 +322,16 @@ class BotEngine:
             with execution_authority(deadline):
                 return self.commands.apply(payload['command_id'],payload['digest'],execute=True)
         if r['kind']=='CONTROL':
-            try:return self._confirm_control(payload,deadline)
+            from agentrader.bot.history import IncompleteHistory
+            from agentrader.bot.single_recovery import ProtectionEvidenceError
+
+            try:
+                return self._confirm_control(payload,deadline)
+            except (IncompleteHistory, ProtectionEvidenceError):
+                if payload['kind'] == 'RESUME_MONITOR':
+                    # Resume's baseline is read-only and has no broker send right.
+                    raise BotError('BOT_VALIDATION_OR_PREFLIGHT_REJECTED') from None
+                raise
             except MutationDeadlineExpired:
                 raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409) from None
         self.check_source(payload['draft'])
