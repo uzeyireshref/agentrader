@@ -10,7 +10,6 @@ import hashlib
 import json
 import time
 from contextlib import contextmanager, nullcontext
-from decimal import ROUND_CEILING, ROUND_FLOOR
 
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.order_journal import OrderJournal
@@ -22,6 +21,7 @@ from agentrader.bot.risk import number
 from agentrader.bot.portfolio import Exposure
 from agentrader.bot.reservations import ReservationBook
 from agentrader.bot.management import split_targets
+from agentrader.bot.lot_rules import market_close_quantity, order_lots, round_price
 from agentrader.bot.v2_preflight import collect_flat_snapshot, prepare_single, fresh,read_many
 from agentrader.integration.chart_execution import guard_chart_entry
 from agentrader.bot.recovery_guardian import require_guardian
@@ -506,11 +506,15 @@ class V2Runner:
         return ('priceMatch' in session['prepared']['entry']['params']
                 and (not price_in_scope(plan, entry['price']) or not price_in_scope(plan, entry.get('avgPrice', 0))))
 
-    def _owned(self, s, entry, algos, *, verified_trades=None, exit_orders=None, recovering=False, normal_evidence=None):
+    def _owned(self, s, entry, algos, *, verified_trades=None, exit_orders=None, recovering=False,
+               normal_evidence=None, native_listing=None):
         observed=time.time()
         from agentrader.bot.native_trailing import session_proposals,read as read_native
-        native={p['params']['clientAlgoId']:read_native(self.x,self.store,p['params']) for p in
-                session_proposals(self.store,s,self.account_ref,self.service.owner)}
+        native={}
+        for proposal in session_proposals(self.store,s,self.account_ref,self.service.owner):
+            cid = proposal['params']['clientAlgoId']
+            native[cid] = (algos[cid] if native_listing is not None and cid in algos
+                           else read_native(self.x,self.store,proposal['params']))
         algos = {cid: row if cid in native or isinstance(row, OrderEvidence) else OrderEvidence(row, algo=True)
                  for cid, row in algos.items()}
         children = [child for cid, algo in algos.items() if cid not in native
@@ -570,7 +574,10 @@ class V2Runner:
         own_algo = set(algos)
         if multi:
             from agentrader.bot.account_ownership import AccountOwnership
-            AccountOwnership(self).verify(positions=positions)
+            listing = self.x.get('/fapi/v1/openAlgoOrders') if native and native_listing is not None else None
+            AccountOwnership(self).verify(positions=positions, algos=listing)
+            if listing is not None:
+                native_listing.extend(listing)
             if not 0<=time.time()-observed<=self.limits.max_age_seconds:
                 raise ValueError('Çoklu SINGLE sahiplik görünümü eskidi.')
             if verified_trades is not None:verified_trades.extend(trades)
@@ -583,6 +590,8 @@ class V2Runner:
         if any(o.get('symbol')!=s['symbol'] or o['clientAlgoId'] not in own_algo for o in algo_orders):
             raise ValueError('Yabancı açık koşullu emir var.')
         verify_protection_views({cid: row for cid, row in algos.items() if cid not in native}, algo_orders)
+        if native and native_listing is not None:
+            native_listing.extend(algo_orders)
         if not 0<=time.time()-observed<=self.limits.max_age_seconds:
             raise ValueError('SINGLE sahiplik görünümü eskidi.')
         save_trade_checkpoints(self.store.db, [checkpoint])
@@ -629,7 +638,10 @@ class V2Runner:
         info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
         filters = {f['filterType']: f for f in info['filters']}
         rules = {'lot': filters['LOT_SIZE'], 'market': filters.get('MARKET_LOT_SIZE', filters['LOT_SIZE'])}
-        stages = split_targets(entry['executedQty'], s['plan']['targets'], rules)
+        stages = split_targets(entry['executedQty'], s['plan']['targets'], rules, native_final_only=True)
+        if not stages:
+            return None
+        lots = order_lots(filters, market=True)
         orders, _ = self._exit_orders(s)
         sign = 1 if s['plan']['direction'] == 'LONG' else -1
         for stage in stages[:-1]:
@@ -653,6 +665,8 @@ class V2Runner:
                 raise ValueError('Hedef gerçekleşmesi onaylanan payı aşıyor.')
             if required == 0:
                 continue
+            if not lots.allows(required):
+                return None  # The exchange-held final target and stop still cover the remainder.
             if not any(p['params']['newClientOrderId'] in orders for p in attempts) and sign*(
                     number(mark['markPrice'])-number(stage['price'])) < 0:
                 return None
@@ -684,7 +698,10 @@ class V2Runner:
         info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
         filters = {f['filterType']: f for f in info['filters']}
         stages = split_targets(entry['executedQty'], s['plan']['targets'],
-                               {'lot': filters['LOT_SIZE'], 'market': filters.get('MARKET_LOT_SIZE', filters['LOT_SIZE'])})
+                               {'lot': filters['LOT_SIZE'], 'market': filters.get('MARKET_LOT_SIZE', filters['LOT_SIZE'])},
+                               native_final_only=True)
+        if not stages:
+            return None
         orders, _ = self._exit_orders(s)
         for stage in stages[:after]:
             results = [orders[cid] for p in s['exits'] if p.get('stage_index') == stage['index']
@@ -696,9 +713,7 @@ class V2Runner:
         average = number(entry.get('avgPrice', 0))
         if average <= 0:
             raise ValueError('Girişe stop için gerçek ortalama gerçekleşme fiyatı gerekli.')
-        tick = number(filters['PRICE_FILTER']['tickSize'])
-        sign = 1 if s['plan']['direction'] == 'LONG' else -1
-        trigger = (average/tick).to_integral_value(rounding=ROUND_CEILING if sign == 1 else ROUND_FLOOR)*tick
+        trigger = round_price(average, filters['PRICE_FILTER'], up=s['plan']['direction'] == 'LONG')
         return self._move_quantity_stop(s, entry, amount, mark, algos, execute, trigger, info, 'break-even')
 
     def _move_quantity_stop(self, s, entry, amount, mark, algos, execute, trigger, info, reason):
@@ -712,17 +727,27 @@ class V2Runner:
         if transitions and transitions[-1]['state'] == 'APPLIED' and number(transitions[-1]['proposal']['params']['quantity']) == abs(amount):
             if number(transitions[-1]['proposal']['params']['triggerPrice']) == trigger:
                 return None
-        if not execute:
+        crossed = sign*(number(mark['markPrice'])-trigger) <= 0
+        if not execute and not crossed:
             return {'state': 'STOP_MOVE_REQUIRED', 'session_id': s['id'], 'executed': False}
-        self._scope(s)
+        if execute:
+            self._scope(s)
         evidence = {}
         owned = self._owned(s, self._entry(s), algos, normal_evidence=evidence)
         if owned != amount:
             raise ValueError('Stop geçişi sırasında kalan pozisyon değişti.')
-        if sign*(number(mark['markPrice'])-trigger) <= 0:
+        if crossed:
+            from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+            pending = [pending_close_order(self.store,cid,row['status']) for cid,row in evidence.items()
+                       if row['status'] not in NORMAL_TERMINAL]
+            status = close_status(s,s['prepared']['entry']['params']['positionSide'],owned,info,
+                                  algos,self.book.state(s['id']),pending,store=self.store,
+                                  open_algos=read_open_protections(self.x,algos),owner=self.service.owner)
+            if not execute or status['blocker']:
+                return {'state':'STOP_MOVE_REQUIRED','session_id':s['id'],'executed':False,'close_status':[status]}
             params = {'symbol': s['symbol'], 'side': 'SELL' if sign == 1 else 'BUY',
                       'positionSide': s['prepared']['entry']['params']['positionSide'],
-                      'type': 'MARKET', 'quantity': str(abs(amount)),
+                      'type': 'MARKET', 'quantity': status['next_quantity'],
                       'newClientOrderId': self._id(s, [reason+'-close', len(s['exits'])])}
             if s['plan']['position_mode'] == 'one-way':params['reduceOnly']='true'
             proposal = validate_order(params, info, s['plan']['position_mode'], 'REDUCE', mark['markPrice'], int(time.time()*1000))
@@ -873,11 +898,11 @@ class V2Runner:
             return None
         from agentrader.bot.trailing import advance_trailing
         info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
-        tick = next(f['tickSize'] for f in info['filters'] if f['filterType'] == 'PRICE_FILTER')
+        price_rule = next(f for f in info['filters'] if f['filterType'] == 'PRICE_FILTER')
         transitions = s.get('stop_transitions', [])
         current = number(transitions[-1]['proposal']['params']['triggerPrice']) if transitions else number(s['plan']['stop'])
-        state, trigger = advance_trailing(policy, s['plan']['direction'], mark['markPrice'], tick,
-                                          current, s.get('trailing_state'))
+        state, trigger = advance_trailing(policy, s['plan']['direction'], mark['markPrice'], price_rule['tickSize'],
+                                          current, s.get('trailing_state'), minimum_price=price_rule['minPrice'])
         s['trailing_state'] = state
         self._save(s)
         resize = transitions and number(transitions[-1]['proposal']['params']['quantity']) != abs(amount)
@@ -1217,7 +1242,53 @@ class V2Runner:
                 elif proposal == transition['proposal']:
                     self._verify_active_quantity_stop(proposal, actual)
         exit_orders, absent_exits = self._exit_orders(s)
-        amount = self._owned(s, entry, algos, exit_orders=exit_orders, recovering=restoring)
+        observed_orders = {}
+        native_listing = []
+        amount = self._owned(s, entry, algos, exit_orders=exit_orders, recovering=restoring,
+                             normal_evidence=observed_orders, native_listing=native_listing)
+        from agentrader.bot.single_recovery import ProtectionEvidenceError, corroborate_protection, read_protection_conflicts
+
+        def closing_status(current, info=None, *, failure=None):
+            from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+
+            if info is None:
+                info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
+            orders = [pending_close_order(self.store,cid,order['status']) for cid,order in observed_orders.items()
+                      if cid != s['entry_id'] and order['status'] not in NORMAL_TERMINAL]
+            status = close_status(s,s['prepared']['entry']['params']['positionSide'],current,info,
+                                  algos,self.book.state(sid),orders,store=self.store,
+                                  open_algos=native_listing if failure else read_open_protections(self.x,algos),
+                                  owner=self.service.owner,failure=failure)
+            report = {'state':'EXIT_REQUIRED','session_id':sid,'executed':False,'close_status':[status]}
+            if failure:
+                report['service_stopped'] = True
+            return report
+
+        protection_failure = None
+        conflicts = None
+        for proposal in all_protections:
+            params = proposal['params']
+            cid = params['clientAlgoId']
+            if params['type'] != 'TRAILING_STOP_MARKET' or cid not in algos:
+                continue
+            if conflicts is None:
+                conflicts = read_protection_conflicts(self.store, sid)
+            prior = json.loads(self.store.intent(cid)['response'] or 'null') or {}
+            try:
+                corroborate_protection(algos[cid], native_listing, params, prior, conflict=conflicts.get(cid))
+            except ProtectionEvidenceError as error:
+                if execute or not amount:
+                    raise
+                protection_failure = error  # A dry close can still display the retained observation.
+                break
+        if protection_failure:
+            mark = self.x.get('/fapi/v1/premiumIndex', {'symbol': s['symbol']})
+            fresh(mark, s['symbol'], int(time.time()*1000)+getattr(self.x,'offset_ms',0), self.limits.max_age_seconds)
+            stop = next((t['proposal']['params']['triggerPrice'] for t in reversed(transitions)
+                         if t['state'] in ('VERIFIED', 'APPLIED', 'PROTECTION_LOST')), s['plan']['stop'])
+            if self._exit_crossed(s, entry, stop, number(mark['markPrice'])):
+                return closing_status(amount, failure=protection_failure)
+            raise protection_failure
         for cid, actual in exit_orders.items():
             if actual['status'] not in NORMAL_TERMINAL:
                 if restoring or self.store.intent(cid)['state'] in ('UNKNOWN', 'SUBMITTING'):
@@ -1317,7 +1388,7 @@ class V2Runner:
                     else:
                         actual = algos[cid]
                         if actual['algoStatus'] not in ALGO_TERMINAL:
-                            return {'state': 'EXIT_REQUIRED', 'session_id': sid, 'executed': False}
+                            return closing_status(amount)
                         self._finish_quantity_transition(s, pending, predecessor, previous, actual, algos, amount)
                 # An already filled staged target must not prevent an owned
                 # reduce-only exit after a moved stop has been lost.
@@ -1332,9 +1403,12 @@ class V2Runner:
                         conditional_child(self, actual, terminal=True)
                         eligible = True
                 if s['plan']['position_mode'] != 'one-way' or not eligible:
-                    return {'state': 'EXIT_REQUIRED', 'session_id': sid, 'executed': False}
+                    return closing_status(amount)
             if not execute:
-                return {'state': 'EXIT_REQUIRED', 'session_id': sid, 'executed': False}
+                return closing_status(amount)
+            if any(cid not in exit_orders and cid!=s['entry_id'] and order['status'] not in NORMAL_TERMINAL
+                   for cid,order in observed_orders.items()):
+                return closing_status(amount)
             for cid, result in exit_orders.items():
                 if result['status'] not in NORMAL_TERMINAL:
                     if restoring:
@@ -1352,16 +1426,20 @@ class V2Runner:
                 amount = self._owned(s, self._entry(s), algos, normal_evidence=normal_evidence)
             if amount == 0:
                 return {'state': 'CLEANUP_REQUIRED', 'session_id': sid, 'executed': True}
+            info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
+            report = closing_status(amount,info)
+            lot = report['close_status'][0]
+            if lot['lot_blocker']:
+                return report
             params = {'symbol': s['symbol'], 'side': 'SELL' if sign == 1 else 'BUY',
                       'positionSide': s['prepared']['entry']['params']['positionSide'],
-                      'type': 'MARKET', 'quantity': str(abs(amount)),
+                      'type': 'MARKET', 'quantity': str(market_close_quantity(abs(amount), info)),
                       'newClientOrderId': self._id(s, 'close-'+str(len(s['exits'])))}
             if s['plan']['position_mode'] == 'one-way':
                 params['reduceOnly'] = 'true'
             if restoring:
                 from uuid import uuid4
                 params['newClientOrderId'] = self._id(s, ['restore-close', uuid4().hex])
-            info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
             proposal = validate_order(params, info, s['plan']['position_mode'], 'REDUCE', price, now_ms)
             if restoring and pending:
                 proposal['stop_client_id'] = pending['proposal']['params']['clientAlgoId']

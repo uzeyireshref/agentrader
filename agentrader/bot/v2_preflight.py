@@ -8,16 +8,18 @@ from agentrader.bot.history import income_history
 from agentrader.bot.brackets import select_bracket
 import time
 from agentrader.bot.preflight_errors import PreflightRejection
-from dataclasses import asdict
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_FLOOR
+from decimal import Decimal
+from fractions import Fraction
 from math import lcm
 
 from agentrader.bot.management import split_targets
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.plan_v2 import validate_v2
 from agentrader.bot.plans import digest
-from agentrader.bot.portfolio import Exposure, evaluate_portfolio
+from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
+from agentrader.bot.lot_rules import order_lots
+from agentrader.bot.stop_costs import budget_unit_cost, single_prices
 from agentrader.bot.risk import number
 
 
@@ -191,6 +193,8 @@ def prepare_single(plan, snapshot, limits, now=None):
     validate_v2(plan)
     if plan['execution']['strategy'] != 'SINGLE':
         raise ValueError('Grid için ayrı rezervasyon ve yürütme gerekli.')
+    if plan['entry'].get('order_options', {}).get('price_match'):
+        raise PreflightRejection('PRICE_MATCH_UNBOUNDED', 'Yeni risk için açık limit fiyatı gerekli.')
     if snapshot.get('flat_verified') is not True and not (snapshot.get('target_flat_verified') is True and snapshot.get('ownership_verified') is True):
         raise ValueError('Boş hesap kanıtı gerekli.')
     now = time.time() if now is None else now
@@ -223,36 +227,27 @@ def prepare_single(plan, snapshot, limits, now=None):
     filters = {f['filterType']: f for f in info['filters']}
     lot = filters['LOT_SIZE']
     market_lot = filters.get('MARKET_LOT_SIZE', lot)
-    step = joint_step(lot['stepSize'], market_lot['stepSize'])
     amount = number(plan['sizing']['amount'])
     leverage = plan['execution']['leverage']
-    # Reserve drift and round-trip fees inside every requested budget.
-    fee = Decimal('.001')
-    worst_price = max(entry, price) * (1+number(plan['entry']['max_drift_bps'])/10000)
     kind = plan['sizing']['kind']
-    unit_cost = worst_price if kind == 'NOTIONAL' else (
-        worst_price/leverage+worst_price*fee*2 if kind == 'MARGIN'
-        else max(abs(entry-stop), abs(worst_price-stop),
-                 abs(min(entry, price)*(1-number(plan['entry']['max_drift_bps'])/10000)-stop)) + worst_price*fee*2)
-    quantity = (amount/unit_cost/step).to_integral_value(rounding=ROUND_FLOOR)*step
+    risk_entry, worst_price = single_prices(plan['direction'], entry, price, number(plan['entry']['max_drift_bps']))
+    unit_cost = budget_unit_cost(kind, risk_entry, stop, worst_price, leverage)
+    quantity = order_lots(filters, market=True).floor(Fraction(amount) / unit_cost)
     if quantity <= 0:
         raise PreflightRejection('BUDGET_TOO_SMALL','Bütçe geçerli miktara yetmiyor.')
     notional = quantity*worst_price
     tier = select_bracket(snapshot['brackets'],notional,leverage)
-    # Evaluate adverse LONG and SHORT entry separately; SHORT loss grows when entry falls.
-    risk_entry = worst_price if direction == 1 else min(entry, price)*(1-number(plan['entry']['max_drift_bps'])/10000)
+    isolated = plan['execution']['margin_mode'] == 'ISOLATED'
     exposure = Exposure(plan['symbol'], plan['direction'], str(quantity), str(risk_entry),
                         plan['stop'], leverage, plan['execution']['margin_mode'],
-                        str(tier['maintMarginRatio']), '0', notional_price=str(worst_price))
+                        str(tier['maintMarginRatio']), str(tier.get('cum', 0)) if isolated else '0',
+                        notional_price=str(worst_price),
+                        maintenance_brackets=snapshot['brackets'] if isolated else None)
     risk = evaluate_portfolio([exposure], snapshot['collateral'], snapshot['daily_loss'],
                               snapshot['observed_at'], now, limits,
                               collateral_valuation_verified=True)
-    worst_margin = notional/leverage + notional*fee*2
-    worst_loss = quantity*abs(risk_entry-stop) + notional*fee*2
-    if worst_margin > number(snapshot['collateral']):
-        raise PreflightRejection('COLLATERAL_INSUFFICIENT','En yüksek nominalde teminat ve masraf rezervi yetersiz.')
-    if kind == 'MAX_LOSS' and worst_loss > amount or kind == 'MARGIN' and worst_margin > amount:
-        raise ValueError('Güncel fiyat rezervi onaylanan bütçeyi aşıyor.')
+    if Fraction(quantity) * unit_cost > Fraction(amount):
+        raise PreflightRejection('BUDGET_TOO_SMALL', 'Nihai lot onaylanan bütçeyi aşıyor.')
     # SHORT adverse entry reduces nominal; enforce the high-price ceiling separately.
     if notional > limits.max_notional:
         raise PreflightRejection('NOTIONAL_LIMIT','Nominal üst sınırı aşılıyor.')
@@ -265,8 +260,7 @@ def prepare_single(plan, snapshot, limits, now=None):
     from agentrader.bot.entry_options import apply_options
     order=apply_options(order,plan['entry'])
     proposal = validate_order(order, info, plan['position_mode'], 'OPEN', price, snapshot['now_ms'])
-    targets = split_targets(str(quantity), plan['targets'],
-                            {'market': market_lot | {'stepSize': str(step)}, 'lot': lot})
+    targets = split_targets(str(quantity), plan['targets'], {'market': market_lot, 'lot': lot})
     exit_side = 'SELL' if direction == 1 else 'BUY'
     protections = []
     for kind_, value in (('STOP_MARKET', plan['stop']), ('TAKE_PROFIT_MARKET', plan['targets'][-1]['price'])):
@@ -276,4 +270,4 @@ def prepare_single(plan, snapshot, limits, now=None):
         protections.append(validate_order(params, info, plan['position_mode'], 'CLOSE', price, snapshot['now_ms']))
     return {'state': 'READY', 'plan_digest': digest(plan), 'quantity': str(quantity),
             'notional_ceiling': str(notional), 'risk': risk, 'entry': proposal,
-            'targets': targets, 'protections': protections, 'exposures':[asdict(exposure)],'execution_authorized': False}
+            'targets': targets, 'protections': protections, 'exposures':[exposure_payload(exposure)],'execution_authorized': False}

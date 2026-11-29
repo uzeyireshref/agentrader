@@ -79,7 +79,7 @@ def source(commands,body):
     return body,s,params
 
 
-def session_proposals(store,s,account_ref,owner):
+def session_proposals(store,s,account_ref,owner,*,include_rejected=False):
     if not store.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='exchange_commands'").fetchone():return []
     result=[]
     for row in store.db.execute('SELECT * FROM exchange_commands WHERE operation=? AND account_ref=? AND owner=?',(CREATE,account_ref,owner)):
@@ -90,7 +90,7 @@ def session_proposals(store,s,account_ref,owner):
         params=params_for(body['request'],s,row['command_id'])
         if params!=body['native']['params']:raise ValueError('Trailing parametre kapsamı bozuk.')
         intent=store.intent(params['clientAlgoId'])
-        if intent is None or intent['state']=='REJECTED':continue
+        if intent is None or (intent['state']=='REJECTED' and not include_rejected):continue
         if intent['path']!='/fapi/v1/algoOrder' or json.loads(intent['params'])!=params:
             raise ValueError('Trailing gönderim niyeti uyuşmuyor.')
         result.append({'method':'POST','path':'/fapi/v1/algoOrder','params':params,'operation':'REDUCE'})
@@ -99,22 +99,19 @@ def session_proposals(store,s,account_ref,owner):
 
 def read(exchange,store,params):
     """Read and bind algo and normal child namespaces separately; no writes."""
-    actual=exchange.get('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']})
-    if (not isinstance(actual,dict) or any(actual.get(k)!=params[k] for k in ('clientAlgoId','symbol','side','positionSide','workingType')) or
-            actual.get('orderType',actual.get('type'))!='TRAILING_STOP_MARKET' or actual.get('algoType')!='CONDITIONAL' or
-            type(actual.get('algoId')) is not int or actual['algoId']<=0 or
-            actual.get('algoStatus') not in {'NEW','TRIGGERING','TRIGGERED'}|TERMINAL or
-            number(actual.get('quantity'))!=number(params['quantity']) or
-            str(actual.get('closePosition',False)).lower()!='false' or
-            'reduceOnly' in params and str(actual.get('reduceOnly')).lower()!='true'):
-        raise ValueError('Trailing borsa kimliği/azaltma kapsamı uyuşmuyor.')
-    for field in ('activatePrice','callbackRate'):
-        if field in actual and number(actual[field])!=number(params[field]):raise ValueError('Trailing parametre yanıtı uyuşmuyor.')
+    from agentrader.bot.single_recovery import ProtectionEvidenceError, bind_protection
     previous=store.intent(params['clientAlgoId'])
     previous=(json.loads(previous['response']) or {}) if previous and previous['response'] else {}
     if not isinstance(previous,dict):raise ValueError('Trailing önceki yanıt kaydı geçersiz.')
-    if previous.get('algoId') is not None and previous['algoId']!=actual['algoId']:raise ValueError('Trailing algo kimliği yeniden kullanılmış.')
-    result={k:actual[k] for k in ('algoId','clientAlgoId','symbol','side','positionSide','workingType','quantity','algoStatus','actualOrderId') if k in actual}
+    try:
+        raw=exchange.get('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']})
+    except ExchangeError as error:
+        if error.code != -2013 or previous.get('algoStatus') != 'NEW':
+            raise
+        raise ProtectionEvidenceError(params, 'DETAIL', 'Kayıtlı etkin emir ayrıntısı bulunamadı.',
+                                      status='MISSING') from error
+    actual=bind_protection(raw,params,previous)
+    result=dict(actual)
     child=actual.get('actualOrderId');result['child']=None
     old_child=previous.get('actualOrderId')
     if old_child not in (None,'','0',0) and str(child)!=str(old_child):raise ValueError('Trailing alt emir kimliği değişti.')
@@ -210,14 +207,14 @@ def run(commands,body):
     if time.time()>=body['expires_at']:return commands._finish(body['command_id'],'EXPIRED',{'automatic_resend':False})
     if not commands.store.reserve(params['clientAlgoId'],'/fapi/v1/algoOrder',params):return _observe(commands,body)
     if time.time()>=body['expires_at']:
-        commands.store.update(params['clientAlgoId'],'REJECTED')
+        commands.store.update(params['clientAlgoId'],'REJECTED',{'delivery_status':'NOT_SENT'})
         return commands._finish(body['command_id'],'NOT_SENT',{'reason':'EXPIRED_BEFORE_DELIVERY','automatic_resend':False})
     try:send_mutation(commands.x,'POST','/fapi/v1/algoOrder',params,deadline)
     except ExchangeError as exc:
         if exc.delivery_status in ('REJECTED','NOT_SENT'):
-            commands.store.update(params['clientAlgoId'],'REJECTED')
+            commands.store.update(params['clientAlgoId'],'REJECTED',{'delivery_status':exc.delivery_status,'code':exc.code})
             return commands._finish(body['command_id'],'NOT_SENT' if exc.delivery_status=='NOT_SENT' else 'REJECTED',{'code':exc.code,'automatic_resend':False})
-        commands.store.update(params['clientAlgoId'],'UNKNOWN')
+        commands.store.update(params['clientAlgoId'],'UNKNOWN',{'delivery_status':exc.delivery_status,'code':exc.code})
     return _observe(commands,body)
 
 

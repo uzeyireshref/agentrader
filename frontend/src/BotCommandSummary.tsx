@@ -24,6 +24,9 @@ export default function BotCommandSummary({command}:{command:CommandResult}){
  }
  const reduction=object(p.reduction);
  if(reduction.kind)facts.push(['Azaltma',String(reduction.value)+(reduction.kind==='PERCENT'?' %':' baz varlık')]);
+ const reverse=object(command.prepared_details?.reverse_preview);
+ if(operation==='REVERSE_POSITION'&&typeof reverse.source_quantity==='string')
+  facts.push(['Gözlenen kaynak miktarı',reverse.source_quantity+' · tek MARKET emri']);
  const plans=Array.isArray(p.plans)?p.plans.map(object):[];
  const targets=Array.isArray(p.targets)?p.targets.map(object):[];
  const changes=Array.isArray(p.changes)?p.changes.map(object):[];

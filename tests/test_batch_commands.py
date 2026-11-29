@@ -195,9 +195,15 @@ class BatchCommandTests(unittest.TestCase):
         _,r=self.execute(self.plans(types=('LIMIT',),options={'time_in_force':'GTD','good_till_date':int(time.time()*1000)+800999,'self_trade_prevention_mode':'EXPIRE_BOTH'}))
         self.assertEqual(r['state'],'APPLIED',r);order=json.loads(self.batches('POST')[0]['batchOrders'])[0]
         self.assertEqual(order['goodTillDate']%1000,0);self.assertEqual(order['selfTradePreventionMode'],'EXPIRE_BOTH')
-    def test_create_price_match_uses_returned_price(self):
-        _,r=self.execute(self.plans(types=('LIMIT',),options={'price_match':'QUEUE_5'}));self.assertEqual(r['state'],'APPLIED',r)
-        order=json.loads(self.batches('POST')[0]['batchOrders'])[0];self.assertNotIn('price',order);self.assertEqual(order['priceMatch'],'QUEUE_5')
+    def test_create_price_match_is_rejected_before_any_batch_member_is_sent(self):
+        from agentrader.bot.preflight_errors import PreflightRejection
+        request=self.plans(types=('MARKET','LIMIT'),options={'price_match':'QUEUE_5'})
+        with self.assertRaises(PreflightRejection) as rejected:
+            self.commands.prepare(request)
+        self.assertEqual(rejected.exception.reason,'PRICE_MATCH_UNBOUNDED')
+        self.assertEqual(self.batches('POST'),[])
+        self.assertEqual(self.store.sessions(),[])
+        self.assertEqual({r[0] for r in self.store.db.execute('SELECT state FROM plan_versions')},{'AUTHORIZED'})
     def test_prepare_scope_changed_before_apply_does_not_consume_plans(self):
         p=self.commands.prepare(self.plans());self.x.amounts['BTCUSDT']=number('.001')
         result=self.commands.apply(p['command_id'],p['digest'],execute=True)

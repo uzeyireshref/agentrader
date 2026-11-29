@@ -42,13 +42,37 @@ export type PlanRow = {
     execution?: { strategy: string };
   };
 };
+type CloseLot = {min_qty:string; max_qty:string; step_size:string};
+export type CloseStatus = {
+  position_side:string;
+  direction:string|null;
+  broker_verified:{
+    position_amount:string;
+    market_lot:CloseLot|null;
+    protections:{client_algo_id:string;type:string;state:string;broker_algo_id?:number}[];
+  }|null;
+  local_protections?:{client_algo_id:string;type:string;intent_state:string;delivery_status?:string|null;response_code?:number|null;
+    last_broker_record?:{algo_id:number;state:string|null}|null;
+    observed_broker_record?:{algo_id:number;state:string|null};
+    evidence_source?:'DETAIL'|'OPEN_LIST'|'DETAIL_AND_OPEN_LIST';
+    evidence_reason?:string;
+    evidence_observed_at?:number;
+    broker_observations?:{source:string;algo_id:number;state:string|null;broker_update_time_ms:number|null}[];
+    evidence_status?:'VERIFIED'|'UNVERIFIED'|'MISSING'|'NOT_SENT'}[];
+  effective_lot:CloseLot|null;
+  next_quantity:string;
+  blocker:string|null;
+  lot_blocker:string|null;
+  pending_orders:{client_order_id:string;intent_state:string|null;broker_status:string|null}[];
+  reservation_state:string|null;
+};
 export type LiveSession = {
   session_id: string;
   symbol: string;
   engine: string;
   state: string;
   monitor_paused?: boolean;
-  runtime_health?: { state: string; observed_at: number; last_success_at?:number|null;diagnostic?:{code?:number|null;category?:string};read_attempt?:number } | null;
+  runtime_health?: { state: string; observed_at: number; last_success_at?:number|null;diagnostic?:{code?:number|null;category?:string};read_attempt?:number;close_status?:CloseStatus[];net_position_amount?:string } | null;
   monitor_pause?:{reason?:string;observed_at?:number;diagnostic?:{code?:number|null}}|null;
   plan_ref: { plan_id: string; version: number; digest: string };
   plan: PlanRow["plan"];
@@ -200,7 +224,10 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   PRICE_OUTSIDE_PROTECTION:'Güncel fiyat stop ve hedef aralığında değil. Giriş referansını, stopu ve hedefleri inceleyin.',
   PRICE_DRIFT_EXCEEDED:'Güncel fiyat, onaylanan referansa göre sapma toleransını aşıyor. Referans fiyatını ve toleransı inceleyip yeniden önizleyin.',
   PRICE_FILTER_REJECTED:'Giriş, stop veya hedef fiyatı sözleşmenin fiyat adımına ya da fiyat sınırına uymuyor. Referans fiyatını yeniden aktarın ve diğer fiyatların adımlarını kontrol edin.',
+  PRICE_MATCH_UNBOUNDED:'Yeni giriş için açık limit fiyatı seçin. priceMatch onaylanan fiyat sınırını taşıyamaz.',
+  LIQUIDATION_UNAVAILABLE:'İzole likidasyon eşiği mevcut bakım teminatı basamaklarıyla doğrulanamadı.',
   LOT_SIZE_REJECTED:'Hesaplanan miktar sözleşmenin lot adımına veya miktar sınırına uymuyor. Bütçeyi, hedef dağılımını ve sözleşme filtrelerini kontrol edin.',
+  REVERSE_SOURCE_LOT_UNSUPPORTED:'Kaynak pozisyon güncel lot sınırlarıyla tek bir MARKET emrinde kapatılamıyor.',
   MIN_NOTIONAL_REJECTED:'Hesaplanan emir tutarı borsanın minimum emir tutarının altında. Miktar adımı ve masraf/sapma rezervleri bütçeyi küçültebilir; bütçe ile sunucu risk sınırlarını birlikte kontrol edin.',
   NOTIONAL_LIMIT:'Plan toplam nominal risk sınırını aşıyor. Bütçeyi ve mevcut maruziyeti inceleyin.',
   POSITION_COUNT_LIMIT:'İzin verilen pozisyon sayısı sınırı aşılıyor. Mevcut oturumları inceleyin.',

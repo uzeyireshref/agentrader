@@ -254,6 +254,73 @@ test('a paused session remains visible while creating a new plan even with a fre
 });
 
 
+test('account view distinguishes an observed dust leg from an unresolved order',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;
+ window.history.replaceState({},'', '/?view=bot&section=Hesap');
+ const lot={min_qty:'0.0005',max_qty:'1',step_size:'0.0001'};
+ const close_status=[
+  {position_side:'LONG',direction:'LONG',broker_verified:{position_amount:'0.0002',market_lot:lot,
+   protections:[{type:'STOP_MARKET',state:'NEW',broker_algo_id:42}]},
+   local_protections:[{client_algo_id:'unsent-protection',type:'TAKE_PROFIT_MARKET',intent_state:'REJECTED',delivery_status:'NOT_SENT'},
+     {client_algo_id:'conflicting-trail',type:'TRAILING_STOP_MARKET',intent_state:'UNKNOWN',delivery_status:'UNKNOWN',
+      observed_broker_record:{algo_id:45,state:'NEW'},evidence_status:'UNVERIFIED'}],
+   effective_lot:lot,next_quantity:'0',blocker:'BELOW_MARKET_MINIMUM',
+   lot_blocker:'BELOW_MARKET_MINIMUM',pending_orders:[],reservation_state:'COMMITTED'},
+  {position_side:'SHORT',direction:null,broker_verified:null,effective_lot:null,next_quantity:'0',
+   blocker:'CLOSE_ORDER_UNRESOLVED',lot_blocker:null,
+   pending_orders:[{client_order_id:'known-close',intent_state:'UNKNOWN',broker_status:null}],reservation_state:'COMMITTED'},
+ ];
+ const snapshot={account_ref:'a'.repeat(64),observed_at:Date.now()/1000,account:{},positions:[],orders:[],algo_orders:[],
+  sessions:[{session_id:'s',symbol:'BTCUSDT',engine:'neutral-v2',state:'PROTECTED',plan_ref:{plan_id:'p',version:1,digest:'d'},
+   plan:{plan_id:'p',version:1,symbol:'BTCUSDT',direction:'NEUTRAL'},
+   runtime_health:{state:'NEUTRAL_CLOSE_REQUIRED',observed_at:Date.now()/1000,close_status,net_position_amount:'0.0002'}}],
+  plans:[],commands:[],risk_limits:{},entry_halted:false};
+ const actions:string[]=[];
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);let data:unknown;
+  if(url==='/api/session')data={enabled:true,authenticated:true};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
+  else if(init?.body){actions.push(JSON.parse(String(init.body)).action);data={job_id:'job',state:'SUCCEEDED',result:snapshot};}
+  else data={jobs:[]};
+  return new Response(JSON.stringify(data));
+ };
+ try{
+  await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
+  assert.match(host.textContent!,/Doğrulanan miktar 0.0002.*BELOW_MARKET_MINIMUM.*STOP_MARKET NEW/);
+  assert.match(host.textContent!,/Borsa durumu doğrulanamadı.*known-close.*Yerel UNKNOWN/);
+  assert.match(host.textContent!,/Doğrulanan borsa korumaları STOP_MARKET NEW.*Yerel koruma TAKE_PROFIT_MARKET · REJECTED · Teslim NOT_SENT/);
+  assert.match(host.textContent!,/Kimlik conflicting-trail.*Doğrulanamayan borsa gözlemi 45 \/ NEW/);
+  assert.doesNotMatch(host.textContent!,/Doğrulanan borsa korumaları[^·]*TRAILING_STOP_MARKET/);
+  assert.deepEqual(actions,['SNAPSHOT']);
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;host.remove();}
+});
+
+test('archived closing protection is displayed as an earlier observation',async()=>{
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;
+ window.history.replaceState({},'', '/?view=bot&section=Hesap');
+ const stamp=Date.now()/1000;
+ const leg={position_side:'LONG',direction:'LONG',broker_verified:{position_amount:'0.002',market_lot:null,
+  protections:[{type:'STOP_MARKET',state:'NEW',broker_algo_id:42}]},
+  effective_lot:null,next_quantity:'0',reservation_state:'COMMITTED',pending_orders:[]};
+ const snapshot={account_ref:'a'.repeat(64),observed_at:stamp,account:{},positions:[],orders:[],algo_orders:[],commands:[],plans:[],
+  sessions:[{session_id:'archived',symbol:'BTCUSDT',engine:'neutral-v2',state:'PROTECTED',
+   plan_ref:{plan_id:'p',version:1,digest:'d'},plan:{plan_id:'p',version:1,symbol:'BTCUSDT',direction:'NEUTRAL'},
+   runtime_health:{state:'NEUTRAL_CLOSE_REQUIRED',observed_at:stamp-90,close_status:[leg],net_position_amount:'0.002'}}]};
+ globalThis.fetch=async(input,init)=>{
+  const url=String(input);let data:unknown;
+  if(url==='/api/session')data={enabled:true,authenticated:true};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
+  else if(init?.body)data={job_id:'snapshot-archived',state:'SUCCEEDED',result:snapshot};
+  else data={jobs:[]};
+  return new Response(JSON.stringify(data));
+ };
+ try{
+  await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
+  assert.match(host.textContent!,/Önceki gözlemdeki net miktar 0\.002.*Önceki gözlemdeki miktar 0\.002.*Önceki koruma kaydı STOP_MARKET NEW/);
+  assert.doesNotMatch(host.textContent!,/Doğrulanan borsa korumaları/);
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;host.remove();}
+});
+
 test('stale monitor progress is visible and command details load without reconciliation',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;const actions:string[]=[];
  window.history.replaceState({},'', '/?view=bot&section=Kayıtlar');

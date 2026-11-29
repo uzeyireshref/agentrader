@@ -1,16 +1,17 @@
 """A single authorized hedge plan with explicit LONG/SHORT budget shares."""
 import copy
 import time
-from dataclasses import asdict
-from decimal import Decimal, ROUND_FLOOR,localcontext
+from decimal import Decimal,localcontext
+from fractions import Fraction
 
 from agentrader.bot.brackets import select_bracket
 from agentrader.bot.grid import arithmetic_levels
 from agentrader.bot.plans import exact_fields,positive,digest
-from agentrader.bot.portfolio import Exposure,evaluate_portfolio
+from agentrader.bot.portfolio import Exposure,evaluate_portfolio,exposure_payload
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import number
-from agentrader.bot.v2_preflight import joint_step
+from agentrader.bot.lot_rules import order_lots, price_allowed, round_price
+from agentrader.bot.stop_costs import budget_unit_cost
 
 
 def validate_neutral(plan):
@@ -78,35 +79,31 @@ def compile_neutral(plan,snapshot,limits,now=None):
     from agentrader.bot.order_rules import symbol_filters
     filters=symbol_filters(info,'OPEN');pf=filters['PRICE_FILTER'];tick=number(pf['tickSize'])
     if tick<=0:raise PreflightRejection('PRICE_FILTER_REJECTED', 'Neutral seviye hesabı için pozitif fiyat adımı gerekli.')
-    lot=filters['LOT_SIZE'];market=filters.get('MARKET_LOT_SIZE',lot);step=joint_step(lot['stepSize'],market['stepSize'])
+    lots=order_lots(filters, market=True)
     count=g['intervals']
     if g['spacing']=='ARITHMETIC':levels=arithmetic_levels(lo,hi,count)
     else:
         with localcontext() as context:
             context.prec=40
-            levels=[lo]+[(lo*(hi/lo)**(Decimal(i)/count)/tick).to_integral_value(rounding=ROUND_FLOOR)*tick for i in range(1,count)]+[hi]
+            levels=[lo]+[round_price(lo*(hi/lo)**(Decimal(i)/count), pf) for i in range(1,count)]+[hi]
     for p in [*levels,number(plan['stop']['lower']),number(plan['stop']['upper'])]:
-        if p%tick or not number(pf['minPrice'])<=p<=number(pf['maxPrice']):
+        if not price_allowed(p, pf):
             raise PreflightRejection('PRICE_FILTER_REJECTED', 'Neutral fiyat adımı/aralığı geçersiz.')
     if anchor not in levels[1:-1] or any(a>=b for a,b in zip(levels,levels[1:])):
         raise PreflightRejection('PRICE_FILTER_REJECTED', 'Neutral merkez iç grid seviyelerinden biri olmalı; yuvarlama seviyeleri birleştiremez.')
     slots=[{'index':i,'lower':str(a),'upper':str(b),'position_side':'LONG' if b<=anchor else 'SHORT'}
            for i,(a,b) in enumerate(zip(levels,levels[1:]))]
-    valuation=number(plan['stop']['upper']);fee=number('.001');quantities={};budgets={}
+    valuation=number(plan['stop']['upper']);quantities={};budgets={}
     for side in ('LONG','SHORT'):
         side_slots=[c for c in slots if c['position_side']==side];n=len(side_slots)
         amount=number(plan['sizing']['amount'])*number(g['long_fraction' if side=='LONG' else 'short_fraction'])
         budgets[side]=str(amount);stop=number(plan['stop']['lower' if side=='LONG' else 'upper'])
-        nominal_unit=valuation*n
-        unit=(nominal_unit if plan['sizing']['kind']=='NOTIONAL' else
-              nominal_unit/execution['leverage']+nominal_unit*fee*2 if plan['sizing']['kind']=='MARGIN' else
-              n*abs(anchor-stop)+nominal_unit*fee*2)
-        q=(amount/unit/step).to_integral_value(rounding=ROUND_FLOOR)*step
-        for rule in (lot,market):
-            rule_step=number(rule['stepSize'])
-            if q<=0 or not number(rule['minQty'])<=q<=number(rule['maxQty']) or rule_step>0 and q%rule_step:
-                raise PreflightRejection('GRID_BUDGET_TOO_SMALL', 'Neutral taraf bütçesi geçerli hücre lotuna yetmiyor.')
-        if q*n>number(market['maxQty']):
+        unit=budget_unit_cost(plan['sizing']['kind'], anchor, stop, valuation, execution['leverage'],
+                              refill_envelope=True)*n
+        q=lots.floor(Fraction(amount)/unit)
+        if not q:
+            raise PreflightRejection('GRID_BUDGET_TOO_SMALL', 'Neutral taraf bütçesi geçerli hücre lotuna yetmiyor.')
+        if q*n>lots.decimal(lots.last):
             raise PreflightRejection('LOT_SIZE_REJECTED', 'Neutral tarafın toplam kapanış miktarı MARKET lotunu aşıyor.')
         if any(q*number(c['lower' if side=='LONG' else 'upper'])<number(filters['MIN_NOTIONAL']['notional']) for c in side_slots):
             raise PreflightRejection('GRID_BUDGET_TOO_SMALL', 'Neutral bütçe hücre başına minimum nominali karşılamıyor; bütçe artırılmadı.')
@@ -114,15 +111,18 @@ def compile_neutral(plan,snapshot,limits,now=None):
     for c in slots:c['quantity']=str(quantities[c['position_side']])
     total=sum((number(c['quantity'])*valuation for c in slots),number(0))
     tier=select_bracket(snapshot['brackets'],total,execution['leverage'])
+    isolated=execution['margin_mode']=='ISOLATED'
     exposures=[Exposure(plan['symbol'],side,str(quantities[side]*sum(c['position_side']==side for c in slots)),
                 str(anchor),plan['stop']['lower' if side=='LONG' else 'upper'],execution['leverage'],
-                execution['margin_mode'],str(tier['maintMarginRatio']),'0',notional_price=str(valuation)) for side in ('LONG','SHORT')]
+                execution['margin_mode'],str(tier['maintMarginRatio']),str(tier.get('cum', 0)) if isolated else '0',
+                notional_price=str(valuation),maintenance_brackets=snapshot['brackets'] if isolated else None)
+               for side in ('LONG','SHORT')]
     risk=evaluate_portfolio(exposures,snapshot['collateral'],snapshot['daily_loss'],snapshot['observed_at'],now,
                             limits,collateral_valuation_verified=True)
     if number(risk['risk_with_fee_reserve'])>limits.max_trade_loss:
         raise PreflightRejection('TRADE_RISK_LIMIT', 'Neutral planın iki tarafının toplam stop/masraf riski işlem sınırını aşıyor.')
     core={'plan_digest':digest(plan),'slots':slots,'notional_ceiling':str(total),
-          'exposures':[asdict(e) for e in exposures],'budgets':budgets,'anchor_price':str(anchor)}
+          'exposures':[exposure_payload(e) for e in exposures],'budgets':budgets,'anchor_price':str(anchor)}
     return core|{'state':'READY','compiled_digest':digest(core),'risk':risk,'execution_authorized':False}
 
 

@@ -191,10 +191,19 @@ class NeutralGridRunner(V2Runner):
         for p in s['protections']:
             cid=p['params']['clientAlgoId'];saved=self.store.intent(cid)
             if saved:
-                a=(p['params']|{'algoStatus':'REJECTED'} if saved['state']=='REJECTED' else
+                previous=json.loads(saved['response'] or 'null') or {}
+                local_only=saved['state']=='REJECTED' and previous.get('algoId') is None
+                a=(p['params']|{'algoStatus':'REJECTED'} if local_only else
                    self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid}))
                 result[cid]=a
-                if saved['state']!='REJECTED':self.store.update(cid,a.get('algoStatus','UNKNOWN'),a)
+                if not local_only:
+                    if previous.get('algoId') is not None and previous['algoId']!=a.get('algoId'):
+                        raise ValueError('Neutral koşullu istemci kimliği yeniden kullanılmış.')
+                    if previous.get('algoStatus') in ALGO_TERMINAL and previous['algoStatus']!=a.get('algoStatus'):
+                        raise ValueError('Neutral koşullu terminal durum kanıtı geriledi.')
+                    before,after=previous.get('updateTime'),a.get('updateTime')
+                    if not (type(before) is int and type(after) is int and after<before):
+                        self.store.update(cid,a.get('algoStatus','UNKNOWN'),a)
         return result
 
     def _owned(self,s,results=None,algos=None,*,verified_trades=None):
@@ -283,8 +292,10 @@ class NeutralGridRunner(V2Runner):
         pnl+=min(number(assets[0]['unrealizedProfit']),number(0))
         result=self.book.evaluate({'collateral':str(current_collateral(self.x,account,config,index)),
             'daily_loss':str(max(-pnl,number(0))),'observed_at':start},self.limits,exchange=self.x)
-        own_loss=sum((number(e['quantity'])*(abs(number(e['entry'])-number(e['stop']))+
-                       number(e['notional_price'] or e['entry'])*number('.002')) for e in s['compiled']['exposures']),number(0))
+        from agentrader.bot.stop_costs import stop_unit_costs
+        own_loss=sum((number(e['quantity'])*sum(stop_unit_costs(
+            number(e['entry']), number(e['stop']), number(e['notional_price'] or e['entry']))[:2])
+            for e in s['compiled']['exposures']), number(0))
         if own_loss>self.limits.max_trade_loss:
             raise ValueError('Neutral iki tarafının toplam stop/masraf riski güncel işlem sınırını aşıyor.')
         return result
@@ -365,9 +376,29 @@ class NeutralGridRunner(V2Runner):
         return conflicts
 
     def _cleanup(self,s,results,algos,mark,info,execute):
+        from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+
+        def statuses(amounts, pending=()):
+            if info is None:
+                return []
+            reserve=self.book.state(s['id'])
+            open_algos=read_open_protections(self.x,algos)
+            legs=[]
+            for side in ('LONG','SHORT'):
+                orders=[pending_close_order(self.store,cid,results[cid]['status']) for cid in pending
+                        if results[cid]['positionSide']==side]
+                leg=close_status(s,side,amounts[side],info,algos,reserve,orders,store=self.store,
+                                 open_algos=open_algos,owner=self.service.owner)
+                if pending and not orders and amounts[side]:
+                    leg.update(blocker='CLOSE_BARRIER_PENDING',next_quantity='0')
+                legs.append(leg)
+            return legs
+
         pending=[cid for cid,a in results.items() if a['status'] not in NORMAL_TERMINAL]
         if pending:
-            if not execute:return {'state':'NEUTRAL_CANCEL_REQUIRED','session_id':s['id'],'executed':False}
+            if not execute:
+                return {'state':'NEUTRAL_CANCEL_REQUIRED','session_id':s['id'],'executed':False,
+                        'close_status':statuses(self._owned(s),pending)}
             for offset in range(0,len(pending),10):
                 chunk=pending[offset:offset+10]
                 if len(chunk)==1:self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':chunk[0]})
@@ -387,11 +418,17 @@ class NeutralGridRunner(V2Runner):
         if any(a.get('algoStatus') in ('TRIGGERING','TRIGGERED') and a.get('actualOrderId') in (None,'','0',0) for a in algos.values()):
             return {'state':'NEUTRAL_NATIVE_PENDING','session_id':s['id'],'executed':False}
         amounts=self._owned(s)
-        for side in ('LONG','SHORT'):
-            if amounts[side]:
-                if not execute:return {'state':'NEUTRAL_CLOSE_REQUIRED','session_id':s['id'],'position_side':side,'executed':False}
-                self._submit(s,'CLOSE',None,side,str(abs(amounts[side])),mark,info,results)
-                return {'state':'NEUTRAL_CLOSE_SUBMITTED','session_id':s['id'],'position_side':side,'executed':True}
+        if any(amounts.values()):
+            if info is None:return {'state':'NEUTRAL_CLOSE_REQUIRED','session_id':s['id'],'executed':False}
+            legs=statuses(amounts)
+            available=next((leg for leg in legs if number(leg['next_quantity'])>0),None)
+            ready=available or next(leg for leg in legs if amounts[leg['position_side']])
+            side=ready['position_side']
+            if not execute or available is None:
+                return {'state':'NEUTRAL_CLOSE_REQUIRED','session_id':s['id'],'position_side':side,'executed':False,
+                        'close_status':legs,'net_position_amount':str(sum(amounts.values()))}
+            self._submit(s,'CLOSE',None,side,available['next_quantity'],mark,info,results)
+            return {'state':'NEUTRAL_CLOSE_SUBMITTED','session_id':s['id'],'position_side':side,'executed':True}
         for cid,a in algos.items():
             if a.get('algoStatus')=='NEW':
                 if not execute:return {'state':'NEUTRAL_CLEANUP_REQUIRED','session_id':s['id'],'executed':False}

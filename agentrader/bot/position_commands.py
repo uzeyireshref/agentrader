@@ -2,12 +2,14 @@
 import json
 import re
 import time
-from dataclasses import asdict,replace
-from decimal import ROUND_FLOOR
+from dataclasses import replace
+from fractions import Fraction
 
 from agentrader.bot.plans import canonical,digest,exact_fields,plan_authority_proof,positive,timestamp,transaction
 from agentrader.bot.risk import number,RiskLimits
 from agentrader.bot.native_trailing import bound_session
+from agentrader.bot.lot_rules import market_close_quantity, order_lots
+from agentrader.bot.portfolio import exposure_payload
 from agentrader.bot.single_recovery import OrderEvidence, broker_id
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
@@ -103,33 +105,60 @@ def session_actions(store,s,account_ref,owner):
         if (digest(command)!=row['command_digest'] or digest(body)!=row['digest'] or body['command_digest']!=row['command_digest'] or
                 command['position']!={'session_id':s['id'],'plan_digest':s['plan_ref']['digest']} or request['scope']['symbol']!=s['symbol']):
             raise ValueError('Pozisyon ek niyeti yetkili kapsamıyla uyuşmuyor.')
-        validate(row['operation'],request['parameters']);params=body['proposal']['params'];inc=row['operation']==INCREASE
-        side=('BUY' if s['plan']['direction']=='LONG' else 'SELL') if inc else ('SELL' if s['plan']['direction']=='LONG' else 'BUY')
-        expected={'symbol':s['symbol'],'side':side,'positionSide':s['prepared']['entry']['params']['positionSide'],
-                  'type':'LIMIT' if inc else 'MARKET','quantity':params['quantity'],'newClientOrderId':'agt-pos-'+digest(row['command_id'])[:27]}
-        p=request['parameters']
-        if inc:expected.update(price=str(number(p['price_ceiling'] if side=='BUY' else p['price_floor'])),timeInForce='IOC')
-        elif s['plan']['position_mode']=='one-way':expected['reduceOnly']='true'
-        if params!=expected or number(params['quantity'])<=0:raise ValueError('Pozisyon alt emir parametreleri uyuşmuyor.')
-        if inc and number(params['quantity'])!=number(p['quantity']):raise ValueError('Artış miktarı değişmiş.')
-        if not inc and number(params['quantity'])>number(body['starting_quantity']):raise ValueError('Azaltma başlangıç pozisyonunu aşıyor.')
-        if row['operation'] in (CLOSE,REVERSE) and number(params['quantity'])!=number(body['starting_quantity']):raise ValueError('Tam kapanış miktarı değişmiş.')
-        if row['operation']==REDUCE:
-            approved=number(p['reduction']['value'])
-            if (p['reduction']['kind']=='QUANTITY' and number(params['quantity'])!=approved or
-                    p['reduction']['kind']=='PERCENT' and number(params['quantity'])>number(body['starting_quantity'])*approved/100):
-                raise ValueError('Azaltma miktarı somut yetkiyi aşıyor.')
-        if inc:
-            from agentrader.bot.portfolio import Exposure
-            expected_exposure=replace(Exposure(**s['prepared']['exposures'][0]),quantity=params['quantity'],
-                entry=str(number(p['price_ceiling'] if side=='BUY' else p['price_floor'])),notional_price=str(number(p['price_ceiling'])))
-            if body['exposure']!=asdict(expected_exposure):raise ValueError('Artırma ek risk zarfı alt emirle uyuşmuyor.')
-        intent=store.intent(params['newClientOrderId'])
-        if intent is None:raise ValueError('Pozisyon alt niyeti eksik.')
-        if intent['path']!='/fapi/v1/order' or json.loads(intent['params'])!=params:raise ValueError('Pozisyon gönderim günlüğü bozuk.')
-        if intent['state']=='REJECTED':continue
-        result.append({'command_id':row['command_id'],'operation':row['operation'],'proposal':body['proposal'],'exposure':body.get('exposure')})
+        operation=row['operation']
+        validate(operation,request['parameters'])
+        continuations=body.get('continuations',[])
+        if 'continuations' in body and operation!=CLOSE:raise ValueError('Yalnız kapanış komutu birden fazla parça taşıyabilir.')
+        if operation==CLOSE and 'continuations' not in body and number(body['proposal']['params']['quantity'])!=number(body['starting_quantity']):
+            raise ValueError('Eski tam kapanış miktarı değişmiş.')
+        previous=None
+        for index,child in enumerate([body,*continuations]):
+            starting=number(child['starting_quantity'])
+            if previous is not None and starting>previous:
+                raise ValueError('Kapanış parçası önceki doğrulanmış kalan miktarı aşıyor.')
+            intent=_validate_child(store,s,row['command_id'],operation,request['parameters'],child,index)
+            if intent['state']!='REJECTED':
+                result.append({'command_id':row['command_id'],'operation':operation,
+                               'proposal':child['proposal'],'exposure':child.get('exposure')})
+            observed=json.loads(intent['response'] or 'null') or {}
+            previous=starting-number(observed.get('executedQty',0))
+            if index<len(continuations) and (intent['state'] not in TERMINAL or
+                                            not 0<previous<starting):
+                raise ValueError('Önceki kapanış parçasının terminal dolum kanıtı eksik.')
     return result
+
+
+def _child_id(command_id,index):
+    return 'agt-pos-'+digest(command_id if index==0 else [command_id,index])[:27]
+
+
+def _validate_child(store,s,command_id,operation,p,child,index):
+    params=child['proposal']['params']
+    inc=operation==INCREASE
+    side=('BUY' if s['plan']['direction']=='LONG' else 'SELL') if inc else ('SELL' if s['plan']['direction']=='LONG' else 'BUY')
+    expected={'symbol':s['symbol'],'side':side,'positionSide':s['prepared']['entry']['params']['positionSide'],
+              'type':'LIMIT' if inc else 'MARKET','quantity':params['quantity'],'newClientOrderId':_child_id(command_id,index)}
+    if inc:expected.update(price=str(number(p['price_ceiling'] if side=='BUY' else p['price_floor'])),timeInForce='IOC')
+    elif s['plan']['position_mode']=='one-way':expected['reduceOnly']='true'
+    q,starting=number(params['quantity']),number(child['starting_quantity'])
+    if params!=expected or q<=0:raise ValueError('Pozisyon alt emir parametreleri uyuşmuyor.')
+    if inc and q!=number(p['quantity']):raise ValueError('Artış miktarı değişmiş.')
+    if not inc and q>starting:raise ValueError('Azaltma başlangıç pozisyonunu aşıyor.')
+    if operation==REVERSE and q!=starting:raise ValueError('Tam yön değişikliği miktarı değişmiş.')
+    if operation==REDUCE:
+        approved=number(p['reduction']['value'])
+        if (p['reduction']['kind']=='QUANTITY' and q!=approved or
+                p['reduction']['kind']=='PERCENT' and q>starting*approved/100):
+            raise ValueError('Azaltma miktarı somut yetkiyi aşıyor.')
+    if inc:
+        from agentrader.bot.portfolio import Exposure
+        expected_exposure=replace(Exposure(**s['prepared']['exposures'][0]),quantity=params['quantity'],
+            entry=str(number(p['price_ceiling'] if side=='BUY' else p['price_floor'])),notional_price=str(number(p['price_ceiling'])))
+        if child['exposure']!=exposure_payload(expected_exposure):raise ValueError('Artırma ek risk zarfı alt emirle uyuşmuyor.')
+    intent=store.intent(params['newClientOrderId'])
+    if intent is None:raise ValueError('Pozisyon alt niyeti eksik.')
+    if intent['path']!='/fapi/v1/order' or json.loads(intent['params'])!=params:raise ValueError('Pozisyon gönderim günlüğü bozuk.')
+    return intent
 
 
 def extra_exposures(store,reservation_id,account_ref,owner):
@@ -172,6 +201,9 @@ def read_order(exchange,store,params,owner,*,write=False):
     prior=store.intent(params['newClientOrderId']);previous=(json.loads(prior['response']) or {}) if prior and prior['response'] else {}
     if 'orderId' in previous and broker_id(previous, 'orderId') != actual['orderId']:
         raise ValueError('Pozisyon istemci kimliği yeniden kullanılmış.')
+    if (number(actual['executedQty'])<number(previous.get('executedQty',0)) or
+            previous.get('status') in TERMINAL and actual['status']!=previous['status']):
+        raise ValueError('Pozisyon alt emrinin terminal/gerçekleşme kanıtı geriledi.')
     if write:
         from agentrader.bot.order_journal import OrderJournal
         journal=OrderJournal(store);journal.register(params['newClientOrderId'],owner,params['symbol'],params['side'],params['quantity'])
@@ -193,9 +225,76 @@ def _context(commands,body,limits):
 
 def _verify_active(runner,sid):
     session=runner._session(sid);entry=runner._entry(session)
+    return abs(runner._owned(session,entry,_protections(runner,session)))
+
+
+def _protections(runner,session,*,include_native=False):
+    proposals=session['protections']+[t['proposal'] for t in session.get('stop_transitions',[])]
+    proposals += [t['proposal'] for t in session.get('restore_retired_protections',[])]
     protections={x['params']['clientAlgoId']:runner.x.get('/fapi/v1/algoOrder',{'clientAlgoId':x['params']['clientAlgoId']})
-                 for x in session['protections'] if runner.store.intent(x['params']['clientAlgoId'])}
-    return abs(runner._owned(session,entry,protections))
+                 for x in proposals if runner.store.intent(x['params']['clientAlgoId'])}
+    if include_native:
+        from agentrader.bot.native_trailing import read, session_proposals
+        for proposal in session_proposals(runner.store,session,runner.account_ref,runner.service.owner):
+            params=proposal['params']
+            protections[params['clientAlgoId']]=read(runner.x,runner.store,params)|{'type':params['type']}
+    return protections
+
+
+def _close_amount(runner,s,entry,protections,*,allow_pending_entry=False):
+    evidence={}
+    amount=runner._owned(s,entry,protections,normal_evidence=evidence)
+    if any(row['status'] not in TERMINAL for cid,row in evidence.items()
+           if not allow_pending_entry or cid!=s['entry_id']):
+        raise ValueError('Kapanıştan önce mevcut normal emirler terminal olmalı.')
+    if any(row.get('algoStatus') in ('TRIGGERING','TRIGGERED') and
+           row.get('actualOrderId') in (None,'',0,'0') for row in protections.values()):
+        raise ValueError('Koşullu kapanış alt emri henüz uzlaştırılmadı.')
+    if any(row.get('child') and row['child']['status'] not in TERMINAL for row in protections.values()):
+        raise ValueError('Trailing kapanış alt emri henüz terminal değil.')
+    return abs(amount)
+
+
+def _reverse_proposal(runner,s,amount,info,command_id):
+    from agentrader.bot.order_rules import validate_order
+    from agentrader.bot.preflight_errors import PreflightRejection
+    from agentrader.bot.v2_preflight import fresh
+
+    params={'symbol':s['symbol'],'side':'SELL' if s['plan']['direction']=='LONG' else 'BUY',
+            'positionSide':s['prepared']['entry']['params']['positionSide'],'type':'MARKET',
+            'quantity':str(amount),'newClientOrderId':_child_id(command_id,0)}
+    if s['plan']['position_mode']=='one-way':params['reduceOnly']='true'
+    mark=runner.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
+    now_ms=int(time.time()*1000)+getattr(runner.x,'offset_ms',0)
+    fresh(mark,s['symbol'],now_ms,runner.limits.max_age_seconds)
+    try:
+        return validate_order(params,info,s['plan']['position_mode'],'REDUCE',mark['markPrice'],now_ms)
+    except PreflightRejection as exc:
+        if exc.reason=='LOT_SIZE_REJECTED':
+            raise PreflightRejection('REVERSE_SOURCE_LOT_UNSUPPORTED',
+                                     'Kaynak pozisyon güncel lotlarla tek MARKET emrinde kapatılamıyor.') from exc
+        raise
+
+
+def _reverse_source(runner,s,command_id):
+    entry=runner._entry(s)
+    protections=_protections(runner,s,include_native=True)
+    amount=_close_amount(runner,s,entry,protections,allow_pending_entry=True)
+    if amount==0 and entry['status'] in TERMINAL:
+        raise ValueError('Ters yöne çevrilecek sahip olunan pozisyon yok.')
+    proposal=None
+    if amount:
+        info=next(i for i in runner.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol']==s['symbol'])
+        proposal=_reverse_proposal(runner,s,amount,info,command_id)
+    return entry,amount,proposal
+
+
+def preview_reverse(commands,request,command_id):
+    binding=prepare(commands,request)
+    runner,s=_context(commands,{'position':binding},risk_limits(request['parameters']['risk_limits']))
+    entry,amount,_=_reverse_source(runner,s,command_id)
+    return {'position':binding,'source':{'source_quantity':str(amount),'entry_status':entry['status'],
+                                        'close_type':'SINGLE_MARKET'}}
 
 
 def _source_cancel_evidence(commands,body,runner,session,*,refresh=False):
@@ -271,8 +370,9 @@ def reconcile_legacy_source_cancel(commands,body):
     return commands.show(body['command_id'])
 
 
-def _finish_without_position_order(commands,body,evidence,phase,state='NOT_SENT'):
+def _finish_without_position_order(commands,body,evidence,phase,state='NOT_SENT',*,details=None):
     result={'phase':phase,'automatic_resend':False}
+    if details:result.update(details)
     if evidence is not None:
         result['source_cancel']=evidence
         if evidence['delivery_state']!='NOT_SENT':
@@ -282,20 +382,43 @@ def _finish_without_position_order(commands,body,evidence,phase,state='NOT_SENT'
 
 
 def run(commands,body):
+    deadline=command_deadline(body)
+    action=None
+    ceiling=None
+    while True:
+        result=_run_child(commands,body,deadline,action,ceiling)
+        if not isinstance(result,tuple):
+            return result
+        action,ceiling=result
+
+
+def _run_child(commands,body,deadline,previous_action,ceiling):
     from agentrader.bot.order_rules import validate_order
     from agentrader.bot.order_send_guard import validate_before_send
-    from agentrader.bot.v2_preflight import joint_step
+    from agentrader.bot.close_status import close_status, read_open_protections, unresolved_closes
+    from agentrader.bot.preflight_errors import PreflightRejection
     op=body['request']['operation'];p=body['request']['parameters'];limits=risk_limits(p['risk_limits']) if op in (INCREASE,REVERSE) else RiskLimits()
-    deadline=command_deadline(body)
     target_deadline=None
     runner,s=_context(commands,body,limits)
+    child_index=len(previous_action['continuations'])+1 if previous_action is not None else 0
+
+    def stop(phase,details=None):
+        if previous_action is not None:
+            return reconcile(commands,body,interrupted=phase,details=details)
+        evidence=_source_cancel_evidence(commands,body,runner,s)
+        return _finish_without_position_order(commands,body,evidence,phase,details=details)
+
     try:
         if prepare(commands,body['request'])!=body['position']:raise ValueError('Pozisyon yetkisi gönderim öncesi değişti.')
         if op==REVERSE:
             row,plan=next_plan(commands.store,body['request'],commands.owner)
             target_deadline=_target_deadline(commands.store,row,plan)
         check_execution_authority(deadline,target_deadline)
-        s=runner._session(s['id']);entry=runner._entry(s)
+        s=runner._session(s['id'])
+        if op==REVERSE:
+            entry,reverse_amount,reverse_proposal=_reverse_source(runner,s,body['command_id'])
+            check_execution_authority(deadline,target_deadline)
+        else:entry=runner._entry(s)
         if entry['status'] not in TERMINAL:
             broker_id=str(entry['orderId'])
 
@@ -307,20 +430,27 @@ def run(commands,body):
             with execution_authority(target_deadline):
                 runner._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':s['entry_id']},
                                deadline=deadline,_on_state=record_source_cancel)
-            entry=runner._entry(s)
+            if op==REVERSE:entry,reverse_amount,reverse_proposal=_reverse_source(runner,s,body['command_id'])
+            else:entry=runner._entry(s)
             if entry['status'] not in TERMINAL:raise ValueError('Başlangıç giriş kalanı terminal değil.')
-        protections={x['params']['clientAlgoId']:commands.x.get('/fapi/v1/algoOrder',{'clientAlgoId':x['params']['clientAlgoId']})
-                     for x in s['protections'] if commands.store.intent(x['params']['clientAlgoId'])}
-        amount=abs(runner._owned(s,entry,protections))
+        protections=_protections(runner,s,include_native=op==CLOSE) if op!=REVERSE else None
+        amount=(reverse_amount if op==REVERSE else _close_amount(runner,s,entry,protections) if op==CLOSE
+                else abs(runner._owned(s,entry,protections)))
+        if ceiling is not None and amount>ceiling:raise ValueError('Kalan pozisyon kapanış yetkisi kapsamını aşıyor.')
+        if op==CLOSE and ceiling is not None and amount==0:
+            runner.manage(s['id'],True)
+            return reconcile(commands,body)
         if amount<=0:raise ValueError('Değiştirilecek sahip olunan pozisyon yok.')
-        info=next(x for x in commands.x.get('/fapi/v1/exchangeInfo')['symbols'] if x['symbol']==s['symbol'])
-        filters={f['filterType']:f for f in info['filters']};step=joint_step(filters['LOT_SIZE']['stepSize'],filters.get('MARKET_LOT_SIZE',filters['LOT_SIZE'])['stepSize'])
+        if op!=REVERSE:
+            info=next(x for x in commands.x.get('/fapi/v1/exchangeInfo')['symbols'] if x['symbol']==s['symbol'])
+            filters={f['filterType']:f for f in info['filters']}
         q=(number(p['quantity']) if op==INCREASE else number(p['reduction']['value']) if op==REDUCE and p['reduction']['kind']=='QUANTITY' else
-           (amount*number(p['reduction']['value'])/100/step).to_integral_value(rounding=ROUND_FLOOR)*step if op==REDUCE else amount)
+           order_lots(filters,market=True).floor(Fraction(amount)*Fraction(p['reduction']['value'])/100) if op==REDUCE else
+           market_close_quantity(amount,info) if op==CLOSE else amount)
         if q<=0 or op!=INCREASE and q>amount:raise ValueError('Pozisyon miktarı sıfır veya kalan pozisyonu aşıyor.')
         side=('BUY' if s['plan']['direction']=='LONG' else 'SELL') if op==INCREASE else ('SELL' if s['plan']['direction']=='LONG' else 'BUY')
         params={'symbol':s['symbol'],'side':side,'positionSide':s['prepared']['entry']['params']['positionSide'],
-                'type':'LIMIT' if op==INCREASE else 'MARKET','quantity':str(q),'newClientOrderId':'agt-pos-'+digest(body['command_id'])[:27]}
+                'type':'LIMIT' if op==INCREASE else 'MARKET','quantity':str(q),'newClientOrderId':_child_id(body['command_id'],child_index)}
         exposure=None
         if op==INCREASE:
             from agentrader.bot.cancel_timers import assert_entry_allowed
@@ -339,28 +469,64 @@ def run(commands,body):
             runner.book.evaluate(snap,limits,exchange=commands.x,extra_exposures=[exposure])
         else:
             if s['plan']['position_mode']=='one-way':params['reduceOnly']='true'
-        mark=commands.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
-        proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN' if op==INCREASE else 'REDUCE',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
+        if op==REVERSE:
+            if reverse_proposal is None or params!=reverse_proposal['params']:
+                raise ValueError('Ters yön kaynak önkoşulu gönderimden önce değişti.')
+            proposal=reverse_proposal
+        else:
+            mark=commands.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
+            proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN' if op==INCREASE else 'REDUCE',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
         validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds)
-        latest=abs(runner._owned(s,runner._entry(s),protections))
-        if latest<=0 or op!=INCREASE and q>latest:raise ValueError('Gönderim öncesi sahip olunan pozisyon değişti.')
-        if time.time()>=body['expires_at']:raise ValueError('Pozisyon talimatı süresi doldu.')
+        latest=(_close_amount(runner,s,runner._entry(s),_protections(runner,s,include_native=True)) if op in (CLOSE,REVERSE)
+                else abs(runner._owned(s,runner._entry(s),protections)))
+        if latest<=0 or (op!=INCREASE and q>latest) or (op in (CLOSE,REVERSE) and latest!=amount):
+            raise ValueError('Gönderim öncesi sahip olunan pozisyon değişti.')
+        check_execution_authority(deadline,target_deadline)
+    except MutationDeadlineExpired:
+        return stop('EXPIRED_BEFORE_DELIVERY')
+    except PreflightRejection as exc:
+        if op==REVERSE:
+            reason='REVERSE_SOURCE_LOT_UNSUPPORTED' if exc.reason=='LOT_SIZE_REJECTED' else exc.reason
+            return stop('PRECONDITION_FAILED',{'close_blocker':reason})
+        if op==CLOSE and exc.reason=='LOT_SIZE_REJECTED' and 'info' in locals():
+            if 'q' in locals():
+                try:
+                    info=next(i for i in commands.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol']==s['symbol'])
+                except (ValueError,KeyError,StopIteration,ExchangeError):
+                    return stop('PRECONDITION_FAILED',{'close_blocker':'LOT_SIZE_REJECTED'})
+            signed=amount if s['plan']['direction']=='LONG' else -amount
+            status=close_status(s,s['prepared']['entry']['params']['positionSide'],signed,info,protections,runner.book.state(s['id']),
+                                store=commands.store,open_algos=read_open_protections(commands.x,protections),owner=commands.owner)
+            if 'q' in locals() and not status['blocker']:
+                status['blocker']='MARKET_LOT_CHANGED_BEFORE_DELIVERY'
+            return stop('PRECONDITION_FAILED',{'close_status':[status]})
+        return stop('PRECONDITION_FAILED')
     except (ValueError,ExchangeError):
-        evidence=_source_cancel_evidence(commands,body,runner,s)
-        return _finish_without_position_order(commands,body,evidence,'PRECONDITION_FAILED')
-    action={'command_digest':digest(body),'starting_quantity':str(amount),'proposal':proposal,'exposure':asdict(exposure) if exposure else None}
+        if op==CLOSE:
+            try:
+                pending=unresolved_closes(commands.store,s,commands.account_ref,commands.owner)
+            except ValueError:
+                pending=[]
+            if pending:return stop('PRECONDITION_FAILED',{'close_status':pending})
+        return stop('PRECONDITION_FAILED')
+    child={'starting_quantity':str(amount),'proposal':proposal,'exposure':exposure_payload(exposure) if exposure else None}
+    action=({'command_digest':digest(body),**child} if previous_action is None else
+            previous_action|{'continuations':[*previous_action['continuations'],child]})
+    if op==CLOSE and previous_action is None:action['continuations']=[]
     try:
         with transaction(commands.store) as db:
             check_execution_authority(deadline,target_deadline)
-            db.execute('INSERT INTO position_actions VALUES(?,?,?)',(body['command_id'],canonical(action),digest(action)))
+            if previous_action is None:
+                db.execute('INSERT INTO position_actions VALUES(?,?,?)',(body['command_id'],canonical(action),digest(action)))
+            elif db.execute('UPDATE position_actions SET body=?,digest=? WHERE command_id=? AND digest=?',
+                            (canonical(action),digest(action),body['command_id'],digest(previous_action))).rowcount!=1:
+                raise ValueError('Kapanış parçalarının kalıcı kaydı değişti.')
             db.execute('INSERT INTO intents(client_id,path,params,state) VALUES(?,?,?,?)',(params['newClientOrderId'],'/fapi/v1/order',json.dumps(params),'SUBMITTING'))
     except MutationDeadlineExpired:
-        evidence=_source_cancel_evidence(commands,body,runner,s)
-        return _finish_without_position_order(commands,body,evidence,'EXPIRED_BEFORE_DELIVERY')
+        return stop('EXPIRED_BEFORE_DELIVERY')
     if time.time()>=body['expires_at']:
         commands.store.update(params['newClientOrderId'],'REJECTED',{'delivery_status':'NOT_SENT'})
-        evidence=_source_cancel_evidence(commands,body,runner,s)
-        return _finish_without_position_order(commands,body,evidence,'EXPIRED_BEFORE_DELIVERY')
+        return stop('EXPIRED_BEFORE_DELIVERY')
     try:
         with execution_authority(target_deadline):
             send_mutation(commands.x,'POST','/fapi/v1/order',params,deadline)
@@ -368,18 +534,25 @@ def run(commands,body):
         commands.store.update(params['newClientOrderId'],'REJECTED' if exc.delivery_status in ('NOT_SENT','REJECTED') else 'UNKNOWN',
                               {'code':exc.code,'delivery_status':exc.delivery_status})
         if exc.delivery_status=='NOT_SENT':
-            evidence=_source_cancel_evidence(commands,body,runner,s)
             phase='EXPIRED_BEFORE_DELIVERY' if isinstance(exc,MutationDeadlineExpired) else 'CHILD_NOT_SENT'
-            return _finish_without_position_order(commands,body,evidence,phase)
+            return stop(phase)
         return reconcile(commands,body)
     try:
         actual=read_order(commands.x,commands.store,params,s['id'],write=True)
         if actual['status'] not in TERMINAL:
-            runner._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':params['newClientOrderId']})
+            runner._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':params['newClientOrderId']},
+                           deadline=deadline if op==CLOSE else None)
             actual=read_order(commands.x,commands.store,params,s['id'],write=True)
             if actual['status'] not in TERMINAL:return reconcile(commands,body)
         if op==INCREASE and number(actual['executedQty'])>0 and not number(p['price_floor'])<=number(actual['avgPrice'])<=number(p['price_ceiling']):
             commands.store.halt('Pozisyon artışının gerçek dolum fiyatı somut aralık dışında; risk korunuyor.')
+        if op==CLOSE and (q<amount or previous_action is not None):
+            filled=number(actual['executedQty'])
+            if not filled:
+                return reconcile(commands,body)
+            remaining=amount-filled
+            if remaining>0:
+                return action,remaining
         outcome=runner.manage(s['id'],True)
         if op==REVERSE and outcome.get('state')=='CLOSED' and number(actual['executedQty'])==q:
             check_execution_authority(deadline,target_deadline)
@@ -390,20 +563,29 @@ def run(commands,body):
     return reconcile(commands,body)
 
 
-def reconcile(commands,body):
+def reconcile(commands,body,*,interrupted=None,details=None):
     p=body['request']['parameters'];op=body['request']['operation'];limits=risk_limits(p['risk_limits']) if op in (INCREASE,REVERSE) else RiskLimits()
     runner,s=_context(commands,body,limits)
     evidence=_source_cancel_evidence(commands,body,runner,s,refresh=True)
     row=commands.store.db.execute('SELECT * FROM position_actions WHERE command_id=?',(body['command_id'],)).fetchone()
     if row is None:return _finish_without_position_order(commands,body,evidence,'NO_CHILD_INTENT')
     # Validate the immutable child through the shared ownership adapter before lookup.
-    actions=session_actions(commands.store,s,commands.account_ref,commands.owner)
-    action=json.loads(row['body']);params=action['proposal']['params'];intent=commands.store.intent(params['newClientOrderId'])
+    session_actions(commands.store,s,commands.account_ref,commands.owner)
+    action=json.loads(row['body'])
+    children=[action,*action.get('continuations',[])]
+    last=children[-1]
+    params=last['proposal']['params']
+    intent=commands.store.intent(params['newClientOrderId'])
     if intent['state']=='REJECTED':
         delivery=(json.loads(intent['response']) or {}).get('delivery_status') if intent['response'] else None
-        if delivery=='NOT_SENT':
+        if len(children)>1:
+            interrupted=interrupted or ('CHILD_NOT_SENT' if delivery=='NOT_SENT' else 'CHILD_REJECTED')
+            children.pop()
+            params=children[-1]['proposal']['params']
+        elif delivery=='NOT_SENT':
             return _finish_without_position_order(commands,body,evidence,'CHILD_NOT_SENT')
-        return _finish_without_position_order(commands,body,evidence,'CHILD_REJECTED','REJECTED')
+        else:
+            return _finish_without_position_order(commands,body,evidence,'CHILD_REJECTED','REJECTED')
     try:
         actual=read_order(commands.x,commands.store,params,s['id'],write=True)
         state=runner.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])['state']
@@ -411,8 +593,20 @@ def reconcile(commands,body):
         result={'phase':'CHILD_PENDING','child_order_id':actual['orderId'],'child_status':actual['status'],
                 'filled_quantity':actual['executedQty'],'requested_quantity':params['quantity'],'remaining_quantity':str(remaining),
                 'source_plan_state':state,'automatic_resend':False}
+        if details:result.update(details)
         if evidence is not None:result['source_cancel']=evidence
         done=actual['status'] in TERMINAL
+        partitioned=op==CLOSE and number(action['proposal']['params']['quantity'])<number(action['starting_quantity'])
+        if partitioned:
+            filled=number(actual['executedQty'])
+            for child in children[:-1]:
+                recorded=commands.store.intent(child['proposal']['params']['newClientOrderId'])
+                filled+=number(json.loads(recorded['response'])['executedQty'])
+            result.update(filled_quantity=str(filled),requested_quantity=action['starting_quantity'],
+                          close_parts=len(children))
+            if done and state=='MANAGING' and remaining:
+                result['phase']=interrupted or 'CLOSE_PARTITION_INCOMPLETE'
+                return commands._finish(body['command_id'],'FINAL_WITH_ERRORS',result)
         if op==REVERSE:
             next_plan(commands.store,body['request'],commands.owner)
             next_row=runner.service.show(p['next_plan_id'],p['next_version'])
@@ -430,7 +624,8 @@ def reconcile(commands,body):
                              'SECOND_LEG_AUTHORITY_EXPIRED' if state=='CLOSED' and not next_intent and
                              (next_row['state']=='EXPIRED' or command_deadline(body).remaining()<=0) else 'CLOSE_OR_OPEN_INCOMPLETE')
         elif done:
-            result['phase']='NO_FILL' if number(actual['executedQty'])==0 else 'FULL_FILL' if number(actual['executedQty'])==number(params['quantity']) else 'PARTIAL_FILL'
+            filled=number(result['filled_quantity'])
+            result['phase']='NO_FILL' if not filled else 'FULL_FILL' if filled==number(result['requested_quantity']) else 'PARTIAL_FILL'
             done=(state=='CLOSED' if remaining==0 else state=='MANAGING')
         if op==INCREASE and number(actual['executedQty'])>0:
             result['price_bound_violation']=not number(p['price_floor'])<=number(actual['avgPrice'])<=number(p['price_ceiling'])
@@ -439,4 +634,8 @@ def reconcile(commands,body):
     except (ValueError,ExchangeError):
         result={'phase':'UNRESOLVED_CHILD','automatic_resend':False}
         if evidence is not None:result['source_cancel']=evidence
+        if op==CLOSE:
+            from agentrader.bot.close_status import unresolved_closes
+            pending=unresolved_closes(commands.store,s,commands.account_ref,commands.owner)
+            if pending:result['close_status']=pending
         return commands._finish(body['command_id'],'UNKNOWN',result)

@@ -185,7 +185,7 @@ class ExchangeCommands:
         result={'command_id':command_id,'digest':row['digest'],'state':row['state'],
                 'request':body['request'],'expires_at':body['expires_at'],
                 'result':json.loads(row['result']) if row['result'] else None,'automatic_resend':False}
-        details={key:body[key] for key in ('cancellation','timer','batch') if key in body}
+        details={key:body[key] for key in ('cancellation','timer','batch','reverse_preview') if key in body}
         if details:result['prepared_details']=details
         return result
 
@@ -229,6 +229,9 @@ class ExchangeCommands:
             elif request['operation'] in ('SET_CANCEL_TIMER','REFRESH_CANCEL_TIMER','DISABLE_CANCEL_TIMER','QUERY_CANCEL_TIMER'):
                 from agentrader.bot.cancel_timers import prepare
                 preview=prepare(self,request,command_id,now,clock_sample=sample)
+            elif request['operation']=='REVERSE_POSITION':
+                from agentrader.bot.position_commands import preview_reverse
+                preview=preview_reverse(self,request,command_id)
         with transaction(self.store) as db:
             old=db.execute('SELECT command_id FROM exchange_commands WHERE command_id=?',(command_id,)).fetchone()
             if old:
@@ -256,6 +259,10 @@ class ExchangeCommands:
                 if request['operation'] in ('INCREASE_POSITION','REDUCE_POSITION','CLOSE_POSITION','REVERSE_POSITION'):
                     from agentrader.bot.position_commands import prepare
                     body['position']=prepare(self,request)
+                if request['operation']=='REVERSE_POSITION':
+                    if preview is None or preview['position']!=body['position']:
+                        raise ValueError('Ters yön önizlemesinin kaynak kapsamı değişti.')
+                    body['reverse_preview']=preview['source']
                 if request['operation'] in ('CREATE_NATIVE_TRAILING','QUERY_NATIVE_TRAILING','CANCEL_NATIVE_TRAILING'):
                     from agentrader.bot.native_trailing import prepare
                     body['native']=prepare(self,request,command_id)

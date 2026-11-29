@@ -1,30 +1,36 @@
 """Kalıcı hedef çıkışları ve giriş fiyatına stop geçişi; yalnızca reduce-only."""
 from decimal import Decimal, ROUND_FLOOR
+from fractions import Fraction
 from uuid import uuid4
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.bot.lot_rules import order_lots
+from agentrader.bot.preflight_errors import PreflightRejection
 
 TERMINAL_EXIT = {'FILLED', 'CANCELED', 'EXPIRED', 'EXPIRED_IN_MATCH', 'REJECTED'}
 
 
-def split_targets(quantity, targets, rules):
+def split_targets(quantity, targets, rules, *, native_final_only=False):
     quantity = Decimal(quantity)
-    step = Decimal(rules['market']['stepSize'])
-    if step <= 0:
-        step = Decimal(rules['lot']['stepSize'])
-    previous, cumulative = Decimal(0), Decimal(0)
+    try:
+        lots = order_lots({'LOT_SIZE':rules['lot'], 'MARKET_LOT_SIZE':rules['market']}, market=True)
+    except PreflightRejection:
+        if native_final_only:
+            return []
+        raise
+    remaining, cumulative = quantity, Fraction(0)
     parts = []
     for index, target in enumerate(targets):
-        cumulative += Decimal(target['fraction'])
-        boundary = quantity if index == len(targets) - 1 else (quantity * cumulative / step).to_integral_value(rounding=ROUND_FLOOR) * step
-        part = boundary - previous
-        for lot in (rules['market'], rules['lot']):
-            increment = Decimal(lot['stepSize'])
-            if part <= 0 or not Decimal(lot['minQty']) <= part <= Decimal(lot['maxQty']) or (increment > 0 and part % increment):
-                raise ValueError('Hedef payı lot/minimum miktar sınırlarına uymuyor; bütçe artırılmadı.')
+        cumulative += Fraction(target['fraction'])
+        consumed = Fraction(quantity) - Fraction(remaining)
+        part = remaining if index == len(targets) - 1 else lots.floor(Fraction(quantity) * cumulative - consumed)
+        if not lots.allows(part):
+            if native_final_only:
+                return []
+            raise ValueError('Hedef payı lot/minimum miktar sınırlarına uymuyor; bütçe artırılmadı.')
         parts.append({'index': index + 1, 'price': target['price'], 'quantity': str(part),
                       'status': 'WAITING', 'attempts': []})
-        previous = boundary
+        remaining -= part
     return parts
 
 

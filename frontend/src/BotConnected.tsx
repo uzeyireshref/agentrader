@@ -650,6 +650,45 @@ export default function BotConnected({
                           {new Date(
                             s.runtime_health.observed_at * 1000,
                           ).toLocaleTimeString()}
+                          {s.runtime_health.net_position_amount!=null&&<><br/>
+                            {now/1000-s.runtime_health.observed_at>=0&&now/1000-s.runtime_health.observed_at<=30
+                              ?'Doğrulanan net miktar':'Önceki gözlemdeki net miktar'} {s.runtime_health.net_position_amount}</>}
+                          {s.runtime_health.close_status?.map(leg=>{
+                            const broker=leg.broker_verified;
+                            const lot=broker?.market_lot;
+                            const age=now/1000-s.runtime_health!.observed_at;
+                            const current=age>=0&&age<=30;
+                            const positionRows=snapshot.positions.filter(p=>p.symbol===s.symbol&&p.positionSide===leg.position_side);
+                            const positionAge=now/1000-snapshot.observed_at;
+                            const position=positionRows.length===1&&positionAge>=0&&positionAge<=30?positionRows[0]:null;
+                            return <span key={leg.position_side} style={{display:'block'}}>
+                              {leg.position_side}{leg.direction&&leg.direction!==leg.position_side&&' / '+leg.direction}
+                              {' · '}{broker?(current?'Doğrulanan miktar ':'Önceki gözlemdeki miktar ')+broker.position_amount:'Borsa durumu doğrulanamadı'}
+                              {!broker&&position&&' · Hesap anlık görüntüsündeki miktar '+position.positionAmt}
+                              {' · '}Sonraki parça {leg.next_quantity} · Rezerv {leg.reservation_state??'—'}
+                              {lot&&<><br/>MARKET min {lot.min_qty} · maks {lot.max_qty} · adım {lot.step_size}</>}
+                              {leg.effective_lot&&<><br/>Ortak lot {leg.effective_lot.min_qty}–{leg.effective_lot.max_qty} · adım {leg.effective_lot.step_size}</>}
+                              {leg.blocker&&<><br/>Kapanış engeli {leg.blocker}{leg.lot_blocker&&leg.lot_blocker!==leg.blocker&&' · '+leg.lot_blocker}</>}
+                              {broker&&<><br/>{current&&broker.protections.every(order=>Number.isInteger(order.broker_algo_id))
+                                ?'Doğrulanan borsa korumaları':'Önceki koruma kaydı'} {broker.protections.map(order=>order.type+' '+order.state).join(', ')||'—'}</>}
+                              {leg.local_protections?.map(order=><span key={order.client_algo_id} style={{display:'block'}}>
+                                Yerel koruma {order.type} · {order.intent_state} · Teslim {order.delivery_status??'—'}
+                                {' · Kimlik '+order.client_algo_id}
+                                {order.response_code!=null&&' · Yanıt kodu '+order.response_code}
+                                {order.last_broker_record&&' · Son kayıtlı borsa durumu '+(order.last_broker_record.state??'—')}
+                                {order.observed_broker_record&&order.evidence_status!=='VERIFIED'&&
+                                  ' · Doğrulanamayan borsa gözlemi '+order.observed_broker_record.algo_id+' / '+(order.observed_broker_record.state??'—')}
+                                {order.evidence_status==='MISSING'&&!order.observed_broker_record&&' · Güncel borsa kanıtı yok'}
+                                {order.evidence_reason&&' · '+order.evidence_reason}
+                                {order.evidence_source&&' · Kaynak '+({DETAIL:'Emir ayrıntısı',OPEN_LIST:'Açık emir listesi',DETAIL_AND_OPEN_LIST:'Emir ayrıntısı ve açık emir listesi'}[order.evidence_source])}
+                                {order.evidence_observed_at!=null&&
+                                  ' · '+(current?'Gözlem ':'Önceki gözlem ')+new Date(order.evidence_observed_at*1000).toLocaleTimeString()}
+                              </span>)}
+                              {leg.pending_orders.map(order=><span key={order.client_order_id} style={{display:'block'}}>
+                                Emir {order.client_order_id} · Yerel {order.intent_state??'—'} · Borsa {order.broker_status??'doğrulanmadı'}
+                              </span>)}
+                            </span>;
+                          })}
                         </small>
                       )}
                       <button

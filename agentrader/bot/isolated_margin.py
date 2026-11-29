@@ -16,7 +16,7 @@ from collections import Counter
 from agentrader.bot.account_commands import AccountCommands
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.plans import canonical, digest, transaction
-from agentrader.bot.portfolio import liquidation_price
+from agentrader.bot.portfolio import isolated_liquidation_price
 from agentrader.bot.risk import number, RiskLimits
 from agentrader.bot.v2_preflight import fresh
 
@@ -189,11 +189,9 @@ class IsolatedMarginCommands:
         rows=[rows]if isinstance(rows,dict)else rows
         rows=[r for r in rows if r['symbol']==params['symbol']]
         if len(rows)!=1 or number(rows[0].get('notionalCoef',1))!=1:raise ValueError('İzole risk basamağı doğrulanamadı.')
-        tier=next((r for r in rows[0]['brackets']if number(r['notionalFloor'])<=q*price<number(r['notionalCap'])),None)
-        if tier is None:raise ValueError('Pozisyon bakım teminatı basamağı eksik.')
         direction='LONG'if number(p['positionAmt'])>0 else'SHORT'
         fee_reserve=q*max(price,number(p['entryPrice']))*number('.002')
-        liq=liquidation_price(direction,q,p['entryPrice'],wallet-fee_reserve,tier['maintMarginRatio'],'0')
+        liq=isolated_liquidation_price(direction,q,q*number(p['entryPrice']),wallet-fee_reserve,rows[0]['brackets'])
         algos=self.x.get('/fapi/v1/openAlgoOrders',{'symbol':params['symbol']})
         for a in algos:
             if (a.get('symbol')!=params['symbol']or a.get('positionSide')!=params['positionSide']

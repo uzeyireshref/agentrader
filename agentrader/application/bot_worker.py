@@ -185,6 +185,8 @@ def _monitor_sessions(engine,timers):
             continue
         retrying = retry_key in flags
         attempts = 0
+        runner = None
+        pause = None
         mutation_before=getattr(engine.x,'mutation_sequence',None)
         try:
             attempts = int(flags[retry_key]) if retrying else 0
@@ -213,6 +215,7 @@ def _monitor_sessions(engine,timers):
                 with engine.store.db:
                     engine.store.db.execute('DELETE FROM control WHERE name=?',(retry_key,))
         except (ValueError,ExchangeError,StopIteration) as exc:
+            from agentrader.bot.single_recovery import ProtectionEvidenceError
             from agentrader.shared.mutation_deadline import suspend_monitor_entries
             suspend_monitor_entries()
             if (isinstance(exc,PendingTradeHistory) and mutation_before is not None
@@ -236,6 +239,9 @@ def _monitor_sessions(engine,timers):
                           if isinstance(exc,ExchangeError) else {'category':'VALIDATION'})
             if isinstance(exc, TradeHistoryCoverage):
                 diagnostic = exc.diagnostic
+            protection_failure = exc if isinstance(exc, ProtectionEvidenceError) else None
+            if protection_failure is not None:
+                diagnostic = {'category': 'PROTECTION_EVIDENCE'}
             mutation_attempted = (mutation_before is not None
                                   and mutation_before != getattr(engine.x,'mutation_sequence',None))
             recoverable = (isinstance(exc,ExchangeError) and exc.delivery_status=='READ_FAILED'
@@ -247,15 +253,21 @@ def _monitor_sessions(engine,timers):
                               diagnostic=diagnostic,read_attempt=attempts+1)
             else:
                 reason = 'UNCERTAIN_MUTATION' if uncertain else 'READ_RETRIES_EXHAUSTED' if retrying else 'RECONCILIATION_REQUIRED'
-                with engine.store.db:
-                    engine.store.db.execute('INSERT OR REPLACE INTO control VALUES(?,?)',
-                        (pause_key,json.dumps(dict(reason=reason,observed_at=time.time(),diagnostic=diagnostic))))
+                pause = dict(reason=reason,observed_at=time.time(),diagnostic=diagnostic)
                 report = dict(state='SESSION_REVIEW_REQUIRED',session_id=sid,service_stopped=True,automatic_resend=False,
                               diagnostic=diagnostic)
-        if report.get('service_stopped') is True:
+                if runner is not None and session.get('account_ref'):
+                    from agentrader.bot.close_status import unresolved_closes
+                    try:
+                        closing=unresolved_closes(engine.store,session,runner.account_ref,runner.service.owner,
+                                                  failure=protection_failure)
+                        if closing:report['close_status']=closing
+                    except (ValueError,KeyError):
+                        pass  # An invalid local scope is not evidence of a broker order.
+        if report.get('service_stopped') is True and pause is None:
             with engine.store.db:
                 engine.store.db.execute('INSERT OR IGNORE INTO control VALUES(?,?)',(pause_key,json.dumps({'reason':'SERVICE_STOPPED'})))
-        engine.store.runtime_health(sid,report,time.time())
+        engine.store.runtime_health(sid,report,time.time(),pause=pause)
         tick_timers(engine,timers)
     return remaining_budget(12) > 0
 

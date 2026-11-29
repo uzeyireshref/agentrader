@@ -126,6 +126,75 @@ class GridRunnerTests(unittest.TestCase):
         return [r['proposal']['params']['newClientOrderId']for r in self.store.sessions()[0]['orders']
                 if r['cell']==index and r['kind']==kind][-1]
 
+    def test_chunked_close_reconciles_unknown_partial_before_continuing_after_restart(self):
+        market=dict(self.snap['symbol_info']['filters'][1],filterType='MARKET_LOT_SIZE',maxQty='.0018')
+        self.snap['symbol_info']['filters'].append(market)
+        read=self.x.get
+
+        def get(path, params=None):
+            if path == '/fapi/v1/exchangeInfo':
+                return {'symbols':[copy.deepcopy(self.snap['symbol_info'])]}
+            return read(path,params)
+
+        def closes():
+            return [p for method,path,p in self.x.calls
+                    if method=='POST' and path=='/fapi/v1/order' and p.get('reduceOnly')=='true'
+                    and p['type']=='MARKET']
+
+        with patch.object(self.x,'get',side_effect=get):
+            sid=self.start()
+            for i in range(3):
+                self.x.fill(self.cell(i,'OPEN'))
+            self.assertEqual(self.x.amount,number('.0036'))
+            tried=[]
+            request=self.x.request
+
+            def definitely_unsent(method,path,params):
+                if method=='POST' and path=='/fapi/v1/order' and params.get('reduceOnly')=='true':
+                    cid=params['newClientOrderId']
+                    self.assertEqual(self.store.intent(cid)['state'],'SUBMITTING')
+                    tried.append(cid)
+                    raise ExchangeError('no bytes sent',delivery_status='NOT_SENT')
+                return request(method,path,params)
+
+            with patch.object(self.x,'request',side_effect=definitely_unsent), self.assertRaises(ExchangeError):
+                self.runner.stop(sid,close_position=True,execute=True)
+            rejected,=tried
+            self.assertEqual(self.store.intent(rejected)['state'],'REJECTED')
+            self.assertEqual(closes(),[])
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+            self.x.partial=True
+            self.x.timeout=True
+            with self.assertRaises(ExchangeError):
+                self.runner.manage(sid,True)
+            first,=closes()
+            self.assertNotEqual(first['newClientOrderId'],rejected)
+            self.assertEqual(number(first['quantity']),number('.0018'))
+            self.assertEqual(self.store.intent(first['newClientOrderId'])['state'],'UNKNOWN')
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+            self.store.close()
+            self.store=StateStore(self.path)
+            self.service=PlanService(self.store,'local:test')
+            self.runner=GridRunner(self.service,self.x,limits())
+            self.x.partial=False
+
+            def unavailable(path,params=None):
+                if path=='/fapi/v1/order' and params.get('origClientOrderId')==first['newClientOrderId']:
+                    raise ExchangeError('close status unavailable',delivery_status='READ_FAILED',retryable=True)
+                return get(path,params)
+
+            with patch.object(self.x,'get',side_effect=unavailable), self.assertRaises(ExchangeError):
+                self.runner.manage(sid,True)
+            self.assertEqual(closes(),[first])
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+            self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
+            self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+            self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+            self.assertEqual(self.runner.book.state(sid),'RELEASED')
+            self.assertEqual(self.x.amount,0)
+            self.assertEqual([number(p['quantity']) for p in closes()],list(map(number,['.0018','.0018','.0009'])))
+
     def test_preview_does_not_consume_authorization_or_reserve(self):
         self.authorize();r=self.runner.open(self.plan['plan_id'],1,False)
         self.assertEqual(r['state'],'READY');self.assertEqual(self.x.calls,[])

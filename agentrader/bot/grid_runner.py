@@ -90,9 +90,10 @@ class GridRunner(V2Runner):
         policy=s['plan']['management'].get('trailing')
         if policy is None or not amount or s['phase']=='STOPPING':return
         from agentrader.bot.trailing import advance_trailing
-        tick=next(f['tickSize'] for f in info['filters'] if f['filterType']=='PRICE_FILTER')
-        state,trigger=advance_trailing(policy,s['plan']['direction'],mark['markPrice'],tick,
-                                       self._grid_stop(s),s.get('grid_trailing_state'))
+        price_rule=next(f for f in info['filters'] if f['filterType']=='PRICE_FILTER')
+        state,trigger=advance_trailing(policy,s['plan']['direction'],mark['markPrice'],price_rule['tickSize'],
+                                       self._grid_stop(s),s.get('grid_trailing_state'),
+                                       minimum_price=price_rule['minPrice'])
         s['grid_trailing_state']=state
         if trigger is not None:s['grid_trailing_stop']=str(trigger)
         self._save(s)
@@ -334,7 +335,8 @@ class GridRunner(V2Runner):
             cid=p['params']['clientAlgoId']
             saved=self.store.intent(cid)
             if saved:
-                if saved['state']=='REJECTED':
+                previous=json.loads(saved['response'] or 'null') or {}
+                if saved['state']=='REJECTED' and previous.get('algoId') is None:
                     if p in s['protections']:raise ValueError('Grid koruması reddedildi; yeniden gönderilmez.')
                     a=p['params']|{'algoStatus':'REJECTED'}
                 else:a=self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid})
@@ -347,7 +349,6 @@ class GridRunner(V2Runner):
                         str(a.get('closePosition',False)).lower()!='true' or
                         number(a.get('quantity',0))!=0 or str(a.get('reduceOnly',False)).lower()!='false'):
                     raise ValueError('Grid koşullu emir koruma alanları uyuşmuyor.')
-                previous=json.loads(saved['response']) if saved.get('response') else {}
                 if previous.get('algoId') is not None and previous['algoId']!=a.get('algoId'):
                     raise ValueError('Grid koşullu istemci kimliği yeniden kullanılmış.')
                 result[cid]=a
@@ -423,8 +424,11 @@ class GridRunner(V2Runner):
         pnl=sum((number(r['income'])for r in relevant),number(0))
         pnl+=min(number(next(a for a in account['assets']if a['asset']=='USDT').get('unrealizedProfit',0)),number(0))
         if datetime.now(timezone.utc).date()!=midnight.date():raise ValueError('Grid günlük sonuç görünümü yenilenmeli.')
+        isolated=s['plan']['execution']['margin_mode']=='ISOLATED'
         exposures=[Exposure(**(e|{'maintenance_ratio':str(tier['maintMarginRatio']),
-                                 'maintenance_deduction':'0'})) for e in s['compiled']['exposures']]
+                                 'maintenance_deduction':str(tier.get('cum', 0)) if isolated else '0',
+                                 'maintenance_brackets':selected[0]['brackets'] if isolated else None}))
+                   for e in s['compiled']['exposures']]
         evaluate_portfolio(exposures,collateral,max(-pnl,number(0)),
                            start,time.time(),self.limits,collateral_valuation_verified=True)
         self._joint_risk({'collateral':str(collateral),'daily_loss':str(max(-pnl,number(0))),
@@ -453,9 +457,22 @@ class GridRunner(V2Runner):
         return True
 
     def _cleanup(self,s,results,algos,mark,info,execute):
+        from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+
+        def status(amount, orders=()):
+            if info is None:
+                return {}
+            position_side='BOTH' if s['plan']['position_mode']=='one-way' else s['plan']['direction']
+            return {'close_status': [close_status(s,position_side,amount,info,algos,self.book.state(s['id']),orders,
+                                                  store=self.store,open_algos=read_open_protections(self.x,algos),
+                                                  owner=self.service.owner)]}
+
         pending=[r['proposal']['params']['newClientOrderId']for r in s['orders']if results[r['proposal']['params']['newClientOrderId']]['status']not in NORMAL_TERMINAL]
         if pending:
-            if not execute:return {'state':'GRID_CANCEL_REQUIRED','session_id':s['id'],'executed':False}
+            if not execute:
+                orders=[pending_close_order(self.store,cid,results[cid]['status']) for cid in pending]
+                return {'state':'GRID_CANCEL_REQUIRED','session_id':s['id'],'executed':False}|status(
+                    self._owned_grid(s,results,algos),orders)
             self._cancel_regular(s,pending);results=self._results(s)
             if any(results[c]['status']not in NORMAL_TERMINAL for c in pending):raise ValueError('Grid iptali terminal değil.')
         child_ids={str(a['actualOrderId'])for a in algos.values()if a.get('actualOrderId')not in(None,'',0,'0')}
@@ -473,8 +490,12 @@ class GridRunner(V2Runner):
             return {'state':'GRID_NATIVE_CHILD_PENDING','session_id':s['id'],'executed':False}
         amount=self._owned_grid(s,results,algos)
         if amount:
-            if not execute:return {'state':'GRID_CLOSE_REQUIRED','session_id':s['id'],'executed':False}
-            self._new_order(s,'CLOSE',None,str(abs(amount)),mark,info)
+            if info is None:return {'state':'GRID_CLOSE_REQUIRED','session_id':s['id'],'executed':False}
+            report=status(amount)
+            leg=report['close_status'][0]
+            if not execute or leg['blocker']:
+                return {'state':'GRID_CLOSE_REQUIRED','session_id':s['id'],'executed':False}|report
+            self._new_order(s,'CLOSE',None,leg['next_quantity'],mark,info)
             return {'state':'GRID_CLOSE_SUBMITTED','session_id':s['id'],'executed':True}
         for cid,a in algos.items():
             if a.get('algoStatus')not in ALGO_TERMINAL:

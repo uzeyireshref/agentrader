@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from agentrader.bot.risk import number
 from agentrader.bot.preflight_errors import PreflightRejection
+from agentrader.bot.lot_rules import price_allowed, quantity_allowed
 
 CONDITIONAL={'STOP','STOP_MARKET','TAKE_PROFIT','TAKE_PROFIT_MARKET','TRAILING_STOP_MARKET'}
 TYPES={'LIMIT','MARKET'}|CONDITIONAL
@@ -77,6 +78,8 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
     kind=params['type'];side=params['side'];ps=params['positionSide']
     if kind not in TYPES or side not in ('BUY','SELL') or operation not in ('OPEN','REDUCE','CLOSE'):
         raise ValueError('Emir türü/yönü/işlemi geçersiz.')
+    if operation == 'OPEN' and 'priceMatch' in params:
+        raise PreflightRejection('PRICE_MATCH_UNBOUNDED', 'Yeni risk için açık limit fiyatı gerekli.')
     if params['symbol']!=symbol['symbol'] or symbol['status']!='TRADING':
         raise ValueError('Sembol işleme açık değil.')
     if kind not in symbol.get('orderTypes',list(TYPES)):
@@ -105,7 +108,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
     if mark<=0:raise ValueError('Güncel mark fiyatı gerekli.')
     def check_price(field):
         value=number(params[field])
-        if value<=0 or (tick and (value-low)%tick) or (low and value<low) or (high and value>high):
+        if not price_allowed(value, pf):
             raise PreflightRejection('PRICE_FILTER_REJECTED', 'Fiyat adımı veya aralığı geçersiz.')
         params[field]=str(value);return value
     for field in ('price','triggerPrice','activatePrice'):
@@ -131,12 +134,10 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
         if 'quantity' not in params:raise ValueError('Miktar gerekli.')
         q=number(params['quantity'])
         if q<=0:raise ValueError('Pozitif miktar gerekli.')
-        lot=filters.get('MARKET_LOT_SIZE',filters['LOT_SIZE']) if kind=='MARKET' or kind.endswith('_MARKET') else filters['LOT_SIZE']
-        for rule in (filters['LOT_SIZE'],lot):
-            step=number(rule['stepSize'])
-            minimum,maximum=number(rule['minQty']),number(rule['maxQty'])
-            if step<0 or minimum<0 or maximum<minimum or not minimum<=q<=maximum or (step>0 and (q-minimum)%step):
-                raise PreflightRejection('LOT_SIZE_REJECTED', 'Miktar adımı veya lot sınırı geçersiz.')
+        lot = filters['LOT_SIZE']
+        market = filters.get('MARKET_LOT_SIZE', lot) if kind == 'MARKET' or kind.endswith('_MARKET') else lot
+        if not quantity_allowed(q, lot) or (market is not lot and not quantity_allowed(q, market)):
+            raise PreflightRejection('LOT_SIZE_REJECTED', 'Miktar adımı veya lot sınırı geçersiz.')
         params['quantity']=str(q)
         if operation=='OPEN' and q*number(params.get('price',mark))<number(filters['MIN_NOTIONAL']['notional']):
             raise PreflightRejection('MIN_NOTIONAL_REJECTED', 'Yeni emir minimum nominal tutarın altında.')

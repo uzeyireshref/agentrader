@@ -1,10 +1,9 @@
 """Deterministic mark-price trailing policy; existing plans remain disabled."""
-from decimal import ROUND_CEILING, ROUND_FLOOR
-
+from agentrader.bot.lot_rules import round_price
 from agentrader.bot.risk import number
 
 
-def advance_trailing(policy, direction, mark, tick, current_stop, state=None):
+def advance_trailing(policy, direction, mark, tick, current_stop, state=None, *, minimum_price='0'):
     sign=1 if direction=='LONG' else -1
     if direction not in ('LONG','SHORT'):
         raise ValueError('Takip yönü geçersiz.')
@@ -19,7 +18,7 @@ def advance_trailing(policy, direction, mark, tick, current_stop, state=None):
     if not active:
         return state,None
     raw=watermark*(1-sign*number(policy['distance_bps'])/10000)
-    trigger=(raw/step).to_integral_value(rounding=ROUND_FLOOR if sign==1 else ROUND_CEILING)*step
+    trigger=round_price(raw, {'minPrice':minimum_price,'tickSize':step}, up=sign==-1)
     if trigger<=0:
         raise ValueError('Takip stop fiyatı adımla ifade edilemiyor.')
     improvement=sign*(trigger-previous)

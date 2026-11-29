@@ -8,6 +8,7 @@ from unittest.mock import patch
 from agentrader.bot.entry_options import validate_options
 from agentrader.bot.exchange_commands import ExchangeCommands
 from agentrader.bot.plan_v2 import validate_v2
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.bot.v2_preflight import prepare_single
@@ -88,10 +89,12 @@ class G04Tests(unittest.TestCase):
     def test_gtd_strict_600_seconds_after_truncation(self):
         self.plan['entry']['order_options']={'time_in_force':'GTD','good_till_date':self.snap['now_ms']+600000}
         with self.assertRaises(ValueError):prepare_single(self.plan,self.snap,self.limits)
-    def test_matching_modes_compile_without_explicit_exchange_price(self):
+    def test_matching_modes_cannot_compile_a_budgeted_open(self):
         for mode in ('OPPONENT','OPPONENT_5','OPPONENT_10','OPPONENT_20','QUEUE','QUEUE_5','QUEUE_10','QUEUE_20'):
-            self.plan['entry']['order_options']={'price_match':mode};p=prepare_single(self.plan,self.snap,self.limits)
-            self.assertNotIn('price',p['entry']['params']);self.assertEqual(p['entry']['params']['priceMatch'],mode)
+            self.plan['entry']['order_options']={'price_match':mode}
+            with self.subTest(mode=mode), self.assertRaises(PreflightRejection) as rejected:
+                prepare_single(self.plan,self.snap,self.limits)
+            self.assertEqual(rejected.exception.reason,'PRICE_MATCH_UNBOUNDED')
     def test_generic_command_requires_exact_authorized_options(self):
         self.plan['entry']['order_options']={'time_in_force':'IOC'};self.authorize();r=self.request()
         r['parameters']['entry_options']['time_in_force']='FOK'
@@ -129,17 +132,24 @@ class G04Tests(unittest.TestCase):
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(r['result']['entry_state'],'REJECTED')
         self.runner.manage(r['result']['session_id'],True);self.assertEqual(self.commands.reconcile(p['command_id'])['state'],'APPLIED')
         self.assertEqual(len(self.entry_posts()),1)
-    def test_price_match_round_trip_and_mutated_scope_rejected(self):
-        self.plan['entry']['order_options']={'price_match':'QUEUE_5'};self.authorize();p,r=self.run_command()
-        self.assertEqual(r['state'],'APPLIED');self.assertNotIn('price',self.entry_posts()[0])
-        from agentrader.bot.account_ownership import AccountOwnership
-        self.assertTrue(AccountOwnership(self.runner).verify()['sessions'][0]['protected'])
-        cid=r['result']['action_id'];self.x.orders[cid]['priceMatch']='OPPONENT'
-        with self.assertRaises(ValueError):self.runner.manage(r['result']['session_id'],True)
-    def test_match_outside_budget_closes_owned_fill_instead_of_accepting(self):
-        self.plan['entry']['order_options']={'price_match':'OPPONENT'};self.x.matched_price='81000';self.authorize()
-        p,r=self.run_command();self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(self.x.amount,0)
-        self.runner.manage(r['result']['session_id'],True);self.assertEqual(self.commands.reconcile(p['command_id'])['result']['plan_state'],'CLOSED')
+    def test_authorized_queue_match_has_no_mutation_or_reservation(self):
+        self.plan['entry']['order_options']={'price_match':'QUEUE_5'}
+        self.authorize()
+        p,r=self.run_command()
+        self.assertEqual(r['state'],'NOT_SENT')
+        self.assertEqual(r['result']['plan_state'],'AUTHORIZED')
+        self.assertEqual(self.commands.reconcile(p['command_id'])['state'],'NOT_SENT')
+        self.assertEqual(self.entry_posts(),[])
+        self.assertFalse(self.store.sessions())
+        self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM risk_reservations').fetchone()[0],0)
+
+    def test_opponent_match_cannot_enter_even_with_an_in_range_book_price(self):
+        self.plan['entry']['order_options']={'price_match':'OPPONENT'}
+        self.authorize()
+        _,r=self.run_command()
+        self.assertEqual(r['state'],'NOT_SENT')
+        self.assertEqual(self.x.amount,0)
+        self.assertEqual(self.entry_posts(),[])
     def test_gtd_delayed_venue_expiry_is_canceled_not_recreated(self):
         deadline=int(time.time()*1000)+701999
         self.plan['entry']['order_options']={'time_in_force':'GTD','good_till_date':deadline};self.x.limit_pending=True;self.authorize()
@@ -183,9 +193,17 @@ class G04Tests(unittest.TestCase):
             r=call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo'])
             self.assertEqual(r['result']['entry_outcome'],'NO_FILL')
             call(['show',p['command_id']]);call(['reconcile',p['command_id']]);self.assertEqual(len(self.entry_posts()),1)
-    def test_short_hedge_matching_keeps_correct_leg_and_protection(self):
+    def test_short_hedge_matching_is_blocked_before_mutation(self):
         self.plan.update(direction='SHORT',position_mode='hedge',stop='81600',targets=[{'price':'78400','fraction':'1'}])
         self.plan['entry']['order_options']={'price_match':'QUEUE','self_trade_prevention_mode':'EXPIRE_MAKER'}
+        self.snap['position_mode']='hedge';self.x.short=True;self.x.hedge=True;self.authorize();_,r=self.run_command()
+        self.assertEqual(r['state'],'NOT_SENT')
+        self.assertEqual(self.entry_posts(),[])
+        self.assertFalse(self.x.algos)
+
+    def test_short_hedge_explicit_limit_keeps_correct_leg_and_protection(self):
+        self.plan.update(direction='SHORT',position_mode='hedge',stop='81600',targets=[{'price':'78400','fraction':'1'}])
+        self.plan['entry']['order_options']={'self_trade_prevention_mode':'EXPIRE_MAKER'}
         self.snap['position_mode']='hedge';self.x.short=True;self.x.hedge=True;self.authorize();_,r=self.run_command()
         self.assertEqual(r['state'],'APPLIED');entry=self.entry_posts()[0]
         self.assertEqual((entry['side'],entry['positionSide']),('SELL','SHORT'));self.assertNotIn('reduceOnly',entry)

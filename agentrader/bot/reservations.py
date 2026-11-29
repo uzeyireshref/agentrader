@@ -1,11 +1,11 @@
 """Account-bound durable risk envelopes. Fills never release a grid's refill budget."""
 import json
 import time
-from dataclasses import asdict
+from dataclasses import replace
 from contextlib import nullcontext
 
 from agentrader.bot.plans import canonical, digest, transaction
-from agentrader.bot.portfolio import Exposure, evaluate_portfolio
+from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 
 
 class ReservationBook:
@@ -67,7 +67,7 @@ class ReservationBook:
         if not all(isinstance(v, str) and v for v in (reservation_id, owner, plan_digest)):
             raise ValueError('Rezervasyon kimliği, sahibi ve plan özeti gerekli.')
         body = {'owner': owner, 'plan_digest': plan_digest,
-                'exposures': [asdict(e) for e in exposures]}
+                'exposures': [exposure_payload(e) for e in exposures]}
         empty=(snapshot.get('flat_verified') is True or
                (snapshot.get('target_flat_verified') is True and snapshot.get('ownership_verified') is True))
         if not body['exposures'] or not empty:
@@ -91,6 +91,11 @@ class ReservationBook:
                 if keys&{(e.symbol,e.direction)for e in other}:
                     raise ValueError('Aynı pozisyonun tamamı tek risk zarfında ayrılmalı; basamaklar ayrı rezervlerle geçilemez.')
                 combined.extend(other)
+            if 'symbol_info' in snapshot and any(
+                e.margin_mode == 'ISOLATED' and e.maintenance_brackets is None for e in combined
+            ):
+                from agentrader.bot.preflight_errors import PreflightRejection
+                raise PreflightRejection('LIQUIDATION_UNAVAILABLE', 'Etkin izole rezervin bakım basamakları kanıtlanmadı.')
             risk = evaluate_portfolio(combined, snapshot['collateral'], snapshot['daily_loss'],
                                       snapshot['observed_at'], self.clock(), limits,
                                       collateral_valuation_verified=True)
@@ -100,7 +105,6 @@ class ReservationBook:
 
     def evaluate(self,snapshot,limits,*,exchange=None,extra_exposures=()):
         """Keep full envelopes until close; available collateral is not added back."""
-        from dataclasses import replace
         from agentrader.bot.brackets import select_bracket
         from agentrader.bot.risk import number
         combined=list(extra_exposures)
@@ -109,18 +113,32 @@ class ReservationBook:
             if digest(body)!=row['digest']:raise ValueError('Portföy risk rezervi özeti uyuşmuyor.')
             combined.extend(self._effective_exposures(self.store.db,row,body))
         if not combined:raise ValueError('Hesap risk rezervi gerekli.')
-        if exchange is not None:
+        observed_symbol=snapshot.get('symbol_info',{}).get('symbol')
+        observed_ladder=snapshot.get('brackets')
+        if exchange is not None or observed_ladder:
             tiers={}
             for symbol in {e.symbol for e in combined}:
-                rows=exchange.get('/fapi/v1/leverageBracket',{'symbol':symbol})
-                rows=[rows] if isinstance(rows,dict) else rows
-                rows=[r for r in rows if r.get('symbol')==symbol]
-                if len(rows)!=1 or number(rows[0].get('notionalCoef',1))!=1:
-                    raise ValueError('Ortak risk için güncel basamak kanıtı eksik.')
+                if symbol==observed_symbol and observed_ladder:
+                    ladder=observed_ladder
+                elif exchange is None:
+                    continue
+                else:
+                    rows=exchange.get('/fapi/v1/leverageBracket',{'symbol':symbol})
+                    rows=[rows] if isinstance(rows,dict) else rows
+                    rows=[r for r in rows if r.get('symbol')==symbol]
+                    if len(rows)!=1 or number(rows[0].get('notionalCoef',1))!=1:
+                        raise ValueError('Ortak risk için güncel basamak kanıtı eksik.')
+                    ladder=rows[0]['brackets']
                 legs=[e for e in combined if e.symbol==symbol]
                 total=sum((number(e.quantity)*number(e.notional_price or e.entry) for e in legs),number(0))
-                tiers[symbol]=select_bracket(rows[0]['brackets'],total,max(e.leverage for e in legs))
-            combined=[replace(e,maintenance_ratio=str(tiers[e.symbol]['maintMarginRatio']),maintenance_deduction='0') for e in combined]
+                tiers[symbol] = select_bracket(ladder,total,max(e.leverage for e in legs)), ladder
+            combined = [
+                replace(e, maintenance_ratio=str(tiers[e.symbol][0]['maintMarginRatio']),
+                        maintenance_deduction=str(tiers[e.symbol][0].get('cum', 0)) if e.margin_mode == 'ISOLATED' else '0',
+                        maintenance_brackets=tiers[e.symbol][1] if e.margin_mode == 'ISOLATED' else None)
+                if e.symbol in tiers else e
+                for e in combined
+            ]
         return evaluate_portfolio(combined,snapshot['collateral'],snapshot['daily_loss'],
             snapshot['observed_at'],self.clock(),limits,collateral_valuation_verified=True)
 

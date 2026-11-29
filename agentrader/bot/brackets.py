@@ -2,7 +2,7 @@
 from agentrader.bot.risk import number
 
 
-def validate_brackets(rows):
+def validate_brackets(rows, *, require_leverage=True):
     if not isinstance(rows,list) or not rows:
         raise ValueError('Kaldıraç basamakları eksik.')
     previous_cap=number(0);previous_ratio=number(0);previous_leverage=None
@@ -10,11 +10,13 @@ def validate_brackets(rows):
         if not isinstance(row,dict):raise ValueError('Geçersiz kaldıraç basamağı.')
         try:
             floor,cap,ratio,deduction=map(number,(row['notionalFloor'],row['notionalCap'],row['maintMarginRatio'],row.get('cum',0)))
-            maximum=row['initialLeverage']
+            maximum=row['initialLeverage'] if require_leverage else row.get('initialLeverage')
         except KeyError:
             raise ValueError('Kaldıraç basamağı alanları eksik.') from None
         if (floor!=previous_cap or cap<=floor or not previous_ratio<=ratio<1 or deduction<0
-                or type(maximum)is not int or maximum<1 or previous_leverage is not None and maximum>previous_leverage):
+                or maximum is not None and (type(maximum)is not int or maximum<1
+                    or previous_leverage is not None and maximum>previous_leverage)
+                or require_leverage and maximum is None):
             raise ValueError('Kaldıraç basamakları boşluklu, çakışan veya geçersiz.')
         previous_cap,previous_ratio,previous_leverage=cap,ratio,maximum
     return rows

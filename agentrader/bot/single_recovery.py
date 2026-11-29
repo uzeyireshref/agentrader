@@ -1,6 +1,7 @@
 """Delivery evidence shared by SINGLE recovery and account ownership."""
 import json
 import re
+import time
 from decimal import Decimal, InvalidOperation
 
 from agentrader.shared.errors import ExchangeError
@@ -11,6 +12,10 @@ class ProtectionBudgetDeferred(ExchangeError):
 
     def __init__(self, error):
         super().__init__(str(error), delivery_status='NOT_SENT')
+
+
+class IncompleteOrderEvidence(ValueError):
+    """A broker view lacks fields required for a financial decision."""
 
 
 _DECIMALS = frozenset('price triggerPrice stopPrice quantity origQty executedQty actualQty remainingQty '
@@ -75,7 +80,9 @@ def _financial_fields(row, algo):
             fields[key] = value
     required = {'symbol', 'side', 'positionSide', 'type'}
     if algo:
-        required.update(('clientAlgoId', 'algoId', 'algoStatus', 'algoType', 'triggerPrice', 'workingType'))
+        required.update(('clientAlgoId', 'algoId', 'algoStatus', 'algoType', 'workingType'))
+        if fields.get('type') != 'TRAILING_STOP_MARKET':
+            required.add('triggerPrice')
         if fields.get('closePosition') is not True:
             required.add('quantity')
             if fields.get('positionSide') == 'BOTH':
@@ -92,7 +99,8 @@ def _financial_fields(row, algo):
     if fields.get('timeInForce') == 'GTD':
         required.add('goodTillDate')
     if not required <= fields.keys():
-        raise ValueError('SINGLE finansal emir kanıtı eksik.')
+        missing = ', '.join(sorted(required - fields.keys()))
+        raise IncompleteOrderEvidence(f'SINGLE finansal emir kanıtı eksik. Alanlar {missing}.')
     if (('origQty' in required and fields['origQty'] == 0)
             or ('quantity' in required and fields['quantity'] == 0)
             or (algo and fields['type'] in ('STOP_MARKET', 'TAKE_PROFIT_MARKET') and fields['triggerPrice'] == 0)):
@@ -117,6 +125,187 @@ class OrderEvidence(dict):
 
 def raw_order(row):
     return row.raw if isinstance(row, OrderEvidence) else row
+
+
+class ProtectionEvidenceError(ValueError):
+    """A failed proof with the scoped observations safe to publish for review."""
+
+    def __init__(self, params, source, reason, *views, status='UNVERIFIED', temporal=False):
+        super().__init__(reason)
+        self.client_id = params['clientAlgoId']
+        self.status = status
+        self.source = source
+        self.temporal = temporal
+        self.observed_at = time.time()
+        self.observations = []
+        for view, row in views:
+            if not isinstance(row, dict):
+                continue
+            try:
+                identity = broker_id(row, 'algoId')
+            except ValueError:
+                continue
+            state = row.get('algoStatus')
+            update = row.get('updateTime')
+            scoped = all(row.get(key) == params.get(key)
+                         for key in ('clientAlgoId', 'symbol', 'positionSide', 'side', 'algoType'))
+            scoped = scoped and row.get('orderType', row.get('type')) == params['type']
+            self.observations.append(dict(source=view, algo_id=identity,
+                state=state if isinstance(state, str) else None,
+                scope_matches=scoped,
+                broker_update_time_ms=update if type(update) is int and update >= 0 else None))
+
+    def status_fields(self):
+        fields = dict(evidence_status=self.status, evidence_source=self.source,
+                      evidence_reason=str(self), evidence_observed_at=self.observed_at,
+                      broker_observations=self.observations)
+        if self.temporal:
+            fields['temporal_rejection'] = True
+        if self.observations:
+            row = next((row for row in self.observations if row['source'] == self.source), self.observations[0])
+            fields['observed_broker_record'] = {key: row[key] for key in ('algo_id', 'state')}
+        return fields
+
+
+def protection_conflicts(health):
+    """Load the persistent ordering of applicable contradictions in one session."""
+    conflicts = dict(health.get('protection_conflicts', {}))
+    for leg in health.get('close_status', []):
+        for order in leg.get('local_protections', []):
+            if order.get('evidence_status') != 'UNVERIFIED' or order.get('temporal_rejection'):
+                continue
+            prior = order.get('last_broker_record') or {}
+            identity = prior.get('algo_id')
+            if type(identity) is not int or identity <= 0:
+                continue
+            cid = order['client_algo_id']
+            for view in order.get('broker_observations', []):
+                update = view.get('broker_update_time_ms')
+                if (view['algo_id'] != identity or type(update) is not int or update <= 0
+                        or not _scoped_conflict_view(order, view)):
+                    continue
+                old = conflicts.get(cid)
+                if old is None or update > old['update_time_ms']:
+                    conflicts[cid] = dict(algo_id=identity, symbol=leg['symbol'],
+                        position_side=leg['position_side'], type=order['type'], update_time_ms=update)
+    return conflicts
+
+
+def _scoped_conflict_view(order, view):
+    if order.get('evidence_source') not in (view['source'], 'DETAIL_AND_OPEN_LIST'):
+        return False
+    if 'scope_matches' in view:
+        return view['scope_matches']
+    # Old status rows recorded identity and time without the raw scope.
+    # Field-specific content checks ran after the scope checks in that schema.
+    reason = order.get('evidence_reason', '')
+    if order.get('evidence_source') == 'DETAIL_AND_OPEN_LIST':
+        return reason == 'SINGLE koruma için açık liste ve emir kanıtı çelişiyor.'
+    return reason.startswith(('reduceOnly ', 'closePosition ', 'quantity ', 'triggerPrice ',
+                              'activatePrice ', 'callbackRate ', 'priceProtect ', 'Close-all ',
+                              'NEW koşullu emir alt emir ', 'Koşullu emir tetik koruması '))
+
+
+def read_protection_conflicts(store, session_id):
+    row = store.db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:'+session_id,)).fetchone()
+    return protection_conflicts(json.loads(row[0])) if row else {}
+
+
+def bind_protection(raw, params, previous, *, source='DETAIL'):
+    """Bind an algo observation to its submitted protection and prior identity."""
+    try:
+        return _bind_protection(raw, params, previous)
+    except (ValueError, KeyError) as error:
+        status = 'MISSING' if isinstance(error, IncompleteOrderEvidence) else 'UNVERIFIED'
+        raise ProtectionEvidenceError(params, source, str(error), (source, raw_order(raw)), status=status) from error
+
+
+def _bind_protection(raw, params, previous):
+    row = OrderEvidence(raw_order(raw), algo=True)
+    close_all = params.get('closePosition') in (True, 'true')
+    kind = params['type']
+    status = row['algoStatus']
+    for field in ('clientAlgoId', 'symbol', 'side', 'positionSide', 'type', 'algoType', 'workingType'):
+        if row[field] != params[field]:
+            raise ValueError(f'{field} kayıtlı korumayla uyuşmuyor.')
+    for flag, expected in (('closePosition', close_all), ('reduceOnly', params.get('reduceOnly') in (True, 'true'))):
+        if row.get(flag, False) != expected:
+            raise ValueError(f'{flag} kayıtlı korumayla uyuşmuyor.')
+    if close_all and _value('quantity', row.get('quantity', 0)) != 0:
+        raise ValueError('Close-all miktarı sıfır olmalı.')
+    if status == 'NEW' and row.get('actualOrderId', 0) != 0:
+        raise ValueError('NEW koşullu emir alt emir kimliği taşıyor.')
+    if status not in {'NEW','TRIGGERING','TRIGGERED','CANCELED','EXPIRED','REJECTED','FINISHED'}:
+        raise ValueError('Koşullu emir durumu geçersiz.')
+    if previous.get('delivery_status') == 'NOT_SENT':
+        raise ValueError('Kesin gönderilmeme kaydı broker gözlemiyle çelişiyor.')
+    if 'algoId' in previous and broker_id(previous, 'algoId') != row['algoId']:
+        raise ValueError('algoId son kayıtlı broker kimliğiyle uyuşmuyor.')
+    if previous.get('algoStatus') in {'CANCELED','EXPIRED','REJECTED','FINISHED'} and previous['algoStatus'] != status:
+        raise ValueError('Son terminal emir durumu değişti.')
+    for field in ('quantity', 'triggerPrice', 'activatePrice', 'callbackRate', 'priceProtect'):
+        if field not in params:
+            continue
+        if field not in row and kind == 'TRAILING_STOP_MARKET' and field in ('activatePrice','callbackRate'):
+            continue  # A venue view may omit trailing settings. Corroboration checks coverage.
+        if field not in row:
+            raise IncompleteOrderEvidence(f'{field} için broker kanıtı eksik.')
+        if _value(field, row[field]) != _value(field, params[field]):
+            raise ValueError(f'{field} kayıtlı korumayla uyuşmuyor.')
+    if row.get('priceProtect', False) != (params.get('priceProtect') in (True, 'true')):
+        raise ValueError('Koşullu emir tetik koruması uyuşmuyor.')
+    before, after = previous.get('updateTime'), row.get('updateTime')
+    if type(before) is int and type(after) is int and after < before:
+        raise ValueError('Koşullu emir gözlemi kayıtlı kanıttan eski.')
+    return row
+
+
+def corroborate_protection(detail, open_orders, params, previous, *, conflict=None):
+    """Use the shared identity and list barrier with comparable protection fields."""
+    def comparable(row):
+        fields = ('algoId','clientAlgoId','symbol','side','positionSide','type','algoType','algoStatus','workingType')
+        evidence = {key: row[key] for key in fields}
+        for key in ('quantity','triggerPrice'):
+            if key in params:
+                evidence[key] = row[key]
+        evidence.update(closePosition=row.get('closePosition',False), reduceOnly=row.get('reduceOnly',False),
+                        actualOrderId=row.get('actualOrderId',0))
+        return evidence
+
+    cid=detail['clientAlgoId']
+    matching=[]
+    views = [('DETAIL', detail)]
+    for raw in open_orders:
+        if raw.get('clientAlgoId') == cid or (
+                raw.get('symbol') == detail['symbol'] and 'algoId' in raw
+                and broker_id(raw,'algoId') == detail['algoId']):
+            views.append(('OPEN_LIST', raw))
+            try:
+                listed=bind_protection(raw,params,previous,source='OPEN_LIST')
+            except ProtectionEvidenceError as error:
+                raise ProtectionEvidenceError(params, 'OPEN_LIST', str(error), *views, status=error.status) from error
+            if params['type']=='TRAILING_STOP_MARKET' and any(
+                    field in params and field not in detail and field not in listed
+                    for field in ('activatePrice','callbackRate')):
+                raise ProtectionEvidenceError(params, 'DETAIL_AND_OPEN_LIST',
+                    'Trailing aktivasyon veya callback kanıtı eksik.', *views, status='MISSING')
+            matching.append(comparable(listed))
+    if detail['algoStatus'] == 'NEW' and not matching:
+        raise ProtectionEvidenceError(params, 'OPEN_LIST', 'Etkin emir açık listede bulunamadı.',
+                                      *views, status='MISSING')
+    try:
+        verify_protection_views({cid:comparable(detail)},matching)
+    except ValueError as error:
+        raise ProtectionEvidenceError(params, 'DETAIL_AND_OPEN_LIST', str(error), *views) from error
+    if (conflict is not None and conflict['algo_id'] == detail['algoId']
+            and conflict['symbol'] == params['symbol'] and conflict['position_side'] == params['positionSide']
+            and conflict['type'] == params['type']):
+        for source, row in views:
+            update = row.get('updateTime')
+            if type(update) is not int or update <= conflict['update_time_ms']:
+                raise ProtectionEvidenceError(params, source,
+                    'Emir güncellemesi kayıtlı koruma çelişkisinden daha yeni olarak doğrulanamadı.',
+                    *views, temporal=True)
 
 
 def _verify_views(details, open_orders, algo):
