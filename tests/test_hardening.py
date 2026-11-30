@@ -23,18 +23,70 @@ class HardeningTests(unittest.TestCase):
         self.f=terminal.BotTerminalTests();self.f.setUp();self.addCleanup(self.f.doCleanups)
         self.store,self.inbox,self.engine=self.f.store,self.f.inbox,self.f.engine
 
-    def test_summary_is_one_query_and_never_reads_payload_or_result(self):
-        self.f.preview()
-        count=[0,0]
+    def test_summary_is_one_query_and_reads_only_bounded_exchange_diagnostics(self):
+        preview = self.f.preview()
+        diagnostic = {'category': 'EXCHANGE', 'delivery_status': 'UNKNOWN'}
+        exchange_error = 'BOT_EXCHANGE_UNAVAILABLE'
+        cases = {
+            'success': ({'diagnostic': diagnostic, 'padding': 's' * 8192}, None),
+            'other-error': ({'diagnostic': diagnostic}, 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED'),
+            'bounded': ({'diagnostic': diagnostic, 'padding': 'b' * 128}, exchange_error),
+            'oversized': ({'diagnostic': diagnostic, 'padding': 'x' * 8192}, exchange_error),
+        }
+        ids = {}
+        for label, (result, error) in cases.items():
+            job_id = self.f.job('CONTEXT', {}, label)['job_id']
+            self.assertEqual(self.inbox.claim()['job_id'], job_id)
+            self.inbox.finish(job_id, result, error=error)
+            ids[label] = job_id
+
+        connections, statements, read_results, returned_text = [], [], [], []
+
         def connection(path):
-            db=connect(path);count[0]+=1
-            db.set_trace_callback(lambda sql:count.__setitem__(1,count[1]+1) if sql.startswith('SELECT') else None)
-            def authorize(action,table,column,*rest):
-                return sqlite3.SQLITE_DENY if action==sqlite3.SQLITE_READ and column in ('payload','result') else sqlite3.SQLITE_OK
-            db.set_authorizer(authorize);return db
-        with patch('agentrader.application.bot_inbox.connect',side_effect=connection):rows=self.inbox.recent(summary=True)
-        self.assertEqual(count,[1,1]);self.assertFalse(rows[0]['result_loaded']);self.assertIsNone(rows[0]['result'])
-        self.assertEqual(self.inbox.recent()[0]['result'],self.inbox.show(rows[0]['job_id'])['result'])
+            db = connect(path)
+            connections.append(path)
+
+            def observe_result(job_id, result):
+                read_results.append(job_id)
+                return result
+
+            def decode_text(raw):
+                returned_text.append(raw)
+                return raw.decode()
+
+            def authorize(action, table, column, *_):
+                # SQLite authorizes references at prepare time, including unused CASE arms.
+                if action == sqlite3.SQLITE_READ and column == 'payload':
+                    return sqlite3.SQLITE_DENY
+                return sqlite3.SQLITE_OK
+
+            db.create_function('observe_result', 2, observe_result)
+            # Exclude payload from the view: SQLite authorizes view columns at prepare time.
+            db.execute("""CREATE TEMP VIEW app_bot_jobs AS
+                SELECT job_id,owner,action,payload_hash,state,created_at,updated_at,
+                       observe_result(job_id,result) AS result,result_hash,error_code
+                FROM main.app_bot_jobs""")
+            db.set_authorizer(authorize)
+            db.set_trace_callback(statements.append)
+            db.text_factory = decode_text
+            return db
+
+        with patch('agentrader.application.bot_inbox.connect', side_effect=connection):
+            rows = {row['job_id']: row for row in self.inbox.recent(summary=True)}
+
+        self.assertEqual(len(connections), 1)
+        self.assertEqual(len(statements), 1)
+        self.assertTrue(statements[0].lstrip().upper().startswith('SELECT'))
+        self.assertEqual(set(read_results), {ids['bounded'], ids['oversized']})
+        # The oversized result can be inspected for length, but only bounded text crosses into Python.
+        self.assertEqual([json.loads(raw) for raw in returned_text if raw.startswith(b'{')],
+                         [cases['bounded'][0]])
+        self.assertTrue(all(row['result'] is None and not row['result_loaded']
+                            and not row['automatic_resend'] for row in rows.values()))
+        self.assertEqual({job_id: row['delivery_status'] for job_id, row in rows.items()},
+                         dict.fromkeys([preview['job_id'], *ids.values()]) | {ids['bounded']: 'UNKNOWN'})
+        full = {row['job_id']: row for row in self.inbox.recent()}
+        self.assertEqual(full[preview['job_id']]['result'], self.inbox.show(preview['job_id'])['result'])
 
     def test_detail_still_rejects_tampered_result(self):
         review=self.f.preview()

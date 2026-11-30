@@ -188,6 +188,25 @@ Günlük yedek aracı SQLite backup API kullanır; canlı WAL veritabanının ya
 ana dosyası kopyalanmaz. Yedekler şifreli ve sunucu dışında tutulmalı; geri yükleme
 `restore-drill` ile yeni, izole veri dizininde denenmeli. Önceki kod sürümü DB migration'ını
 desteklemiyorsa yalnız sembolik bağlantıyı geri almak yeterli değildir.
+Günlük yedek her yeni seti doğrular ve latest.json işaretçisini yayınlar. Aynı
+uygulama/yürütme kaynaklarına ait en yeni yedi geçerli otomatik set 2 GiB hedefiyle
+saklanır. Geçerli iki kurtarma noktası varsa bu iki set kapasite hedefinden
+önceliklidir. Komut bu durumda retention.over_budget alanını bildirir.
+Önceden yedeklenmiş bir veritabanı eksikse yeni set yayınlanmaz.
+Mevcut latest.json işaretçisi ve işaret ettiği set doğrulanmadan günlük araç
+yeni set yayınlamaz veya saklama temizliği yapmaz. Geçici okuma sorunu
+giderilince komutu tekrar çalıştır. Kalıcı bozulmada işaretçi değişmeden kalır.
+Operatör mevcut setleri doğrulayıp kurtarma noktasını belirledikten sonra
+yedeklemeyi yeniden başlatır.
+Sınır yalnız yönetilen yerel setleri kapsar. Büyük yeni kopya, korunacak iki set
+ve restore için ayrıca boş alan ayır. Geçerli eski setin boş WAL ve SHM dosyaları saklama hesabına katılır.
+Hash ile doğrulanamayan journal içeriği operatör incelemesine kalır.
+Manuel veya bozuk setleri operatör inceler.
+Silinmesini istemediğin bir sette .keep oluştur veya seti yedek kökü dışında
+sakla. .scheduled dizini geçici kopyalama ve kilitleme için ayrılmıştır.
+Otomatik bir setten restore-drill aynı yerel kilidi alır. Uzak kopyanın saklama
+politikası ayrıca yönetilir.
+
 Restore dizinini kullanırken hem uygulama hem yürütme veritabanını bu dizine
 yönlendir. Eski onaylar sona erer. Kaynak ve hedef servisleri durdur. Yeni yedekler
 kaynak depo yollarını kaydeder. Kaynağı ve yetki dizinini devir bitene kadar koru.

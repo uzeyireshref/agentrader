@@ -5,14 +5,12 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
-from datetime import datetime, timezone
-import uuid
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from agentrader.application.settings import WebSettings
-from agentrader.maintenance.backup import create_backup, verify_backup, restore_drill
+from agentrader.maintenance.backup import create_backup, latest_backup, scheduled_backup, verify_backup, restore_drill
 from functools import partial
 from agentrader.maintenance.health import check_health, probe_api
 from agentrader.maintenance.release import create_release, verify_release, rollback_check
@@ -61,12 +59,7 @@ def main(argv=None):
         if args.command == 'backup':
             result = create_backup(settings, args.output, governor=args.governor, online=args.online)
         elif args.command == 'scheduled-backup':
-            leaf = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '-' + uuid.uuid4().hex[:8]
-            result = create_backup(settings, args.directory/leaf, online=True)
-            pointer = args.directory/'latest.json'
-            temporary = args.directory/('latest-' + uuid.uuid4().hex + '.tmp')
-            temporary.write_text(json.dumps({'folder': leaf}), encoding='utf-8')
-            temporary.replace(pointer)
+            result = scheduled_backup(settings, args.directory)
         elif args.command == 'verify-backup':
             verify_backup(args.folder)
             result = dict(status='BACKUP_VERIFIED', financial_execution_authorized=False)
@@ -107,10 +100,7 @@ def main(argv=None):
             result = {'status':'EXECUTION_DESCRIPTOR_RECOVERED'}
         elif args.command == 'health':
             if args.backup_root:
-                name = json.loads((args.backup_root/'latest.json').read_text(encoding='utf-8'))['folder']
-                if not isinstance(name, str) or Path(name).name != name or '/' in name or '\\' in name or name in ('.','..'):
-                    raise ValueError('BACKUP_POINTER_INVALID')
-                args.backup = args.backup_root/name
+                args.backup = latest_backup(args.backup_root)
             result = check_health(settings, backup=args.backup, governor=args.governor,
                                   api_probe=partial(probe_api, port=args.port))
             if args.report:
@@ -126,7 +116,9 @@ def main(argv=None):
         print(json.dumps(result))
         return 1 if result['status'] == 'ATTENTION_REQUIRED' else 0
     except ExecutionBusy:
-        print(json.dumps(dict(status='BLOCKED',error='SERVICES_MUST_BE_STOPPED_FOR_QUIESCED_BACKUP',financial_execution_authorized=False)))
+        code = ('SCHEDULED_BACKUP_BUSY' if args.command in ('scheduled-backup', 'restore-drill')
+                else 'SERVICES_MUST_BE_STOPPED_FOR_QUIESCED_BACKUP')
+        print(json.dumps(dict(status='BLOCKED', error=code, financial_execution_authorized=False)))
         return 2
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as exc:
         # Never print exception text, paths, DB bodies, owner or credentials.

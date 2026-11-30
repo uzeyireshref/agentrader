@@ -1,6 +1,7 @@
 from collections import namedtuple
 from contextlib import closing
 from dataclasses import replace
+import errno
 import hashlib
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ from agentrader.application.bot_worker import run_bot_worker
 from agentrader.bot.plans import PlanService
 from agentrader.shared.state import StateStore
 from agentrader.shared.locking import execution_lock, execution_lock_path, ExecutionBusy
-from agentrader.maintenance.backup import create_backup, verify_backup, restore_drill, sha256
+from agentrader.maintenance.backup import create_backup, scheduled_backup, verify_backup, restore_drill, sha256
 from agentrader.maintenance.health import check_health
 from agentrader.maintenance.release import storage_contract, verify_release, rollback_check
 from agentrader.migrations import MIGRATIONS
@@ -70,6 +71,301 @@ class BetaMaintenanceTests(unittest.TestCase):
         with execution_lock(lock):
             self.save(online=True)
         self.assertEqual(verify_backup(self.backup)['consistency'], 'PER_DATABASE_ONLY')
+
+    def legacy_online_set(self, root, leaf):
+        """Reproduce a standalone WAL-mode snapshot and its old read-only check."""
+        folder = root/leaf
+        create_backup(self.settings, folder, governor=self.governor, online=True)
+        member = folder/'execution.sqlite3'
+        with closing(sqlite3.connect(member)) as writer:
+            self.assertEqual(writer.execute('PRAGMA journal_mode=WAL').fetchone(), ('wal',))
+        with closing(sqlite3.connect(member.as_uri()+'?mode=ro', uri=True)) as verifier:
+            self.assertEqual(verifier.execute('PRAGMA integrity_check').fetchall(), [('ok',)])
+        self.assertEqual(member.with_name(member.name+'-wal').stat().st_size, 0)
+        self.assertTrue(member.with_name(member.name+'-shm').is_file())
+        manifest_path = folder/'manifest.json'
+        manifest = json.loads(manifest_path.read_bytes())
+        manifest['created_at'] = f'{leaf[:4]}-{leaf[4:6]}-{leaf[6:8]}T02:00:00+00:00'
+        manifest['files']['execution'].update(size=member.stat().st_size, sha256=sha256(member))
+        manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+        return folder
+
+    def test_scheduled_backup_counts_and_restores_legacy_wal_snapshots(self):
+        root = self.root/'scheduled'
+        old = [self.legacy_online_set(root, f'202601{day:02d}T020000Z-00000000') for day in range(1, 9)]
+        result = scheduled_backup(self.settings, root)
+        latest = root/json.loads((root/'latest.json').read_bytes())['folder']
+        retained = [p for p in old if p.exists()]
+        self.assertEqual(retained, old[2:])
+        self.assertEqual(result['retention']['retained'], 7)
+        self.assertEqual(result['retention']['removed'], 2)
+        self.assertEqual(result['retention']['bytes'],
+                         sum(p.stat().st_size for folder in [latest, *retained] for p in folder.iterdir()))
+        for name, folder in [('legacy', retained[-1]), ('new', latest)]:
+            restored = self.root/('restored-'+name)
+            result = restore_drill(folder, restored, owner=self.settings.owner)
+            self.assertFalse(result['financial_execution_authorized'])
+            self.assertTrue((restored/'RESTORE_REVIEW_REQUIRED.json').is_file())
+            with closing(sqlite3.connect(restored/'execution.sqlite3')) as db:
+                self.assertEqual(db.execute("SELECT state FROM intents WHERE client_id='keep-me'").fetchone(),
+                                 ('UNKNOWN',))
+
+    def test_legacy_and_preserved_sets_protect_previously_backed_up_sources(self):
+        root = self.root/'scheduled'
+        with closing(sqlite3.connect(self.settings.market_database)) as db, db:
+            db.execute('CREATE TABLE market_sample (v INTEGER)')
+            db.execute('INSERT INTO market_sample VALUES (42)')
+        prior = self.legacy_online_set(root, '20260101T020000Z-00000000')
+        pointer = root/'latest.json'
+        pointer.write_text(json.dumps({'folder':prior.name}), encoding='utf-8')
+        original = pointer.read_bytes()
+        self.settings.market_database.unlink()
+        for extra in (None, '.keep', 'operator-notes.txt'):
+            if extra:
+                (prior/extra).touch()
+            with self.assertRaisesRegex(ValueError, 'BACKUP_EXPECTED_SOURCE_MISSING'):
+                scheduled_backup(self.settings, root)
+            self.assertEqual(pointer.read_bytes(), original)
+            self.assertEqual(verify_backup(prior)['files']['market']['state'], 'PRESENT')
+        restored = self.root/'restore-market'
+        restore_drill(prior, restored, owner=self.settings.owner)
+        with closing(sqlite3.connect(restored/'market.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT v FROM market_sample').fetchone(), (42,))
+
+    def test_nonempty_wal_and_journal_are_neither_trusted_nor_pruned(self):
+        root = self.root/'scheduled'
+        for suffix in ('-wal', '-journal'):
+            with self.subTest(suffix=suffix):
+                leaf = '20260101T020000Z-' + ('00000001' if suffix=='-wal' else '00000002')
+                prior = self.legacy_online_set(root, leaf)
+                sidecar = prior/('execution.sqlite3'+suffix)
+                sidecar.write_bytes(b'unverified journal contents')
+                with self.assertRaisesRegex(ValueError, 'BACKUP_UNVERIFIED_SIDECAR'):
+                    restore_drill(prior, self.root/'invalid', owner=self.settings.owner)
+                with patch('agentrader.maintenance.backup.SCHEDULED_BYTES', 1):
+                    scheduled_backup(self.settings, root)
+                self.assertEqual(sidecar.read_bytes(), b'unverified journal contents')
+
+    def test_scheduled_backup_retains_recent_verified_sets_and_preserves_other_data(self):
+        from datetime import datetime, timezone
+
+        root = self.root/'scheduled'
+        names = []
+        for day in range(1, 10):
+            with patch('agentrader.maintenance.backup.datetime') as clock:
+                clock.now.return_value = datetime(2026, 12, day, 2, tzinfo=timezone.utc)
+                result = scheduled_backup(self.settings, root)
+            names.append(json.loads((root/'latest.json').read_text())['folder'])
+            if day == 1:
+                (root/names[0]/'.keep').touch()
+                (root/'unmanaged.sqlite3').write_bytes(b'unrelated')
+        self.assertEqual(result['retention']['retained'], 7)
+        self.assertEqual(result['retention']['removed'], 1)
+        self.assertTrue((root/names[0]/'.keep').is_file())
+        self.assertFalse((root/names[1]).exists())
+        self.assertEqual((root/'unmanaged.sqlite3').read_bytes(), b'unrelated')
+        for name in (names[-1], names[-2], names[0]):
+            output = self.root/('restore-'+name)
+            self.assertFalse(restore_drill(root/name, output, owner=self.settings.owner)['financial_execution_authorized'])
+            self.assertTrue((output/'RESTORE_REVIEW_REQUIRED.json').is_file())
+        self.assertEqual(self.store.db.execute('SELECT state FROM intents').fetchone()[0], 'UNKNOWN')
+
+    def test_scheduled_backup_keeps_two_points_if_budget_is_smaller(self):
+        root = self.root/'scheduled'
+        with patch('agentrader.maintenance.backup.SCHEDULED_BYTES', 1):
+            for _ in range(3):
+                result = scheduled_backup(self.settings, root)
+        self.assertEqual(result['retention']['retained'], 2)
+        self.assertTrue(result['retention']['over_budget'])
+        self.assertEqual(result['retention']['removed'], 1)
+
+    def test_scheduled_bad_new_snapshot_leaves_pointer_and_prior_manifest(self):
+        root = self.root/'scheduled'
+        scheduled_backup(self.settings, root)
+        raw = (root/'latest.json').read_bytes()
+        prior = root/json.loads(raw)['folder']
+        verify = verify_backup
+        def refuse_staging(folder):
+            if folder.name == 'staging':
+                raise ValueError('BACKUP_CHECKSUM_MISMATCH')
+            return verify(folder)
+        with patch('agentrader.maintenance.backup.verify_backup', side_effect=refuse_staging):
+            with self.assertRaisesRegex(ValueError, 'CHECKSUM'):
+                scheduled_backup(self.settings, root)
+        self.assertEqual((root/'latest.json').read_bytes(), raw)
+        self.assertFalse((root/'.scheduled/staging').exists())
+        verify_backup(prior)
+
+    def test_scheduled_missing_previously_backed_up_source_preserves_previous_set(self):
+        root = self.root/'scheduled'
+        with closing(sqlite3.connect(self.settings.market_database)) as market:
+            market.execute('CREATE TABLE synthetic (v INTEGER)')
+        scheduled_backup(self.settings, root)
+        raw = (root/'latest.json').read_bytes()
+        prior = root/json.loads(raw)['folder']
+        self.settings.market_database.unlink()
+        with self.assertRaisesRegex(ValueError, 'EXPECTED_SOURCE_MISSING'):
+            scheduled_backup(self.settings, root)
+        self.assertEqual((root/'latest.json').read_bytes(), raw)
+        self.assertEqual(verify_backup(prior)['files']['market']['state'], 'PRESENT')
+
+    def test_scheduled_read_failure_preserves_authority_and_recovers(self):
+        root = self.root/'scheduled'
+        market = self.settings.market_database
+        with closing(sqlite3.connect(market)) as db, db:
+            db.execute('CREATE TABLE sample (value INTEGER)')
+            db.execute('INSERT INTO sample VALUES (42)')
+        market_bytes = market.read_bytes()
+        for _ in range(3):
+            scheduled_backup(self.settings, root)
+        pointer = root/'latest.json'
+        original = pointer.read_bytes()
+        prior = root/json.loads(original)['folder']
+        folders = set(root.iterdir())
+        fallback = next(p for p in folders if p.is_dir() and p not in (prior, root/'.scheduled'))
+        retired = root/'.scheduled/retired'
+        retired.mkdir()
+        (retired/'manifest.json').write_bytes(b'interrupted cleanup')
+        market.unlink()
+
+        for code, target in ((errno.EACCES, prior), (errno.EIO, fallback)):
+            with self.subTest(code=code):
+                def unreadable(path):
+                    if path == target/'market.sqlite3':
+                        raise OSError(code, 'synthetic read failure')
+                    return sha256(path)
+
+                with patch('agentrader.maintenance.backup.sha256', side_effect=unreadable), \
+                        patch('agentrader.maintenance.backup.SCHEDULED_BYTES', 1):
+                    with self.assertRaises(OSError) as failure:
+                        scheduled_backup(self.settings, root)
+                self.assertEqual(failure.exception.errno, code)
+                self.assertEqual(pointer.read_bytes(), original)
+                self.assertEqual(set(root.iterdir()), folders)
+                self.assertTrue((retired/'manifest.json').is_file())
+        self.assertEqual(verify_backup(prior)['files']['market']['state'], 'PRESENT')
+        with self.assertRaisesRegex(ValueError, 'BACKUP_EXPECTED_SOURCE_MISSING'):
+            scheduled_backup(self.settings, root)
+        self.assertEqual(pointer.read_bytes(), original)
+
+        market.write_bytes(market_bytes)
+        with patch('agentrader.maintenance.backup.SCHEDULED_BYTES', 1):
+            result = scheduled_backup(self.settings, root)
+        self.assertEqual(result['retention']['retained'], 2)
+        self.assertFalse(retired.exists())
+        newest = root/json.loads(pointer.read_bytes())['folder']
+        restored = self.root/'recovered'
+        self.assertNotEqual(prior, newest)
+        self.assertFalse(restore_drill(newest, restored, owner=self.settings.owner)['financial_execution_authorized'])
+        with closing(sqlite3.connect(restored/'market.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT value FROM sample').fetchone(), (42,))
+
+    def test_scheduled_requires_a_valid_current_set_and_preserves_corrupt_history(self):
+        root = self.root/'scheduled'
+        scheduled_backup(self.settings, root)
+        pointer = root/'latest.json'
+        original = pointer.read_bytes()
+        prior = root/json.loads(original)['folder']
+        with (prior/'application.sqlite3').open('ab') as stream:
+            stream.write(b'corrupt')
+        with self.assertRaisesRegex(ValueError, 'BACKUP_CHECKSUM_MISMATCH'):
+            scheduled_backup(self.settings, root)
+        self.assertEqual(pointer.read_bytes(), original)
+        for name, error in (('../escape', 'BACKUP_POINTER_INVALID'),
+                            ('20000101T000000Z-00000000', 'BACKUP_LATEST_SET_MISSING')):
+            with self.subTest(name=name):
+                payload = json.dumps({'folder':name}).encode()
+                pointer.write_bytes(payload)
+                with self.assertRaisesRegex(ValueError, error):
+                    scheduled_backup(self.settings, root)
+                self.assertEqual(pointer.read_bytes(), payload)
+                self.assertEqual([p for p in root.iterdir() if p.is_dir() and p.name != '.scheduled'], [prior])
+        # Simulate an operator removing the pointer after reviewing the corrupt
+        # set. The set stays available for investigation, outside rotation.
+        pointer.unlink()
+        self.assertEqual(scheduled_backup(self.settings, root)['retention']['retained'], 1)
+        self.assertTrue(prior.exists())
+        self.assertNotEqual(pointer.read_bytes(), original)
+
+    def test_latest_pointer_validation_is_shared_by_health_and_backup_cli(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from scripts.maintenance import beta_ops
+
+        root = self.root/'scheduled'
+        scheduled_backup(self.settings, root)
+        pointer = root/'latest.json'
+        old = root/json.loads(pointer.read_bytes())['folder']
+        health = ['health', '--backup-root', str(root)]
+        backup = ['scheduled-backup', '--directory', str(root)]
+        response = dict(status='NO_LOCAL_BLOCKER_OBSERVED', financial_execution_authorized=False)
+        with patch.object(beta_ops.WebSettings, 'load', return_value=self.settings), \
+                patch.object(beta_ops, 'check_health', return_value=response) as check:
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(beta_ops.main(health), 0)
+            self.assertEqual(check.call_args.kwargs['backup'], old)
+            check.reset_mock()
+            pointer.write_bytes(b'{"folder":"../private-path"}')
+            for command in (health, backup):
+                output = StringIO()
+                with redirect_stdout(output):
+                    self.assertEqual(beta_ops.main(command), 2)
+                self.assertEqual(json.loads(output.getvalue()),
+                                 dict(status='BLOCKED', error='BETA_MAINTENANCE_FAILED', financial_execution_authorized=False))
+            check.assert_not_called()
+        self.assertTrue(old.exists())
+
+    def test_scheduled_pointer_failure_preserves_previous_set(self):
+        root = self.root/'scheduled'
+        scheduled_backup(self.settings, root)
+        raw = (root/'latest.json').read_bytes()
+        folders = set(root.iterdir())
+        replace_path = Path.replace
+
+        def refuse_pointer(path, target):
+            if target == root/'latest.json':
+                raise OSError('synthetic pointer failure')
+            return replace_path(path, target)
+
+        with patch.object(Path, 'replace', refuse_pointer):
+            with self.assertRaisesRegex(OSError, 'pointer failure'):
+                scheduled_backup(self.settings, root)
+        self.assertEqual((root/'latest.json').read_bytes(), raw)
+        self.assertEqual(set(root.iterdir()), folders)
+        verify_backup(root/json.loads(raw)['folder'])
+
+    def test_scheduled_partial_and_retired_slots_recover_and_restore_serializes(self):
+        root = self.root/'scheduled'
+        scheduled_backup(self.settings, root)
+        prior = root/json.loads((root/'latest.json').read_text())['folder']
+        for name in ('staging', 'retired'):
+            slot = root/'.scheduled'/name
+            slot.mkdir()
+            (slot/'application.sqlite3').write_bytes(b'interrupted')
+        path = root/'.scheduled/lock'
+        with execution_lock(path):
+            with self.assertRaises(ExecutionBusy):
+                scheduled_backup(self.settings, root)
+            with self.assertRaises(ExecutionBusy):
+                restore_drill(prior, self.root/'restore', owner=self.settings.owner)
+        scheduled_backup(self.settings, root)
+        for name in ('staging', 'retired'):
+            self.assertFalse((root/'.scheduled'/name).exists())
+
+    def test_scheduled_cli_reports_retention_and_rejects_active_database_root(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from scripts.maintenance import beta_ops
+
+        output = StringIO()
+        root = self.root/'scheduled'
+        with patch.object(beta_ops.WebSettings, 'load', return_value=self.settings), redirect_stdout(output):
+            self.assertEqual(beta_ops.main(['scheduled-backup', '--directory', str(root)]), 0)
+        self.assertEqual(json.loads(output.getvalue())['retention']['retained'], 1)
+        with self.assertRaisesRegex(ValueError, 'SOURCE_OVERLAP'):
+            scheduled_backup(self.settings, self.root)
+        self.assertTrue(self.settings.application_database.is_file())
 
     def test_quiesced_backup_refuses_all_service_leases_without_creating_destination(self):
         for suffix in ('.api.lock','.bot-worker.lock','.worker.lock','.approval.lock'):

@@ -171,6 +171,10 @@ export default function App() {
     url.searchParams.set("view", terminalView);
     window.history.replaceState(window.history.state, "", url);
   }, [terminalView]);
+  const [terminalVisited, setTerminalVisited] = useState(terminalView === "bot");
+  useEffect(() => {
+    if (terminalView === "bot") setTerminalVisited(true);
+  }, [terminalView]);
   const [botPanel, setBotPanel] = useState(false);
   const [botImportError, setBotImportError] = useState("");
   const [botDraft, setBotDraft] = useState<BotDraft>(() =>
@@ -1448,19 +1452,21 @@ export default function App() {
         )}
         <small>USD-M · DEMO</small>
       </nav>
-      <div className="bot-view" hidden={terminalView !== "bot"}>
-        <Suspense fallback={<p>Bot terminali yükleniyor…</p>}>
-          <BotTerminal
-            active={terminalView === "bot"}
-            draft={botDraft}
-            onDraft={setBotDraft}
-            onChart={openBotChart}
-            symbols={markets.map((m) => m.symbol)}
-            priceFilter={markets.find((m) => m.symbol === botDraft.symbol)?.order_price_filter}
-            sourceChanged={botSourceChanged}
-          />
-        </Suspense>
-      </div>
+      {(terminalView === "bot" || terminalVisited) && (
+        <div className="bot-view" hidden={terminalView !== "bot"}>
+          <Suspense fallback={<p>Bot terminali yükleniyor…</p>}>
+            <BotTerminal
+              active={terminalView === "bot"}
+              draft={botDraft}
+              onDraft={setBotDraft}
+              onChart={openBotChart}
+              symbols={markets.map((m) => m.symbol)}
+              priceFilter={markets.find((m) => m.symbol === botDraft.symbol)?.order_price_filter}
+              sourceChanged={botSourceChanged}
+            />
+          </Suspense>
+        </div>
+      )}
       {terminalView === "chart" && botPanel && (
         <aside className="bot-chart-side" aria-label="Grafik işlem paneli">
           <button onClick={() => setBotPanel(false)}>Paneli kapat</button>

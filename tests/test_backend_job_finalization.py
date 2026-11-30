@@ -32,6 +32,28 @@ def draft_for(kind):
     return draft
 
 
+@pytest.mark.parametrize(('state', 'age', 'other_age', 'foreign', 'delayed'), [
+    ('PENDING', 29.999, 31, False, False),
+    ('PENDING', 30, 31, False, False),
+    ('PENDING', 30.001, 0, False, True),
+    ('RUNNING', 29.999, 31, False, False),
+    ('RUNNING', 30, 31, False, False),
+    ('RUNNING', 30.001, 0, False, True),
+    ('RUNNING', 31, 31, True, False),
+    ('SUCCEEDED', 31, 31, False, False),
+])
+def test_queue_delay_uses_owner_state_and_strict_deadline(terminal, state, age, other_age, foreign, delayed):
+    now = 1000
+    settings = terminal.settings
+    created, updated = (other_age, age) if state == 'RUNNING' else (age, other_age)
+    with closing(sqlite3.connect(settings.application_database)) as db, db:
+        db.execute("""INSERT INTO app_bot_jobs
+            (job_id,owner,action,payload,payload_hash,state,created_at,updated_at)
+            VALUES ('probe',?,'CONTEXT','{}','hash',?,?,?)""",
+            ('foreign' if foreign else settings.owner, state, now-created, now-updated))
+    assert BotInbox(settings, clock=lambda: now).queue_delayed() is delayed
+
+
 @pytest.mark.parametrize('action', ['SAVE_PLAN', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION', 'ANALYZE_PLAN'])
 def test_invalid_grid_has_owned_terminal_result_and_no_stale_barrier(terminal, action):
     case = terminal

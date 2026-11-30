@@ -90,9 +90,12 @@ class BotInbox:
         import sqlite3
         try:
             with closing(sqlite3.connect(self.settings.application_database.as_uri()+'?mode=ro',uri=True,timeout=remaining_budget(0.25))) as db:
-                return bool(db.execute("""SELECT 1 FROM app_bot_jobs WHERE owner=? AND
-                    ((state='PENDING' AND created_at<?) OR (state='RUNNING' AND updated_at<?)) LIMIT 1""",
-                    (self.settings.owner,self.clock()-30,self.clock()-30)).fetchone())
+                return bool(db.execute("""
+                    SELECT 1 FROM app_bot_jobs WHERE owner=? AND state='PENDING' AND created_at<?
+                    UNION ALL
+                    SELECT 1 FROM app_bot_jobs WHERE owner=? AND state='RUNNING' AND updated_at<?
+                    LIMIT 1""",
+                    (self.settings.owner,self.clock()-30,self.settings.owner,self.clock()-30)).fetchone())
         except sqlite3.Error:
             return True
 
