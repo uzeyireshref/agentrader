@@ -71,3 +71,13 @@ F65-01–F65-06 bağımsız yerel PASS. R.2 F65-03, R.4 aritmetik merkez ve fiya
 **Yerel yayın.** Sabit wheel SHA-256 `1ad246d24efe027d3e8bf8f09ec7b923229d60d55818cbace3530fe7950bc6eb`. 573/573 frontend, 2/2 koruma entegrasyonu ve 103/103 hedefli Python testi taze. Yayın kapısı 717 kaynak girdisiyle `LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING`. Bozuk kaynak hash’i `SOURCE_EVIDENCE_STALE` ile reddedildi. 4.2 CONDITIONAL PASS, B64-03, B64-05 ve dış ortam takipleri geçerli.
 
 **6.6 giriş referansı.** Performans ve kaynak kullanımı için bu üretim revizyonu, yukarıdaki wheel ve onu izleyen belge revizyonu başlangıçtır. Ayırıcı kabul koşulları yol haritasındadır.
+
+## 6.6 performans kabulü ve 6.6.3 kaynak sabitlemesi
+
+**Nihai bağımsız yerel PASS.** A readiness, B yedek saklama ve kurtarma otoritesi, C frontend ilk yükü ve D özet test sözleşmesi kapandı. 6.6.2 ve R.2'nin B66-04 tarihsel FAIL kayıtları R.4'ün bağımsız EACCES, EIO, süreç yarışı, kesinti ve restore kanıtıyla kapandı. R.4 kanıtı `.tmp/performance-6.6.2-r4/` altında.
+
+**Kanonik kaynak ve yayın.** Üretim/test `88eb935ee5741cca4b55dc85e42ece258c334edc`. 1.130 kanonik kaynak ve iki eş offline wheel. Sabit wheel SHA-256 `5d945124fe9315ec72de1fe15ec8d53e37d9bf7e3277f287996d0dcc0308297d`. 232 üye, RECORD, 46 binding, 36 paketli replay, 23 kilitli bağımlılık, kurulu CLI/API ve 251 dosyalık yerel paket doğrulandı. Aday ve sabit wheel payload ve RECORD eş. ZIP zaman damgaları üretim commit epoch’uyla değişti. Aynı epoch kontrolü aday wheel’i bire bir üretti. Resmî kapı 717 kaynakla `LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING` döndü. Kontrollü eski kaynak hash'i `SOURCE_EVIDENCE_STALE` ile reddedildi.
+
+**Regresyon.** R.3 tam 2.427 Python ve 311 reliability kanıtı aynı kaynak/ortam bağıyla doğrulandı. Tek test dosyasının LF projeksiyonu ve etkilenen bakım/readiness/restore testleri kanonik arşivden taze çalıştırıldı. WSL 211/211, Windows 57/57 hedefli test geçti. 573 frontend ve iki koruma entegrasyonu sabit arşivde tekrar çalıştırıldı. Kanıtlar `.tmp/performance-6.6.3/` altında.
+
+**Dış doğrulama açık.** Ölçüme dayalı VPS başlangıç önerisi 2 vCPU, 2 GiB RAM ve 25 GiB SSD. Gerçek VPS servisleri, 24 saatlik çalışma, fiziksel tarayıcı/GPU ve Binance Demo finansal kabulü bekliyor. Windows normal çalışmada 6.5.3 ve 6.6.1 public BTCUSDT verisiyle 300 mum ve canlı güncellemeler gösterdi. Test izolasyonu aynı makinede Binance public DNS erişimini engelledi. Windows public veri teşhisi ayrı kayıttır. 4.2 CONDITIONAL PASS, B64-03, B64-05 ve diğer dış ortam takipleri geçerli. Finansal yürütme kapalı. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#66-performans-ve-kaynak-kullanımı) · [Yol haritası](ROADMAP.md)

@@ -177,3 +177,33 @@ Birleşik kaynak `351a8b600d69b44783c78feee878aca83f737a34`, ebeveyn `58be4f1e72
 | R.5 → R.6 | R.5, NEUTRAL aritmetiğinde backend’in 28 basamaklı yarım-çift işlem sırasını izledi ve birleşen seviyeleri reddetti. Ortak girişte 40 karakter ve adjusted exponent −18…+18 sınırı uygulandı. Backend sözleşmesi korundu. R.6 özgün karşı örnekleri iki yüzeyde yeniden üretti, adayda kapanışı doğruladı ve 6.5 nihai bağımsız yerel PASS verdi. |
 
 **Kanıt ve sabitleme.** R.6 gerçek Chromium tam/kompakt terminalde 14 HTTP payload’ını üç üretim derleyicisinde yeniden çalıştırdı. 1.121 aritmetik etiketin backend kökeni ve 1.064 ayrı yeni girdi ile 78 alan kontrolü doğrulandı. Sabit üretim `7baaf507f8ffd2fe072bd9f1e6fc74895215e39f` ve 1130 kanonik yol. Wheel SHA-256 `1ad246d24efe027d3e8bf8f09ec7b923229d60d55818cbace3530fe7950bc6eb`. Taze 573 frontend testi ve iki koruma entegrasyonu, 232 eş wheel üyesi ve RECORD ile resmi yerel yayın kapısı doğrulandı. Kanıtlar `.tmp/frontend-6.5.2-r6/6.5.2-R.6-bagimsiz-kabul.md` ve `.tmp/frontend-6.5.3/6.5.3-sabit-revizyon-raporu.md` altında.
+
+## 6.6 performans ve kaynak kullanımı
+
+### Ölçüm profili ve bulgular
+
+6.6, 6.5.3 sabit üretiminden başlayan tek hesaplık yerel denetimdi. Kilitli Ubuntu 24.04 WSL'de geçici SQLite, sentetik broker ve loopback kullanıldı. API, worker ve guardian 64,6 saniyelik birleşik yükte bir çekirdeğin yaklaşık %4,6'sını ve ortak sayfalar dahil yaklaşık 154 MiB toplam tepe RSS kullandı. 31 CONTEXT işinde kalıcı kuyruk bekleyişi p95 1,02 sn, iş süresi p95 54,65 ms ve loopback health p95 9,93 ms oldu. 301 mum okuması 0,77–0,83 ms p95, 4.001 mum okuması 9,28–10,85 ms p95 verdi. Cache kapalı ilk grafik yaklaşık 900 kB JS/CSS taşıdı. Ayrı 66,1 saniyelik ağır Chromium ölçümü yerel tarayıcı yükünü örnekledi. Bu pencereler saatler veya günler boyunca kaynak eğilimi hükmü vermek için kısa. Ham ölçümler yerel `.tmp/performance-6.6/` altında.
+
+| Bulgu | Kök neden ve kabul edilmiş değişiklik |
+| --- | --- |
+| B66-01 · P2 | Readiness OR sorgusu tamamlanmış geçmişi de tarıyordu. 50.000 tamamlanmış işte ilk p95 37,44 ms. PENDING için owner/state/created_at, RUNNING için owner/state aralığı mevcut `app_bot_queue` indeksinde ayrı sorgulanır. Yeni indeks veya migration yok. 6.6.1 eş fixture'da 27,33 → 0,65 ms p95, bağımsız 6.6.2 koşumu açık iş yokken 19,73 → 0,49 ms p95. 30 saniye eşiği, owner, kilit arızasında güvenli ret ve claim bağlı sonuçlandırma korundu. |
+| B66-02 · P2 | Zamanlanmış tam SQLite yedekleri sınırsız birikiyordu. Birleşik doğrulama sonrasında en yeni yedi yönetilen set, 2 GiB disk hedefi ve kota baskısında iki doğrulanmış kurtarma noktasının önceliği uygulanır. Pin, ilgisiz veya doğrulanamayan setler otomatik temizleme dışında kalır. |
+| B66-03 · P3 | İlk grafik açılışı gizli bot ağacını mount ediyor ve iki terminal parçasını indiriyordu. Tam veya kompakt terminalin ilk kullanımı mount'u tetikler. Bağımsız Chromium ölçümünde ilk JS/CSS 10 → 8 istek ve 899.988 → 798.954 bayt. Doğrudan terminal rotası, ilk açılış ve Bot → Grafik → Bot sekme durumu korundu. |
+
+### Yerel yayın ve yedek kurtarma otoritesi
+
+6.6.1-R.1 yayın engeli, SQLite authorizer'ın sorgu derlenirken her `result` sütun referansını görmesiyle oluştu. Eski test, satır düzeyinde gövdeye erişim olmasa da koşullu sorguyu reddediyordu. Test tek bağlantı ve tek SELECT, yasak `payload`, başarılı veya ilgisiz hatada gövdeye erişmeme ve yalnız sınırlı exchange hatasında en çok 4.096 karakterlik hash doğrulamalı teslim tanısı sözleşmesini ölçer. Üretim sorgusu ve özet yanıtı aynı kaldı. Payload seçimi, sınırı kaldırma ve tanıyı düşürme olumsuz kontrolleri testi başarısız kıldı.
+
+6.6.2 A, C ve D için bağımsız PASS verdi. B66-04 yüzünden genel sonuç FAIL idi. R.1 öncesinde boş WAL ve SHM taşıyan eski geçerli setler saklama ve zorunlu rol hesabına alınmıyordu. Ortak doğrulama, boş WAL ve doğrulanmış ana SQLite dosyasına eşlik eden SHM önbelleğini tanır. Sekiz eski set üzerine bir yeni set oluşturulduğunda toplam yediye indi ve iki biçim de restore edildi. Hash dışı dolu WAL ve rollback journal reddedilir.
+
+R.2, mevcut set okumasındaki gerçek EACCES ve tek seferlik EIO'nun market rolünü düşürüp eksik yeni sete kurtarma otoritesi verebildiğini gösterdi. R.3, aynı süreç kilidi içinde `latest.json` ve seçtiği set doğrulanmadan yayın ve saklama temizliğini durdurur. Okuma düzelse bile eksik kaynakla yayın reddedilir. Tam kaynakla doğrulanmış set atomik olarak yayımlanır. Sağlık komutu ortak işaretçi okuyucusunu kullanır. Kalıcı bozulmada operatör doğrulanmış bir kurtarma noktası seçer.
+
+R.4 iki hata karşı örneğini, yayın ve temizlik sırasında eşzamanlı yedekleme ve restore reddini, beş süreç kesintisini ve yeniden başlatmayı bağımsız tekrar etti. Restore'da gerçek SQLite kontrol satırları, execution UNKNOWN ve inceleme çiti korundu. R.4 B66-04'ü kapattı ve 6.6 nihai bağımsız yerel PASS verdi. [Readiness](../agentrader/application/bot_inbox.py) · [Yedek ve restore](../agentrader/maintenance/backup.py) · [Terminal](../frontend/src/App.tsx) · [Özet regresyonu](../tests/test_hardening.py)
+
+### Kapasite, Windows tanısı ve dış sınırlar
+
+Başlangıç VPS denemesi için **2 vCPU, 2 GiB RAM, 25 GiB SSD** önerisi ölçülen düşük yerel CPU/RSS'e, işletim sistemi ve cache payına, bakım çakışmasına ve yedek/restore disk başlığına dayanır. Öneri gerçek VPS kapasite kabulünü bekler. Bir ve dört aktif oturumla grafik, yedek ve monitör eşzamanlı çalıştırılarak 30 dakika ve ardından 24 saat ölçülmeli. En az %20 boş disk, en büyük WAL ve restore alanı, bellek ve throttle izlenmeli. Fiziksel tarayıcı, GPU, gerçek VPS ve Binance Demo finansal kabulü ayrı takipler.
+
+Windows piyasa verisi teşhisinde test ağ izolasyonu Binance public DNS erişimini engelledi. İzole paket katalog için 503 MARKET_UNAVAILABLE verdi. Aynı makinede normal Windows başlangıcıyla 6.5.3 ve 6.6.1 paketleri Chromium'da 300 BTCUSDT mumu ve canlı kline güncellemeleri gösterdi. Kimlik doğrulaması gerektirmeyen halka açık veri kullanıldı ve finansal yürütme kapalıydı. Bu kısa deneyin kapsamı Windows public veri erişimidir. Binance Demo finansal kabulü, gerçek finansal yürütme ve VPS kabulü açıktır. Kayıt `.tmp/market-data-diagnostic/teshis-raporu.md` altında.
+
+**Kaynak sabitlemesi.** 6.6.3 üretim/test revizyonu `88eb935ee5741cca4b55dc85e42ece258c334edc`. Dokuz üretim, işletim ve test yolu 1.130 girdilik kanonik arşivde sabitlendi. Proje hafızası ayrı belge değişikliğidir. [Doğrulama durumu](VERIFICATION_STATUS.md#66-performans-kabulü-ve-663-kaynak-sabitlemesi)
