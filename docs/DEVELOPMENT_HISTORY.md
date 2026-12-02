@@ -207,3 +207,25 @@ Başlangıç VPS denemesi için **2 vCPU, 2 GiB RAM, 25 GiB SSD** önerisi ölç
 Windows piyasa verisi teşhisinde test ağ izolasyonu Binance public DNS erişimini engelledi. İzole paket katalog için 503 MARKET_UNAVAILABLE verdi. Aynı makinede normal Windows başlangıcıyla 6.5.3 ve 6.6.1 paketleri Chromium'da 300 BTCUSDT mumu ve canlı kline güncellemeleri gösterdi. Kimlik doğrulaması gerektirmeyen halka açık veri kullanıldı ve finansal yürütme kapalıydı. Bu kısa deneyin kapsamı Windows public veri erişimidir. Binance Demo finansal kabulü, gerçek finansal yürütme ve VPS kabulü açıktır. Kayıt `.tmp/market-data-diagnostic/teshis-raporu.md` altında.
 
 **Kaynak sabitlemesi.** 6.6.3 üretim/test revizyonu `88eb935ee5741cca4b55dc85e42ece258c334edc`. Dokuz üretim, işletim ve test yolu 1.130 girdilik kanonik arşivde sabitlendi. Proje hafızası ayrı belge değişikliğidir. [Doğrulama durumu](VERIFICATION_STATUS.md#66-performans-kabulü-ve-663-kaynak-sabitlemesi)
+
+## 6.7.5.U2.C3 Yerel terminal oturumu sahipliği
+
+C1 başarılı terminal GET çıkışında özgün cookie’yi tekrar doğruladı ve C2, aynı sekmede geçersizlik görüldüğünde önceki terminal işini kapattı. C2.R, ikinci sekmede açılan yeni oturumla yapılan başarılı okumadan sonra ilk sekmenin eski bakiye yanıtını kabul ettiğini gösterdi. C3, mevcut SQLite oturum hash’ini terminalin iş nesline bağladı. Başarılı oturum okuması yeni sahibi bildirdiğinde önceki bekleyen işler ve görünür finansal durum temizlenir.
+
+Üç tarihsel sıralama kurulu aday wheel’inde uygulayıcı doğrulamasından geçti. Birleşik bağımsız kabul bekliyor. G04 ve P3 açık, U2 DEFER. Yerel uygulama ve yama kanıtı `.tmp/architecture-6.7.5-u2-c3/` altında. [Sunucu oturumu](../agentrader/api/session.py) · [Terminal sahipliği](../frontend/src/BotConnected.tsx) · [Doğrulama durumu](VERIFICATION_STATUS.md#675u2c3-uygulayıcı-doğrulaması)
+
+## 6.7.5.U2.C4 Terminal asenkron tamamlanmaları
+
+C3.R, önceki oturum sorgusunun gecikmiş bağlantı hatasının yeni terminal hazır durumunu temizlediğini gösterdi. C4, manuel ve otomatik giriş ile oturum okumasının başarı ve hata yollarını mevcut yenileme nesline bağladı. Giriş formu yüklemesi terminal iş kilidinden ayrıldı. C4 bağımsız kabulü ayrı aşamadır. Yerel kanıt `.tmp/architecture-6.7.5-u2-c4/REPORT.md` altında.
+
+## 6.7.5.U2.C5 Tarayıcı giriş sırası
+
+C4.R tarihsel FAIL kaydı U2-C4R-01 ile izlenir. C5, giriş başlığını imzalı cookie ile eşleştirir. Korumalı tarayıcıda başlıksız yenilemenin 409 ile mevcut oturumu koruması kabul edilen API kararıdır. [Oturum sözleşmesi](development/customer-beta-20261121/OPERATIONS.md#tarayıcı-oturumunu-yenileme).
+
+## 6.7 Bütünsel mimari denetim ve kod sadeleştirme
+
+Başlangıçta 19 aday değerlendirildi. Altı READY adayı uygulandı ve bağımsız kabul edildi. F1 recovery ile operasyon metadata’sını ayırdı. F2 terminal sabitini, S1 cancellation DDL’yi tekilleştirdi. U1 üç gereksiz export’u kaldırdı, T1 atomic opening assertion’larını ortaklaştırdı, D1 tarihsel planın kapsamını netleştirdi. F3 KEEP, S2 G02 PASS / KEEP ve U2 G04 PASS / KEEP. F4 CONDITIONAL PASS / DEFER.
+
+S2.C1 ve U2.C1–C5 doğruluk düzeltmeleri bağımsız PASS aldı. C1.R–C4.R tarihsel FAIL kayıtları C5.R kabul zincirinin parçasıdır. 6.7.7 birleşik kabulü ve 6.7.8 bağımsız nihai yerel kabul PASS. [Sabit revizyon ve kanıtlar](VERIFICATION_STATUS.md#67-nihai-yerel-kabul-ve-kaynak-sabitlemesi)
+
+Üretim LOC 43.922 → 44.014, net +92. READY grubu +7, S2.C1 +9 ve U2.C1–C5 +76 satır. Doğruluk düzeltmeleri toplam +85. En büyük Python SCC 16 → 10 ve cancellation DDL 3 → 1. Belirli bağımlılık döngüleri ve kod tekrarları azaldı. Runner, SQLite ve UI için geniş ortaklaştırmalar uygulanmadı. Finansal doğruluk ve oturum sahipliği güçlendi. Toplam üretim hacmi arttı. Geniş AI slop temizliği ve kod küçültme hedefi kısmen karşılandı.

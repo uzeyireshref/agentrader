@@ -81,3 +81,43 @@ F65-01–F65-06 bağımsız yerel PASS. R.2 F65-03, R.4 aritmetik merkez ve fiya
 **Regresyon.** R.3 tam 2.427 Python ve 311 reliability kanıtı aynı kaynak/ortam bağıyla doğrulandı. Tek test dosyasının LF projeksiyonu ve etkilenen bakım/readiness/restore testleri kanonik arşivden taze çalıştırıldı. WSL 211/211, Windows 57/57 hedefli test geçti. 573 frontend ve iki koruma entegrasyonu sabit arşivde tekrar çalıştırıldı. Kanıtlar `.tmp/performance-6.6.3/` altında.
 
 **Dış doğrulama açık.** Ölçüme dayalı VPS başlangıç önerisi 2 vCPU, 2 GiB RAM ve 25 GiB SSD. Gerçek VPS servisleri, 24 saatlik çalışma, fiziksel tarayıcı/GPU ve Binance Demo finansal kabulü bekliyor. Windows normal çalışmada 6.5.3 ve 6.6.1 public BTCUSDT verisiyle 300 mum ve canlı güncellemeler gösterdi. Test izolasyonu aynı makinede Binance public DNS erişimini engelledi. Windows public veri teşhisi ayrı kayıttır. 4.2 CONDITIONAL PASS, B64-03, B64-05 ve diğer dış ortam takipleri geçerli. Finansal yürütme kapalı. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#66-performans-ve-kaynak-kullanımı) · [Yol haritası](ROADMAP.md)
+
+## 6.7.5.U2.C3 Uygulayıcı doğrulaması
+
+U2-G04-01, U2-C1R-01 ve U2-C2R-01 için C3 adayında yerel uygulayıcı kontrolleri geçti. Tek ve iki sekmeli Chromium koşularında terminal yeni oturumu doğruladıktan sonra gecikmiş eski 200 ve 401, yeni durumu değiştirmedi. İptal edilmiş cookie ile GET ve CONFIRM reddedildi. Finansal yürütme kapalı. Birleşik bağımsız kabul ve kaynak sabitlemesi bekliyor. G04 ve P3 açık, U2 DEFER. Kanıt `.tmp/architecture-6.7.5-u2-c3/REPORT.md` altında.
+
+## 6.7.5.U2.C4 Uygulayıcı doğrulaması
+
+C3.R sırasında bulunan U2-C3R-01 için C4 adayı, önceki oturumun tamamlanma yollarını mevcut nesil denetimine bağlar. Bağımsız birleşik kabul bekliyor. G04 ve P3 açık, U2 DEFER. Finansal yürütme kapalı. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#675u2c4-terminal-asenkron-tamamlanmaları)
+
+## 6.7.5.U2.C5 Yerel uygulayıcı adayı
+
+C1–C5 birleşik bağımsız kabulü bekliyor. Tarihsel C4.R FAIL, G04 ve P3 açık, U2 DEFER. Uygulayıcı kanıtı `.tmp/architecture-6.7.5-u2-c5/REPORT.md` altında.
+
+## 6.7 nihai yerel kabul ve kaynak sabitlemesi
+
+6.7.7 birleşik davranış ve entegrasyon PASS. 6.7.8 bağımsız nihai yerel PASS. 6.7.9 kapanışı iki commit’in GitHub main’e fast-forward yayını ve doğrudan uzak ref eşitliğiyle tamamlanır. Uzak ref ve belge commit’i .tmp/architecture-6.7.9/release-references.json içinde kaydedilir. Finansal yürütme kapalıdır.
+
+| Sabit girdi | Referans |
+| --- | --- |
+| Üretim ve test commit’i | 863cb077074c4ea68ffd6c9ca72270ea70a93554 |
+| Kanonik Git arşivi, 1134 dosya | a669b274320623f319290b6270857540e70050e1ce4b564a47aac323e408cbcd |
+| Çevrimdışı kurulan wheel, 234 üye | 596a647a5a4eb448e1b4fefb525225a5a7cff4b85f6fb7c73b44664fea72d0eb |
+
+6.7.7 tam Python 2.432 ve referans Python 552 PASS, hata/skip/xfail sıfır. Frontend 586, koruma entegrasyonu 2 ve replay 36 PASS. 6.7.8 önceki Python test kimliklerini doğruladı. Ayrıca 61 kurulu finans testi, 4 fiziksel sentetik REST, 9 hücre, 3 SQLite süreç kesintisi, 3 kritik Chromium oturum deneyi, 586 frontend ve 36 replay taze geçti. Nihai wheel’de RECORD, 23 kilitli bağımlılık, CLI/API, guardian/worker ve paketli frontend doğrulandı. Soğuk grafik 8 JS/CSS isteği, 798.954 bayt ve sıfır terminal chunk verdi. Replay oturum kimlikleri ve saat alanları wheel hash’ini değiştirebilir. [Teknik bilanço](DEVELOPMENT_HISTORY.md#67-bütünsel-mimari-denetim-ve-kod-sadeleştirme)
+
+### 6.7 sonrası açık koşullar
+
+| Kayıt | Durum ve kalan kapsam |
+| --- | --- |
+| F4.P2 | CONDITIONAL PASS / DEFER. Mevcut finansal okuyucu korunur. Yeni okuyucu için G03, SQLite ve recovery eşliği gerekir. |
+| P3-672-01 / X1 | Açık. Eski GET tamamlanabilir. Eski görünür bakiye engellenir. Transport iptali ayrı doğrulama ister. |
+| Batch/V2 sentinel | Açık. Yapay caller transaction’da erken commit. Caller yolu değişirse sınır ve normal girişler tekrar sınanır. |
+| X2-RISK / X2-HEALTH | Açık. Grafik risk profili ve eski sağlık etiketi için yukarıdaki B64-03 / B64-05 kayıtları geçerli. |
+| 6.7.2 / 6.7.3.A / G01 | Tarihsel CONDITIONAL PASS korunur. Etkilenen yerel yollar geçti. Geniş fiziksel finansal WS teslimi ile süreç kesintisinin birleşik kanıtı açık. |
+| G02 legacy execution / G04 geniş UI | Dar kapılar PASS. Tüm eski depo ve çağrı kombinasyonları ile geniş arayüz yaşam döngüsü matrisi ayrı. |
+| G03 / FILL-03 / CANCEL-02 ve 4.2 | Tarihsel köken açık. 4.2 CONDITIONAL PASS ve yukarıdaki eski fill/broker koşulları geçerli. |
+| G05 / B-DEP-01 | DEFER. Dinamik kullanım ve bağımlılık kaldırma kanıtı gerektiğinde ayrıca ele alınır. |
+| G06 | 24 saatlik çalışma, VPS, fiziksel tarayıcı/GPU, Binance Demo ve gerçek Binance ayrı kabul bekler. |
+
+Yukarıdaki açık takipler, 6.7.8 taşıma matrisi ve önceki finansal kabul kapsamı birlikte geçerlidir.

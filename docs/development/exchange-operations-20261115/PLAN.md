@@ -1,6 +1,8 @@
 # Borsa işlem yetenekleri geliştirme planı
 
-## Güncel kapsam kararı — 16 Kasım 2026
+## Tarihsel kapsam kararı — 16 Kasım 2026
+
+Bu plan, Kasım 2026 borsa geliştirme turunun tarihsel kaydıdır. Geçmiş kararları ve kapsam sınırlarını anlamak için kullanılır. Buradaki görevler güncel uygulama yetkisi vermez. Güncel geliştirme sırası için [Yol haritası](../../ROADMAP.md#sonraki-çalışmalar), güncel kabul durumları ve açık doğrulama koşulları için [Doğrulama durumu](../../VERIFICATION_STATUS.md#doğrulama-durumu) esas alınır.
 
 Güvenilirlik öncelik turu 16 Kasım 2026'da yerelde geçti: **1649 test / 155.096 saniye / OK**, geniş hata kabulünde **290 test / 44.5 saniye / 0 skip**, **128 seed × 100 adım**, ayrıca **36/36 grafik replay**. G13 dolum/ret durum tutarsızlığını giderdi ve tekrarlanabilir hata kabulü ekledi. G22 salt okunur operasyon/WS/kota/toparlanma görünümünü CLI/API'ye bağladı. G23 yalnız mevcut USD-M yazılım kapsamını kapattı. G14–G21 **UYGULANMADI — ERTELENDİ**. Varsayılan yerel günlük **CONTEXT_UNVERIFIED**; kimlik doğrulamalı borsa kabulü **NOT_RUN**. Yeni ürünlere otomatik geçiş yoktur. [Öncelik kararı](PRIORITY-REVIEW.md), [G13](G13.md), [G22](G22.md), [yerel G23 kapanışı](G23.md).
 

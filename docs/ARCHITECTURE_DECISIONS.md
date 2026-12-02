@@ -30,3 +30,7 @@ Kullanıcı tarafından belirlenen ürün çerçevesi tek kullanıcı, tek hesap
 | Readiness proof kaybı eski proof’a yeni yetki vermez. Sağlıklı salt okunur iş ve izinli risk azaltma, kendi geçerli koşullarında ilerler. | [Readiness](../agentrader/application/worker_readiness.py) · [6.4 kabulü](VERIFICATION_STATUS.md#64-backend-kabulü-ve-643-kaynak-sabitlemesi) |
 
 Revizyon, karşı örnek ve sonuçlar [teknik geçmişte](DEVELOPMENT_HISTORY.md).
+
+## 6.7 mimari kararları
+
+F3 runner sınırları KEEP. S2 G02 PASS / KEEP ve U2 G04 PASS / KEEP. S2.C1 boş execution deposunda şema, user_version ve execution kimliğini atomik kurar. U2.C1–C5 terminal işini doğrulanmış oturum ve istek nesline bağlar. F4 finansal okuyucu alternatifi CONDITIONAL PASS / DEFER. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#67-bütünsel-mimari-denetim-ve-kod-sadeleştirme) · [Açık koşullar](VERIFICATION_STATUS.md#67-sonrası-açık-koşullar)

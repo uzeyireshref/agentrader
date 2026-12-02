@@ -122,3 +122,11 @@ timer çalışması; webhook teslimi; şifreli bucket'tan geri indirme; Binance 
 hesap/emir/iptal/kısmi gerçekleşme ve kayıp yanıt uzlaştırması; 48–72 saat gözetim.
 Yerel tarayıcı testi kendinden imzalı sertifika ve sentetik fiyat kullanır;
 gerçek borsa kabulü veya gerçek kullanıcı yük testi sayılmaz.
+
+## Tarayıcı oturumunu yenileme
+
+Terminal, grafik onay ekranı ve beta giriş formu her yeni girişte gizli olmayan `agentrader_pair_intent` işaretini değiştirir ve aynı değeri `X-Agentrader-Pair-Intent` başlığıyla `POST /api/session` çağrısında gönderir. İmzalı HttpOnly oturum cookie’si bu işarete bağlıdır. Korumalı tarayıcıda başlıksız yenileme 409 döndürür. Sunucu mevcut cookie’yi ve SQLite oturumunu korur. Daha önce yüklenmiş bir giriş ekranı 409 alırsa güncel ekranı yeniden yükle. İşaretsiz bağımsız istemcilerin mevcut giriş ve yenileme yolu sürer.
+
+Gecikmiş yanıt eski cookie’yi geri yazarsa sonraki doğrulama bunu reddeder. Terminal hazır durumdan çıkar, finansal görünümü temizler ve manuel giriş ister. Doğrulanmış oturum tekrar öğrenilene kadar terminal aynı belge içinde otomatik girişi bir kez dener. Ayrı tarayıcı bağlamları kendi oturumlarını kullanır.
+
+6.7.8 bağımsız yerel kabulünde, gecikmiş cookie sonrasında eski oturumun reddi ve tek manuel girişle erişimin geri gelmesi paketlenmiş arayüzde doğrulandı. Eski terminal sonucu veya hatası yeni doğrulanmış oturumun iş durumunu değiştiremez. P3 kapsamında eski GET sunucuda tamamlanabilir. Geçersiz neslin görünür duruma yazımı engellenir.
