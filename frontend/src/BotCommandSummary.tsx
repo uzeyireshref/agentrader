@@ -4,7 +4,7 @@ const names:Record<string,string>={SET_LEVERAGE:'Kaldıracı değiştir',SET_MAR
 const labels:Record<string,string>={leverage:'Kaldıraç',margin_type:'Teminat modu',enabled:'Ayar',quantity:'Miktar · baz varlık',price_floor:'Onaylanan alt fiyat',price_ceiling:'Onaylanan üst fiyat',activate_price:'Aktivasyon fiyatı',callback_rate:'Callback · %',working_type:'Tetik referansı',countdown_ms:'İptal geri sayımı',heartbeat_ms:'Heartbeat aralığı',lease_ms:'Worker kiralaması',include_foreign:'Diğer istemcilerin emirleri',next_plan_id:'Karşı yön planı',next_version:'Plan sürümü',kind:'Geçmiş ailesi',start_ms:'Başlangıç · yerel saat',end_ms:'Bitiş · yerel saat',timer_id:'Zamanlayıcı kimliği',create_command_id:'Kaynak oluşturma komutu',source_command_id:'Kaynak dışa aktarma komutu'};
 const enumNames:Record<string,string>={ISOLATED:'İzole',CROSSED:'Çapraz',MARK_PRICE:'Mark fiyatı',CONTRACT_PRICE:'Sözleşme fiyatı'};
 function object(value:unknown):Record<string,unknown>{return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};}
-export function scopeText(scope:Record<string,unknown>):string{
+function scopeText(scope:Record<string,unknown>):string{
  if(scope.account_wide===true)return 'Hesabın tamamı';
  if(Array.isArray(scope.affected_products))return scope.affected_products.map(String).join(' + ')+' hesapları';
  if(Array.isArray(scope.symbols))return scope.symbols.map(String).join(', ');

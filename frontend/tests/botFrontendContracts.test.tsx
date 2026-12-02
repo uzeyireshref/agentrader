@@ -65,7 +65,7 @@ test('proof-only failure keeps terminal read and protective preview, fails close
   let status = proofFault;
   const posts:string[]=[];
   const ctx=await mount('Yönetim',async (url,init) => {
-    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(status);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
     if(init?.body){
@@ -105,7 +105,7 @@ test('terminal job list and details distinguish broker delivery without a fresh 
   const rows=codes.map(code=>job(code,'FAILED',{delivery_status:code,result_loaded:false,error_code:'BOT_EXCHANGE_UNAVAILABLE'}));
   const ctx=await mount('Kayıtlar',async (url, init)=>{
     assert.equal(init?.body,undefined);
-    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(readOnly);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),commands:[
       {command_id:'cmd-unknown',operation:'REDUCE_POSITION',state:'UNKNOWN'},
@@ -134,7 +134,7 @@ test('terminal job list and details distinguish broker delivery without a fresh 
 test('terminal preserves independent reads and recovers invalid successful job summaries', async () => {
   let response:unknown={unexpected:[]};
   const ctx=await mount('Kayıtlar',async (url,init)=>{
-    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(healthy);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
     if(init?.body)return Response.json(job('snapshot','SUCCEEDED',{result:snapshot()}));
@@ -161,10 +161,10 @@ test('terminal preserves independent reads and recovers invalid successful job s
 });
 
 test('late terminal review loses authority after logout and reauthentication', async () => {
-  let authed=true, aborted:AbortSignal|null|undefined;
+  let authed=true, owner='previous', aborted:AbortSignal|null|undefined;
   let release:((r:Response)=>void)|undefined;
   const ctx=await mount('Hesap',async (url,init)=>{
-    if(url==='/api/session')return Response.json({authenticated:authed,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:authed,enabled:true,session_owner:authed?owner:undefined});
     if(url==='/api/bot/status')return Response.json(readOnly);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
     if(init?.body){
@@ -184,6 +184,7 @@ test('late terminal review loses authority after logout and reauthentication', a
     assert.ok(aborted?.aborted);
     assert.match(ctx.host.textContent!,/Yerel oturum kapalı/);
     authed=true;
+    owner='new';
     await poll();
     await act(async()=>release!(Response.json(review(),{status:202})));
     assert.equal(ctx.host.querySelector('dialog'),null);
@@ -193,7 +194,7 @@ test('late terminal review loses authority after logout and reauthentication', a
 
 test('asynchronous terminal review Escape restores the initiating key control', async () => {
   const ctx=await mount('Hesap',async (url,init)=>{
-    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(readOnly);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
     if(init?.body) {
@@ -243,7 +244,7 @@ test('SINGLE order form uses exact broker origin, bounds and an explicit mark co
 
 test('fine tick at an ordinary price keeps the exact terminal draft through preview', async () => {
   const ctx=await mount('Yeni işlem',async (url,init)=>{
-    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(readOnly);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),sessions:[]}});
     if(init?.body){
@@ -270,7 +271,7 @@ test('invalid snapshot cache and successful worker payload are isolated and late
   let payload:unknown={...snapshot(),sessions:[],account:{availableBalance:'0'}};
   let requests=0;
   const ctx=await mount('Hesap',async(url,init)=>{
-    if(url==='/api/session')return Response.json({authenticated:true,enabled:true});
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(healthy);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:cache});
     if(init?.body){
@@ -303,4 +304,144 @@ test('invalid snapshot cache and successful worker payload are isolated and late
     assert.match(ctx.host.querySelectorAll('.bot-metrics strong')[1]?.textContent??'',/125,5/);
     assert.equal(requests,3);
   } finally {await ctx.cleanup();}
+});
+
+test('retired authentication completions cannot change new terminal readiness or loading', async t => {
+  for (const completion of ['success', '401', '503', 'network', 'timeout', 'abort', 'parse']) {
+    await t.test(completion, async sub => {
+      let owner = 'previous', sessionReads = 0;
+      let finishOld!: (response: Response) => void, rejectOld!: (error: Error) => void;
+      let finishSnapshot!: (response: Response) => void;
+      const session = (id: string) => Response.json({enabled:true, authenticated:true, session_owner:id});
+      const ctx = await mount('Kayıtlar', async (input, init) => {
+        const url = String(input);
+        if (url === '/api/session') {
+          if (++sessionReads !== 2) return session(owner);
+          return new Promise<Response>((resolve, reject) => {
+            finishOld = resolve;
+            rejectOld = reject;
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), {once:true});
+          });
+        }
+        if (url === '/api/bot/status') return Response.json(readOnly);
+        if (url.startsWith('/api/bot/snapshot')) return Response.json({snapshot:snapshot()});
+        if (url === '/api/bot/jobs' && init?.method === 'POST') {
+          assert.equal(new Headers(init.headers).get('X-Agentrader-Session-Owner'), 'new');
+          return new Promise<Response>(resolve => { finishSnapshot = resolve; });
+        }
+        return Response.json({jobs:[]});
+      });
+      try {
+        sub.mock.timers.enable({apis:['setTimeout']});
+        await act(async () => ctx.root.render(terminal));
+        await act(async () => document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));
+        assert.equal(sessionReads, 2);
+        assert.ok(finishOld);
+        await act(async () => { sub.mock.timers.tick(1000); });
+        owner = 'new';
+        const reads = ctx.host.querySelector<HTMLInputElement>('label.bot-check input')!;
+        await act(async () => reads.click());
+        assert.equal(sessionReads, 3);
+        assert.equal(disabled(button(ctx.host, 'Hesabı yenile')), false);
+        await act(async () => button(ctx.host, 'Hesabı yenile').click());
+        assert.ok(finishSnapshot);
+        assert.equal(button(ctx.host, 'Hesap yenileniyor…').getAttribute('aria-busy'), 'true');
+
+        await act(async () => {
+          switch (completion) {
+            case 'success': finishOld(session('previous')); break;
+            case '401': finishOld(Response.json({error:{code:'UNAUTHORIZED'}}, {status:401})); break;
+            case '503': finishOld(Response.json({error:{code:'HTTP_503'}}, {status:503})); break;
+            case 'network': rejectOld(new TypeError('Retired network failure')); break;
+            case 'timeout': sub.mock.timers.tick(14000); break;
+            case 'abort': rejectOld(new DOMException('Retired abort', 'AbortError')); break;
+            case 'parse': finishOld(new Response('not JSON')); break;
+          }
+        });
+        assert.equal(button(ctx.host, 'Hesap yenileniyor…').getAttribute('aria-busy'), 'true');
+        assert.doesNotMatch(ctx.host.textContent!, /Retired|UNAUTHORIZED|HTTP_503|JSON|Yerel erişim/);
+        await act(async () => finishSnapshot(Response.json(job('new-snapshot','SUCCEEDED',{
+          action:'SNAPSHOT',result:{...snapshot(),account:{availableBalance:'315.25'}},
+        }),{status:202})));
+        assert.equal(disabled(button(ctx.host, 'Hesabı yenile')), false);
+        assert.match(ctx.host.textContent!, /315,25/);
+        assert.equal(sessionReads, 3);
+      } finally { await ctx.cleanup(); sub.mock.timers.reset(); }
+    });
+  }
+});
+
+test('current authentication failure reports readiness loss and the same session recovers', async () => {
+  let offline = false;
+  const ctx = await mount('Hesap', async input => {
+    const url = String(input);
+    if (url === '/api/session') {
+      if (offline) throw new TypeError('Current connection failed');
+      return Response.json({enabled:true,authenticated:true,session_owner:'stable'});
+    }
+    if (url === '/api/bot/status') return Response.json(readOnly);
+    if (url.startsWith('/api/bot/snapshot')) return Response.json({snapshot:snapshot()});
+    return Response.json({jobs:[]});
+  });
+  const poll = () => act(async () => document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));
+  try {
+    await act(async () => ctx.root.render(terminal));
+    offline = true;
+    await poll();
+    assert.equal(disabled(button(ctx.host, 'Hesabı yenile')), true);
+    assert.match(ctx.host.textContent!, /Current connection failed/);
+    offline = false;
+    await poll();
+    assert.equal(disabled(button(ctx.host, 'Hesabı yenile')), false);
+    assert.doesNotMatch(ctx.host.textContent!, /Current connection failed/);
+  } finally { await ctx.cleanup(); }
+});
+
+test('timed-out snapshot finalization cannot release a newer session snapshot', async t => {
+  let owner = 'previous', oldSignal: AbortSignal|undefined;
+  let finishNew!: (response: Response) => void;
+  const owners: (string|null)[] = [];
+  const ctx = await mount('Kayıtlar', async (input, init) => {
+    const url = String(input);
+    if (url === '/api/session') return Response.json({enabled:true, authenticated:true, session_owner:owner});
+    if (url === '/api/bot/status') return Response.json(readOnly);
+    if (url.startsWith('/api/bot/snapshot')) return Response.json({snapshot:snapshot()});
+    if (url === '/api/bot/jobs' && init?.method === 'POST') {
+      const requestedOwner = new Headers(init.headers).get('X-Agentrader-Session-Owner');
+      owners.push(requestedOwner);
+      if (requestedOwner === 'previous') {
+        return Response.json(job('old-snapshot','PENDING',{action:'SNAPSHOT'}),{status:202});
+      }
+      return new Promise<Response>(resolve => { finishNew = resolve; });
+    }
+    if (url === '/api/bot/jobs/old-snapshot') {
+      return new Promise<Response>((_resolve,reject) => {
+        oldSignal = init?.signal ?? undefined;
+        oldSignal?.addEventListener('abort', () => reject(oldSignal?.reason), {once:true});
+      });
+    }
+    return Response.json({jobs:[]});
+  });
+  try {
+    t.mock.timers.enable({apis:['setTimeout']});
+    await act(async () => ctx.root.render(terminal));
+    await act(async () => button(ctx.host, 'Hesabı yenile').click());
+    await act(async () => { t.mock.timers.tick(1000); });
+    assert.ok(oldSignal);
+    await act(async () => { t.mock.timers.tick(1000); });
+    owner = 'new';
+    await act(async () => ctx.host.querySelector<HTMLInputElement>('label.bot-check input')!.click());
+    await act(async () => button(ctx.host, 'Hesabı yenile').click());
+    assert.ok(finishNew);
+    await act(async () => { t.mock.timers.tick(14000); });
+    assert.ok(oldSignal.aborted);
+    assert.equal(button(ctx.host, 'Hesap yenileniyor…').getAttribute('aria-busy'), 'true');
+    assert.doesNotMatch(ctx.host.textContent!, /AbortError|aborted|sonucu.*doğrulanamadı/i);
+    assert.deepEqual(owners,['previous','new']);
+    await act(async () => finishNew(Response.json(job('new-snapshot','SUCCEEDED',{
+      action:'SNAPSHOT',result:{...snapshot(),account:{availableBalance:'315.25'}},
+    }),{status:202})));
+    assert.equal(disabled(button(ctx.host, 'Hesabı yenile')), false);
+    assert.match(ctx.host.textContent!, /315,25/);
+  } finally { await ctx.cleanup(); t.mock.timers.reset(); }
 });

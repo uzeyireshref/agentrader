@@ -69,6 +69,28 @@ class BetaBoundaryTests(unittest.TestCase):
         headers['host'] = 'beta.example.com:444'
         self.assertEqual(self.client.get('/api/markets', headers=headers).status_code, 400)
 
+    def test_pair_intent_conflict_preserves_session_and_late_cookie_is_rejected(self):
+        marker = 'agentrader_pair_intent'
+        def pair(intent):
+            self.client.cookies.set(marker, intent)
+            response = self.client.post('/api/session', headers={
+                **self.auth, 'X-Agentrader-Pair-Intent': intent,
+            })
+            self.assertEqual(response.status_code, 200)
+            return response
+
+        older = pair('a' * 32)
+        current = pair('b' * 32)
+        conflict = self.client.post('/api/session')
+        self.assertEqual(conflict.status_code, 409)
+        self.assertNotIn('set-cookie', conflict.headers)
+        self.assertEqual(self.client.get('/api/session').json()['session_owner'],
+                         current.json()['session_owner'])
+
+        stale = {'Cookie': f"{COOKIE}={older.cookies[COOKIE]}; {marker}={'b' * 32}"}
+        self.assertFalse(self.client.get('/api/session', headers=stale).json()['authenticated'])
+        self.assertEqual(self.client.get('/api/markets', headers=stale).status_code, 401)
+
     def test_secure_cookie_pairing_logout_and_no_proxy_auto_login(self):
         response = self.client.post('/api/session', headers={
             'sec-fetch-site': 'same-origin', 'x-agentrader-local-session': '1',

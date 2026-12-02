@@ -35,3 +35,44 @@ test('an unresponsive request is aborted so the UI cannot wait indefinitely',asy
  try{const request=botRequest('/api/bot/status');const rejected=assert.rejects(request,/request aborted/);t.mock.timers.tick(15000);await rejected;}
  finally{globalThis.fetch=original;t.mock.timers.reset();}
 });
+
+test('a revoked result read retains both accepted job identity and the authorization failure', async () => {
+  const original = globalThis.fetch;
+  const calls: string[] = [], updates: string[] = [];
+  globalThis.fetch = async (_url, init) => {
+    calls.push(init?.method ?? 'GET');
+    if (init?.method === 'POST') {
+      return Response.json({job_id: 'job-existing', state: 'PENDING'});
+    }
+    return Response.json({error: {code: 'UNAUTHORIZED'}}, {status: 401});
+  };
+  try {
+    await assert.rejects(runBotJob('SNAPSHOT', {}, job => updates.push(job.state)), error =>
+      error instanceof BotJobTrackingError && error.jobId === 'job-existing' &&
+      error.cause instanceof BotApiError && error.cause.code === 'UNAUTHORIZED');
+    assert.deepEqual(calls, ['POST', 'GET']);
+    assert.deepEqual(updates, ['PENDING']);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test('terminal submission and lookup retain the same session owner without replay', async () => {
+  const original = globalThis.fetch;
+  const calls: Array<[string | undefined, string | null]> = [];
+  globalThis.fetch = async (_url, init) => {
+    calls.push([init?.method, new Headers(init?.headers).get('X-Agentrader-Session-Owner')]);
+    if (init?.method === 'POST') {
+      return Response.json({job_id: 'job-existing', state: 'PENDING'});
+    }
+    return Response.json({error: {code: 'SESSION_CHANGED'}}, {status: 409});
+  };
+  try {
+    await assert.rejects(runBotJob('CONFIRM', {}, undefined, undefined, 'session-a'), error =>
+      error instanceof BotJobTrackingError && error.jobId === 'job-existing' &&
+      error.cause instanceof BotApiError && error.cause.code === 'SESSION_CHANGED');
+    assert.deepEqual(calls, [['POST', 'session-a'], ['GET', 'session-a']]);
+  } finally {
+    globalThis.fetch = original;
+  }
+});

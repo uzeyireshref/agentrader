@@ -20,6 +20,118 @@ from test_exchange_commands import CommandExchange
 
 
 class BotTerminalTests(unittest.TestCase):
+
+    def test_revoked_cookie_cannot_receive_inflight_bot_reads_or_submit_a_command(self):
+        from threading import Event
+        from fastapi.testclient import TestClient
+        from agentrader.api.app import create_app
+        from agentrader.api.session import COOKIE
+
+        client = TestClient(create_app(self.settings), base_url='http://127.0.0.1')
+        bearer = {'Authorization': 'Bearer ' + self.settings.token}
+        paired = client.post('/api/session', headers=bearer)
+        self.assertEqual(paired.status_code, 200)
+        cookie = {'Cookie': f'{COOKIE}={paired.cookies[COOKIE]}'}
+        job = self.job('CONTEXT', {}, 'session-read')
+        self.process()
+        path = '/api/bot/jobs/' + job['job_id']
+        entered, snapshot_entered, release = Event(), Event(), Event()
+        show = BotInbox.show
+        cached_snapshot = BotInbox.cached_snapshot
+
+        def held_show(inbox, job_id):
+            result = show(inbox, job_id)
+            entered.set()
+            if not release.wait(8):
+                raise AssertionError('Read fixture was not released')
+            return result
+
+        def held_snapshot(inbox, symbol):
+            result = cached_snapshot(inbox, symbol)
+            snapshot_entered.set()
+            if not release.wait(8):
+                raise AssertionError('Snapshot fixture was not released')
+            return result
+
+        with (patch.object(BotInbox, 'show', held_show),
+              patch.object(BotInbox, 'cached_snapshot', held_snapshot),
+              ThreadPoolExecutor(max_workers=2) as pool):
+            read = pool.submit(client.get, path, headers=cookie)
+            snapshot = pool.submit(client.get, '/api/bot/snapshot?symbol=BTCUSDT', headers=cookie)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(snapshot_entered.wait(5))
+                self.assertEqual(client.delete('/api/session', headers=cookie).status_code, 200)
+            finally:
+                release.set()
+            for pending in (read, snapshot):
+                response = pending.result(timeout=5)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.json(), {'error': {'code': 'UNAUTHORIZED'}})
+                self.assertEqual(response.headers['Cache-Control'], 'no-store')
+
+        self.assertEqual(client.get(path, headers=cookie).status_code, 401)
+        response = client.post('/api/bot/jobs', headers=cookie, json={
+            'request_id': 'revoked-confirm', 'action': 'CONFIRM',
+            'payload': {'review_id': job['job_id'], 'review_digest': 'a' * 64,
+                        'account_ref': 'b' * 64, 'execute_demo': True},
+        })
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual([item['job_id'] for item in self.inbox.recent()], [job['job_id']])
+        self.assertEqual(self.x.calls, [])
+        self.assertEqual(client.get(path, headers=bearer).status_code, 200)
+        new_session = client.post('/api/session', headers=bearer)
+        self.assertNotEqual(new_session.cookies[COOKIE], paired.cookies[COOKIE])
+        self.assertEqual(client.get(path).status_code, 200)
+        self.assertEqual(client.get(path, headers=cookie).status_code, 401)
+
+    def test_terminal_work_is_bound_to_the_authenticated_browser_session(self):
+        from fastapi.testclient import TestClient
+        from agentrader.api.app import create_app
+        from agentrader.api.session import COOKIE
+
+        client = TestClient(create_app(self.settings), base_url='http://127.0.0.1')
+        bearer = {'Authorization': 'Bearer ' + self.settings.token}
+        previous = client.post('/api/session', headers=bearer)
+        previous_cookie = {'Cookie': f'{COOKIE}={previous.cookies[COOKIE]}'}
+        previous_owner = previous.json()['session_owner']
+        self.assertRegex(previous_owner, r'^[0-9a-f]{64}$')
+        self.assertNotIn(previous_owner, previous.cookies[COOKIE])
+        self.assertEqual(client.get('/api/session').json()['session_owner'], previous_owner)
+        self.assertNotIn('session_owner', client.get('/api/session', headers=bearer).json())
+
+        current = client.post('/api/session', headers=bearer)
+        current_owner = current.json()['session_owner']
+        self.assertNotEqual(current_owner, previous_owner)
+        self.assertEqual(client.get('/api/session').json()['session_owner'], current_owner)
+        owner_header = 'X-Agentrader-Session-Owner'
+        status_path = '/api/bot/status'
+        self.assertEqual(client.get(status_path, headers={owner_header: current_owner}).status_code, 200)
+        self.assertEqual(client.get(status_path, headers=previous_cookie | {owner_header: previous_owner}).status_code, 200)
+
+        stale_headers = {owner_header: previous_owner}
+        response = client.get(status_path, headers=stale_headers)
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {'error': {'code': 'SESSION_CHANGED'}})
+        response = client.post('/api/bot/jobs', headers=stale_headers, json={
+            'request_id': 'stale-owner-confirm', 'action': 'CONFIRM',
+            'payload': {'review_id': 'missing-review', 'review_digest': 'a' * 64,
+                        'account_ref': 'b' * 64, 'execute_demo': True},
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {'error': {'code': 'SESSION_CHANGED'}})
+        self.assertEqual(self.inbox.recent(), [])
+        self.assertEqual(self.x.calls, [])
+
+        self.assertEqual(client.delete('/api/session', headers=previous_cookie).status_code, 200)
+        revoked_headers = previous_cookie | stale_headers
+        self.assertNotIn('session_owner', client.get('/api/session', headers=revoked_headers).json())
+        self.assertEqual(client.get(status_path, headers=revoked_headers).status_code, 401)
+        self.assertEqual(client.post('/api/session', headers=revoked_headers).status_code, 401)
+        anonymous = TestClient(client.app, base_url='http://127.0.0.1')
+        self.assertEqual(anonymous.get(status_path, headers=stale_headers).status_code, 401)
+        self.assertEqual(anonymous.get(status_path, headers=bearer).status_code, 200)
+
     def test_job_summary_projects_only_verified_exchange_delivery(self):
         deliveries = ('UNKNOWN', 'NOT_SENT', 'REJECTED', 'READ_FAILED')
         for delivery in deliveries:

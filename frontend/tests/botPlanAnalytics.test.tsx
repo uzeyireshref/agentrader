@@ -5,6 +5,8 @@ import {act} from 'react';
 import BotPlanAnalytics from '../src/BotPlanAnalytics';
 import {initialBotDraft} from '../src/botPrototype';
 
+const sessionWork = { owner: 'analytics-fixture', signal: new AbortController().signal };
+
 test('automatic calculations follow edits, hide old values and stop while inactive or disconnected',async(t)=>{
  const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
  Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
@@ -16,7 +18,7 @@ test('automatic calculations follow edits, hide old values and stop while inacti
   if(fail)throw Error('test connection lost');
   return new Response(JSON.stringify({job_id:'analytics-test',state:'SUCCEEDED',result:{state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',quantity:'0.001',initial_margin:'20',fee_reserve:'0.4',target_gross:'40',target_after_fee_reserve:'39.6',target_roe_percent:'198',stop_after_fee_reserve:'-20.4',reward_risk:'1.94',liquidation:[{direction:'LONG',estimated_liquidation:'70000'}],strategy:'SINGLE',execution_authorized:false,order_sent:false}}));
  };
- const render=(active=true,enabled=true,draft=initialBotDraft)=>root.render(<BotPlanAnalytics draft={draft} active={active} enabled={enabled} readGate={readGate}/>);
+ const render=(active=true,enabled=true,draft=initialBotDraft)=>root.render(<BotPlanAnalytics {...sessionWork} draft={draft} active={active} enabled={enabled} readGate={readGate}/>);
  const tick=async(ms:number)=>act(async()=>{t.mock.timers.tick(ms);});
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:stamp});
@@ -46,7 +48,7 @@ test('a below-minimum grid scenario shows its numbers together with execution co
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
-  await act(async()=>root.render(<BotPlanAnalytics draft={{...initialBotDraft,kind:'GRID',grid:{...defaultGrid,budget:'10'}}} active enabled/>));
+  await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={{...initialBotDraft,kind:'GRID',grid:{...defaultGrid,budget:'10'}}} active enabled/>));
   await act(async()=>{t.mock.timers.tick(2000);});
   const metric=(label:string)=>[...document.querySelectorAll('dl>div')].find(e=>e.querySelector('dt')?.textContent?.startsWith(label))?.querySelector('dd')?.textContent;
   assert.match(document.body.textContent!,/güncel piyasa fiyatı değildir/);assert.equal(metric('Başlangıç teminatı'),'1');assert.equal(metric('Lot adımına göre miktar'),'0');
@@ -67,7 +69,7 @@ test('account settings copy is explicit, freshness gated and never changes the a
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
-  await act(async()=>root.render(<BotPlanAnalytics draft={initialBotDraft} active enabled onApplyAccountSettings={v=>copies.push(v)}/>));
+  await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={initialBotDraft} active enabled onApplyAccountSettings={v=>copies.push(v)}/>));
   await act(async()=>{t.mock.timers.tick(2000);});
   const button=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Hesaptaki ayarları taslağa aktar')!;
   assert.match(host.textContent!,/20x · CROSSED · one-way/);assert.equal(copies.length,0);
@@ -75,5 +77,28 @@ test('account settings copy is explicit, freshness gated and never changes the a
   disconnected=true;await act(async()=>{t.mock.timers.tick(16000);});
   assert.ok(button().disabled);await act(async()=>button().click());assert.equal(copies.length,1);
   assert.ok(actions.every(a=>a==='ANALYZE_PLAN'));
+ }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();dom.window.close();}
+});
+
+test('an analytics response from retired session work is discarded',async(t)=>{
+ const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
+ const {createRoot}=await import('react-dom/client');
+ const host=document.getElementById('root')!,root=createRoot(host),original=globalThis.fetch;
+ const previous = new AbortController();
+ let finish: (response: Response) => void = () => assert.fail('Analytics request did not start');
+ globalThis.fetch=async(_url,init)=>{
+  assert.equal(new Headers(init?.headers).get('X-Agentrader-Session-Owner'),'previous-owner');
+  return new Promise(resolve=>{finish=resolve;});
+ };
+ try{
+  t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
+  await act(async()=>root.render(<BotPlanAnalytics draft={initialBotDraft} active enabled owner="previous-owner" signal={previous.signal}/>));
+  await act(async()=>{t.mock.timers.tick(2000);});
+  previous.abort();
+  await act(async()=>finish(Response.json({state:'SUCCEEDED',result:{
+   state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'951.75',strategy:'SINGLE',
+  }})));
+  assert.doesNotMatch(host.textContent!,/951,75/);
  }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();dom.window.close();}
 });

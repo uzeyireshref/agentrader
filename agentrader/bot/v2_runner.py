@@ -13,6 +13,7 @@ from contextlib import contextmanager, nullcontext
 
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.errors import MarketDataDeferred
+from agentrader.bot.cancellation_schema import V2_CANCELLATIONS_DDL
 from agentrader.bot.strategy_market import EntryPriceDeferred, StrategyMark, record_mark
 from agentrader.bot.order_journal import OrderJournal
 from agentrader.bot.order_revisions import effective_params
@@ -44,8 +45,7 @@ class V2Runner:
         self.journal = OrderJournal(self.store)
         self.account_ref = hashlib.sha256(exchange.config.api_key.encode()).hexdigest()
         self.book=ReservationBook(self.store,self.account_ref)
-        self.store.db.execute('''CREATE TABLE IF NOT EXISTS v2_cancellations (
-            command_id TEXT PRIMARY KEY, body TEXT NOT NULL, state TEXT NOT NULL)''')
+        self.store.db.execute(V2_CANCELLATIONS_DDL)
 
     def _save(self, session):
         self.store.save_session(session)

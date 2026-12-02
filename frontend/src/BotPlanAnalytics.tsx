@@ -14,7 +14,7 @@ function constraintLabel(code:string):string{
  return Object.hasOwn(labels,code)?labels[code]:preflightDiagnosticMessage({category:'PREFLIGHT',reason:code})??'Bu senaryo işleme uygunluk onayı değildir. Borsa filtreleri ve risk koşulları ayrı ön kontrolde denetlenecek.';
 }
 
-export default function BotPlanAnalytics({draft,active,enabled,readGate,onPending,onApplyAccountSettings}:{draft:BotDraft;active:boolean;enabled:boolean;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
+export default function BotPlanAnalytics({draft,active,enabled,owner,signal,readGate,onPending,onApplyAccountSettings}:{draft:BotDraft;active:boolean;enabled:boolean;owner:string;signal:AbortSignal;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
  const key=JSON.stringify(draftForServer(draft)),valid=!draftError(draft);
  const latest=useRef(key),inFlight=useRef(false),next=useRef(0),mounted=useRef(true);
  latest.current=key;
@@ -23,17 +23,17 @@ export default function BotPlanAnalytics({draft,active,enabled,readGate,onPendin
  useEffect(()=>{next.current=Date.now()+1200;},[key,active,enabled]);
  useVisiblePolling(async()=>{
   setNow(Date.now());
-  if(inFlight.current||readGate?.current||Date.now()<next.current)return;
+  if(signal.aborted||inFlight.current||readGate?.current||Date.now()<next.current)return;
   onPending?.(true);
   const requested=key;inFlight.current=true;setPending(true);next.current=Date.now()+5000;
   try{
-   const job=await runBotJob<BotAnalytics>('ANALYZE_PLAN',{draft:JSON.parse(requested)});
-   if(mounted.current&&latest.current===requested){
+   const job=await runBotJob<BotAnalytics>('ANALYZE_PLAN',{draft:JSON.parse(requested)},undefined,signal,owner);
+   if(mounted.current&&!signal.aborted&&latest.current===requested){
     if(job.state!=='SUCCEEDED'||!job.result)throw Error('Hesaplama tamamlanmadı; kayıtlı talebi inceleyin.');
     setResult({key:requested,data:job.result});setError(null);setNow(Date.now());
     next.current=Date.now()+5000;
    }
-  }catch(e){if(mounted.current&&latest.current===requested){setError({key:requested,text:e instanceof Error?e.message:'Hesaplama doğrulanamadı.'});}next.current=Date.now()+30000;}
+  }catch(e){if(mounted.current&&!signal.aborted&&latest.current===requested){setError({key:requested,text:e instanceof Error?e.message:'Hesaplama doğrulanamadı.'});}next.current=Date.now()+30000;}
   finally{if(latest.current!==requested)next.current=Date.now()+1200;inFlight.current=false;onPending?.(false);if(mounted.current)setPending(false);}
  },()=>{},1000,active&&enabled&&valid);
  const data=result?.key===key?result.data:null;

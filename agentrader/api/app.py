@@ -142,8 +142,9 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
             verified=await run_in_threadpool(authenticated,request,settings)
             if not verified:
                 return _error('UNAUTHORIZED',401)
+        terminal = request.url.path.startswith('/api/bot/')
         private = (request.url.path.startswith('/api/commands')
-                   or request.url.path.startswith('/api/bot/')
+                   or terminal
                    or request.url.path.startswith('/api/chart-plans')
                    or request.url.path.startswith('/api/chart-approvals')
                    or request.url.path == '/api/status'
@@ -155,8 +156,12 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
                 response = _error('UNAUTHORIZED', 401)
                 response.headers['WWW-Authenticate'] = 'Bearer'
                 return response
+        expected = request.headers.get('x-agentrader-session-owner') if terminal else None
         try:
-            response = await call_next(request)
+            if expected is not None and expected != getattr(request.state, 'browser_session_owner', None):
+                response = _error('SESSION_CHANGED', 409)
+            else:
+                response = await call_next(request)
         except BotError as exc:
             response = _error(exc.code,exc.status)
         except DrawingError as exc:
@@ -167,6 +172,13 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
             response = _error('MARKET_UNAVAILABLE', 503)
         except (StorageUnavailable, sqlite3.Error, OSError):
             response = _error('LOCAL_STORAGE_UNAVAILABLE', 503)
+        # A browser session can be revoked while a terminal read is in flight.
+        # Recheck the request's original cookie before releasing successful data.
+        if (request.method == 'GET' and terminal
+                and request.headers.get('authorization') is None and 200 <= response.status_code < 300
+                and not await run_in_threadpool(authenticated, request, settings)):
+            response = _error('UNAUTHORIZED', 401)
+            response.headers['WWW-Authenticate'] = 'Bearer'
         response.headers['Cache-Control'] = 'no-store'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         return response

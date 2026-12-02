@@ -9,6 +9,7 @@ import re
 import time
 
 from agentrader.bot.account_commands import AccountCommands,account_command_body,command_target
+from agentrader.bot.operation_catalog import OPERATIONS
 from agentrader.bot.plans import canonical,digest,exact_fields,transaction,timestamp
 from agentrader.bot.risk import number
 from agentrader.shared.exchange import ExchangeError
@@ -18,39 +19,6 @@ SETTINGS={'SET_LEVERAGE':('LEVERAGE','leverage'),'SET_MARGIN_TYPE':('MARGIN_TYPE
           'SET_FEE_BURN':('FEE_BURN','enabled')}
 QUERIES={'PUBLIC_QUERY','PRIVATE_QUERY','QUERY_HISTORY','CREATE_HISTORY_EXPORT','QUERY_HISTORY_EXPORT'}
 
-OPERATIONS={
-    'GET_MARK_PRICE':{'mutates':False,'private':False,'version':1},
-    'QUERY_ORDER':{'mutates':False,'private':True,'version':1},
-    'SET_LEVERAGE':{'mutates':True,'private':True,'version':1},
-    'SET_MARGIN_TYPE':{'mutates':True,'private':True,'version':1},
-    'SET_POSITION_MODE':{'mutates':True,'private':True,'version':1},
-    'SET_MULTI_ASSETS_MODE':{'mutates':True,'private':True,'version':1},
-    'SET_FEE_BURN':{'mutates':True,'private':True,'version':1},
-    'PUBLIC_QUERY':{'mutates':False,'private':False,'version':1},
-    'PRIVATE_QUERY':{'mutates':False,'private':True,'version':1},
-    'QUERY_HISTORY':{'mutates':False,'private':True,'version':1},
-    'CREATE_HISTORY_EXPORT':{'mutates':True,'private':True,'version':1},
-    'QUERY_HISTORY_EXPORT':{'mutates':False,'private':True,'version':1},
-    'EXECUTE_V1_PLAN':{'mutates':True,'private':True,'version':1,'internal':True},
-    'RUN_SINGLE_PLAN':{'mutates':True,'private':True,'version':1},
-    'CREATE_NATIVE_TRAILING':{'mutates':True,'private':True,'version':1},
-    'QUERY_NATIVE_TRAILING':{'mutates':False,'private':True,'version':1},
-    'CANCEL_NATIVE_TRAILING':{'mutates':True,'private':True,'version':1},
-    'INCREASE_POSITION':{'mutates':True,'private':True,'version':1},
-    'REDUCE_POSITION':{'mutates':True,'private':True,'version':1},
-    'CLOSE_POSITION':{'mutates':True,'private':True,'version':1},
-    'REVERSE_POSITION':{'mutates':True,'private':True,'version':1},
-    'CANCEL_SELECTED_ORDERS':{'mutates':True,'private':True,'version':1},
-    'CANCEL_SYMBOL_ORDERS':{'mutates':True,'private':True,'version':1},
-    'CANCEL_ACCOUNT_ORDERS':{'mutates':True,'private':True,'version':1},
-    'SET_CANCEL_TIMER':{'mutates':True,'private':True,'version':1},
-    'REFRESH_CANCEL_TIMER':{'mutates':True,'private':True,'version':1},
-    'DISABLE_CANCEL_TIMER':{'mutates':True,'private':True,'version':1},
-    'QUERY_CANCEL_TIMER':{'mutates':False,'private':True,'version':1},
-    'BATCH_CREATE_ORDERS':{'mutates':True,'private':True,'version':1},
-    'BATCH_AMEND_ORDERS':{'mutates':True,'private':True,'version':1},
-    'BATCH_CANCEL_ORDERS':{'mutates':True,'private':True,'version':1},
-}
 INCOMPLETE={'SUBMITTING','UNKNOWN','READ_FAILED'}
 FINAL={'APPLIED','REJECTED','NOT_SENT','CANCELED','EXPIRED','FINAL_WITH_ERRORS'}
 

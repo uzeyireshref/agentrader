@@ -3,6 +3,7 @@ import json
 import re
 import time
 
+from agentrader.bot.cancellation_schema import V2_CANCELLATIONS_DDL
 from agentrader.bot.plans import canonical,digest,exact_fields,transaction
 from agentrader.bot.risk import number,RiskLimits
 from agentrader.shared.exchange import ExchangeError
@@ -31,8 +32,7 @@ def validate(op,p):
 def schema(db):
     db.execute('''CREATE TABLE IF NOT EXISTS cancellation_members (
         member_id TEXT PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL,state TEXT NOT NULL,result TEXT)''')
-    db.execute('''CREATE TABLE IF NOT EXISTS v2_cancellations (
-        command_id TEXT PRIMARY KEY,body TEXT NOT NULL,state TEXT NOT NULL)''')
+    db.execute(V2_CANCELLATIONS_DDL)
 
 
 def owned_index(commands):

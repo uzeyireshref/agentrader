@@ -30,7 +30,7 @@ for (const [variant, source] of [['listing', 'Açık emir listesi'], ['detail', 
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       let data: unknown = {jobs:[]};
-      if (url === '/api/session') data = {enabled:true,authenticated:true};
+      if (url === '/api/session') data = {enabled:true,authenticated:true,session_owner:'terminal-fixture'};
       else if (url === '/api/bot/status') data = {enabled:true,worker:'FRESH',execution_enabled:false};
       else if (init?.body) {
         actions.push(JSON.parse(String(init.body)).action);

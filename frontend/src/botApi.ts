@@ -264,7 +264,7 @@ function exchangeDeliveryMessage(value: unknown): string | null {
   default: return null;
  }
 }
-export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000, signal?:AbortSignal): Promise<T> {
+export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000, signal?:AbortSignal, owner?:string): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const requestSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
@@ -272,7 +272,10 @@ export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000
   const response = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
     credentials: "same-origin",
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: {
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      ...(owner === undefined ? {} : { "X-Agentrader-Session-Owner": owner }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
     signal: requestSignal,
@@ -288,7 +291,7 @@ export class BotJobTrackingError extends Error {
     super((jobId?`Talebin sonucu henüz doğrulanamadı. İş kimliği: ${jobId}.`:
       `Gönderim sonucu doğrulanamadı. Talep kimliği: ${requestId}.`)+
       ' Talep otomatik yeniden gönderilmedi; Kayıtlar bölümünden sonucu kontrol edin.'+
-      (cause instanceof Error?` (${cause.message})`:''));
+      (cause instanceof Error?` (${cause.message})`:''), { cause });
   }
 }
 export async function runBotJob<T = unknown>(
@@ -296,6 +299,7 @@ export async function runBotJob<T = unknown>(
   payload: Record<string, unknown>,
   onQueued?: (job: BotJob<T>) => void,
   signal?: AbortSignal,
+  owner?: string,
 ): Promise<BotJob<T>> {
   const requestId=crypto.randomUUID();
   let job:BotJob<T>;
@@ -303,7 +307,7 @@ export async function runBotJob<T = unknown>(
     request_id: requestId,
     action,
     payload,
-  }, undefined, signal); } catch(error) {
+  }, undefined, signal, owner); } catch(error) {
     if(error instanceof BotApiError)throw error;
     throw new BotJobTrackingError(requestId,null,error);
   }
@@ -313,7 +317,7 @@ export async function runBotJob<T = unknown>(
     await new Promise((resolve) => setTimeout(resolve, 1000));
     signal?.throwIfAborted();
     try { job = await botRequest<BotJob<T>>(
-      "/api/bot/jobs/" + encodeURIComponent(job.job_id),
+      "/api/bot/jobs/" + encodeURIComponent(job.job_id), undefined, undefined, undefined, owner,
     ); } catch(error) { throw new BotJobTrackingError(requestId,job.job_id,error); }
     onQueued?.(job);
   }

@@ -26,8 +26,10 @@ form.addEventListener('submit',async event=>{
  event.preventDefault();button.disabled=true;error.textContent='';
  let secret=input.value;input.value='';
  try{
+  const intent=crypto.randomUUID().replaceAll('-','');
+  document.cookie='agentrader_pair_intent='+intent+'; Path=/; SameSite=Strict; Max-Age=43260'+(location.protocol==='https:'?'; Secure':'');
   const response=await fetch('/api/session',{method:'POST',credentials:'same-origin',
-   headers:{Authorization:'Bearer '+secret}});
+   headers:{'X-Agentrader-Pair-Intent':intent,Authorization:'Bearer '+secret}});
   secret='';
   if(!response.ok){error.textContent=response.status===429?'Çok fazla deneme. Biraz bekleyip tekrar deneyin.':'Giriş doğrulanamadı. Erişim anahtarını kontrol edin.';return;}
   location.reload();

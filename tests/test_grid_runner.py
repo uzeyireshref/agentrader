@@ -13,7 +13,8 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import number
 from agentrader.shared.state import StateStore
 from test_grid_plan import grid_plan, grid_snapshot, limits
-from test_v2_runner import ExecutionExchange, assert_atomic_opening
+from helpers.atomic_opening import assert_atomic_opening
+from test_v2_runner import ExecutionExchange
 
 
 class GridExchange(ExecutionExchange):

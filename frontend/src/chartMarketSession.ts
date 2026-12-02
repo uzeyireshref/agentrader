@@ -12,7 +12,7 @@ import {
   type Interval,
   type Packet,
 } from "./types";
-export const HISTORY_TIMEOUT_MS=15000;
+const HISTORY_TIMEOUT_MS=15000;
 
 export type MarketSocket = {
   onmessage: ((event: { data: string }) => void) | null;
@@ -47,7 +47,7 @@ export type MarketSessionOptions = {
   preview?: Pick<ChartState,'candles'|'market'|'quality'>;
 };
 
-export function browserMarketEnvironment(): MarketSessionEnvironment {
+function browserMarketEnvironment(): MarketSessionEnvironment {
   return {
     fetch: (...args) => fetch(...args),
     socket: (url) => {

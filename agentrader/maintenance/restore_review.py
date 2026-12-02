@@ -133,7 +133,7 @@ def verify_flat_account(exchange):
 def confirmation_blocked(app, store, owner, account_ref):
     """Prove an interrupted confirmation from its stored review and command journal."""
     from agentrader.application.bot_inbox import BotInbox, checksum
-    from agentrader.bot.exchange_commands import OPERATIONS
+    from agentrader.bot.operation_catalog import OPERATIONS
     from agentrader.bot.plans import digest
 
     if 'app_bot_jobs' not in tables(app):

@@ -23,7 +23,7 @@ from agentrader.cli.service_cli import request_stop
 from agentrader.shared.runtime import supervise_session
 from agentrader.bot.v2_preflight import collect_flat_snapshot
 from test_multi_session import MultiExchange
-from test_v2_runner import assert_atomic_opening
+from helpers.atomic_opening import assert_atomic_opening
 from test_plan_v2 import plan_v2
 
 

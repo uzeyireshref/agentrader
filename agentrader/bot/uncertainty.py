@@ -8,7 +8,7 @@ def uncertain_financial(store):
                 f"SELECT 1 FROM {table} WHERE state IN ('SUBMITTING','UNKNOWN') LIMIT 1").fetchone():
             return True
     if 'exchange_commands' in tables:
-        from agentrader.bot.exchange_commands import OPERATIONS
+        from agentrader.bot.operation_catalog import OPERATIONS
         for row in store.db.execute("SELECT operation FROM exchange_commands WHERE state IN ('SUBMITTING','UNKNOWN')"):
             if OPERATIONS.get(row[0],{}).get('mutates', True):
                 return True

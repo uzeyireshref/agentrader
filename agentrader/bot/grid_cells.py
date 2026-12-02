@@ -2,7 +2,7 @@
 from collections import defaultdict
 
 from agentrader.bot.risk import number
-from agentrader.bot.v2_runner import NORMAL_TERMINAL
+from agentrader.bot.history import TERMINAL_ORDER_STATES as NORMAL_TERMINAL
 
 
 class CellOrders:

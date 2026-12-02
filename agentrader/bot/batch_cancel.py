@@ -8,6 +8,7 @@ import json
 import re
 
 from agentrader.shared.exchange import ExchangeError
+from agentrader.bot.cancellation_schema import V2_CANCELLATIONS_DDL
 from agentrader.bot.plans import canonical,digest,transaction
 from agentrader.bot.risk import number
 from agentrader.bot.order_revisions import effective_params
@@ -22,8 +23,7 @@ class OwnedBatchCancel:
         with store.db:
             store.db.execute('''CREATE TABLE IF NOT EXISTS batch_cancellations (
                 command_id TEXT PRIMARY KEY,body TEXT NOT NULL,state TEXT NOT NULL)''')
-            store.db.execute('''CREATE TABLE IF NOT EXISTS v2_cancellations (
-                command_id TEXT PRIMARY KEY,body TEXT NOT NULL,state TEXT NOT NULL)''')
+            store.db.execute(V2_CANCELLATIONS_DDL)
 
     def _single(self,symbol,cid):
         body=json.dumps(['/fapi/v1/order',{'symbol':symbol,'origClientOrderId':cid}],sort_keys=True)

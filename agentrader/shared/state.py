@@ -12,13 +12,9 @@ class StateStore:
         from .transport import remaining_budget
         self.db = sqlite3.connect(path, timeout=remaining_budget(10))
         self.db.row_factory = sqlite3.Row
-        from agentrader.shared.storage_context import check_execution,bind_execution
-        try:check_execution(self.db)
-        except BaseException:
-            self.db.close();raise
-        self.db.execute('PRAGMA journal_mode=WAL')
-        self.db.execute('PRAGMA synchronous=FULL')
-        self.db.executescript('''
+        from agentrader.shared.storage_context import bind_execution, check_execution
+        from .restore_fence import REVIEW_KEY, marker_present
+        schema = '''
             CREATE TABLE IF NOT EXISTS intents (
               client_id TEXT PRIMARY KEY, path TEXT NOT NULL, params TEXT NOT NULL,
               state TEXT NOT NULL, response TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -45,16 +41,29 @@ class StateStore:
               ON managed_sessions(active) WHERE active=1;
             CREATE INDEX IF NOT EXISTS plan_versions_by_state
               ON plan_versions(state,plan_id,version,session_id);
-        ''')
-        if self.db.execute('PRAGMA user_version').fetchone()[0] < 1:
-            self.db.execute('PRAGMA user_version=1')
-        bind_execution(self.db)
-        from .restore_fence import REVIEW_KEY, marker_present
-        if marker_present(self.path):
+        '''
+        try:
+            check_execution(self.db)
+            self.db.execute('PRAGMA journal_mode=WAL')
+            self.db.execute('PRAGMA synchronous=FULL')
             with self.db:
                 self.db.execute('BEGIN IMMEDIATE')
-                if marker_present(self.path):
-                    self.db.execute('INSERT OR IGNORE INTO control VALUES (?,?)', (REVIEW_KEY, 'required'))
+                check_execution(self.db)
+                # executescript would commit the writer transaction before running the DDL.
+                for statement in schema.strip().removesuffix(';').split(';'):
+                    self.db.execute(statement)
+                if self.db.execute('PRAGMA user_version').fetchone()[0] < 1:
+                    self.db.execute('PRAGMA user_version=1')
+                # bind_execution commits the namespace together with the schema.
+                bind_execution(self.db)
+            if marker_present(self.path):
+                with self.db:
+                    self.db.execute('BEGIN IMMEDIATE')
+                    if marker_present(self.path):
+                        self.db.execute('INSERT OR IGNORE INTO control VALUES (?,?)', (REVIEW_KEY, 'required'))
+        except BaseException:
+            self.db.close()
+            raise
 
     def event(self, event, payload):
         with self.db:
