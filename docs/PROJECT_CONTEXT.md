@@ -29,3 +29,7 @@ Grafik replay, kaynak kimliği, olay sırası, tekrar ve namespace davranışın
 ## İşletim ve kapsam dışı yetenekler
 
 Yerel wheel, kilitli Linux ortamı ve çevrimdışı kurulumla doğrulanır. Linux taslağında systemd servisleri, API/worker kimlik ayrımı, salt okunur durum erişimi ve nginx bulunur. VPS servis yaşam döngüsü, fiziksel cihaz etkileşimi ve gerçek broker davranışı ayrı kabul ister. Yerel grafik–bot entegrasyonu deterministik sözleşmelerle çalışır. LLM/AI entegrasyonu ilerideki aşamadır. [Dağıtım](../deploy/beta/README.md) · [Yol haritası](ROADMAP.md).
+
+## Güncel demo işletimi
+
+Google Compute Engine üzerinde özel IAP SSH erişimiyle çalışan tek VPS kuruldu. main push sonrası GitHub Actions temiz runner'da izole kabul ve paket üretir; OIDC/IAP üzerinden yalnız salt okunur demo dağıtılır. Kalıcı DB ve root-only ortam dosyaları release dışında korunur. Günlük yerel yedek ve beş dakikalık sağlık kaydı etkindir. Bu kurulum finansal yürütme veya müşteri genel internet yayını yetkisi değildir. [Dağıtım sözleşmesi](../deploy/github/README.md) · [Gerçek koşu kabulü](VERIFICATION_STATUS.md#github-otomatik-dağıtım-ilk-uçtan-uca-pass--3-aralık-2026).

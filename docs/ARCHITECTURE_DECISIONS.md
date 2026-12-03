@@ -34,3 +34,7 @@ Revizyon, karşı örnek ve sonuçlar [teknik geçmişte](DEVELOPMENT_HISTORY.md
 ## 6.7 mimari kararları
 
 F3 runner sınırları KEEP. S2 G02 PASS / KEEP ve U2 G04 PASS / KEEP. S2.C1 boş execution deposunda şema, user_version ve execution kimliğini atomik kurar. U2.C1–C5 terminal işini doğrulanmış oturum ve istek nesline bağlar. F4 finansal okuyucu alternatifi CONDITIONAL PASS / DEFER. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#67-bütünsel-mimari-denetim-ve-kod-sadeleştirme) · [Açık koşullar](VERIFICATION_STATUS.md#67-sonrası-açık-koşullar)
+
+## Salt okunur demo CI dağıtımı
+
+main push'ta tam izole yerel kabul ve iki wheel eşliği sonrası OIDC/IAP ile paket aktarılır. Yerel onaylı root aracı manifesti, commit'i, migration eşliğini ve finansal/iş kuyruğu engellerini doğrular. Geçiş öncesi yedek ve kontrollü servis duruşu uygulanır. Aktivasyon sağlıksızsa servisler durur; eski finansal DB otomatik geri yüklenmez. Root aracının değişimi otomatik uygulama dağıtımından ayrıdır. İlk gerçek zincir 47151001547 PASS; bu karar finansal veya canlı broker kabulünü genişletmez. [Uygulama](../deploy/github/server_deploy.py).

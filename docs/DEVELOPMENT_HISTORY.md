@@ -243,3 +243,5 @@ VPS yerel yedek/sağlık adımı: dört SQLite depo yedeği, izole restore, bozu
 GitHub otomatik dağıtım adayı hazırlandı; 13 Linux sınır testi geçti. WIF/IAP kimliği ve GitHub environment değişkenleri kuruldu. Kalıcı deploy SSH/sudo yetkisi adımı otomatik onay incelemesince reddedildi; secret ve sunucu ayrıcalığı kurulmadı, workflow push edilmedi. Somut yetki ve kalan kabul [doğrulama durumunda](VERIFICATION_STATUS.md#github-otomatik-dağıtım-hazırlığı--3-aralık-2026). Mevcut sunucu hizmeti değişmedi.
 
 GitHub dağıtım erişiminin somut kapsamı kullanıcı tarafından onaylandı; ayrı SSH kullanıcı/secret ve sınırlı sudo kuruldu. 13 sınır testi tekrar PASS. İlk Actions uçtan uca kabulü izleniyor; finansal yürütme kapalı.
+
+3 Aralık GitHub dağıtımı uçtan uca PASS: 47151001547 koşusunda 2432 Python, 586 frontend, reliability ve 36 replay; build/deploy success. Sunucuda ab818955ec0fd1647ce395caaedee6faf74eab39 doğrulandı, servis/timer sağlığı ve dağıtım sonrası Chromium LIVE grafik geçti. Finansal yürütme kapalı. [Kanıt ve sınırlar](VERIFICATION_STATUS.md#github-otomatik-dağıtım-ilk-uçtan-uca-pass--3-aralık-2026).

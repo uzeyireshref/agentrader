@@ -32,3 +32,5 @@ VPS salt okunur worker ve mevcut Demo hesap ekranı dar kabulü geçti. Sonraki 
 VPS yerel yedek ve sağlık timer'ları kuruldu; pozitif/negatif doğrulama ve izole restore geçti. Şifreli sunucu dışı yedek, domain/HTTPS, 24 saat gözlem ve ayrı finansal Demo kabulü açık. Dış bildirim kullanıcı tercihiyle kurulmadı.
 
 GitHub otomatik dağıtım: dosya/kimlik hazırlığı ve 13 sınır testi tamam. Kalıcı deploy SSH/yalnız dağıtım aracına sudo için kullanıcı onayı; tam build, source freeze, push ve gerçek CI kabulü bekliyor.
+
+GitHub main → izole test → doğrulanmış paket → Google VM salt okunur demo otomatik dağıtımı ilk gerçek koşuda PASS (47151001547). Manuel migration/finansal durum kapıları korunur. Şifreli offsite, uzun gözlem ve ayrı finansal kabul açık.
