@@ -229,3 +229,17 @@ Başlangıçta 19 aday değerlendirildi. Altı READY adayı uygulandı ve bağı
 S2.C1 ve U2.C1–C5 doğruluk düzeltmeleri bağımsız PASS aldı. C1.R–C4.R tarihsel FAIL kayıtları C5.R kabul zincirinin parçasıdır. 6.7.7 birleşik kabulü ve 6.7.8 bağımsız nihai yerel kabul PASS. [Sabit revizyon ve kanıtlar](VERIFICATION_STATUS.md#67-nihai-yerel-kabul-ve-kaynak-sabitlemesi)
 
 Üretim LOC 43.922 → 44.014, net +92. READY grubu +7, S2.C1 +9 ve U2.C1–C5 +76 satır. Doğruluk düzeltmeleri toplam +85. En büyük Python SCC 16 → 10 ve cancellation DDL 3 → 1. Belirli bağımlılık döngüleri ve kod tekrarları azaldı. Runner, SQLite ve UI için geniş ortaklaştırmalar uygulanmadı. Finansal doğruluk ve oturum sahipliği güçlendi. Toplam üretim hacmi arttı. Geniş AI slop temizliği ve kod küçültme hedefi kısmen karşılandı.
+
+## 3 Aralık 2026 — VPS ilk kurulum
+
+Google Cloud üzerinde kabul edilmiş 6.7.9 wheel ile özel API kurulumu başladı. Ubuntu VM, IAP SSH ve ayrı API/status-reader servisleri doğrulandı. Kaynak kod davranışı değiştirilmedi. Finansal yürütme kapalı; müşteri yayını, worker ve dış kabul açık. İlk kurulum sonuçları ve hata/düzeltme kayıtları [doğrulama durumunda](VERIFICATION_STATUS.md#3-aralık-2026--google-cloud-ilk-özel-kurulum).
+
+3 Aralık VPS devamı: özel IAP SSH tünelinde kurulu uygulama Chromium ile eşlendi; 300 canlı mum ve artan WebSocket güncellemeleri geçti. Görsel kontrol yapıldı. Finansal yürütme kapalı; dış HTTPS/WSS ve hesaplı bot kabulü açık. [Kanıt kapsamı](VERIFICATION_STATUS.md#vps-özel-grafik-kabulü--3-aralık-2026).
+
+VPS devamında mevcut demo hesabı kullanıcı seçimiyle salt okunur bağlandı. Yerel/broker açık risk kontrolü geçti; eski depolar korunarak ayrı sunucu depoları kullanıldı. Ortak governor/chart izinleri düzeltilince gerçek worker SNAPSHOT ve hesap ekranı geçti. Finansal yürütme kapalı, müşteri yayını ve dış kabul tamamlanmış sayılmaz.
+
+VPS yerel yedek/sağlık adımı: dört SQLite depo yedeği, izole restore, bozuk kopya reddi ve API ulaşılamama uyarısı geçti. Günlük 02:00 UTC yedek ve yaklaşık beş dakikalık yerel sağlık timer'ları etkin. Kullanıcı dış bildirim istemedi; şifreli offsite ve domain/HTTPS açık. İlk systemd OnSuccess override anomalisi ve nihai ayar [doğrulama kaydında](VERIFICATION_STATUS.md#vps-yerel-yedek-ve-sağlık-kabulü--3-aralık-2026). Üretim kaynağı değişmedi; finansal yürütme kapalı.
+
+GitHub otomatik dağıtım adayı hazırlandı; 13 Linux sınır testi geçti. WIF/IAP kimliği ve GitHub environment değişkenleri kuruldu. Kalıcı deploy SSH/sudo yetkisi adımı otomatik onay incelemesince reddedildi; secret ve sunucu ayrıcalığı kurulmadı, workflow push edilmedi. Somut yetki ve kalan kabul [doğrulama durumunda](VERIFICATION_STATUS.md#github-otomatik-dağıtım-hazırlığı--3-aralık-2026). Mevcut sunucu hizmeti değişmedi.
+
+GitHub dağıtım erişiminin somut kapsamı kullanıcı tarafından onaylandı; ayrı SSH kullanıcı/secret ve sınırlı sudo kuruldu. 13 sınır testi tekrar PASS. İlk Actions uçtan uca kabulü izleniyor; finansal yürütme kapalı.

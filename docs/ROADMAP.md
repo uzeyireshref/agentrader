@@ -20,3 +20,15 @@
 4. **Ayrı gerçek Binance kabulü.** Gerçek hesap ve finansal yürütme için ayrı kapsam ve geçiş kararı gerekir.
 
 Giriş revizyonları, bağımsız kabuller ve dış koşullar [doğrulama durumunda](VERIFICATION_STATUS.md).
+
+### VPS ilerlemesi — 3 Aralık 2026
+
+Google Cloud ilk özel API kurulumu yapıldı; IAP SSH ve HTTP/mum okuma kontrolleri geçti. Bot worker, domain/HTTPS, yedek/uyarı, tarayıcı/WSS ve Demo kabulü açık. Finansal yürütme kapalı. [Kurulum kaydı](VERIFICATION_STATUS.md#3-aralık-2026--google-cloud-ilk-özel-kurulum).
+
+3 Aralık devamı: SSH tünelindeki özel grafik/tarayıcı ve LIVE WS dar kabulü geçti. Hesaplı worker, dış HTTPS/WSS ve uzun süreli pilot açık; finansal yürütme kapalı.
+
+VPS salt okunur worker ve mevcut Demo hesap ekranı dar kabulü geçti. Sonraki işler domain/HTTPS, yedek/offsite/uyarı, 24 saat gözlem ve ayrı finansal Demo kabulüdür.
+
+VPS yerel yedek ve sağlık timer'ları kuruldu; pozitif/negatif doğrulama ve izole restore geçti. Şifreli sunucu dışı yedek, domain/HTTPS, 24 saat gözlem ve ayrı finansal Demo kabulü açık. Dış bildirim kullanıcı tercihiyle kurulmadı.
+
+GitHub otomatik dağıtım: dosya/kimlik hazırlığı ve 13 sınır testi tamam. Kalıcı deploy SSH/yalnız dağıtım aracına sudo için kullanıcı onayı; tam build, source freeze, push ve gerçek CI kabulü bekliyor.
