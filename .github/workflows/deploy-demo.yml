@@ -66,4 +66,3 @@ jobs:
           done
           scp -P 22022 -i ~/.ssh/demo -o BatchMode=yes -o StrictHostKeyChecking=yes release.tgz ghdeploy@127.0.0.1:incoming/release.tgz
           ssh -p 22022 -i ~/.ssh/demo -o BatchMode=yes -o StrictHostKeyChecking=yes ghdeploy@127.0.0.1 "sudo /usr/local/sbin/agentrader-deploy $GITHUB_SHA"
-
