@@ -1,4 +1,5 @@
 import { useState } from "react";
+import {reportFormFailure, reportNativeFormFailure} from './clientDiagnostics';
 import type { BotSnapshot, CommandInput } from "./botApi";
 import {batchPlanRows,planSelectionKey,reversePlanRows,planTimeEligible} from './botPlanSelection';
 type Values = Record<string, string>;
@@ -320,6 +321,7 @@ export default function BotLiveCommands({
         etkileyebilir.
       </p>
       <form
+        onInvalidCapture={(event) => reportNativeFormFailure(event.currentTarget, 'TERMINAL_COMMAND', {symbol, ...v, members})}
         onSubmit={(e) => {
           e.preventDefault();
           if (readOnly.has(op) ? readDisabled : disabled(op)) return;
@@ -328,6 +330,7 @@ export default function BotLiveCommands({
             setError("");
             (readOnly.has(op) ? read : preview)(c);
           } catch (e) {
+            reportFormFailure('TERMINAL_COMMAND', 'INPUT_INVALID', {symbol, ...v, members});
             setError(e instanceof Error ? e.message : "Alanları kontrol edin.");
           }
         }}

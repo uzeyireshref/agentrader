@@ -18,7 +18,9 @@ from agentrader.shared.locking import execution_lock,execution_lock_path,Executi
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.restore_fence import REQUIRED, review_required
 from agentrader.shared.execution_owner import execution_owner
+from agentrader.shared.error_records import ErrorAttempt, use_attempt
 from agentrader.bot.preflight_errors import PreflightRejection
+from agentrader.bot.operation_catalog import OPERATIONS
 
 
 @contextmanager
@@ -48,10 +50,12 @@ def turn_engine_factory(settings, factory, execute):
         yield factory, None
 
 
-def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None,readiness=None,finalize=None):
+def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None,readiness=None,finalize=None,
+                     error_records=None):
     """Process one job. The long-running worker retains an unwritten completion."""
     completion = _next_bot_completion(inbox, execute=execute, factory=factory,
-                                      checkpoint=checkpoint, admission=admission, readiness=readiness)
+                                      checkpoint=checkpoint, admission=admission, readiness=readiness,
+                                      error_records=error_records)
     if completion is None:
         return None
     return finalize(completion) if finalize is not None else completion.persist(inbox)
@@ -64,17 +68,38 @@ class BotJobCompletion:
     result: object = None
     error: str | None = None
     needs_review: bool = False
+    attempt: ErrorAttempt | None = None
 
     def persist(self, inbox):
-        return inbox.finish(self.job_id, result=self.result, error=self.error,
-                            claimed_at=self.claimed_at, needs_review=self.needs_review)
+        result = inbox.finish(self.job_id, result=self.result, error=self.error,
+                              claimed_at=self.claimed_at, needs_review=self.needs_review)
+        if self.attempt is not None:
+            try:
+                self.attempt.job_result(result)
+            except Exception:
+                self.attempt.sink.drop('CAPTURE_FAILED')
+        return result
 
 
-def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, readiness):
+def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, readiness, error_records):
     job = inbox.claim()
     if job is None:
         return None
-    completion = partial(BotJobCompletion, job['job_id'], job['updated_at'])
+    attempt = None
+    if error_records is not None and job['action'] not in ('SNAPSHOT', 'ANALYZE_PLAN'):
+        attempt = ErrorAttempt(error_records, job['action'], 'worker', __name__, attempt_id=job['job_id'],
+                               secrets=(inbox.settings.token, inbox.settings.bot_token))
+        attempt.correlate(job_id=job['job_id'])
+        try:
+            payload = json.loads(job['payload'])
+            attempt.input(payload)
+            attempt.correlate(review_id=payload.get('review_id'), command_id=payload.get('command_id'))
+            operation = payload.get('operation')
+            if type(operation) is str and operation in OPERATIONS:
+                attempt.record['operation'] = operation
+        except Exception:
+            error_records.drop('CAPTURE_FAILED')
+    completion = partial(BotJobCompletion, job['job_id'], job['updated_at'], attempt=attempt)
     possibly_mutating = False
     try:
         with factory(inbox.settings) as engine, no_store_wait(engine.store):
@@ -91,18 +116,28 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
                 with request_budget(budget):
                     check_read_budget()
                     possibly_mutating = job['action'] == 'RECONCILE' or (execute and job['action'] == 'CONFIRM')
-                    result=engine.perform(inbox,job,execute)
+                    with use_attempt(attempt):
+                        result=engine.perform(inbox,job,execute)
             finally:
                 engine.commands.read_checkpoint = previous
                 engine.review_gate=previous_gate
     except BotError as exc:
+        if attempt is not None:
+            attempt.failure(exc.code, category='application_rejection', outcome='request_rejected')
+            attempt.message_key(exc.code)
         return completion(error=exc.code)
     except ExchangeError as exc:
         delivery = exc.delivery_status if exc.delivery_status in ('NOT_SENT','REJECTED','UNKNOWN','READ_FAILED') else 'UNKNOWN'
+        if attempt is not None:
+            attempt.exchange(exc.code, exc.http_status, delivery)
+            attempt.exception(exc, frames=True)
+            attempt.message_key('BOT_EXCHANGE_UNAVAILABLE')
         return completion(error='BOT_EXCHANGE_UNAVAILABLE',
                           result={'diagnostic': {'category':'EXCHANGE','correlation_id':job['job_id'],
                                   'code':exc.code if type(exc.code) is int else None, 'delivery_status':delivery}})
     except PreflightRejection as exc:
+        if attempt is not None:
+            attempt.record_exception(exc, 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED')
         # A failed confirmation may follow earlier mutations. Only preview jobs
         # get this non-executing diagnostic; never infer delivery from an error.
         result = ({'diagnostic': {'category':'PREFLIGHT','reason':exc.reason,'correlation_id':job['job_id']}}
@@ -110,12 +145,21 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
         return completion(error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED', result=result,
                           needs_review=possibly_mutating)
     except (ValueError,KeyError,TypeError,ArithmeticError) as exc:
+        if attempt is not None:
+            attempt.failure('BOT_VALIDATION_OR_PREFLIGHT_REJECTED', category='validation', outcome='rejected')
+            attempt.exception(exc, frames=True)
         frames=[(Path(f.filename).name,f.lineno,f.name) for f in traceback.extract_tb(exc.__traceback__)]
         logging.getLogger(__name__).warning('Bot validation correlation=%s exception=%s frames=%s',job['job_id'],type(exc).__name__,frames)
         return completion(error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED', needs_review=possibly_mutating)
-    except (OSError,sqlite3.Error):
+    except (OSError,sqlite3.Error) as exc:
+        if attempt is not None:
+            attempt.failure('BOT_STORAGE_UNAVAILABLE', category='storage', outcome='unavailable')
+            attempt.exception(exc, frames=True)
         return completion(error='BOT_STORAGE_UNAVAILABLE', needs_review=possibly_mutating)
     except Exception as exc:
+        if attempt is not None:
+            attempt.failure('BOT_JOB_UNAVAILABLE', category='exception', outcome='failed')
+            attempt.exception(exc, frames=True)
         # A claimed job must reach the same finalizer even when the handler
         # has no typed result. Interruptions still use restart recovery.
         logging.getLogger(__name__).error('Bot job execution failed correlation=%s exception=%s',
@@ -334,7 +378,7 @@ def worker_heartbeat(inbox, execute):
         thread.join()
 
 
-def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sleep,factory=engine_for,emit=None):
+def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sleep,factory=engine_for,emit=None,error_records=None):
     from .service import ApplicationService
     if not settings.bot_enabled or not settings.token:raise BotError('BOT_ENABLED_AND_WEB_TOKEN_REQUIRED')
     if type(interval)is not int or not 1<=interval<=10:raise BotError('INVALID_WORKER_INTERVAL')
@@ -354,10 +398,10 @@ def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sle
                 if db.execute("SELECT 1 FROM sqlite_schema WHERE name='control'").fetchone():
                     db.execute("DELETE FROM control WHERE name='worker_readiness'")
         ApplicationService(settings).initialize()
-        return _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup)
+        return _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records)
 
 
-def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup):
+def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records):
     from .worker_readiness import WorkerReadiness
     readiness = WorkerReadiness()
     pending_completion = None
@@ -449,7 +493,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                     checkpoint=(lambda _: check_read_budget()) if execute else None,
                                     readiness=readiness if execute else None,
                                     admission=(lambda engine,job: timer_job_admission(engine,timers,inbox,job)) if execute else None,
-                                    finalize=finish_job)
+                                    finalize=finish_job, error_records=error_records)
                         if execute and once and result is not None:
                             phase = 'MONITOR'
                             # A one-shot invocation has no next monitoring turn.

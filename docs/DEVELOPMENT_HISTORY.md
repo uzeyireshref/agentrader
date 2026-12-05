@@ -245,3 +245,7 @@ GitHub otomatik dağıtım adayı hazırlandı; 13 Linux sınır testi geçti. W
 GitHub dağıtım erişiminin somut kapsamı kullanıcı tarafından onaylandı; ayrı SSH kullanıcı/secret ve sınırlı sudo kuruldu. 13 sınır testi tekrar PASS. İlk Actions uçtan uca kabulü izleniyor; finansal yürütme kapalı.
 
 3 Aralık GitHub dağıtımı uçtan uca PASS: 47151001547 koşusunda 2432 Python, 586 frontend, reliability ve 36 replay; build/deploy success. Sunucuda ab818955ec0fd1647ce395caaedee6faf74eab39 doğrulandı, servis/timer sağlığı ve dağıtım sonrası Chromium LIVE grafik geçti. Finansal yürütme kapalı. [Kanıt ve sınırlar](VERIFICATION_STATUS.md#github-otomatik-dağıtım-ilk-uçtan-uca-pass--3-aralık-2026).
+
+## 5 Aralık 2026 — Kullanıcı eylemi teşhis kaydı
+
+HTTP/worker sınırları ve açık tarayıcı doğrulama retleri ortak, sınırlı JSONL adayına bağlandı. SINGLE, GRID ve NEUTRAL karşılaştırmasındaki plan ve hesap değerleri mevcut gözlemden alınıyor. Mevcut journal ve finansal akışlar tanı kaydından yetki almıyor. İlk yalıtılmış regresyon, binding manifesti hash eşliği için yeniden üretildikten sonra tabanda 389, adayda 403 test geçti. VPS, Demo ve bağımsız nihai kabul açık. [Kapsama ve saklama](ERROR_RECORDS.md)

@@ -62,7 +62,10 @@ export default function ChartPlanApproval({preview,disabled}:{preview:Preview;di
   finally{locked.current=false;if(alive.current){setSecret('');setBusy(false);}}
  }
  async function approve(){
-  if(!review||!checked||disabled||locked.current||review.expires_at<=Date.now()/1000||review.state!=='PENDING_APPROVAL'||!worker)return;
+  if(disabled||locked.current)return;
+  if(!review||!checked||review.expires_at<=Date.now()/1000||review.state!=='PENDING_APPROVAL'||!worker){
+   reportFormFailure('CHART_APPROVAL','REVIEW_INVALID',{ttl_seconds:ttl});return;
+  }
   locked.current=true;setBusy(true);setError('');const seq=serial.current;
   const request=pending.current??{request_id:crypto.randomUUID(),review_hash:review.review_hash,plan_digest:review.plan_digest,preview_hash:review.preview_hash,account_ref:review.account_ref,ttl_seconds:ttl};pending.current=request;
   try{
@@ -103,3 +106,4 @@ export default function ChartPlanApproval({preview,disabled}:{preview:Preview;di
   {error&&<p role="alert">{error}</p>}<button disabled={busy} onClick={()=>void load(true)}>Yerel plan durumunu yenile</button>
  </section>}</details>;
 }
+import {reportFormFailure} from './clientDiagnostics';

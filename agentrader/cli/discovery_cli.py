@@ -1,5 +1,6 @@
 """Offline product registry and explicit read-only account discovery."""
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception
 import json
 import sqlite3
 from pathlib import Path
@@ -28,6 +29,7 @@ def main(argv=None):
         command.add_argument('--private',action='store_true',required=command is lookup,help='Yalnız bu bağlamın ayrı anahtar profilini yükle')
         command.add_argument('--database',default='data/discovery.sqlite3',help='Yürütme/grafik deposundan ayrı keşif kaydı')
     args=parser.parse_args(argv);store=None
+    capture_cli_input(args)
     try:
         if args.command=='list':report=inventory()
         else:
@@ -43,6 +45,7 @@ def main(argv=None):
         fresh_success=report.get('evidence_status')=='FRESH' and report.get('report',{}).get('status') in ('READ_COMPLETE','ORDER_OBSERVED')
         return 0 if args.command=='list' or report.get('status') in ('READ_COMPLETE','ORDER_OBSERVED') or fresh_success else 1
     except (ValueError,OSError,sqlite3.Error,ExchangeError) as exc:
+        capture_exception(exc, 'DISCOVERY_ACTION_UNAVAILABLE')
         print(json.dumps({'status':'BLOCKED','reason':str(exc) if isinstance(exc,ValueError) else type(exc).__name__,
                           'read_only':True,'write_permission':'NOT_VERIFIED','financial_execution_authorized':False},ensure_ascii=True))
         return 1

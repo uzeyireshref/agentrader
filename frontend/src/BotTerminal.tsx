@@ -16,6 +16,7 @@ import LimitTicketOptions from './LimitTicketOptions';
 import {defaultGrid,updateBotDraft} from './botPrototype';
 
 import {draftError,type BotDraft} from './botPrototype';
+import {reportFormFailure} from './clientDiagnostics';
 export {initialBotDraft,type BotDraft} from './botPrototype';
 type Props={draft:BotDraft;onDraft:(draft:BotDraft)=>void;onChart:(symbol:string)=>void;compact?:boolean;active?:boolean;onTerminal?:()=>void;symbols?:string[];priceTick?:string;sourceChanged?:boolean};
 const sections=['Genel bakış','Yeni işlem','Pozisyonlar','Emirler','Komut günlüğü','Toplu işlemler','Gelişmiş','Geri bildirim'] as const;
@@ -30,7 +31,7 @@ export default function BotTerminal({draft,onDraft,onChart,compact=false,symbols
  useEffect(()=>{setReview(null);},[draft,sourceChanged]);
  const [action,setAction]=useState<string|null>(null);
  const update=(patch:Partial<BotDraft>)=>{onDraft(updateBotDraft(draft,patch));setReview(null);setMessage('');};
- const preview=()=>{const error=sourceChanged?'Grafik kaynağı değişti veya doğrulanamıyor. Seçili planı yeniden aktarın.':draftError(draft);setMessage(error);if(!error)setReview({...draft});};
+ const preview=()=>{const error=sourceChanged?'Grafik kaynağı değişti veya doğrulanamıyor. Seçili planı yeniden aktarın.':draftError(draft);setMessage(error);if(error)reportFormFailure('PROTOTYPE_PLAN',sourceChanged?'SOURCE_CHANGED':'FORM_INVALID',draft);else setReview({...draft});};
  const empty=scenario==='Boş hesap';
  const status=scenario==='Belirsiz sonuç'?'Sonuç teyidi bekleniyor':scenario==='Bağlantı kesildi'?'Veri güncel değil':scenario==='Ret'?'Borsa reddi örneği':scenario==='Kısmi dolum'?'Kısmen gerçekleşti':'Koruma etkin';
  const record=(label:string)=>{const saved=addLocalRecord('command',label+' · yalnız prototip',label);setMessage(saved?'Prototip adımı bu tarayıcıya kaydedildi. Borsaya emir gönderilmedi.':'Kayıt saklanamadı.');};

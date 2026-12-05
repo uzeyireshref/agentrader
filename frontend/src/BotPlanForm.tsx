@@ -8,6 +8,8 @@ import LimitTicketOptions from './LimitTicketOptions';
 import {defaultGrid,updateBotDraft,type BotDraft} from './botPrototype';
 import {botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
 
+import {reportFormFailure} from './clientDiagnostics';
+
 export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,marketPrice,priceTick,priceFilter}:{draft:BotDraft;onDraft:(d:BotDraft)=>void;onPreview:(mode?:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION')=>void;symbols?:string[];pending?:boolean;canPreview?:boolean;canSave?:boolean;children?:ReactNode;marketPrice?:string;priceTick?:string;priceFilter?:OrderPriceFilter}){
  const [submitted,setSubmitted]=useState(false);
  const formRef=useRef<HTMLFormElement>(null),errorId=useId();
@@ -16,6 +18,8 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
   if (pending || (mode==='SAVE_PLAN' ? !canSave : !canPreview)) return;
   setSubmitted(true);
   if(validation.message){
+   const action=mode==='SAVE_PLAN'?'PLAN_SAVE':mode==='PREVIEW_PLAN_AUTHORIZATION'?'PLAN_AUTHORIZATION':'PLAN_PREVIEW';
+   reportFormFailure(action,'FORM_INVALID',draft);
    requestAnimationFrame(()=>{
     const form=formRef.current;
     const invalid=form?.querySelector<HTMLElement>('[aria-invalid="true"]');

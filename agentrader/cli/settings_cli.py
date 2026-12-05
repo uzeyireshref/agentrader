@@ -1,5 +1,6 @@
 """Local exact-command approval for demo configuration; no implicit configuration changes."""
 from contextlib import nullcontext
+from agentrader.shared.error_records import capture_cli_input, capture_exception, capture_result
 import argparse
 import getpass
 import json
@@ -39,6 +40,7 @@ def main(argv=None):
     for command_parser in (mp,ma,mr):
         command_parser.add_argument('--risk-profile',help='Yönetilen oturumlarla aynı risk profili; dosya değiştirilmez')
     args=parser.parse_args(argv)
+    capture_cli_input(args)
     try:
         lock = nullcontext() if args.command in ('show',) else execution_lock(execution_lock_path(args.database))
         with lock:
@@ -65,8 +67,9 @@ def main(argv=None):
                 elif args.command=='reconcile':result=service.reconcile(args.command_id)
                 elif args.command=='show':result=service.show(args.command_id)
             finally:store.close()
-        print(json.dumps(result,ensure_ascii=True,indent=2))
+        print(json.dumps(capture_result(result),ensure_ascii=True,indent=2))
         return 0 if result['state'] in ('PREPARED','APPLIED') else 1
     except (ValueError,ExchangeError,OSError) as exc:
+        capture_exception(exc, 'SETTINGS_ACTION_UNAVAILABLE')
         print(json.dumps({'state':'BLOCKED','error':str(exc) if isinstance(exc,ValueError) else type(exc).__name__},ensure_ascii=True))
         return 1

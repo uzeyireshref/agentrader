@@ -1,4 +1,5 @@
 """Exact native LIMIT amendment commands for existing authorized v2 sessions."""
+from agentrader.shared.error_records import capture_cli_input, capture_exception, capture_input, capture_result
 import argparse
 import getpass
 import json
@@ -33,6 +34,7 @@ def main(argv=None):
         if name.endswith(('-apply','-reconcile')):
             p.add_argument('--iterations',type=int);p.add_argument('--interval',type=int,default=5)
     args=parser.parse_args(argv)
+    capture_cli_input(args)
     if hasattr(args,'iterations')and((args.iterations is not None and args.iterations<0)or not 1<=args.interval<=60):
         parser.error('iterations >= 0 ve interval 1–60 olmalı.')
     try:
@@ -47,14 +49,16 @@ def main(argv=None):
                 elif cmd=='batch-amend-prepare':
                     text=Path(args.file).read_text(encoding='utf-8-sig')
                     if len(text)>32768:raise ValueError('Toplu amend dosyası 32 KB sınırını aşıyor.')
-                    report=amendments.prepare_batch(args.session_id,json.loads(text),args.ttl)
+                    members = json.loads(text)
+                    capture_input({'members': members})
+                    report=amendments.prepare_batch(args.session_id,members,args.ttl)
                 elif cmd=='amend-apply':report=amendments.apply(args.command_id,args.digest)
                 elif cmd=='amend-reconcile':report=amendments.reconcile(args.command_id)
                 elif cmd=='amend-cancel':report=amendments.cancel(args.command_id,args.digest)
                 elif cmd=='batch-amend-apply':report=amendments.apply_batch(args.command_id,args.digest)
                 elif cmd=='batch-amend-reconcile':report=amendments.reconcile_batch(args.command_id)
                 else:report=amendments.cancel_batch(args.command_id,args.digest)
-                print(json.dumps(report,ensure_ascii=False,indent=2),flush=True)
+                print(json.dumps(capture_result(report),ensure_ascii=False,indent=2),flush=True)
                 if getattr(args,'execute_demo',False)and report['state']in('APPLIED','SUPERSEDED','FINAL_WITH_ERRORS'):
                     if cmd.startswith('batch-'):
                         _,b,members=amendments._batch(args.command_id)
@@ -70,4 +74,5 @@ def main(argv=None):
     except KeyboardInterrupt:
         print(json.dumps({'state':'MONITOR_STOPPED','message':'Mevcut oturum korunur; grid giriş iptallerinin sonucunu denetleyin.'},ensure_ascii=False));return 130
     except(ValueError,ExchangeError,OSError)as exc:
+        capture_exception(exc, 'ORDER_ACTION_UNAVAILABLE')
         print(json.dumps({'state':'BLOCKED','error':str(exc)},ensure_ascii=False));return 1

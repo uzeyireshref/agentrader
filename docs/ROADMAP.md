@@ -34,3 +34,7 @@ VPS yerel yedek ve sağlık timer'ları kuruldu; pozitif/negatif doğrulama ve i
 GitHub otomatik dağıtım: dosya/kimlik hazırlığı ve 13 sınır testi tamam. Kalıcı deploy SSH/yalnız dağıtım aracına sudo için kullanıcı onayı; tam build, source freeze, push ve gerçek CI kabulü bekliyor.
 
 GitHub main → izole test → doğrulanmış paket → Google VM salt okunur demo otomatik dağıtımı ilk gerçek koşuda PASS (47151001547). Manuel migration/finansal durum kapıları korunur. Şifreli offsite, uzun gözlem ve ayrı finansal kabul açık.
+
+## Kullanıcı eylemi teşhis kaydı — kabul sırası
+
+Yerel JSONL adayı ve kanıt paketi hazır. Sıradaki ayrı adımlar bağımsız kod ve mimari kabulü, kaynak sabitlemesi ve yayın kararı, ardından salt okunur VPS restart/release tatbikatı. Binance Demo girdileriyle kök neden araştırması ayrı yetki ve kabul gerektiriyor. Bu çalışma R aşamasındaki açık finansal ve dağıtım kapılarının sırasını değiştirmiyor. [Girdi kapsamı](ERROR_RECORDS.md)

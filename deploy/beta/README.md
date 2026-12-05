@@ -55,6 +55,8 @@ B iş paketi mevcut `status` ve `operations` çıktılarındaki yerel depolama d
 
 ## Kurulum ve kabul sırası
 
+API ve bot unit’lerindeki kullanıcı eylemi teşhis dizinleri için [saklama ve erişim sözleşmesine](../../docs/ERROR_RECORDS.md) bakın. Kurulu özel VPS unit’lerinin değişimi ayrı dağıtım adımıdır.
+
 1. Bölgeden Binance Demo erişimini doğrula; alan adı/DNS ve TLS sertifikası hazırla.
 2. Linux üzerinde Python >=3.12 ve frontend packageManager'a uygun Node/npm kur.
    Kaynaktan hazırlıkta önce repo kökünde `python scripts/chart/generate_indicator_reference.py` çalıştırılır. Ardından frontend içinde `npm ci` ve `npm run build` kullanılır. `npm test` de aynı üretilmiş referansı kullanır.

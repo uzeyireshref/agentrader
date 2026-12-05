@@ -19,6 +19,9 @@ ExecStart=/opt/agentrader/current/.venv/bin/python -m agentrader web bot-worker
 Restart=no
 TimeoutStopSec=90
 UMask=0077
+LogsDirectory=agentrader-diagnostics/worker
+LogsDirectoryMode=0700
+Environment=AGENTRADER_ERROR_DIRECTORY=/var/log/agentrader-diagnostics/worker
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectHome=true

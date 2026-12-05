@@ -17,6 +17,7 @@ from starlette.concurrency import run_in_threadpool
 
 from agentrader.chart.chart_market import ChartMarket, InvalidMarket, MarketUnavailable
 from agentrader.shared.market_feed import MarketFeedHub
+from agentrader.shared.error_records import ErrorRecords, capture_input, current_attempt
 from .market import market_router
 from .bindings import binding_router
 from .chart_approvals import chart_approval_router
@@ -36,6 +37,8 @@ from agentrader.chart.indicator_config import IndicatorService
 from .drawings import drawing_router
 from .session import authenticated, session_router
 from .boundary import boundary_error
+from .app_errors import error_response as _error
+from .error_diagnostics import CLIENT_PATH, install as install_error_diagnostics
 from agentrader.chart.drawings.service import DrawingError, DrawingService
 from agentrader.chart.drawings.actors import DrawingActor
 
@@ -47,10 +50,6 @@ from ..application.bot_inbox import BotError
 
 
 MAX_BODY = 8192
-
-
-def _error(code, status):
-    return JSONResponse({'error': {'code': code}}, status_code=status)
 
 
 def _object(pairs):
@@ -66,11 +65,13 @@ def _constant(value):
     raise ValueError('Non-finite JSON')
 
 
-def create_app(settings=None, *, service=None, market=None, hub=None, previews=None):
+def create_app(settings=None, *, service=None, market=None, hub=None, previews=None, error_records=None):
     settings = settings or WebSettings.load()
     service = service or ApplicationService(settings)
     market = market or ChartMarket(settings.market_database)
     hub = hub or MarketFeedHub(market)
+    if error_records is None:
+        error_records = ErrorRecords.from_environment()
 
     alerts = PriceAlerts(settings.application_database, settings.owner)
     alert_worker = PriceAlertWorker(alerts, hub)
@@ -89,6 +90,8 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
             await asyncio.to_thread(shadow_worker.close)
             await asyncio.to_thread(alert_worker.close)
             await asyncio.to_thread(hub.close)
+            if error_records is not None:
+                await asyncio.to_thread(error_records.close)
 
     app = FastAPI(title='Agentrader local API', version='1', lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
@@ -147,6 +150,7 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
                    or terminal
                    or request.url.path.startswith('/api/chart-plans')
                    or request.url.path.startswith('/api/chart-approvals')
+                   or request.url.path == CLIENT_PATH
                    or request.url.path == '/api/status'
                    or request.url.path in ('/api/operations','/api/operations/metrics'))
         if private:
@@ -170,7 +174,9 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
             response = _error('INVALID_MARKET_SELECTION', 422)
         except MarketUnavailable:
             response = _error('MARKET_UNAVAILABLE', 503)
-        except (StorageUnavailable, sqlite3.Error, OSError):
+        except (StorageUnavailable, sqlite3.Error, OSError) as exc:
+            if (attempt := current_attempt()) is not None:
+                attempt.exception(exc, frames=True)
             response = _error('LOCAL_STORAGE_UNAVAILABLE', 503)
         # A browser session can be revoked while a terminal read is in flight.
         # Recheck the request's original cookie before releasing successful data.
@@ -237,6 +243,7 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
                 return _error('BODY_TOO_LARGE', 413)
         try:
             command = json.loads(bytes(data).decode('utf-8'), object_pairs_hook=_object, parse_constant=_constant)
+            capture_input(command)
             result = await run_in_threadpool(service.accept_command, command)
         except (ValueError, UnicodeError, RecursionError) as exc:
             return _error('COMMAND_CONFLICT' if isinstance(exc, CommandConflict) else 'INVALID_COMMAND',
@@ -267,4 +274,5 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
         if directory.is_dir():
             app.mount('/' + name, StaticFiles(directory=directory), name=name)
 
+    install_error_diagnostics(app, error_records, settings)
     return app

@@ -7,7 +7,7 @@ No settings or orders are changed here.
 from agentrader.bot.history import income_history
 from agentrader.bot.brackets import select_bracket
 import time
-from agentrader.bot.preflight_errors import PreflightRejection
+from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from datetime import datetime, timezone
 from decimal import Decimal
 from fractions import Fraction
@@ -171,6 +171,7 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=time.time, *, ownershi
     if datetime.fromtimestamp(end+server_offset, timezone.utc).date() != midnight.date():
         raise PreflightRejection('SNAPSHOT_STALE','Gün değişti; günlük kayıp görünümü yenilenmeli.')
     return {'symbol_info': symbols[0], 'mark': mark, 'settings': selected[0],
+            'settings_source': 'BINANCE_USDM_SYMBOL_CONFIG',
             'position_mode': 'hedge' if mode['dualSidePosition'] else 'one-way',
             'multi_assets': config['multiAssetsMargin'],
             'collateral': str(collateral_usdt(account, config, index,asset_eligibility=usdt_eligibility(info))),
@@ -203,9 +204,11 @@ def prepare_single(plan, snapshot, limits, now=None):
     if snapshot['position_mode'] != plan['position_mode']:
         raise PreflightRejection('ACCOUNT_MODE_MISMATCH','Hesap pozisyon modu planla uyuşmuyor.')
     settings = snapshot['settings']
-    if (int(settings['leverage']) != plan['execution']['leverage']
+    account_leverage = int(settings['leverage'])
+    if (account_leverage != plan['execution']['leverage']
             or settings['marginType'] != plan['execution']['margin_mode']):
-        raise PreflightRejection('ACCOUNT_SETTINGS_MISMATCH','Kaldıraç/teminat ayarı planla uyuşmuyor; otomatik değiştirilmedi.')
+        raise account_settings_mismatch(plan, snapshot, account_leverage, now, limits.max_age_seconds,
+                                        'Kaldıraç/teminat ayarı planla uyuşmuyor; otomatik değiştirilmedi.')
     info, mark = snapshot['symbol_info'], snapshot['mark']
     if info.get('quoteAsset') != 'USDT' or info.get('contractType', 'PERPETUAL') != 'PERPETUAL':
         raise ValueError('USDT perpetual sözleşmesi gerekli.')

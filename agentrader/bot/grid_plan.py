@@ -9,7 +9,7 @@ from agentrader.bot.plans import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.brackets import select_bracket
 from agentrader.bot.risk import number
-from agentrader.bot.preflight_errors import PreflightRejection
+from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from agentrader.bot.order_rules import symbol_filters
 from agentrader.bot.lot_rules import order_lots, price_allowed, round_price
 from agentrader.bot.stop_costs import budget_unit_cost
@@ -28,8 +28,10 @@ def compile_grid(plan, snapshot, limits, now=None):
         raise PreflightRejection('ACCOUNT_MODE_MISMATCH','Grid pozisyon modu planla uyuşmuyor.')
     settings = snapshot['settings']
     leverage = plan['execution']['leverage']
-    if int(settings['leverage']) != leverage or settings['marginType'] != plan['execution']['margin_mode']:
-        raise PreflightRejection('ACCOUNT_SETTINGS_MISMATCH','Grid kaldıraç/teminat ayarı planla uyuşmuyor.')
+    account_leverage = int(settings['leverage'])
+    if account_leverage != leverage or settings['marginType'] != plan['execution']['margin_mode']:
+        raise account_settings_mismatch(plan, snapshot, account_leverage, now, limits.max_age_seconds,
+                                        'Grid kaldıraç/teminat ayarı planla uyuşmuyor.')
     info = snapshot['symbol_info']
     if info['symbol'] != plan['symbol'] or info['status'] != 'TRADING' or info.get('quoteAsset') != 'USDT' or info.get('contractType', 'PERPETUAL') != 'PERPETUAL':
         raise ValueError('Grid için USDT perpetual filtreleri gerekli.')

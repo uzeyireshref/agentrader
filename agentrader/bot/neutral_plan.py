@@ -8,7 +8,7 @@ from agentrader.bot.brackets import select_bracket
 from agentrader.bot.grid import arithmetic_levels
 from agentrader.bot.plans import exact_fields,positive,digest
 from agentrader.bot.portfolio import Exposure,evaluate_portfolio,exposure_payload
-from agentrader.bot.preflight_errors import PreflightRejection
+from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from agentrader.bot.risk import number
 from agentrader.bot.lot_rules import order_lots, price_allowed, round_price
 from agentrader.bot.stop_costs import budget_unit_cost
@@ -60,8 +60,10 @@ def compile_neutral(plan,snapshot,limits,now=None):
     if snapshot['position_mode']!='hedge':
         raise PreflightRejection('ACCOUNT_MODE_MISMATCH','Taze hedge hesap görünümü gerekli; hesap modu otomatik değiştirilmez.')
     settings=snapshot['settings'];execution=plan['execution']
-    if int(settings['leverage'])!=execution['leverage'] or settings['marginType']!=execution['margin_mode']:
-        raise PreflightRejection('ACCOUNT_SETTINGS_MISMATCH','Neutral kaldıraç/teminat ayarı planla uyuşmuyor.')
+    account_leverage = int(settings['leverage'])
+    if account_leverage!=execution['leverage'] or settings['marginType']!=execution['margin_mode']:
+        raise account_settings_mismatch(plan, snapshot, account_leverage, now, limits.max_age_seconds,
+                                        'Neutral kaldıraç/teminat ayarı planla uyuşmuyor.')
     info=snapshot['symbol_info'];mark=snapshot['mark'];price=number(mark['markPrice'])
     if (info['symbol']!=plan['symbol'] or mark['symbol']!=plan['symbol'] or info['status']!='TRADING' or
             info.get('quoteAsset')!='USDT' or info.get('contractType','PERPETUAL')!='PERPETUAL'):

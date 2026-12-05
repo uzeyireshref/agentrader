@@ -1,5 +1,6 @@
 """Local API, application migrations, and read-only worker entry points."""
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception
 import json
 import sqlite3
 
@@ -35,19 +36,25 @@ def main(argv=None):
     approvals.add_argument('--once', action='store_true')
     approvals.add_argument('--interval', type=int, default=2)
     args = parser.parse_args(argv)
+    capture_cli_input(args)
     if args.command == 'serve' and not 1 <= args.port <= 65535:
         parser.error('Port 1–65535 aralığında olmalı.')
     if args.command == 'approval-worker' and not 1 <= args.interval <= 10:
         parser.error('Onay işçisi aralığı 1–10 saniye olmalı.')
+    error_records = None
     try:
         settings = WebSettings.load()
+        if args.command in ('bot-worker', 'approval-worker', 'worker'):
+            from agentrader.shared.error_records import ErrorRecords
+            error_records = ErrorRecords.from_environment()
         if args.command == 'bot-worker':
             from agentrader.application.bot_worker import run_bot_worker
             run_bot_worker(settings,execute=args.execute_demo,once=args.once,interval=args.interval,
-                           emit=lambda result:print(json.dumps(dict(job_id=result['job_id'],state=result['state'],error_code=result['error_code'])),flush=True))
+                           emit=lambda result:print(json.dumps(dict(job_id=result['job_id'],state=result['state'],error_code=result['error_code'])),flush=True),
+                           error_records=error_records)
         elif args.command == 'approval-worker':
             from agentrader.integration.chart_approval import run_approval_worker
-            run_approval_worker(settings, once=args.once, interval=args.interval)
+            run_approval_worker(settings, once=args.once, interval=args.interval, error_records=error_records)
         elif args.command == 'review-preview':
             from agentrader.integration.chart_execution import local_review
             print(json.dumps(local_review(settings, args.workspace, args.event_id, args.version, args.port), ensure_ascii=False))
@@ -72,11 +79,16 @@ def main(argv=None):
         else:
             from agentrader.application.worker import run_worker
             run_worker(ApplicationService(settings), once=args.once, interval=args.interval,
-                       emit=lambda result: print(json.dumps(result, ensure_ascii=False), flush=True))
+                       emit=lambda result: print(json.dumps(result, ensure_ascii=False), flush=True),
+                       error_records=error_records)
         return 0
     except KeyboardInterrupt:
         return 0
-    except (ValueError, OSError, sqlite3.Error):
+    except (ValueError, OSError, sqlite3.Error) as exc:
+        capture_exception(exc, 'LOCAL_WEB_START_FAILED')
         # Do not echo config, token, DB payloads or credential-bearing exception text.
         print(json.dumps({'error': 'LOCAL_WEB_START_FAILED'}))
         return 1
+    finally:
+        if error_records is not None:
+            error_records.close()

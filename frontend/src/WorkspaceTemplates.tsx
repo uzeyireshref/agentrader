@@ -1,4 +1,5 @@
 import { useModalDialog } from "./useModalDialog";
+import {reportFormFailure} from './clientDiagnostics';
 import { useEffect, useRef, useState } from "react";
 import {
   captureDrawingDefault,
@@ -117,7 +118,10 @@ export default function WorkspaceTemplates({
     return () => controller.abort();
   }, [id, version]);
   const saved = async (overwrite: boolean) => {
-    if (!canSaveTemplate || !profiles.profile || !name.trim()) return;
+    if (!canSaveTemplate || !profiles.profile || !name.trim()) {
+      reportFormFailure('WORKSPACE_TEMPLATE', 'FORM_INVALID');
+      return;
+    }
     setMessage("");
     const snapshot: TemplateBody = {
       schema: "chart-template/1",

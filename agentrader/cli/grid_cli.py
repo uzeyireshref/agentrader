@@ -1,5 +1,6 @@
 """Read-only grid preflight; no execution path until full protective integration is verified."""
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception
 import json
 from pathlib import Path
 
@@ -16,6 +17,7 @@ def main(argv=None):
     parser.add_argument('--risk-profile', default='risk-demo.json')
     parser.add_argument('--output')
     args = parser.parse_args(argv)
+    capture_cli_input(args)
     try:
         spec = json.loads(Path(args.file).read_text(encoding='utf-8-sig'))
         x = DemoExchange(Config.load())
@@ -31,5 +33,6 @@ def main(argv=None):
         print(json.dumps(report, ensure_ascii=True, indent=2))
         return 1 if report['state'] == 'BLOCKED' else 0
     except (ValueError, OSError, ExchangeError, StopIteration, KeyError) as exc:
+        capture_exception(exc, 'GRID_ACTION_UNAVAILABLE')
         print(json.dumps({'state': 'BLOCKED', 'error': str(exc), 'executed': False}, ensure_ascii=True))
         return 1

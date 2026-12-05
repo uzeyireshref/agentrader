@@ -1,6 +1,7 @@
 """Strategy-independent, exact Binance demo commands."""
 from contextlib import nullcontext
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception, capture_input, capture_result
 import getpass
 import json
 import sqlite3
@@ -30,6 +31,7 @@ def main(argv=None):
         if name in ('apply','cancel'):command.add_argument('--digest',required=True)
         if name=='apply':command.add_argument('--execute-demo',action='store_true')
     args=parser.parse_args(argv)
+    capture_cli_input(args)
     if args.command=='timer-run':
         if args.iterations<0:parser.error('iterations sıfır veya pozitif olmalı.')
         return run_timer(args)
@@ -44,15 +46,18 @@ def main(argv=None):
                 elif args.command=='prepare':
                     content=Path(args.file).read_bytes()
                     if len(content)>32768:raise ValueError('Komut dosyası en fazla 32 KiB olabilir.')
-                    result=service.prepare(json.loads(content),args.ttl)
+                    request = json.loads(content)
+                    capture_input(request)
+                    result=service.prepare(request,args.ttl)
                 elif args.command=='apply':result=service.apply(args.command_id,args.digest,execute=args.execute_demo)
                 elif args.command=='cancel':result=service.cancel(args.command_id,args.digest)
                 else:result=getattr(service,args.command)(args.command_id)
             finally:store.close()
-        print(json.dumps(result,ensure_ascii=True,indent=2))
+        print(json.dumps(capture_result(result),ensure_ascii=True,indent=2))
         return 0 if result.get('state','APPLIED') in ('PREPARED','APPLIED','CANCELED') else 1
     except (ValueError,ExchangeError,OSError,sqlite3.Error) as exc:
         # Never echo exchange response bodies or credentials into the CLI.
+        capture_exception(exc, 'COMMAND_ACTION_UNAVAILABLE')
         error={'state':'BLOCKED','error':str(exc) if isinstance(exc,ValueError) else type(exc).__name__}
         print(json.dumps(error,ensure_ascii=True));return 1
 

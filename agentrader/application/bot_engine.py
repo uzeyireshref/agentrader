@@ -303,6 +303,19 @@ class BotEngine:
         if job['state']!='SUCCEEDED' or job['action'] not in ('PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_COMMAND','PREVIEW_CONTROL') or not r:raise BotError('REVIEW_NOT_READY')
         core={k:v for k,v in r.items() if k!='review_digest'}
         if r['review_digest']!=checksum(core) or p['review_digest']!=r['review_digest'] or p['account_ref']!=self.account_ref or r['account_ref']!=self.account_ref:raise BotError('REVIEW_SCOPE_CHANGED',409)
+        from agentrader.shared.error_records import current_attempt
+        if (attempt := current_attempt()) is not None:
+            body = r.get('payload')
+            attempt.input(body, 'review_input')
+            if type(body) is dict:
+                attempt.correlate(command_id=body.get('command_id'))
+            data = r.get('data')
+            command = data.get('request') if type(data) is dict else None
+            if type(command) is dict:
+                attempt.input(command, 'review_input')
+                operation = command.get('operation')
+                if type(operation) is str and operation in OPERATIONS:
+                    attempt.record['operation'] = operation
         deadline = command_deadline(r, self.clock)
         if deadline.remaining()<=0 or r['risk_limits']!=self.risk():raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409)
         if getattr(self,'review_gate',None):

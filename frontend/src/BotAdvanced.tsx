@@ -1,17 +1,18 @@
 import {useState} from 'react';
+import {reportFormFailure, reportNativeFormFailure} from './clientDiagnostics';
 import {timerDraftError,type TimerDraft} from './timerPrototype';
 export default function BotAdvanced({onRecord}:{onRecord:(label:string)=>void}){
  const [tab,setTab]=useState('Hesap ayarları'),[setting,setSetting]=useState('Kaldıraç'),[symbol,setSymbol]=useState('BTCUSDT'),[value,setValue]=useState('3'),[scope,setScope]=useState(false),[timer,setTimer]=useState('60000'),[query,setQuery]=useState('Hesap özeti'),[review,setReview]=useState(''),[error,setError]=useState('');
  const [timerAction,setTimerAction]=useState<TimerDraft['action']>('Kur'),[heartbeat,setHeartbeat]=useState('10000'),[lease,setLease]=useState('60000'),[timerId,setTimerId]=useState(''),[timerAck,setTimerAck]=useState(false);
  const invalidate=()=>{setReview('');setError('');};
  const shared=setting==='Pozisyon modu';
- return <article className="bot-card"><h2>Gelişmiş yönetim</h2><p>Bu araçlar yalnız taslak üretir; hesap değişikliği, timer worker’ı veya gerçek sorgu başlatılmaz.</p><div className="bot-tabs">{['Hesap ayarları','İptal timer’ı','Sorgu ve geçmiş'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);invalidate();}}>{t}</button>)}</div><form className="bot-stack" onSubmit={e=>{e.preventDefault();invalidate();if(tab==='Hesap ayarları'){
- if(['Kaldıraç','Marjin modu'].includes(setting)&&!/^[A-Z0-9]{2,20}USDT$/.test(symbol)){setError('Geçerli USDT sembolü gerekli.');return;}
- if(setting==='Kaldıraç'&&(!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<1)){setError('Kaldıraç pozitif tamsayı olmalı.');return;}
- if(shared&&!scope){setError('USD-M ve COIN-M ortak etki kapsamını kabul edin.');return;}
+ return <article className="bot-card"><h2>Gelişmiş yönetim</h2><p>Bu araçlar yalnız taslak üretir; hesap değişikliği, timer worker’ı veya gerçek sorgu başlatılmaz.</p><div className="bot-tabs">{['Hesap ayarları','İptal timer’ı','Sorgu ve geçmiş'].map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);invalidate();}}>{t}</button>)}</div><form className="bot-stack" onInvalidCapture={e=>reportNativeFormFailure(e.currentTarget,'PROTOTYPE_SETTINGS',{symbol,leverage:value})} onSubmit={e=>{e.preventDefault();invalidate();if(tab==='Hesap ayarları'){
+ if(['Kaldıraç','Marjin modu'].includes(setting)&&!/^[A-Z0-9]{2,20}USDT$/.test(symbol)){reportFormFailure('PROTOTYPE_SETTINGS','INPUT_INVALID',{symbol});setError('Geçerli USDT sembolü gerekli.');return;}
+ if(setting==='Kaldıraç'&&(!/^\d+$/.test(value)||!Number.isSafeInteger(Number(value))||Number(value)<1)){reportFormFailure('PROTOTYPE_SETTINGS','FORM_INVALID',{symbol,leverage:value});setError('Kaldıraç pozitif tamsayı olmalı.');return;}
+ if(shared&&!scope){reportFormFailure('PROTOTYPE_SETTINGS','FORM_INVALID',{symbol});setError('USD-M ve COIN-M ortak etki kapsamını kabul edin.');return;}
  setReview(`${setting}: ${value} · ${['Kaldıraç','Marjin modu'].includes(setting)?symbol:shared?'USD-M + COIN-M':'USD-M hesap geneli'}`);
  }else if(tab==='İptal timer’ı'){
- const message=timerDraftError({action:timerAction,symbol,countdown:timer,heartbeat,lease,timerId,acknowledged:timerAck});if(message){setError(message);return;}
+ const message=timerDraftError({action:timerAction,symbol,countdown:timer,heartbeat,lease,timerId,acknowledged:timerAck});if(message){reportFormFailure('PROTOTYPE_SETTINGS','FORM_INVALID',{symbol});setError(message);return;}
  setReview(timerAction==='Kur'?`${symbol} · timer kurma ${timer} ms · heartbeat ${heartbeat} ms · lease ${lease} ms`:`${timerId} · ${timerAction} · uzaktan sonuç teyidi gerekli`);
  }else setReview(`${query} · yalnız sorgu taslağı; gerçek veri alınmadı`);
  }}>

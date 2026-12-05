@@ -1,5 +1,6 @@
 """Offline inventory or explicit read-only demo probes; no order/configuration mutation."""
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception
 import hashlib
 import json
 from pathlib import Path
@@ -29,6 +30,7 @@ def main(argv=None):
     latest.add_argument('--database',default=execution_database())
     latest.add_argument('--output')
     args = parser.parse_args(argv)
+    capture_cli_input(args)
     try:
         if args.command == 'list':
             report = list_capabilities(args.category)
@@ -58,5 +60,6 @@ def main(argv=None):
         print(json.dumps(shown,ensure_ascii=True,indent=2))
         return 1 if report.get('status') == 'INCOMPLETE' or report.get('evidence_status') in ('NOT_FOUND','STALE') else 0
     except (ValueError,OSError) as exc:
+        capture_exception(exc, 'CAPABILITY_ACTION_UNAVAILABLE')
         print(json.dumps({'status':'ERROR','message':str(exc)},ensure_ascii=True))
         return 1

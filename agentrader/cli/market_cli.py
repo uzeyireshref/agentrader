@@ -1,5 +1,6 @@
 """Canlı piyasa okuma → SQLite → tekrar üretilebilir JSON/Markdown analiz raporu."""
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception
 import json
 import logging
 import re
@@ -133,6 +134,7 @@ def main(argv=None):
     parser.add_argument('--database', default='data/market-demo.sqlite3')
     parser.add_argument('--output-dir', default='reports')
     args = parser.parse_args(argv)
+    capture_cli_input(args)
     symbols = list(dict.fromkeys(s.upper() for s in args.symbols))
     if not 60 <= args.bars <= 5000 or not 1 <= len(symbols) <= 10 or any(not re.fullmatch(r'[A-Z0-9]{2,20}USDT', s) for s in symbols):
         parser.error('60–5000 mum ve 1–10 geçerli USDT sembolü gerekli.')
@@ -160,5 +162,6 @@ def main(argv=None):
                           'input_hash': report['input_hash'], 'trade_execution_enabled': False}, ensure_ascii=False, indent=2))
         return 0 if report['status'] == 'OK' else 1
     except (ValueError, OSError, ExchangeError) as exc:
+        capture_exception(exc, 'MARKET_ACTION_UNAVAILABLE')
         logging.error('%s', exc)
         return 1

@@ -18,3 +18,16 @@ class PreflightRejection(ValueError):
             raise ValueError('Unknown public preflight reason')
         self.reason = reason
         super().__init__(message)
+
+
+def account_settings_mismatch(plan, snapshot, account_leverage, now, max_age, message):
+    error = PreflightRejection('ACCOUNT_SETTINGS_MISMATCH', message)
+    execution, settings = plan['execution'], snapshot['settings']
+    error.plan_settings = dict(symbol=plan['symbol'], strategy=execution['strategy'],
+                               leverage=execution['leverage'], margin_mode=execution['margin_mode'])
+    observed_at = snapshot['observed_at']
+    error.account_settings = dict(leverage=account_leverage, marginType=settings.get('marginType'),
+                                  observed_at=observed_at, checked_at=now,
+                                  age_seconds=now-observed_at, max_age_seconds=max_age)
+    error.settings_source = snapshot.get('settings_source')
+    return error

@@ -1,4 +1,5 @@
 import AlertChannelEditor from "./AlertChannelEditor";
+import {reportFormFailure, reportNativeFormFailure} from './clientDiagnostics';
 import { channelsSummary } from "./alertChannels";
 import AlertScheduleEditor from "./AlertScheduleEditor";
 import {
@@ -346,6 +347,7 @@ export default function Alerts({
     e.preventDefault();
     const issue = scheduleError(draft.notification_schedule);
     if (issue) {
+      reportFormFailure('PRICE_ALERT', 'INPUT_INVALID', draft);
       setError(issue);
       setSection("schedule");
       return;
@@ -357,6 +359,7 @@ export default function Alerts({
         c.upper?.type === "value" &&
         Number(c.right.value) > Number(c.upper.value)
       ) {
+        reportFormFailure('PRICE_ALERT', 'INPUT_INVALID', draft);
         setError(`Koşul ${i + 1}: Alt sınır üst sınırdan büyük olamaz.`);
         setSection("settings");
         return;
@@ -366,6 +369,7 @@ export default function Alerts({
         c.right.type === "value" &&
         Number(c.right.value) < 0
       ) {
+        reportFormFailure('PRICE_ALERT', 'INPUT_INVALID', draft);
         setError(`Koşul ${i + 1}: Değişim eşiği negatif olamaz.`);
         setSection("settings");
         return;
@@ -455,7 +459,10 @@ export default function Alerts({
         </p>
       )}
       {view === "editor" ? (
-        <form onSubmit={submit} onInvalidCapture={() => setSection("settings")}>
+        <form onSubmit={submit} onInvalidCapture={(event) => {
+          reportNativeFormFailure(event.currentTarget, 'PRICE_ALERT', draft);
+          setSection("settings");
+        }}>
           <nav className="alert-editor-tabs" aria-label="Alarm ayar sekmeleri">
             <button
               type="button"

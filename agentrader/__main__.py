@@ -48,6 +48,44 @@ def diagnose(config, symbol, account=False):
 
 
 def main():
+    from agentrader.shared.error_records import ErrorAttempt, ErrorRecords, use_attempt
+
+    # Long-running processes have their own user-job boundaries.
+    command = sys.argv[1] if len(sys.argv) > 1 else ''
+    subcommand = sys.argv[2] if len(sys.argv) > 2 else ''
+    if (command == 'web' and subcommand in ('serve', 'bot-worker', 'approval-worker', 'worker')
+            or command == 'service' and subcommand in ('guardian', 'run', 'run-all')
+            or command == 'chart-bot' and subcommand == 'strategy-watch'):
+        return _main()
+    sink = ErrorRecords.from_environment()
+    if sink is None:
+        return _main()
+    known = ('web', 'diagnose', 'plans', 'commands', 'market', 'grid', 'capabilities', 'settings', 'orders',
+             'order-cycle', 'position-cycle', 'recover', 'managed-open', 'watchdog', 'managed-close',
+             'managed-finalize', 'service', 'chart-bot', 'notifications', 'discovery')
+    attempt = ErrorAttempt(sink, command if command in known else 'CLI', 'cli', 'agentrader.__main__')
+    try:
+        with use_attempt(attempt):
+            try:
+                status = _main()
+            except SystemExit as exc:
+                if exc.code not in (0, None):
+                    attempt.failure('CLI_ARGUMENT_REJECTED', category='validation', outcome='rejected')
+                raise
+            except Exception as exc:
+                attempt.record_exception(exc, 'CLI_EXCEPTION')
+                raise
+            if status not in (0, None, 130) and 'outcome' not in attempt.record:
+                attempt.failure('CLI_ACTION_UNAVAILABLE', category='application', outcome='failed')
+            return status
+    finally:
+        attempt.emit()
+        sink.close()
+
+
+def _main():
+    from agentrader.shared.error_records import capture_exception, capture_input, capture_result
+
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
@@ -99,6 +137,7 @@ def main():
     parser.add_argument('--crash-after-ready', action='store_true', help='Yalnızca demo kesinti testi: koruma kurulduktan sonra süreci aniden bitir')
     parser.add_argument('--test-only', action='store_true', help='Yalnızca eski, açıkça istenen demo altyapı deneyleri; plan onayı yerine geçmez')
     args = parser.parse_args()
+    capture_input(vars(args))
     if args.execute_demo and args.command in ('order-cycle', 'position-cycle', 'managed-open') and not args.test_only:
         parser.error('Yeni işlem için plans akışını kullanın. Eski altyapı deneyleri ayrıca --test-only gerektirir.')
     if args.clear_halt and args.command != 'recover':
@@ -165,9 +204,10 @@ def main():
             cycle = position_cycle if args.command == 'position-cycle' else order_cycle
             report = cycle(config, args.symbol.upper(), args.execute_demo)
     except (ValueError, ExchangeError, OSError) as exc:
+        capture_exception(exc, 'CLI_ACTION_UNAVAILABLE')
         logging.error("%s", exc)
         return 1
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(capture_result(report), ensure_ascii=False, indent=2))
     return 0
 
 

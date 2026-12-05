@@ -1,5 +1,6 @@
 """Foreground supervised service for an existing session; never creates a plan."""
 import argparse
+from agentrader.shared.error_records import capture_cli_input, capture_exception
 import getpass
 import json
 import time
@@ -64,6 +65,7 @@ def main(argv=None):
     for command in ('status','request-stop'):
         p=sub.add_parser(command);p.add_argument('session_id');p.add_argument('--database',default=execution_database())
     args=parser.parse_args(argv)
+    capture_cli_input(args)
     if args.command=='operations':
         from agentrader.application.operations import operation_status,prometheus
         from agentrader.application.queries import StorageUnavailable
@@ -129,5 +131,6 @@ def main(argv=None):
                 else request_stop(store,args.session_id,'local:'+getpass.getuser()))
         print(json.dumps(report,ensure_ascii=False));return 0
     except (ValueError,OSError) as exc:
+        capture_exception(exc, 'SERVICE_ACTION_UNAVAILABLE')
         print(json.dumps({'state':'BLOCKED','error':str(exc)},ensure_ascii=False));return 1
     finally:store.close()

@@ -10,6 +10,8 @@ from contextlib import closing
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
+from .app_errors import error_response
+
 from agentrader.shared.restore_fence import MARKER
 
 COOKIE = 'agentrader_local_session'
@@ -126,15 +128,15 @@ def session_router(settings):
                and request.headers.get('sec-fetch-site')=='same-origin'
                and request.headers.get('x-agentrader-local-session')=='1')
         if not local and not authenticated(request, settings):
-            return JSONResponse({'error': {'code': 'UNAUTHORIZED'}}, status_code=401)
+            return error_response('UNAUTHORIZED', 401)
         intent = request.headers.get('x-agentrader-pair-intent')
         marker = request.cookies.get('agentrader_pair_intent')
         if intent != marker or (intent is not None and not re.fullmatch(r'[0-9a-f]{32}', intent)):
-            return JSONResponse({'error': {'code': 'PAIR_INTENT_CHANGED'}}, status_code=409)
+            return error_response('PAIR_INTENT_CHANGED', 409)
         try:
             value, owner = _issue_cookie(settings, intent)
         except (OSError,sqlite3.Error):
-            return JSONResponse({'error': {'code':'SESSION_STORE_UNAVAILABLE'}},status_code=503)
+            return error_response('SESSION_STORE_UNAVAILABLE', 503)
         response = JSONResponse({'enabled': True, 'authenticated': True, 'session_owner': owner})
         response.set_cookie(COOKIE, value, max_age=SESSION_SECONDS, httponly=True,
                             samesite='strict', secure=bool(settings.public_origin),
@@ -151,7 +153,7 @@ def session_router(settings):
                         WHERE session_hash=? AND expires_at=? AND revoked_at IS NULL""",
                         (int(time.time()),*proof))
             except (OSError,sqlite3.Error):
-                return JSONResponse({'error': {'code':'SESSION_STORE_UNAVAILABLE'}},status_code=503)
+                return error_response('SESSION_STORE_UNAVAILABLE', 503)
         response = JSONResponse({'authenticated': False})
         response.delete_cookie(COOKIE, path='/' if settings.public_origin else '/api', httponly=True, samesite='strict',
                                secure=bool(settings.public_origin))

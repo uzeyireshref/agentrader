@@ -316,7 +316,7 @@ export default function BotConnected({
           return;
         }
       }
-      const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner);
+      const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner, force);
       if (!current()) return;
       if (job.state !== 'SUCCEEDED') throw Error('Hesap görünümü henüz doğrulanamadı. Hesabı yenileyin.');
       const verified = parseBotSnapshot(job.result,draft.symbol);

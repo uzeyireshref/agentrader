@@ -122,7 +122,7 @@ def pulse(settings, mode='APPROVAL_ONLY', clock=time.time):
 
 
 def process_once(settings, exchange, limits, *, clock=time.time, guard=guard_chart_entry,
-                 preflight=preflight_preview, provider_factory=local_preview_provider):
+                 preflight=preflight_preview, provider_factory=local_preview_provider, error_records=None):
     """Caller owns both the approval-worker and execution locks. Never sends orders."""
     now=clock()
     with closing(connect(settings.application_database)) as db,db:
@@ -144,10 +144,13 @@ def process_once(settings, exchange, limits, *, clock=time.time, guard=guard_cha
             return None
         db.execute("UPDATE app_chart_approvals SET state='RUNNING',updated_at=? WHERE owner=? AND request_id=?",(now,settings.owner,row['request_id']))
     result=None;error=None;state='FAILED'
+    attempt = None
+    payload = None
     try:
         from agentrader.bot.plans import PlanService
         from agentrader.shared.state import StateStore
         p,deadline=_consent(row,clock)
+        payload = p
         deadline.check()
         v=plan_view(settings,p['plan_id'],clock=clock)
         if not v or v['state']!='PENDING_APPROVAL' or any(p[k]!=v[k] for k in ('review_hash','plan_digest','preview_hash','account_ref')):
@@ -183,16 +186,25 @@ def process_once(settings, exchange, limits, *, clock=time.time, guard=guard_cha
                         plan_digest=p['plan_digest'],review_hash=p['review_hash'],executed=False,order_requests=0)
             state='APPROVED'
         finally:store.close()
-    except Exception:
+    except Exception as exc:
         # Transport exceptions can contain signed URLs. Only a fixed code crosses HTTP.
         error='APPROVAL_REVALIDATION_FAILED'
+        if error_records is not None:
+            from agentrader.shared.error_records import ErrorAttempt, safe_attempt_id
+            attempt = ErrorAttempt(error_records, 'CHART_APPROVAL', 'approval_worker', __name__,
+                                   attempt_id=safe_attempt_id(row['request_id']), secrets=(settings.token, settings.bot_token))
+            attempt.input(payload)
+            attempt.record_exception(exc, error)
+            attempt.message_key(error)
     with closing(connect(settings.application_database)) as db,db:
         db.execute('UPDATE app_chart_approvals SET state=?,result=?,error_code=?,updated_at=? WHERE owner=? AND request_id=? AND state=\'RUNNING\'',
                    (state,json.dumps(result) if result else None,error,clock(),settings.owner,row['request_id']))
+    if attempt is not None:
+        attempt.emit()
     return dict(request_id=row['request_id'],state=state,result=result,error_code=error)
 
 
-def run_approval_worker(settings, *, once=False, interval=2):
+def run_approval_worker(settings, *, once=False, interval=2, error_records=None):
     from agentrader.application.service import ApplicationService
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
@@ -215,7 +227,8 @@ def run_approval_worker(settings, *, once=False, interval=2):
                         with closing(connect(settings.application_database)) as db:
                             pending=db.execute("SELECT 1 FROM app_chart_approvals WHERE owner=? AND state='PENDING'",(settings.owner,)).fetchone()
                         if pending:
-                            result=process_once(settings,ReadOnlyDemoAccount(DemoExchange(Config.load())),RiskLimits.load('risk-demo.json'))
+                            result=process_once(settings,ReadOnlyDemoAccount(DemoExchange(Config.load())),RiskLimits.load('risk-demo.json'),
+                                                error_records=error_records)
                             if result:print(json.dumps(result,ensure_ascii=False),flush=True)
                 except ValueError:pass  # Busy execution lock: leave the request pending.
                 if once:return

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {drawingRequest,type Drawing} from './drawings';
 import {parseDrawingPackage,type DrawingPackage} from './drawingPackage';
+import {reportFormFailure} from './clientDiagnostics';
 
 export default function DrawingClipboard({mode,symbol,interval,selected,busy,retryable,error,onPaste,onRetry,onClose}:{mode:'copy'|'paste';symbol:string;interval:string;selected:Drawing[];busy:boolean;retryable:boolean;error:string;onPaste:(p:DrawingPackage)=>Promise<boolean>;onRetry:()=>Promise<boolean>;onClose:()=>void}){
  const ref=useRef<HTMLDialogElement>(null),[text,setText]=useState(''),[message,setMessage]=useState(''),[loading,setLoading]=useState(false);
@@ -11,7 +12,14 @@ export default function DrawingClipboard({mode,symbol,interval,selected,busy,ret
   return()=>{active=false;};
  },[]);
  const read=async()=>{try{setText(await navigator.clipboard.readText());setMessage('');}catch{setMessage('Paket metnini aşağıdaki alana elle yapıştır.');}};
- const paste=async()=>{try{setMessage('');const value=parseDrawingPackage(text,symbol,interval);if(await onPaste(value))onClose();else setMessage('Yapıştırma onaylanmadı. Sonucu kontrol et veya aynı kaydı yeniden dene.');}catch(e){setMessage(e instanceof Error?e.message:'Paket geçersiz.');}};
+ const paste=async()=>{
+  setMessage('');
+  let value:DrawingPackage;
+  try{value=parseDrawingPackage(text,symbol,interval);}
+  catch(e){reportFormFailure('DRAWING_PASTE','PACKAGE_INVALID',{symbol,interval});setMessage(e instanceof Error?e.message:'Paket geçersiz.');return;}
+  try{if(await onPaste(value))onClose();else setMessage('Yapıştırma onaylanmadı. Sonucu kontrol et veya aynı kaydı yeniden dene.');}
+  catch(e){setMessage(e instanceof Error?e.message:'Paket geçersiz.');}
+ };
  return <dialog ref={ref} className="indicator-dialog drawing-clipboard-dialog" aria-labelledby="clipboard-title" onCancel={e=>{if(busy)e.preventDefault();else onClose();}}><header><h2 id="clipboard-title">{mode==='copy'?'Çizimleri kopyala':'Çizimleri yapıştır'}</h2><button aria-label="Paket penceresini kapat" disabled={busy} onClick={onClose}>×</button></header>
   <p>{symbol} / {interval} · Geometri, stil ve uzun not korunur. Yeni kimlikler oluşturulur; köken ve revizyon taşınmaz.</p>
   {mode==='paste'&&<button disabled={busy||retryable} onClick={()=>void read()}>Panodan oku</button>}

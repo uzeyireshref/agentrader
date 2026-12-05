@@ -1,5 +1,6 @@
 import type { BotDraft } from "./botPrototype";
 export type BotJob<T = unknown> = {
+  duplicate?: boolean;
   job_id: string;
   action: string;
   state: string;
@@ -264,7 +265,8 @@ function exchangeDeliveryMessage(value: unknown): string | null {
   default: return null;
  }
 }
-export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000, signal?:AbortSignal, owner?:string): Promise<T> {
+export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000, signal?:AbortSignal, owner?:string,
+  diagnostic?: {background?: boolean; resultAttempt?: string}): Promise<T> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   const requestSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
@@ -275,6 +277,8 @@ export async function botRequest<T>(path: string, body?: unknown,timeoutMs=15000
     headers: {
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
       ...(owner === undefined ? {} : { "X-Agentrader-Session-Owner": owner }),
+      ...(diagnostic?.background ? { "X-Agentrader-Background": "1" } : {}),
+      ...(diagnostic?.resultAttempt ? { "X-Agentrader-User-Attempt": diagnostic.resultAttempt } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
@@ -300,6 +304,7 @@ export async function runBotJob<T = unknown>(
   onQueued?: (job: BotJob<T>) => void,
   signal?: AbortSignal,
   owner?: string,
+  manualSnapshot = false,
 ): Promise<BotJob<T>> {
   const requestId=crypto.randomUUID();
   let job:BotJob<T>;
@@ -307,17 +312,19 @@ export async function runBotJob<T = unknown>(
     request_id: requestId,
     action,
     payload,
-  }, undefined, signal, owner); } catch(error) {
+  }, undefined, signal, owner, {background: action === 'ANALYZE_PLAN' || (action === 'SNAPSHOT' && !manualSnapshot)}); } catch(error) {
     if(error instanceof BotApiError)throw error;
     throw new BotJobTrackingError(requestId,null,error);
   }
   onQueued?.(job);
+  const resultAttempt = manualSnapshot || (action !== 'SNAPSHOT' && action !== 'ANALYZE_PLAN' && job.duplicate)
+    ? requestId : undefined;
   const deadline=performance.now()+90000;
   for (let i = 0; i < 90 && performance.now()<deadline && ["PENDING", "RUNNING"].includes(job.state); i++) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     signal?.throwIfAborted();
     try { job = await botRequest<BotJob<T>>(
-      "/api/bot/jobs/" + encodeURIComponent(job.job_id), undefined, undefined, undefined, owner,
+      "/api/bot/jobs/" + encodeURIComponent(job.job_id), undefined, undefined, undefined, owner, {resultAttempt},
     ); } catch(error) { throw new BotJobTrackingError(requestId,job.job_id,error); }
     onQueued?.(job);
   }

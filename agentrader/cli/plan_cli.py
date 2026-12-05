@@ -1,5 +1,6 @@
 """Yerel kullanıcı için plan hazırlama, açık yetkilendirme ve demo yürütme komutları."""
 from contextlib import nullcontext
+from agentrader.shared.error_records import capture_cli_input, capture_exception, capture_input, capture_result
 import argparse
 import getpass
 import json
@@ -68,6 +69,7 @@ def main(argv=None):
             command_parser.add_argument('--iterations',type=int,help='V2 izleme turu; demo grid yürütmede varsayılan 0 (sürekli)')
             command_parser.add_argument('--interval',type=int,default=5)
     args = parser.parse_args(argv)
+    capture_cli_input(args)
     if args.command in ('manage','run','manage-all','run-many') and ((args.iterations is not None and args.iterations < 0) or not 1 <= args.interval <= 60):
         parser.error('iterations >= 0 ve interval 1–60 olmalı.')
     try:
@@ -83,7 +85,9 @@ def main(argv=None):
             text = Path(args.file).read_text(encoding='utf-8-sig')
             if len(text) > 32768:
                 raise ValueError('Plan dosyası 32 KB sınırını aşıyor.')
-            plan = validate_v2(json.loads(text))
+            draft = json.loads(text)
+            capture_input(draft)
+            plan = validate_v2(draft)
             limits = RiskLimits.load(args.risk_profile)
             snapshot = collect_flat_snapshot(DemoExchange(Config.load()), plan['symbol'], limits)
             from agentrader.bot.account_runtime import compile_plan
@@ -101,7 +105,9 @@ def main(argv=None):
                         text = Path(args.file).read_text(encoding='utf-8-sig')
                         if len(text) > 32768:
                             raise ValueError('Plan dosyası 32 KB sınırını aşıyor.')
-                        report = service.create(json.loads(text), owner)
+                        draft = json.loads(text)
+                        capture_input(draft)
+                        report = service.create(draft, owner)
                     elif args.command == 'list':
                         rows = store.db.execute('SELECT plan_id,version FROM plan_versions ORDER BY plan_id,version').fetchall()
                         report = [service.show(r['plan_id'], r['version']) for r in rows]
@@ -204,7 +210,8 @@ def main(argv=None):
         logging.info('İzleme durduruldu; kayıtlı oturum ve borsadaki korumalar korunur.')
         return 130
     except (ValueError, ExchangeError, OSError) as exc:
+        capture_exception(exc, 'PLAN_ACTION_UNAVAILABLE')
         logging.error('%s', exc)
         return 1
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(capture_result(report), ensure_ascii=False, indent=2))
     return 0

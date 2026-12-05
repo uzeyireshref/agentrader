@@ -175,3 +175,7 @@ OIDC/WIF, hedef IP:22 ile sınırlı IAP, sabit SSH host anahtarı, demo environ
 Bu kabul main push → test → paket → özel tünelden salt okunur demo dağıtımı zinciridir. Migration değişikliği, finansal mod/guardian, aktif oturum, belirsiz intent veya dolu kuyruk manuel inceleme gerektirir. Başarısız aktivasyonda servisler durur; DB otomatik geri alınmaz. Root dağıtım aracının değişikliği sunucuya ayrıca kurulur. Şifreli offsite, domain/HTTPS, uzun gözlem ve finansal Demo/gerçek hesap kabulü açık kalır. Yerel müşteri Windows paketi bu yayın kapsamına dahil edilmedi; Git dışında kalan dosyalar korunur.
 
 Koşu logu ve test edilmiş artifact .tmp/github-deploy/run-47151001547 altında. Bu dokümantasyon kapanışı [skip ci] ile yayımlanır; kabul edilmiş uygulama commit'i sunucuda korunur, gereksiz ikinci dağıtım tetiklenmez.
+
+## Kullanıcı eylemi teşhis kaydı — yerel aday
+
+Kilitli ve ağ rotası olmayan Ubuntu 24.04’te 389 ortak regresyon taban ve adayda geçti. Adayın 14 yeni teşhis testi de geçti. Windows temiz adayda hedefli 109 ve frontend’de 587 test geçti. İlk arşiv denemesinde tarihsel binding manifesti taban ve adayda QUERY_EVIDENCE_STALE_OR_MISSING üretti. Arşivlerin ayrı çalışma kopyalarında manifest yeniden oluşturuldu. SQLite, borsa ve ağ girdileri kullanıcı verisi taşımayan yerel örneklerdi. Yerel wheel tekrarı, RECORD, binding ve 36 replay kanıtı, kaynak özetiyle birlikte .tmp/error-records/ altında. Bağımsız nihai kabul, kanonik yayın, VPS restart ve Binance Demo kabulü açık. [Kapsam](ERROR_RECORDS.md)

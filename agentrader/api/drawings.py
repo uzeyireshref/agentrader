@@ -40,27 +40,36 @@ def format_check(item, version):
 
 
 async def body(request, fields, limit=8192):
+    from agentrader.shared.error_records import capture_error, capture_input
+
     if request.headers.get('content-type', '').split(';')[0].strip().lower() != 'application/json':
+        capture_error('JSON_REQUIRED', stage='http_decode')
         raise DrawingError()
     data = bytearray()
     async for chunk in request.stream():
         data.extend(chunk)
         if len(data) > limit:
+            capture_error('BODY_TOO_LARGE', stage='http_decode')
             raise DrawingError()
     def object_pairs(pairs):
         result = {}
         for key, value in pairs:
             if key in result:
+                capture_error('DUPLICATE_JSON_FIELD', stage='http_decode')
                 raise DrawingError()
             result[key] = value
         return result
     def invalid_constant(value):
+        capture_error('NONFINITE_JSON', stage='http_decode')
         raise DrawingError()
     try:
         value = json.loads(data.decode('utf-8'), object_pairs_hook=object_pairs, parse_constant=invalid_constant)
     except (ValueError, UnicodeError, RecursionError):
+        capture_error('INVALID_JSON', stage='http_decode')
         raise DrawingError() from None
+    capture_input(value)
     if not isinstance(value, dict) or set(value) != set(fields.split()):
+        capture_error('INVALID_BODY_FIELDS', stage='http_decode')
         raise DrawingError()
     return value
 

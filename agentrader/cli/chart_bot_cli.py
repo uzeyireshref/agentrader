@@ -1,4 +1,5 @@
 """Chart-only production adapter CLI. Reads its token from process environment."""
+from agentrader.shared.error_records import capture_cli_input, capture_exception, capture_input, capture_result, current_attempt
 import argparse
 import hashlib
 import json
@@ -21,6 +22,7 @@ def main(argv=None):
         p=commands.add_parser(name);p.add_argument('symbol');p.add_argument('interval')
     run=commands.add_parser('run');run.add_argument('request_file',type=Path)
     args=parser.parse_args(argv)
+    capture_cli_input(args)
     try:
         bot=ChartBot(args.url,os.environ.get('AGENTRADER_CHART_BOT_TOKEN',''),bot_id=args.bot_id,strategy_id=args.strategy_id,journal=args.journal,workspace_id=args.workspace)
         if args.command=='strategy-watch':
@@ -60,12 +62,17 @@ def main(argv=None):
                     result[k]=v
                 return result
             task=json.loads(raw.decode('utf-8'),parse_constant=invalid,object_pairs_hook=pairs)
+            capture_input(task)
             if not isinstance(task,dict) or set(task)!={'action','arguments'} or not isinstance(task['arguments'],dict):raise BotError('INVALID_BOT_TASK')
             methods={name:getattr(bot,name) for name in ('create','update','delete','save_note','delete_note','operations','get','notes','history','calculate','indicator_queries','export_package','paste_package')}
             if task['action'] not in methods:raise BotError('BOT_ACTION_FORBIDDEN')
             result=methods[task['action']](**task['arguments'])
+        capture_result(result)
         print(json.dumps(dict(state='SUCCEEDED',result=result,order_authority=False),ensure_ascii=False,indent=2));return 0
     except BotError as error:
+        capture_exception(error, 'CHART_BOT_ACTION_UNAVAILABLE')
+        if error.pending and (attempt := current_attempt()) is not None:
+            attempt.failure(error.code, outcome='indeterminate')
         print(json.dumps(dict(state='PENDING' if error.pending else 'REJECTED',error=dict(code=error.code,http_status=error.status),order_authority=False)));return 2 if error.pending else 1
     except (OSError,ValueError,TypeError):
         print(json.dumps(dict(state='REJECTED',error=dict(code='INVALID_BOT_TASK_OR_JOURNAL'),order_authority=False)));return 1
