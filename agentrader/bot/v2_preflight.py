@@ -20,7 +20,7 @@ from agentrader.bot.plans import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.lot_rules import order_lots
 from agentrader.bot.stop_costs import budget_unit_cost, single_prices
-from agentrader.bot.risk import number
+from agentrader.bot.risk import exceeds, number
 
 
 def fresh(data, symbol, now_ms, max_age):
@@ -252,7 +252,7 @@ def prepare_single(plan, snapshot, limits, now=None):
     if Fraction(quantity) * unit_cost > Fraction(amount):
         raise PreflightRejection('BUDGET_TOO_SMALL', 'Nihai lot onaylanan bütçeyi aşıyor.')
     # SHORT adverse entry reduces nominal; enforce the high-price ceiling separately.
-    if notional > limits.max_notional:
+    if exceeds(notional, limits.max_notional):
         raise PreflightRejection('NOTIONAL_LIMIT','Nominal üst sınırı aşılıyor.')
     side = 'BUY' if direction == 1 else 'SELL'
     ps = 'BOTH' if plan['position_mode'] == 'one-way' else plan['direction']

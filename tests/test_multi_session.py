@@ -127,9 +127,9 @@ class MultiSessionTests(unittest.TestCase):
         # Order IDs are scoped by symbol, not globally unique.
         self.assertEqual({o['orderId'] for o in self.x.orders.values()},{1})
 
-    def test_default_position_limit_still_blocks_second_before_post(self):
+    def test_explicit_position_limit_still_blocks_second_before_post(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
-        other=V2Runner(self.service,self.x,RiskLimits())
+        other=V2Runner(self.service,self.x,RiskLimits(max_positions=1))
         with self.assertRaises(ValueError):other.open(p['plan_id'],1,True)
         self.assertEqual(len(self.x.calls),count)
         self.assertEqual(self.service.show(p['plan_id'],1)['state'],'AUTHORIZED')
@@ -254,7 +254,7 @@ class MultiSessionTests(unittest.TestCase):
     def test_multi_preflight_checks_shared_budget_before_any_entry(self):
         self.authorize('BTCUSDT');self.authorize('ETHUSDT')
         with self.assertRaises(ValueError):
-            start_many(self.service,self.x,RiskLimits(),[('btcusdt',1),('ethusdt',1)],execute=True)
+            start_many(self.service,self.x,RiskLimits(max_notional=Decimal('100')),[('btcusdt',1),('ethusdt',1)],execute=True)
         self.assertEqual(self.x.calls,[])
         self.assertEqual(self.store.sessions(),[])
 
@@ -320,6 +320,7 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls),count)
 
     def test_daily_income_is_counted_once_against_combined_exposure(self):
+        self.runner=V2Runner(self.service,self.x,replace(self.limits,max_daily_loss=Decimal('25')))
         self.x.incomes=[{'asset':'USDT','incomeType':'REALIZED_PNL','income':'-23'}]
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
         with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
@@ -395,6 +396,7 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls),before)
 
     def test_peer_unrealized_loss_blocks_new_entry_without_touching_peer(self):
+        self.runner=V2Runner(self.service,self.x,replace(self.limits,max_daily_loss=Decimal('25')))
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');before=len(self.x.calls)
         self.x.unrealized='-24'
         with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)

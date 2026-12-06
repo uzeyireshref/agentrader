@@ -60,7 +60,9 @@ def main(argv=None):
             print(json.dumps(local_review(settings, args.workspace, args.event_id, args.version, args.port), ensure_ascii=False))
         elif args.command == 'preflight-preview':
             from agentrader.integration.preview_preflight import local_preflight
-            print(json.dumps(local_preflight(args.workspace, args.event_id, args.version, args.port), ensure_ascii=False))
+            result = local_preflight(args.workspace, args.event_id, args.version, args.port,
+                                     risk_profile=settings.bot_risk_profile)
+            print(json.dumps(result, ensure_ascii=False))
         elif args.command == 'serve':
             try:
                 import uvicorn

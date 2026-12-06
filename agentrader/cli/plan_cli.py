@@ -28,11 +28,11 @@ def main(argv=None):
     create.add_argument('file')
     preflight = sub.add_parser('preflight', help='Plan v2 dosyasını güncel demo hesap/fiyat/risk ile oku; emir göndermez')
     preflight.add_argument('file')
-    preflight.add_argument('--risk-profile', default='risk-demo.json')
+    preflight.add_argument('--risk-profile')
     manage = sub.add_parser('manage', help='Yeni oturum kurmadan onaylı SINGLE/grid yönetimini devral')
     manage.add_argument('session_id')
     manage.add_argument('--execute-demo', action='store_true')
-    manage.add_argument('--risk-profile', default='risk-demo.json')
+    manage.add_argument('--risk-profile')
     manage.add_argument('--iterations', type=int, help='0: sürekli; demo grid yürütmede varsayılan 0, diğerinde 1')
     manage.add_argument('--interval', type=int, default=5, help='Turlar arası 1–60 saniye')
     manage.add_argument('--user-stream', action='store_true',
@@ -42,7 +42,7 @@ def main(argv=None):
     for command in ('manage-all','run-many'):
         command_parser=sub.add_parser(command,help='Farklı sembollü v2 oturumlarını tek yürütücüde yönet')
         command_parser.add_argument('--execute-demo',action='store_true')
-        command_parser.add_argument('--risk-profile',default='risk-demo.json')
+        command_parser.add_argument('--risk-profile')
         command_parser.add_argument('--iterations',type=int)
         command_parser.add_argument('--interval',type=int,default=5)
         command_parser.add_argument('--notify-chat-id',type=chat_id)
@@ -50,7 +50,7 @@ def main(argv=None):
     stop_grid=sub.add_parser('stop-grid',aliases=['stop-neutral'],help='Grid yeni girişlerini durdur; açık pozisyonu koru veya açıkça kapat')
     stop_grid.add_argument('session_id');stop_grid.add_argument('--execute-demo',action='store_true')
     stop_grid.add_argument('--close-position',action='store_true')
-    stop_grid.add_argument('--risk-profile',default='risk-demo.json')
+    stop_grid.add_argument('--risk-profile')
     unused=sub.add_parser('release-unused',help='Oturum/giriş oluşmadan kesilen, gönderilmemiş rezervi doğrula ve planıyla birlikte iptal et')
     unused.add_argument('reservation_id')
     sub.add_parser('reservations',help='Bu hesap ve yerel sahibe ait ortak risk rezervlerini göster; ağ isteği yapmaz')
@@ -65,7 +65,7 @@ def main(argv=None):
             command_parser.add_argument('--ttl', type=int, default=120, help='Bu onayın geçerliliği (saniye); demo varsayılanı 120')
         if command == 'run':
             command_parser.add_argument('--execute-demo', action='store_true')
-            command_parser.add_argument('--risk-profile', default='risk-demo.json')
+            command_parser.add_argument('--risk-profile')
             command_parser.add_argument('--iterations',type=int,help='V2 izleme turu; demo grid yürütmede varsayılan 0 (sürekli)')
             command_parser.add_argument('--interval',type=int,default=5)
     args = parser.parse_args(argv)
@@ -117,7 +117,7 @@ def main(argv=None):
                         plan = service.show(args.plan_id, args.version)['plan']
                         if plan.get('analysis_ref', '').startswith('shadow-event:'):
                             from agentrader.integration.chart_execution import guard_chart_entry
-                            guard_chart_entry(service, DemoExchange(Config.load(), store=store), RiskLimits.load('risk-demo.json'), plan)
+                            guard_chart_entry(service, DemoExchange(Config.load(), store=store), RiskLimits.load(), plan)
                         report = service.authorize(args.plan_id, args.version, args.token, args.command, owner, getattr(args, 'ttl', 120))
                     elif args.command in ('reject', 'cancel'):
                         report = service.cancel(args.plan_id, args.version, owner, reject=args.command == 'reject')

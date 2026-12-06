@@ -24,7 +24,9 @@ def risk_limits(value):
     exact_fields(value,' '.join(RiskLimits.__dataclass_fields__),'Pozisyon risk sınırları')
     values={}
     for key in RiskLimits.__dataclass_fields__:
-        if key in ('max_positions','max_age_seconds'):
+        if key != 'max_age_seconds' and value[key] is None:
+            values[key] = None
+        elif key in ('max_positions','max_age_seconds'):
             if type(value[key]) is not int or value[key]<1:raise ValueError('Risk sayısı/yaşı pozitif tamsayı olmalı.')
             values[key]=value[key]
         else:values[key]=positive(value[key],'Risk sınırı')

@@ -2,6 +2,7 @@
 from contextlib import nullcontext
 from agentrader.shared.error_records import capture_cli_input, capture_exception, capture_result
 import argparse
+from dataclasses import asdict
 import getpass
 import json
 from pathlib import Path
@@ -28,6 +29,8 @@ def main(argv=None):
     reconcile.add_argument('command_id')
     show=sub.add_parser('show',help='Kalıcı ayarı ve etkilenen ürün kapsamını göster')
     show.add_argument('command_id')
+    risk=sub.add_parser('risk-profile',help='Seçilen Demo risk profilini doğrula ve değerlerini göster')
+    risk.add_argument('--risk-profile',help='Doğrulanacak JSON dosyası. Varsayılan Bot risk profili.')
     mp=sub.add_parser('margin-prepare',help='İzole pozisyona somut teminat ekleme/azaltma komutu hazırla; yazma yapmaz')
     mp.add_argument('--symbol',required=True);mp.add_argument('--position-side',required=True,choices=['BOTH','LONG','SHORT'])
     mp.add_argument('--action',required=True,choices=['ADD','REMOVE']);mp.add_argument('--amount',required=True)
@@ -42,6 +45,11 @@ def main(argv=None):
     args=parser.parse_args(argv)
     capture_cli_input(args)
     try:
+        if args.command == 'risk-profile':
+            from agentrader.bot.risk import RiskLimits
+            limits = RiskLimits.load(args.risk_profile)
+            print(json.dumps({'state': 'VALID', 'risk_limits': asdict(limits)}, default=str))
+            return 0
         lock = nullcontext() if args.command in ('show',) else execution_lock(execution_lock_path(args.database))
         with lock:
             store=StateStore(Path(args.database))

@@ -133,16 +133,16 @@ export type BotSnapshot = {
   sessions: LiveSession[];
   plans: PlanRow[];
   commands: CommandResult[];
-  risk_limits: Record<string, string | number>;
+  risk_limits: Record<string, string | number | null>;
   entry_halted: boolean;
 };
 export type BotAccountSettings={leverage:number;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge'};
-export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;risk_notional_limit?:string;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
+export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;risk_notional_limit?:string|null;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
 type ReviewBase = {
   account_ref: string;
   expires_at: number;
   review_digest: string;
-  risk_limits: Record<string, string | number>;
+  risk_limits: Record<string, string | number | null>;
 };
 export type BotReviewResult = ReviewBase &
   (

@@ -1,36 +1,49 @@
 """Modelden bağımsız, Decimal tabanlı demo risk denetimi."""
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from decimal import Decimal, ROUND_FLOOR, InvalidOperation
 import time
 import json
+import os
 from pathlib import Path
 
 
 @dataclass(frozen=True)
 class RiskLimits:
-    # Yalnızca otomatik demo deneyleri için; canlı risk tercihleri değildir.
-    max_trade_loss: Decimal = Decimal('5')
-    max_total_loss: Decimal = Decimal('10')
-    max_daily_loss: Decimal = Decimal('25')
-    max_notional: Decimal = Decimal('100')
-    max_positions: int = 1
+    max_trade_loss: Decimal | None = None
+    max_total_loss: Decimal | None = None
+    max_daily_loss: Decimal | None = None
+    max_notional: Decimal | None = None
+    max_positions: int | None = None
     max_age_seconds: int = 15
 
     @classmethod
-    def load(cls, path):
+    def load(cls, path=None):
+        if path is None:
+            path = os.environ.get('AGENTRADER_BOT_RISK_PROFILE', 'risk-demo.json')
         data = json.loads(Path(path).read_text(encoding='utf-8-sig'))
         expected = set(cls.__dataclass_fields__)
-        if set(data) != expected:
+        if not isinstance(data, dict) or data.keys() - expected or data.get('max_age_seconds') is None:
             raise ValueError('Demo risk profili alanları eksik veya desteklenmiyor.')
-        for key in expected:
-            data[key] = number(data[key])
-            if data[key] <= 0:
+        values = {}
+        for key, value in data.items():
+            if value is None:
+                continue
+            value = number(value)
+            if value <= 0:
                 raise ValueError('Risk sınırları pozitif olmalı.')
-        for key in ('max_positions', 'max_age_seconds'):
-            if data[key] != data[key].to_integral_value():
-                raise ValueError('Pozisyon sayısı ve veri yaşı tam sayı olmalı.')
-            data[key] = int(data[key])
-        return cls(**data)
+            if key in ('max_positions', 'max_age_seconds'):
+                if value != value.to_integral_value():
+                    raise ValueError('Pozisyon sayısı ve veri yaşı tam sayı olmalı.')
+                value = int(value)
+            values[key] = value
+        return cls(**values)
+
+    def profile_values(self):
+        return {key: str(value) if value is not None else None for key, value in asdict(self).items()}
+
+
+def exceeds(value, limit):
+    return limit is not None and value > limit
 
 
 def number(value):
@@ -53,11 +66,11 @@ def evaluate(entry, stop, quantity, equity, open_risk, daily_loss, positions,
     risk = abs(entry - stop) * quantity
     if risk == 0:
         raise ValueError('Stop ile giriş aynı olamaz.')
-    checks = [(risk <= limits.max_trade_loss, 'İşlem başına kayıp sınırı'),
-              (risk + open_risk <= limits.max_total_loss, 'Toplam açık risk sınırı'),
-              (daily_loss + open_risk + risk <= limits.max_daily_loss, 'Günlük kayıp bütçesi'),
-              (positions < limits.max_positions, 'Pozisyon sayısı sınırı'),
-              (entry * quantity <= limits.max_notional, 'Nominal tutar sınırı'),
+    checks = [(not exceeds(risk, limits.max_trade_loss), 'İşlem başına kayıp sınırı'),
+              (not exceeds(risk + open_risk, limits.max_total_loss), 'Toplam açık risk sınırı'),
+              (not exceeds(daily_loss + open_risk + risk, limits.max_daily_loss), 'Günlük kayıp bütçesi'),
+              (limits.max_positions is None or positions < limits.max_positions, 'Pozisyon sayısı sınırı'),
+              (not exceeds(entry * quantity, limits.max_notional), 'Nominal tutar sınırı'),
               (entry * quantity <= equity, 'Kullanılabilir bakiye sınırı')]
     for valid, reason in checks:
         if not valid:

@@ -43,7 +43,7 @@ class GridTests(unittest.TestCase):
         self.assertFalse(p['executed'])
 
     def test_existing_risk_limits_are_not_raised(self):
-        p = preview_grid(spec(), SYMBOL, RiskLimits())
+        p = preview_grid(spec(), SYMBOL, RiskLimits(max_notional=Decimal('100'), max_trade_loss=Decimal('5')))
         self.assertIn('NOMINAL_RISK_LIMIT', [r['code'] for r in p['reasons']])
         self.assertIn('STOP_RISK_LIMIT', [r['code'] for r in p['reasons']])
 

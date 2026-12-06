@@ -11,7 +11,7 @@ from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.plans import digest,timestamp
 from agentrader.bot.portfolio import Exposure
-from agentrader.bot.risk import number
+from agentrader.bot.risk import exceeds, number
 from agentrader.bot.v2_preflight import collect_flat_snapshot,collateral_usdt,current_collateral,fresh
 from agentrader.bot.v2_runner import V2Runner,NORMAL_TERMINAL,ALGO_TERMINAL
 from agentrader.bot.history import income_history
@@ -306,7 +306,7 @@ class NeutralGridRunner(V2Runner):
         own_loss=sum((number(e['quantity'])*sum(stop_unit_costs(
             number(e['entry']), number(e['stop']), number(e['notional_price'] or e['entry']))[:2])
             for e in s['compiled']['exposures']), number(0))
-        if own_loss>self.limits.max_trade_loss:
+        if exceeds(own_loss, self.limits.max_trade_loss):
             raise ValueError('Neutral iki tarafının toplam stop/masraf riski güncel işlem sınırını aşıyor.')
         return result
 

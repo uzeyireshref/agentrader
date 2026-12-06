@@ -61,7 +61,7 @@ def scenario(plan,snapshot,limits):
         result['liquidation']=[];reasons.append('CROSS_PORTFOLIO_REQUIRED')
     result.update(state='SCENARIO',constraints=list(dict.fromkeys(reasons)),execution_preflight_required=True,
                   requested_budget=plan['sizing']['amount'],execution_authorized=False,order_sent=False,
-                  risk_notional_limit=str(limits.max_notional),
+                  risk_notional_limit=None if limits.max_notional is None else str(limits.max_notional),
                   account_leverage=snapshot['settings']['leverage'],account_margin=snapshot['settings']['marginType'],
                   account_position_mode=snapshot['position_mode'])
     return result

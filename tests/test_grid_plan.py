@@ -84,7 +84,7 @@ class GridCompilerTests(unittest.TestCase):
         s=grid_snapshot();s['position_mode']='hedge'
         with self.assertRaises(ValueError):compile_grid(grid_plan(),s,limits(),now=1001)
         with self.assertRaises(ValueError):compile_grid(grid_plan(),grid_snapshot(),limits(),now=1100)
-        with self.assertRaises(ValueError):compile_grid(grid_plan(),grid_snapshot(),RiskLimits(),now=1001)
+        with self.assertRaises(ValueError):compile_grid(grid_plan(),grid_snapshot(),RiskLimits(max_notional=Decimal('100')),now=1001)
 
 
 class ReservationTests(unittest.TestCase):

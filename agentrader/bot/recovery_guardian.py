@@ -6,7 +6,6 @@ released. Exchange capabilities are restricted to recorded protection/reduction
 and cancellation. Default mode performs observations only.
 """
 from contextlib import closing
-from dataclasses import asdict
 import hashlib
 import hmac
 import json
@@ -65,7 +64,7 @@ def account_ref(exchange):
     return hashlib.sha256(exchange.config.api_key.encode()).hexdigest()
 
 
-def profile_hash(limits):return binding_hash({k:str(v) for k,v in asdict(limits).items()})
+def profile_hash(limits):return binding_hash(limits.profile_values())
 
 
 def lease_signature(body,exchange):

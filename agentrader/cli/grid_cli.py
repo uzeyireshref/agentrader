@@ -14,7 +14,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='agentrader grid', description=__doc__)
     parser.add_argument('command', choices=['preview'])
     parser.add_argument('file')
-    parser.add_argument('--risk-profile', default='risk-demo.json')
+    parser.add_argument('--risk-profile')
     parser.add_argument('--output')
     args = parser.parse_args(argv)
     capture_cli_input(args)

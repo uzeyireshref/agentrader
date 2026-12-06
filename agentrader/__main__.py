@@ -131,7 +131,7 @@ def _main():
     parser.add_argument("--account", action="store_true", help="Demo hesap bilgilerini de oku")
     parser.add_argument("--execute-demo", action="store_true", help="Demo limit emrini gönder, sorgula ve iptal et")
     parser.add_argument('--clear-halt', action='store_true', help='Yalnızca recover: temiz demo hesapta kalıcı durdurmayı kaldır')
-    parser.add_argument('--risk-profile', default='risk-demo.json', help='Demo risk sınırları JSON dosyası')
+    parser.add_argument('--risk-profile', help='Demo risk sınırları JSON dosyası')
     parser.add_argument('--iterations', type=int, default=1, help='Watchdog tur sayısı; 0 sürekli')
     parser.add_argument('--interval', type=int, default=5, help='Watchdog turları arası saniye (1–60)')
     parser.add_argument('--crash-after-ready', action='store_true', help='Yalnızca demo kesinti testi: koruma kurulduktan sonra süreci aniden bitir')

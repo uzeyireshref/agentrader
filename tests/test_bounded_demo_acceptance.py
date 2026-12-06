@@ -17,7 +17,7 @@ class BoundedDemoAcceptanceTests(unittest.TestCase):
         self.assertEqual(limits.max_total_loss,1)
         self.assertEqual(limits.max_notional,60)
         self.assertEqual(limits.max_positions,1)
-        self.assertEqual(RiskLimits().max_daily_loss,25)
+        self.assertIsNone(RiskLimits().max_daily_loss)
 
     def test_three_cases_pass_real_preflight_with_minimum_lots(self):
         for direction,condition in [('LONG','LIMIT'),('LONG','IMMEDIATE'),('SHORT','IMMEDIATE')]:

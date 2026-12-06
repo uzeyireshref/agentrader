@@ -132,13 +132,22 @@ class AccountCommands:
     def _flat(self,body):
         products=[('USD-M','/fapi/v3/positionRisk','/fapi/v1/openOrders','/fapi/v1/openAlgoOrders')];proof={}
         if body['kind']=='POSITION_MODE':products.append(('COIN-M','/dapi/v1/positionRisk','/dapi/v1/openOrders','/dapi/v1/openAlgoOrders'))
+        symbol = body['symbol'] if body['kind'] in ('LEVERAGE', 'MARGIN_TYPE') else None
         for product,position_path,normal_path,algo_path in products:
             positions=self.x.get(position_path);normal=self.x.get(normal_path);algos=self.x.get(algo_path)
             if any(not isinstance(rows,list) or any(not isinstance(r,dict) for r in rows) for rows in (positions,normal,algos)):
                 raise ValueError('Ürün emir/pozisyon görünümü doğrulanamadı; boş hesap varsayılmaz.')
+            if symbol is not None:
+                if any(not isinstance(row.get('symbol'), str) or not row['symbol'] for row in positions+normal+algos):
+                    raise ValueError('Emir veya pozisyonun sembolü doğrulanamadı.')
+                positions = [row for row in positions if row['symbol'] == symbol]
+                normal = [row for row in normal if row['symbol'] == symbol]
+                algos = [row for row in algos if row['symbol'] == symbol]
             if any('positionAmt' not in p or number(p['positionAmt'])!=0 for p in positions) or normal or algos:
-                raise ValueError('Etkilenen ürünlerin hesabı boş ve emirsiz olmalı.')
+                raise ValueError('Etkilenen kapsam boş ve emirsiz olmalı.')
             proof[product]={'position_rows':len(positions),'nonzero_positions':0,'normal_orders':0,'algo_orders':0,'observed_at':time.time()}
+            if symbol is not None:
+                proof[product]['symbol'] = symbol
         return proof
 
     def reconcile(self,command_id):

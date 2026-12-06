@@ -4,7 +4,6 @@ This module never approves a plan or submits an exchange request. Caller holds
 execution_lock when importing; the existing plans approve/run CLI remains explicit.
 """
 import copy
-from dataclasses import asdict
 import hashlib
 import json
 from pathlib import Path
@@ -139,7 +138,7 @@ def guard_chart_entry(service, exchange, limits, plan, *, provider_factory=local
         if (b['content_hash'] != binding_hash({k: v for k, v in b.items() if k != 'content_hash'})
                 or b['schema'] != 'chart-entry-binding/1' or b['owner'] != service.owner
                 or b['account_ref'] != _account(exchange) or b['execution_digest'] != digest(plan)
-                or b['risk_profile_hash'] != binding_hash({k: str(v) for k, v in asdict(limits).items()})
+                or b['risk_profile_hash'] != binding_hash(limits.profile_values())
                 or clock() >= min(b['expires_at'], timestamp(plan['expires_at']))
                 or plan['analysis_ref'] != PREFIX + b['event_id']):
             raise ValueError()
@@ -169,7 +168,7 @@ def local_review(settings, workspace, event_id, version, port):
             store = StateStore(settings.execution_database)
             try:
                 return review_preview(PlanService(store, settings.owner), provider,
-                                      DemoExchange(Config.load(), store=store), RiskLimits.load('risk-demo.json'),
+                                      DemoExchange(Config.load(), store=store), RiskLimits.load(settings.bot_risk_profile),
                                       workspace=workspace, event_id=event_id, version=version, port=port)
             finally:
                 store.close()

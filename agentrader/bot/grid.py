@@ -7,6 +7,7 @@ import json
 from decimal import Decimal, ROUND_FLOOR, ROUND_CEILING
 
 from agentrader.bot.plans import positive, digest
+from agentrader.bot.risk import exceeds
 
 
 def arithmetic_levels(lower, upper, intervals):
@@ -64,10 +65,10 @@ def preview_grid(spec, symbol, limits):
         reasons.append({'code': 'LOT_SIZE', 'message': 'Grid miktarı lot sınırları dışında.'})
     reserved = quantity * cost_per_unit
     worst_loss = quantity * sum(max(entry, p) - stop for p in levels[:-1])
-    if budget > limits.max_notional:
+    if exceeds(budget, limits.max_notional):
         reasons.append({'code': 'NOMINAL_RISK_LIMIT', 'message': 'Bağımsız nominal üst sınırı aşılıyor.',
                         'limit': str(limits.max_notional)})
-    if worst_loss > min(limits.max_trade_loss, limits.max_total_loss, limits.max_daily_loss):
+    if any(exceeds(worst_loss, limit) for limit in (limits.max_trade_loss, limits.max_total_loss, limits.max_daily_loss)):
         reasons.append({'code': 'STOP_RISK_LIMIT', 'message': 'Grid toplam stop riski bağımsız sınırları aşıyor.',
                         'estimated_loss_excluding_costs': str(worst_loss)})
     return {'state': 'BLOCKED' if reasons else 'VALIDATED_OFFLINE', 'spec': spec,

@@ -1,5 +1,4 @@
 """Local CLI bridge from a live chart preview to read-only demo account checks."""
-from dataclasses import asdict
 import copy
 import time
 
@@ -59,7 +58,7 @@ def checked_preview(provider, limits, *, clock=time.time):
               ('state', 'reasons', 'current_last_price', 'content_hash')}
     if (binding_hash(stored) != body['content_hash']
             or binding_hash(body['plan']) != body['plan_digest']
-            or body['risk_profile_hash'] != binding_hash({k: str(v) for k, v in asdict(limits).items()})):
+            or body['risk_profile_hash'] != binding_hash(limits.profile_values())):
         raise ValueError('PREVIEW_INTEGRITY_OR_RISK_CHANGED')
     plan = validate_v2(body['plan'])
     if plan['execution']['strategy'] != 'SINGLE' or plan['entry']['condition'] != 'LIMIT':
@@ -109,14 +108,14 @@ def local_preview_provider(workspace, event_id, version, port):
     return provider
 
 
-def local_preflight(workspace, event_id, version, port):
+def local_preflight(workspace, event_id, version, port, *, risk_profile=None):
     """Credentials stay in this explicit local CLI process, never in the web API."""
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
     from agentrader.bot.risk import RiskLimits
     provider = local_preview_provider(workspace, event_id, version, port)
     try:
-        return preflight_preview(provider, DemoExchange(Config.load()), RiskLimits.load('risk-demo.json'))
+        return preflight_preview(provider, DemoExchange(Config.load()), RiskLimits.load(risk_profile))
     except Exception:
         # Never echo signed URLs, account payloads, credentials or transport errors.
         raise ValueError('PREVIEW_ACCOUNT_PREFLIGHT_FAILED') from None

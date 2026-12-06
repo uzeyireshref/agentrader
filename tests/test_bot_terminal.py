@@ -697,7 +697,7 @@ class BotTerminalTests(unittest.TestCase):
             ('ACCOUNT_SETTINGS_MISMATCH', lambda s: s['settings'].update(leverage=5), None),
             ('SNAPSHOT_STALE', lambda s: s.update(observed_at=1), None),
             ('COLLATERAL_INSUFFICIENT', lambda s: s.update(collateral='0.001'), None),
-            ('DAILY_LOSS_LIMIT', lambda s: s.update(daily_loss='99999'), None),
+            ('DAILY_LOSS_LIMIT', lambda s: s.update(daily_loss='99999'), RiskLimits(max_daily_loss=Decimal('25'))),
             ('NOTIONAL_LIMIT', lambda s: None, replace(RiskLimits(),max_notional=Decimal('1'))),
         ]
         for index,(reason,change,limits) in enumerate(cases):

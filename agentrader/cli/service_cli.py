@@ -3,6 +3,7 @@ import argparse
 from agentrader.shared.error_records import capture_cli_input, capture_exception
 import getpass
 import json
+import os
 import time
 import sqlite3
 from pathlib import Path
@@ -50,7 +51,7 @@ def main(argv=None):
     guardian=sub.add_parser('guardian',help='Bağımsız süreçte yalnız kayıtlı grafik oturumunu uzlaştır ve koru; yeni giriş açmaz')
     guardian.add_argument('--database',default=execution_database())
     guardian.add_argument('--execute-demo',action='store_true')
-    guardian.add_argument('--risk-profile',default='risk-demo.json')
+    guardian.add_argument('--risk-profile')
     guardian.add_argument('--interval',type=int,default=1)
     guardian.add_argument('--iterations',type=int,default=0)
     guardian_status=sub.add_parser('guardian-status',help='Ağ isteği yapmadan bağımsız izleyici durumunu oku')
@@ -60,7 +61,7 @@ def main(argv=None):
         if name=='run':
             run.add_argument('session_id');run.add_argument('--user-stream',action='store_true')
         run.add_argument('--execute-demo',action='store_true')
-        run.add_argument('--risk-profile',default='risk-demo.json');run.add_argument('--interval',type=int,default=5)
+        run.add_argument('--risk-profile');run.add_argument('--interval',type=int,default=5)
         run.add_argument('--notify-chat-id')
     for command in ('status','request-stop'):
         p=sub.add_parser(command);p.add_argument('session_id');p.add_argument('--database',default=execution_database())
@@ -110,7 +111,8 @@ def main(argv=None):
         from agentrader.bot.risk import RiskLimits
         if not 1<=args.interval<=2 or args.iterations<0:parser.error('interval 1–2 ve iterations >=0 olmalı.')
         try:
-            run_guardian(Path(args.database),'local:'+getpass.getuser(),lambda:DemoExchange(Config.load(), database=args.database),
+            owner = os.environ.get('AGENTRADER_WEB_OWNER') or 'local:' + getpass.getuser()
+            run_guardian(Path(args.database), owner, lambda:DemoExchange(Config.load(), database=args.database),
                          RiskLimits.load(args.risk_profile),execute=args.execute_demo,interval=args.interval,iterations=args.iterations,
                          emit=lambda r:print(json.dumps(r,ensure_ascii=False),flush=True))
             return 0
@@ -120,7 +122,9 @@ def main(argv=None):
     if args.command in ('run','run-all'):
         from agentrader.cli.plan_cli import main as manage
         forwarded=(['manage',args.session_id] if args.command=='run' else ['manage-all'])
-        forwarded+=['--iterations','0','--interval',str(args.interval),'--risk-profile',args.risk_profile]
+        forwarded+=['--iterations','0','--interval',str(args.interval)]
+        if args.risk_profile is not None:
+            forwarded += ['--risk-profile', args.risk_profile]
         if args.execute_demo:forwarded.append('--execute-demo')
         if getattr(args,'user_stream',False):forwarded.append('--user-stream')
         if args.notify_chat_id:forwarded+=['--notify-chat-id',args.notify_chat_id]

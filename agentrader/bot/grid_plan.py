@@ -8,7 +8,7 @@ from agentrader.bot.plan_v2 import validate_v2
 from agentrader.bot.plans import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.brackets import select_bracket
-from agentrader.bot.risk import number
+from agentrader.bot.risk import exceeds, number
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from agentrader.bot.order_rules import symbol_filters
 from agentrader.bot.lot_rules import order_lots, price_allowed, round_price
@@ -82,7 +82,7 @@ def compile_grid(plan, snapshot, limits, now=None):
     if q<=0 or q*minimum_entry<minimum:
         raise PreflightRejection('GRID_BUDGET_TOO_SMALL','Grid bütçesi hücre başına minimum nominal/lot tutarını karşılamıyor.')
     notional=q*peak_unit
-    if notional>limits.max_notional:raise PreflightRejection('NOTIONAL_LIMIT','Grid toplam nominal sınırı aşılıyor.')
+    if exceeds(notional, limits.max_notional):raise PreflightRejection('NOTIONAL_LIMIT','Grid toplam nominal sınırı aşılıyor.')
     tier=select_bracket(snapshot['brackets'],notional,leverage)
     isolated=plan['execution']['margin_mode']=='ISOLATED'
     exposure=Exposure(plan['symbol'],plan['direction'],str(q*count),str(adverse_entry),plan['stop'],

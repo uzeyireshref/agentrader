@@ -9,7 +9,7 @@ from agentrader.bot.grid import arithmetic_levels
 from agentrader.bot.plans import exact_fields,positive,digest
 from agentrader.bot.portfolio import Exposure,evaluate_portfolio,exposure_payload
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
-from agentrader.bot.risk import number
+from agentrader.bot.risk import exceeds, number
 from agentrader.bot.lot_rules import order_lots, price_allowed, round_price
 from agentrader.bot.stop_costs import budget_unit_cost
 
@@ -121,7 +121,7 @@ def compile_neutral(plan,snapshot,limits,now=None):
                for side in ('LONG','SHORT')]
     risk=evaluate_portfolio(exposures,snapshot['collateral'],snapshot['daily_loss'],snapshot['observed_at'],now,
                             limits,collateral_valuation_verified=True)
-    if number(risk['risk_with_fee_reserve'])>limits.max_trade_loss:
+    if exceeds(number(risk['risk_with_fee_reserve']), limits.max_trade_loss):
         raise PreflightRejection('TRADE_RISK_LIMIT', 'Neutral planın iki tarafının toplam stop/masraf riski işlem sınırını aşıyor.')
     core={'plan_digest':digest(plan),'slots':slots,'notional_ceiling':str(total),
           'exposures':[exposure_payload(e) for e in exposures],'budgets':budgets,'anchor_price':str(anchor)}

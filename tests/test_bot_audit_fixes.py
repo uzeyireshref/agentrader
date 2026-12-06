@@ -44,7 +44,7 @@ class AuditFixTests(unittest.TestCase):
 
         confirmation = self.f.consent(self.f.preview())
         limits = self.f.engine.limits
-        updated_limits = replace(limits, max_positions=limits.max_positions + 1)
+        updated_limits = replace(limits, max_positions=2)
         exchanges = []
         stores = []
         emitted = []

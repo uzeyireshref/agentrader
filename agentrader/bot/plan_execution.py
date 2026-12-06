@@ -3,7 +3,7 @@ import time
 from decimal import Decimal, ROUND_FLOOR
 
 from agentrader.bot.plans import timestamp
-from agentrader.bot.risk import size_for_risk, number
+from agentrader.bot.risk import exceeds, number, size_for_risk
 from agentrader.bot.watchdog import Watchdog, identity
 from agentrader.bot.management import split_targets
 
@@ -64,7 +64,7 @@ def prepare(plan, info, mark, limits):
     if plan['sizing']['kind'] == 'NOTIONAL':
         qty = (amount / price / step).to_integral_value(rounding=ROUND_FLOOR) * step
     else:
-        if amount > limits.max_trade_loss:
+        if exceeds(amount, limits.max_trade_loss):
             raise ValueError('Plan kayıp bütçesi bağımsız işlem risk sınırını aşıyor.')
         qty = size_for_risk(price, stop, amount, step)
     if qty <= 0:
@@ -79,7 +79,7 @@ def prepare(plan, info, mark, limits):
     for value in (stop, *(Decimal(t['price']) for t in plan['targets'])):
         if value % tick or not Decimal(filters['PRICE_FILTER']['minPrice']) <= value <= Decimal(filters['PRICE_FILTER']['maxPrice']):
             raise ValueError('Stop/hedef fiyat adımına veya fiyat sınırlarına uymuyor.')
-    if qty * price > limits.max_notional or qty * (price - stop) > limits.max_trade_loss:
+    if exceeds(qty * price, limits.max_notional) or exceeds(qty * (price - stop), limits.max_trade_loss):
         raise ValueError('Plan miktarı bağımsız risk/nominal sınırını aşıyor.')
     lot_rules = {'market': market, 'lot': filters['LOT_SIZE'], 'tick': str(tick)}
     target_quantities = split_targets(qty, plan['targets'], lot_rules)
@@ -91,7 +91,8 @@ def prepare(plan, info, mark, limits):
             'authorization_caps': {'reference_price': plan['entry']['reference_price'],
                                    'max_drift_bps': plan['entry']['max_drift_bps'],
                                    'kind': plan['sizing']['kind'], 'amount': plan['sizing']['amount'],
-                                   'max_trade_loss': str(limits.max_trade_loss), 'max_notional': str(limits.max_notional)}}
+                                   'max_trade_loss': limits.profile_values()['max_trade_loss'],
+                                   'max_notional': limits.profile_values()['max_notional']}}
 
 
 def run_plan(service, exchange, limits, plan_id, version, execute=False):

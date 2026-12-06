@@ -77,7 +77,8 @@ def create_app(settings=None, *, service=None, market=None, hub=None, previews=N
     alert_worker = PriceAlertWorker(alerts, hub)
     shadow = ShadowTracking(settings.application_database, settings.owner)
     shadow_worker = ShadowWorker(shadow, hub)
-    previews = previews or SignalPreviews(settings.application_database,settings.owner,hub)
+    previews = previews or SignalPreviews(settings.application_database, settings.owner, hub,
+                                         risk_profile=settings.bot_risk_profile)
 
     @asynccontextmanager
     async def lifespan(app):

@@ -103,6 +103,7 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(self.exchange.sent, 1)
 
     def test_daily_limit_and_missing_risk_reject_before_post(self):
+        self.engine.limits = RiskLimits(max_daily_loss=Decimal('25'))
         self.exchange.income = [{'income': '-26', 'incomeType': 'REALIZED_PNL', 'asset': 'USDT'}]
         with self.assertRaisesRegex(ValueError, 'Günlük'):
             self.engine.request('POST', '/fapi/v1/order', PARAMS)
@@ -145,6 +146,8 @@ class RiskTests(unittest.TestCase):
     def test_limits_and_stale_data(self):
         base = dict(entry='80000', stop='78400', quantity='.0008', equity='5000',
                     open_risk='0', daily_loss='0', positions=0, observed_at=100, now=101)
+        base['limits'] = RiskLimits(max_trade_loss=Decimal('5'), max_total_loss=Decimal('10'),
+                                   max_daily_loss=Decimal('25'), max_notional=Decimal('100'), max_positions=1)
         self.assertEqual(evaluate(**base)['estimated_stop_loss'], '1.2800')
         for change in ({'daily_loss': '25'}, {'open_risk': '10'}, {'quantity': '1'},
                        {'positions': 1}, {'now': 200}, {'now': 99}, {'entry': 'NaN'},

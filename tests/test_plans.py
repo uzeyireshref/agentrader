@@ -63,8 +63,8 @@ class PlansTests(unittest.TestCase):
                                'approve' if mode == 'A' else 'activate', 'owner')
         return request
 
-    def run_plan(self, execute=True):
-        return run_plan(self.service, self.x, RiskLimits(), self.plan['plan_id'], 1, execute)
+    def run_plan(self, execute=True, *, limits=RiskLimits()):
+        return run_plan(self.service, self.x, limits, self.plan['plan_id'], 1, execute)
 
     def test_no_authorization_no_entry(self):
         self.create()
@@ -203,7 +203,7 @@ class PlansTests(unittest.TestCase):
         self.plan['sizing']['amount'] = '1000'
         self.authorize()
         with self.assertRaisesRegex(ValueError, 'sınır'):
-            self.run_plan()
+            self.run_plan(limits=RiskLimits(max_notional=Decimal('100')))
         self.assertEqual(self.x.calls, [])
 
     def test_fill_slippage_outside_authorized_scope_closes_owned_position(self):

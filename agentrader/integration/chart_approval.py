@@ -227,7 +227,7 @@ def run_approval_worker(settings, *, once=False, interval=2, error_records=None)
                         with closing(connect(settings.application_database)) as db:
                             pending=db.execute("SELECT 1 FROM app_chart_approvals WHERE owner=? AND state='PENDING'",(settings.owner,)).fetchone()
                         if pending:
-                            result=process_once(settings,ReadOnlyDemoAccount(DemoExchange(Config.load())),RiskLimits.load('risk-demo.json'),
+                            result=process_once(settings,ReadOnlyDemoAccount(DemoExchange(Config.load())),RiskLimits.load(settings.bot_risk_profile),
                                                 error_records=error_records)
                             if result:print(json.dumps(result,ensure_ascii=False),flush=True)
                 except ValueError:pass  # Busy execution lock: leave the request pending.

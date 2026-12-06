@@ -73,7 +73,7 @@ class BatchCommandTests(unittest.TestCase):
             if kind=='LIMIT' and options:p['entry']['order_options']=options
             row=self.service.create(p,self.owner);self.service.authorize(p['plan_id'],version,row['authorization_token'],'approve',self.owner)
             refs.append(dict(plan_id=p['plan_id'],version=version,plan_digest=row['digest'],entry_options=p['entry'].get('order_options',{})))
-        limits={k:str(v) if k not in ('max_positions','max_age_seconds') else v for k,v in asdict(RiskLimits()).items()}
+        limits={k:str(v) if v is not None and k not in ('max_positions','max_age_seconds') else v for k,v in asdict(RiskLimits()).items()}
         limits.update(max_positions=2,max_notional='200')
         return self.request(symbols=('BTCUSDT','ETHUSDT')[:len(refs)],parameters={'plans':refs,'risk_limits':limits})
     def execute(self,r):

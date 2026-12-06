@@ -5,6 +5,57 @@ from agentrader.application.bot_analytics import summarize,position_metrics
 
 
 class AnalyticsMathTests(unittest.TestCase):
+    def test_absent_profile_caps_allow_all_strategies_but_preserve_collateral_and_explicit_caps(self):
+        import time
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from dataclasses import replace
+        from agentrader.application.bot_engine import make_plan
+        from agentrader.bot.account_runtime import compile_plan
+        from agentrader.bot.preflight_errors import PreflightRejection
+        from agentrader.bot.risk import RiskLimits
+        from test_v2_preflight import snapshot
+
+        with TemporaryDirectory() as folder:
+            profile = Path(folder) / 'risk.json'
+            profile.write_text('{"max_age_seconds":15,"max_notional":null}', encoding='utf-8')
+            limits = RiskLimits.load(profile)
+            self.assertTrue(all(value is None for key, value in limits.profile_values().items()
+                                if key != 'max_age_seconds'))
+            profile.write_text('{"max_age_seconds":null}', encoding='utf-8')
+            with self.assertRaises(ValueError):
+                RiskLimits.load(profile)
+        account = snapshot()
+        now = time.time()
+        account.update(position_mode='hedge', observed_at=now, finished_at=now, now_ms=int(now * 1000))
+        account['mark'].update(markPrice='46000', time=account['now_ms'])
+        for rule in account['symbol_info']['filters']:
+            if rule['filterType'] in ('LOT_SIZE', 'MARKET_LOT_SIZE'):
+                rule.update(minQty='.0001', stepSize='.0001')
+            if rule['filterType'] == 'MIN_NOTIONAL':
+                rule['notional'] = '50'
+        draft = dict(symbol='BTCUSDT', side='Long', entry='46000', stop='45800', target='46400',
+                     amount='120', orderType='LIMIT',
+                     execution=dict(leverage='20', margin='CROSSED', positionMode='hedge',
+                                    condition='IMMEDIATE', driftBps='50'),
+                     grid=dict(lower='45900', upper='46100', intervals='2', spacing='ARITHMETIC',
+                               budget='120', sizing='NOTIONAL', upperStop='46300', longPercent='50'))
+        for kind in ('SINGLE', 'GRID', 'NEUTRAL'):
+            with self.subTest(kind=kind):
+                plan = make_plan({**draft, 'kind': kind}, kind, now)
+                ready = compile_plan(plan, account, limits)
+                self.assertEqual(ready['state'], 'READY')
+                self.assertFalse(ready['execution_authorized'])
+                with self.assertRaises(PreflightRejection) as caught:
+                    compile_plan(plan, account, replace(limits, max_notional=Decimal('100')))
+                self.assertEqual(caught.exception.reason, 'NOTIONAL_LIMIT')
+                with self.assertRaises(PreflightRejection) as caught:
+                    compile_plan(plan, {**account, 'collateral': '0.01'}, limits)
+                self.assertEqual(caught.exception.reason, 'COLLATERAL_INSUFFICIENT')
+        with self.assertRaises(PreflightRejection) as caught:
+            compile_plan(plan, account, replace(limits, max_positions=1))
+        self.assertEqual(caught.exception.reason, 'POSITION_COUNT_LIMIT')
+
     def test_scenario_exposes_the_same_nominal_limit_that_preflight_enforces(self):
         from unittest.mock import patch
         from agentrader.application.bot_analytics import scenario

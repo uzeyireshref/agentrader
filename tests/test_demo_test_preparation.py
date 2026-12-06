@@ -1,4 +1,5 @@
 import copy
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -11,7 +12,7 @@ from test_v2_preflight import snapshot
 
 class DemoTestPreparationTests(unittest.TestCase):
     def setUp(self):
-        self.snap=snapshot();self.limits=RiskLimits();self.settings=SimpleNamespace(execution_database=Path('unused'),owner='fixture')
+        self.snap=snapshot();self.limits=RiskLimits(max_notional=Decimal('100'),max_daily_loss=Decimal('25'));self.settings=SimpleNamespace(execution_database=Path('unused'),owner='fixture')
         self.exchange=Mock(config=Config('fixture-key','fixture-secret'))
         self.local=dict(storage='AVAILABLE',active_sessions=[],entry_halted=True,intent_counts={'FILLED':1})
 

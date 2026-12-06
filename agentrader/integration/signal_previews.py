@@ -1,6 +1,5 @@
 """Revision-bound plan v2 drafts in the application DB. Never imports PlanService or a writer."""
 from contextlib import closing
-from dataclasses import asdict
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_FLOOR
 import json, re, time
@@ -18,7 +17,7 @@ from agentrader.shared.market_environment import SOURCE, ENVIRONMENT
 from agentrader.migrations import connect
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.plan_v2 import validate_v2
-from agentrader.bot.risk import RiskLimits, number
+from agentrader.bot.risk import RiskLimits, exceeds, number
 from agentrader.integration.shadow_tracking import PROFILE
 from agentrader.bot.v2_preflight import joint_step
 
@@ -49,14 +48,15 @@ def parameters(value):
 
 
 class SignalPreviews:
-    def __init__(self,database,owner,hub,*,public_factory=PublicMarket,limits=None,clock=time.time,monotonic=time.monotonic):
+    def __init__(self,database,owner,hub,*,public_factory=PublicMarket,limits=None,risk_profile=None,clock=time.time,monotonic=time.monotonic):
         self.database,self.owner,self.hub=database,owner,hub
         self.public_factory,self.fixed_limits=public_factory,limits
+        self.risk_profile=risk_profile
         self.clock,self.monotonic=clock,monotonic
         self.bindings=BindingService(database,owner)
 
     def limits(self):
-        try:return self.fixed_limits or RiskLimits.load('risk-demo.json')
+        try:return self.fixed_limits or RiskLimits.load(self.risk_profile)
         except (OSError,ValueError):raise PreviewError('PREVIEW_RISK_PROFILE_UNAVAILABLE') from None
 
     def _event(self,db,workspace,event_id):
@@ -97,7 +97,7 @@ class SignalPreviews:
             try:
                 _,event,b,_=self._event(db,workspace,event_id)
                 current=self._context(db,b)
-                if body['risk_profile_hash']!=binding_hash({k:str(v) for k,v in asdict(self.limits()).items()}):raise PreviewError('PREVIEW_RISK_PROFILE_CHANGED')
+                if body['risk_profile_hash']!=binding_hash(self.limits().profile_values()):raise PreviewError('PREVIEW_RISK_PROFILE_CHANGED')
             except (PreviewError,DrawingNotFound) as exc:
                 state='INVALIDATED' if 'REVISION' in exc.code or 'INTEGRITY' in exc.code or 'PROFILE' in exc.code else 'BLOCKED'
                 reasons.append(exc.code)
@@ -158,11 +158,11 @@ class SignalPreviews:
             entry_fill=entry*(1+direction*slip);stop_fill=stop*(1-direction*slip);target_fill=target*(1-direction*slip)
             loss=qty*(direction*(entry_fill-stop_fill)+fee*(entry_fill+stop_fill))
             reward=qty*(direction*(target_fill-entry_fill)-fee*(entry_fill+target_fill))
-            if amount>limits.max_notional or qty*worst>limits.max_notional or loss>limits.max_trade_loss:raise PreviewError('PREVIEW_INDEPENDENT_RISK_LIMIT')
+            if exceeds(max(amount, qty * worst), limits.max_notional) or exceeds(loss, limits.max_trade_loss):raise PreviewError('PREVIEW_INDEPENDENT_RISK_LIMIT')
             stamp=lambda t:datetime.fromtimestamp(t,timezone.utc).isoformat()
             plan=dict(schema_version=2,plan_id='shadow-'+event_id[:24],version=version,environment='demo',exchange='binance',product='USD-M',symbol=symbol['symbol'],position_mode=p['position_mode'],direction=p['direction'],mode='A',created_at=stamp(now),expires_at=stamp(expires),execution=dict(strategy='SINGLE',leverage=p['leverage'],margin_mode=p['margin_mode']),entry=dict(condition='LIMIT',reference_price=p['entry_price'],trigger_price=p['entry_price'],max_drift_bps=p['max_drift_bps']),sizing=dict(kind='NOTIONAL',amount=p['notional'],currency='USDT'),stop=p['stop'],targets=[dict(price=p['target'],fraction='1')],management=dict(break_even_after_target=None,allow_scale_in=False,allow_reverse=False,allow_reentry=False),max_runs=1,analysis_ref='shadow-event:'+event_id,rationale='Kullanıcının açık parametreleriyle gölge sinyalden oluşturulan önizleme; işlem onayı değildir.')
             validate_v2(plan)
-            body=dict(schema='signal-preview/1',event_id=event_id,workspace_id=workspace,version=version,created_at=now,expires_at=expires,source=SOURCE,environment=ENVIRONMENT,product='USD-M',price_type='LAST_PRICE',binding_id=b['binding_id'],binding_revision=b['revision'],definition_hash=b['definition_hash'],parameters=p,parameters_hash=ph,plan=plan,plan_digest=binding_hash(plan),risk_profile_hash=binding_hash({k:str(v) for k,v in asdict(limits).items()}),risk_limits={k:str(v) for k,v in asdict(limits).items()},estimates=dict(quantity=str(qty),notional=str(qty*entry),margin_with_fee_reserve=str(qty*worst/Decimal(p['leverage'])+qty*worst*fee*2),stop_loss_with_cost_reserve=str(loss),target_pnl_with_cost_reserve=str(reward),net_rr=str(reward/loss)),assumptions=dict(fee_rate=str(fee),slippage_bps='5',stop_trigger_price_type='MARK_PRICE',actual_account_fees='NOT_CHECKED'),warnings=['NON_POSITIVE_NET_REWARD'] if reward<=0 else [],account_preflight='NOT_CHECKED',unchecked=['available_balance','account_mode_and_leverage','portfolio_and_daily_loss','ownership','liquidation','execution_quote_revalidation','future_funding','actual_commission_and_slippage'],evidence=dict(event_hash=binding_hash(event),current_snapshot_hash=context['data_proof']['snapshot_hash'],symbol_filters_hash=binding_hash(symbol),demo_mark=mark,public_observed_at_ms=server),execution_eligible=False,order_authority=False,approval_state='NOT_REQUESTED')
+            body=dict(schema='signal-preview/1',event_id=event_id,workspace_id=workspace,version=version,created_at=now,expires_at=expires,source=SOURCE,environment=ENVIRONMENT,product='USD-M',price_type='LAST_PRICE',binding_id=b['binding_id'],binding_revision=b['revision'],definition_hash=b['definition_hash'],parameters=p,parameters_hash=ph,plan=plan,plan_digest=binding_hash(plan),risk_profile_hash=binding_hash(limits.profile_values()),risk_limits=limits.profile_values(),estimates=dict(quantity=str(qty),notional=str(qty*entry),margin_with_fee_reserve=str(qty*worst/Decimal(p['leverage'])+qty*worst*fee*2),stop_loss_with_cost_reserve=str(loss),target_pnl_with_cost_reserve=str(reward),net_rr=str(reward/loss)),assumptions=dict(fee_rate=str(fee),slippage_bps='5',stop_trigger_price_type='MARK_PRICE',actual_account_fees='NOT_CHECKED'),warnings=['NON_POSITIVE_NET_REWARD'] if reward<=0 else [],account_preflight='NOT_CHECKED',unchecked=['available_balance','account_mode_and_leverage','portfolio_and_daily_loss','ownership','liquidation','execution_quote_revalidation','future_funding','actual_commission_and_slippage'],evidence=dict(event_hash=binding_hash(event),current_snapshot_hash=context['data_proof']['snapshot_hash'],symbol_filters_hash=binding_hash(symbol),demo_mark=mark,public_observed_at_ms=server),execution_eligible=False,order_authority=False,approval_state='NOT_REQUESTED')
             body['content_hash']=binding_hash(body)
             db.execute('INSERT INTO app_signal_previews VALUES (?,?,?,?,?,?)',(self.owner,workspace,event_id,version,ph,canonical(body)))
             db.execute('INSERT OR REPLACE INTO app_signal_preview_heads VALUES (?,?,?)',(self.owner,event_id,version))

@@ -323,8 +323,9 @@ class Watchdog(StagedManagement):
                 used = average * filled if caps['kind'] == 'NOTIONAL' else loss
                 if (average <= 0 or average <= stop or average >= Decimal(s['plan']['target'])
                         or abs(average - ref) / ref * 10000 > Decimal(caps['max_drift_bps'])
-                        or used > Decimal(caps['amount']) or loss > Decimal(caps['max_trade_loss'])
-                        or average * filled > Decimal(caps['max_notional'])):
+                        or used > Decimal(caps['amount'])
+                        or (caps['max_trade_loss'] is not None and loss > Decimal(caps['max_trade_loss']))
+                        or (caps['max_notional'] is not None and average * filled > Decimal(caps['max_notional']))):
                     self.store.halt('Gerçekleşme fiyatı plan yetki/risk sınırını aştı; demo pozisyon kapatılıyor.')
                     return self.close_owned(s)
             # Kısmi dolmuş girişin kalanını durdur, gerçekleşen kısmı koru.

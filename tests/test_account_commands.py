@@ -13,7 +13,7 @@ class SettingsExchange:
     def __init__(self):
         self.config=Config('key','secret');self.calls=[];self.leverage=10
         self.margin='CROSSED';self.dual=False;self.multi=False;self.burn=False
-        self.positions=[];self.lose_response=False;self.reject=False
+        self.positions=[];self.orders=[];self.algos=[];self.lose_response=False;self.reject=False
         self.coin_positions=[];self.coin_orders=[];self.coin_algos=[];self.coin_read_error=False
     def sync_time(self):pass
     def get(self,path,params=None):
@@ -24,7 +24,8 @@ class SettingsExchange:
             if path.endswith('openAlgoOrders'):return self.coin_algos
             if path.endswith('dual'):return {'dualSidePosition':self.dual}
         if path.endswith('positionRisk'):return self.positions
-        if path.endswith('openOrders') or path.endswith('openAlgoOrders'):return []
+        if path.endswith('openOrders'):return self.orders
+        if path.endswith('openAlgoOrders'):return self.algos
         if path.endswith('symbolConfig'):return [{'symbol':'BTCUSDT','leverage':self.leverage,'marginType':self.margin}]
         if path.endswith('leverageBracket'):return [{'symbol':'BTCUSDT','brackets':[{'initialLeverage':20,'notionalFloor':0,'notionalCap':100000,'maintMarginRatio':'.004','cum':0}]}]
         if path.endswith('dual'):return {'dualSidePosition':self.dual}
@@ -82,12 +83,43 @@ class AccountCommandTests(unittest.TestCase):
         self.assertEqual(self.x.calls,[])
 
     def test_open_position_blocks_configuration_even_if_net_hedged(self):
-        self.x.positions=[{'positionAmt':'1'},{'positionAmt':'-1'}]
+        self.x.positions=[{'symbol':'BTCUSDT','positionAmt':'1'},{'symbol':'BTCUSDT','positionAmt':'-1'}]
         p=self.command()
         with self.assertRaises(ValueError):self.apply(p)
         self.assertEqual(self.x.calls,[])
 
+    def test_symbol_settings_ignore_other_symbols_after_exact_confirmation(self):
+        self.x.positions = [{'symbol': 'ETHUSDT', 'positionAmt': '1'}]
+        self.x.orders = [{'symbol': 'ETHUSDT'}]
+        self.x.algos = [{'symbol': 'ETHUSDT'}]
+        for kind, value in (('LEVERAGE', 20), ('MARGIN_TYPE', 'ISOLATED')):
+            with self.subTest(kind=kind):
+                prepared = self.command(kind, value)
+                calls_before = list(self.x.calls)
+                with self.assertRaisesRegex(ValueError, 'onayı'):
+                    self.service.apply(prepared['command_id'], 'wrong')
+                self.assertEqual(self.x.calls, calls_before)
+                self.assertEqual(self.apply(prepared)['state'], 'APPLIED')
+                proof = self.store.db.execute('SELECT body FROM account_command_checks WHERE command_id=?',
+                                              (prepared['command_id'],)).fetchone()[0]
+                self.assertIn('"symbol":"BTCUSDT"', proof)
+        self.assertEqual(len(self.x.calls), 2)
+
+    def test_symbol_settings_block_target_orders_and_missing_scope(self):
+        for collection, row in (('orders', {'symbol': 'BTCUSDT'}), ('algos', {'symbol': 'BTCUSDT'}),
+                                ('orders', {'orderId': 1})):
+            with self.subTest(collection=collection, row=row):
+                setattr(self.x, collection, [row])
+                with self.assertRaises(ValueError):
+                    self.apply(self.command())
+                setattr(self.x, collection, [])
+        self.assertEqual(self.x.calls, [])
+
     def test_global_mode_change_requires_cross_product_checks(self):
+        self.x.orders = [{'symbol': 'ETHUSDT'}]
+        with self.assertRaisesRegex(ValueError, 'emirsiz'):
+            self.apply(self.command('POSITION_MODE', True, None))
+        self.x.orders = []
         p=self.command('POSITION_MODE',True,None)
         self.x.coin_read_error=True
         with self.assertRaises(ExchangeError):self.apply(p,cross_product_flat_verified=True)

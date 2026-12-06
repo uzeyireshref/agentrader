@@ -18,7 +18,7 @@ from agentrader.shared.state import StateStore
 def main(argv=None):
     parser=argparse.ArgumentParser(prog='agentrader orders',description=__doc__)
     parser.add_argument('--database',default=execution_database())
-    parser.add_argument('--risk-profile',default='risk-demo.json')
+    parser.add_argument('--risk-profile')
     parser.add_argument('--order-transport',choices=('rest','ws'),default='rest')
     sub=parser.add_subparsers(dest='command',required=True)
     p=sub.add_parser('amend-prepare',help='Somut fiyat/miktar değişikliğini hazırla; PUT göndermez')

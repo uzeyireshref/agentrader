@@ -9,7 +9,7 @@ from decimal import Decimal
 from fractions import Fraction
 
 from agentrader.bot.brackets import validate_brackets
-from agentrader.bot.risk import RiskLimits,number
+from agentrader.bot.risk import RiskLimits, exceeds, number
 from agentrader.bot.stop_costs import stop_unit_costs
 
 
@@ -120,12 +120,12 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
     fees=sum(g['fees'] for g in groups.values())
     stop_fees=sum(g['stop_fees'] for g in groups.values())
     stop_risk=loss+stop_fees
-    if total>limits.max_notional: raise PreflightRejection('NOTIONAL_LIMIT','Toplam nominal tutar sınırı.')
-    if len(groups)>limits.max_positions: raise PreflightRejection('POSITION_COUNT_LIMIT','Pozisyon sayısı sınırı.')
-    if any(g['loss']+g['stop_fees']>limits.max_trade_loss for g in groups.values()):
+    if exceeds(total, limits.max_notional): raise PreflightRejection('NOTIONAL_LIMIT','Toplam nominal tutar sınırı.')
+    if exceeds(len(groups), limits.max_positions): raise PreflightRejection('POSITION_COUNT_LIMIT','Pozisyon sayısı sınırı.')
+    if any(exceeds(g['loss'] + g['stop_fees'], limits.max_trade_loss) for g in groups.values()):
         raise PreflightRejection('TRADE_RISK_LIMIT','İşlem başına stop ve masraf bütçesi.')
-    if stop_risk>limits.max_total_loss: raise PreflightRejection('TOTAL_RISK_LIMIT','Toplam açık risk bütçesi.')
-    if day+stop_risk>limits.max_daily_loss: raise PreflightRejection('DAILY_LOSS_LIMIT','Günlük kayıp bütçesi.')
+    if exceeds(stop_risk, limits.max_total_loss): raise PreflightRejection('TOTAL_RISK_LIMIT','Toplam açık risk bütçesi.')
+    if exceeds(day + stop_risk, limits.max_daily_loss): raise PreflightRejection('DAILY_LOSS_LIMIT','Günlük kayıp bütçesi.')
     if margin+fees>collateral: raise PreflightRejection('COLLATERAL_INSUFFICIENT','Başlangıç teminatı ve masraf rezervi yetersiz.')
     isolated=sum(g['valuation']/g['profile'][0]+g['extra'] for g in groups.values() if g['profile'][1]=='ISOLATED')
     cross_total=sum(g['cost'] for g in groups.values() if g['profile'][1]=='CROSSED')

@@ -1,5 +1,4 @@
 """Technical acceptance candidates only. Never imports/approves a plan or clears halt."""
-from dataclasses import asdict
 from datetime import datetime,timedelta,timezone
 from decimal import Decimal,ROUND_CEILING,ROUND_FLOOR
 import hashlib
@@ -14,7 +13,7 @@ from agentrader.bot.order_rules import validate_order
 from agentrader.bot.plan_v2 import validate_v2
 from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
 from agentrader.bot.recovery_guardian import status
-from agentrader.bot.risk import number
+from agentrader.bot.risk import exceeds, number
 from agentrader.bot.v2_preflight import collect_flat_snapshot,joint_step,prepare_single
 
 
@@ -42,8 +41,8 @@ def candidate(snapshot,limits,direction,*,clock=time.time):
     ps='BOTH' if inputs['position_mode']=='one-way' else direction
     validate_order(dict(symbol=info['symbol'],side='BUY' if sign==1 else 'SELL',positionSide=ps,type='LIMIT',quantity=str(q),price=str(entry),timeInForce='GTC'),info,inputs['position_mode'],'OPEN',str(mark),snapshot['now_ms'])
     blockers=[]
-    if budget>limits.max_notional:blockers.append('MINIMUM_VALID_ORDER_EXCEEDS_NOTIONAL_CAP')
-    if number(snapshot['daily_loss'])>limits.max_daily_loss:blockers.append('DAILY_LOSS_LIMIT_EXCEEDED')
+    if exceeds(budget, limits.max_notional):blockers.append('MINIMUM_VALID_ORDER_EXCEEDS_NOTIONAL_CAP')
+    if exceeds(number(snapshot['daily_loss']), limits.max_daily_loss):blockers.append('DAILY_LOSS_LIMIT_EXCEEDED')
     prepared=None
     if not blockers:
         try:prepared=prepare_single(plan,snapshot,limits,now=now)
@@ -75,13 +74,13 @@ def prepare(settings,exchange,limits,symbol,direction,*,clock=time.time,collecto
         snapshot=collector(ReadOnlyDemoAccount(exchange),symbol,limits)
         if snapshot['symbol_info']['symbol']!=symbol or snapshot['mark']['symbol']!=symbol:raise ValueError('SYMBOL_MISMATCH')
         r['account_ref']=hashlib.sha256(exchange.config.api_key.encode()).hexdigest()
-        r['daily_loss']=snapshot['daily_loss'];r['max_daily_loss']=str(limits.max_daily_loss);r['verified_usdt_collateral']=snapshot['collateral']
+        r['daily_loss']=snapshot['daily_loss'];r['max_daily_loss']=limits.profile_values()['max_daily_loss'];r['verified_usdt_collateral']=snapshot['collateral']
         r['account_settings']=snapshot['settings'];r['position_mode']=snapshot['position_mode'];r['mark_price']=snapshot['mark']['markPrice']
         server_now=datetime.fromtimestamp(snapshot['now_ms']/1000,timezone.utc)
         r['next_utc_day_check_at']=(server_now.replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1)).isoformat()
         r['candidate']=candidate(snapshot,limits,direction,clock=clock)
         r['blockers']+=r['candidate']['blockers']
-        r['risk_profile_hash']=binding_hash({k:str(v) for k,v in asdict(limits).items()})
+        r['risk_profile_hash']=binding_hash(limits.profile_values())
         r['state']='BLOCKED' if r['blockers'] else 'DRAFT_READY_FOR_REVIEW'
     except Exception:r['blockers'].append('ACCOUNT_OR_SYMBOL_PREPARATION_FAILED')
     try:r['guardian']=guardian_observer(settings.execution_database)
@@ -94,4 +93,5 @@ def local_prepare(settings,symbol,direction):
     from agentrader.shared.exchange import DemoExchange
     from agentrader.shared.locking import execution_lock, execution_lock_path
     from agentrader.bot.risk import RiskLimits
-    with execution_lock(execution_lock_path(settings.execution_database)):return prepare(settings,DemoExchange(Config.load()),RiskLimits.load('risk-demo.json'),symbol,direction)
+    with execution_lock(execution_lock_path(settings.execution_database)):
+        return prepare(settings, DemoExchange(Config.load()), RiskLimits.load(settings.bot_risk_profile), symbol, direction)

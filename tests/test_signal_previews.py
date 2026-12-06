@@ -1,5 +1,6 @@
 from contextlib import closing
 import copy,json,sys,unittest
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -78,9 +79,24 @@ class PreviewTests(unittest.TestCase):
         with self.assertRaisesRegex(PreviewError,'DATA_NOT_FRESH'):self.create()
 
     def test_independent_budget_and_stop_loss_caps_cannot_be_overridden(self):
+        self.service.fixed_limits = RiskLimits(max_notional=Decimal('100'), max_trade_loss=Decimal('5'))
         for change in (dict(notional='101'),dict(stop='50')):
             p=inputs();p.update(change)
             with self.subTest(change=change),self.assertRaisesRegex(PreviewError,'RISK_LIMIT'):self.create(p)
+
+    def test_configured_profile_with_unset_caps_is_used_for_signal_preview(self):
+        path = self.h.db.with_name('user-risk.json')
+        path.write_text('{"max_age_seconds":15}', encoding='utf-8')
+        self.service.fixed_limits = None
+        self.service.risk_profile = path
+        p = inputs()
+        p['notional'] = '150'
+        preview = self.create(p)
+        self.assertIsNone(preview['risk_limits']['max_notional'])
+        self.assertFalse(preview['execution_eligible'])
+        path.write_text('{"max_age_seconds":15,"max_notional":100}', encoding='utf-8')
+        current = self.service.show('main', self.event)
+        self.assertIn('PREVIEW_RISK_PROFILE_CHANGED', current['reasons'])
 
     def test_filters_minimum_notional_tick_and_invalid_prices_fail(self):
         for change in (dict(notional='1'),dict(entry_price='100.01'),dict(stop='101'),dict(target='99'),dict(notional='NaN'),dict(leverage=True)):

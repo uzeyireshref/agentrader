@@ -143,8 +143,8 @@ class NeutralTests(unittest.TestCase):
             p=copy.deepcopy(self.plan);mutate(p)
             with self.assertRaises(ValueError):compile_neutral(p,self.snapshot(),self.limits)
 
-    def test_default_position_limit_rejects_two_sides_before_claim_or_orders(self):
-        self.authorize();runner=NeutralGridRunner(self.service,self.x,replace(self.limits,max_positions=RiskLimits().max_positions))
+    def test_explicit_position_limit_rejects_two_sides_before_claim_or_orders(self):
+        self.authorize();runner=NeutralGridRunner(self.service,self.x,replace(self.limits,max_positions=1))
         with self.assertRaisesRegex(ValueError,'Pozisyon'):runner.open(self.plan['plan_id'],1,True)
         self.assertEqual(self.x.calls,[])
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'AUTHORIZED')
