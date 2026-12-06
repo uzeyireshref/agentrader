@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPSHandler
 
-from agentrader.shared.errors import ExchangeError
+from agentrader.shared.errors import ExchangeError, LocalRateLimit
 from agentrader.shared.mutation_deadline import check_mutation_deadline
 
 _deadline=ContextVar('exchange_request_deadline',default=None)
@@ -136,8 +136,8 @@ class RequestGovernor:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='host_limits'").fetchone(): return
             row = db.execute('SELECT until_ts FROM host_limits WHERE host=?',(host,)).fetchone()
         if row and row[0] > self.clock():
-            raise ExchangeError('İstek bekleme süresi devam ediyor; ağ çağrısı yapılmadı.',
-                                http_status=429,delivery_status='NOT_SENT',retry_after=row[0]-self.clock())
+            raise LocalRateLimit('İstek bekleme süresi devam ediyor; ağ çağrısı yapılmadı.',
+                                 http_status=429,delivery_status='NOT_SENT',retry_after=row[0]-self.clock())
 
     def record(self,host,headers,http_status=None):
         retry = retry_after_seconds(headers,self.clock())

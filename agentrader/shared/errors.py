@@ -12,6 +12,10 @@ class ExchangeError(Exception):
         self.rate_limit_headers = rate_limit_headers or {}
 
 
+class LocalRateLimit(ExchangeError):
+    reason = 'LOCAL_RATE_LIMIT'
+
+
 class MarketDataDeferred(ExchangeError):
     """A verified market observation is unavailable before a financial write."""
 

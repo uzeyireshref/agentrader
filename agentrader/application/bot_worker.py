@@ -16,6 +16,7 @@ from .bot_engine import BotEngine,verified_store
 from agentrader.migrations import connect
 from agentrader.shared.locking import execution_lock,execution_lock_path,ExecutionBusy
 from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import LocalRateLimit
 from agentrader.shared.restore_fence import REQUIRED, review_required
 from agentrader.shared.execution_owner import execution_owner
 from agentrader.shared.error_records import ErrorAttempt, use_attempt
@@ -128,13 +129,15 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
         return completion(error=exc.code)
     except ExchangeError as exc:
         delivery = exc.delivery_status if exc.delivery_status in ('NOT_SENT','REJECTED','UNKNOWN','READ_FAILED') else 'UNKNOWN'
+        diagnostic = {'category':'EXCHANGE','correlation_id':job['job_id'],
+                      'code':exc.code if type(exc.code) is int else None, 'delivery_status':delivery}
+        if isinstance(exc, LocalRateLimit):
+            diagnostic['reason'] = LocalRateLimit.reason
         if attempt is not None:
             attempt.exchange(exc.code, exc.http_status, delivery)
             attempt.exception(exc, frames=True)
             attempt.message_key('BOT_EXCHANGE_UNAVAILABLE')
-        return completion(error='BOT_EXCHANGE_UNAVAILABLE',
-                          result={'diagnostic': {'category':'EXCHANGE','correlation_id':job['job_id'],
-                                  'code':exc.code if type(exc.code) is int else None, 'delivery_status':delivery}})
+        return completion(error='BOT_EXCHANGE_UNAVAILABLE', result={'diagnostic': diagnostic})
     except PreflightRejection as exc:
         if attempt is not None:
             attempt.record_exception(exc, 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED')

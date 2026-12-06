@@ -187,6 +187,51 @@ def test_worker_keeps_delivery_semantics_and_never_records_exception_text(termin
     assert TOKEN not in sink.path.read_text(encoding='ascii')
 
 
+def test_local_rate_limit_and_broker_429_have_distinct_diagnostics(api, terminal, sink, tmp_path):
+    from agentrader.application.bot_inbox import BotInbox
+    from agentrader.shared.rate_budget import reserve
+    from agentrader.shared.transport import RequestGovernor
+
+    app, client = api
+    inbox = BotInbox(app.state.service.settings)
+    auth = {'Authorization': 'Bearer '+TOKEN}
+    governor = RequestGovernor(tmp_path/'rate.db', clock=lambda: 120)
+    charge = ('demo', 'REQUEST_WEIGHT', 60, 1, 1)
+    reserve(governor, [charge])
+
+    def broker_rate_limit(*_):
+        raise ExchangeError(TOKEN, http_status=429, delivery_status='REJECTED')
+
+    for perform, delivery, reason in (
+        (lambda *_: reserve(governor, [charge]), 'NOT_SENT', 'LOCAL_RATE_LIMIT'),
+        (broker_rate_limit, 'REJECTED', None),
+    ):
+        response = client.post('/api/bot/jobs', headers=auth, json={
+            'request_id': str(uuid4()), 'action': 'PREVIEW_PLAN', 'payload': {'draft': {}},
+        })
+        assert response.status_code == 202
+        with patch.object(terminal.engine, 'perform', side_effect=perform) as action:
+            result = process_bot_once(inbox, factory=terminal.factory, error_records=sink)
+        assert action.call_count == 1
+        assert result['state'] == 'FAILED' and result['error_code'] == 'BOT_EXCHANGE_UNAVAILABLE'
+        assert result['result']['diagnostic']['delivery_status'] == delivery
+        assert result['result']['diagnostic'].get('reason') == reason
+        assert client.get('/api/bot/jobs/'+response.json()['job_id'], headers={
+            **auth, 'X-Agentrader-User-Attempt': str(uuid4()),
+        }).status_code == 200
+
+    assert not terminal.x.calls and not terminal.store.sessions()
+    sink.close()
+    rows = read_records(sink.path.parent)
+    assert [(row['category'], row['outcome'], row['error_code']) for row in rows] == [
+        ('local_rate_limit', 'not_sent', 'LOCAL_RATE_LIMIT'),
+        ('local_rate_limit', 'not_sent', 'LOCAL_RATE_LIMIT'),
+        ('external_service', 'rejected', 'BOT_EXCHANGE_UNAVAILABLE'),
+        ('external_service', 'rejected', 'BOT_EXCHANGE_UNAVAILABLE'),
+    ]
+    assert TOKEN not in sink.path.read_text(encoding='ascii')
+
+
 def test_projection_discards_untyped_or_secret_values_recursively():
     user = {'draft': {'token': TOKEN, 'name': TOKEN, 'notes': TOKEN, 'symbol': 'BTCUSDT',
                      'execution': {'leverage': '1.000', 'signature': TOKEN},

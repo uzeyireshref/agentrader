@@ -255,7 +255,7 @@ class ErrorAttempt:
 
     def record_exception(self, exc, code):
         from agentrader.bot.preflight_errors import PreflightRejection
-        from .errors import ExchangeError
+        from .errors import ExchangeError, LocalRateLimit
 
         if isinstance(exc, PreflightRejection):
             reason = exc.reason
@@ -275,7 +275,10 @@ class ErrorAttempt:
             delivery = exc.delivery_status
             self.exchange(exc.code, exc.http_status, delivery)
             outcome = _domain_outcomes.get(delivery, 'external_error') if type(delivery) is str else 'external_error'
-            self.failure(code, category='external_service', outcome=outcome)
+            if isinstance(exc, LocalRateLimit):
+                self.failure(LocalRateLimit.reason, category='local_rate_limit', outcome=outcome)
+            else:
+                self.failure(code, category='external_service', outcome=outcome)
         elif isinstance(exc, (ValueError, TypeError, KeyError, ArithmeticError)):
             self.failure(safe_code(getattr(exc, 'code', None)) or code, category='validation', outcome='rejected')
             self.exception(exc, frames=True)
@@ -325,11 +328,15 @@ class ErrorAttempt:
             diagnostic = result.get('diagnostic')
             if type(diagnostic) is dict:
                 if diagnostic.get('category') == 'EXCHANGE':
+                    from .errors import LocalRateLimit
                     delivery = diagnostic.get('delivery_status')
                     if 'exchange' not in self.record:
                         self.exchange(diagnostic.get('code'), None, delivery)
                     status = _domain_outcomes.get(delivery, 'external_error') if type(delivery) is str else 'external_error'
-                    self.failure(job.get('error_code'), category='external_service', outcome=status)
+                    if diagnostic.get('reason') == LocalRateLimit.reason and delivery == 'NOT_SENT':
+                        self.failure(LocalRateLimit.reason, category='local_rate_limit', outcome=status)
+                    else:
+                        self.failure(job.get('error_code'), category='external_service', outcome=status)
                 elif diagnostic.get('category') == 'PREFLIGHT':
                     self.failure(diagnostic.get('reason'), stage='preflight',
                                  category=self.record.get('category', 'preflight'), outcome='rejected')

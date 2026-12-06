@@ -10,7 +10,7 @@ import sqlite3
 from contextlib import closing
 from urllib.parse import urlsplit, parse_qs
 
-from agentrader.shared.errors import ExchangeError
+from agentrader.shared.errors import ExchangeError, LocalRateLimit
 
 HOSTS = {
     'demo-fapi.binance.com': ('demo', 'REST'),
@@ -141,8 +141,8 @@ def reserve(governor, rows):
 
 
 def _blocked(delay):
-    raise ExchangeError('Ortak istek bütçesi dolu; istek gönderilmedi.', http_status=429,
-                        delivery_status='NOT_SENT', retry_after=delay)
+    raise LocalRateLimit('Ortak istek bütçesi dolu; istek gönderilmedi.', http_status=429,
+                         delivery_status='NOT_SENT', retry_after=delay)
 
 
 def observe(governor, host, limits=(), retry=None):
