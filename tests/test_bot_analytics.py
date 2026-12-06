@@ -5,6 +5,34 @@ from agentrader.application.bot_analytics import summarize,position_metrics
 
 
 class AnalyticsMathTests(unittest.TestCase):
+    def test_scenario_exposes_the_same_nominal_limit_that_preflight_enforces(self):
+        from unittest.mock import patch
+        from agentrader.application.bot_analytics import scenario
+        from agentrader.bot.preflight_errors import PreflightRejection
+        from agentrader.bot.risk import RiskLimits
+        from agentrader.bot.v2_preflight import prepare_single
+        from test_v2_preflight import plan_v2, snapshot
+
+        plan, account, limits = plan_v2(), snapshot(), RiskLimits(max_notional=Decimal('100'))
+        plan['entry'].update(condition='IMMEDIATE', trigger_price=None)
+        account.update(account_flat=True, account_trade_enabled=True)
+        for amount, reason in (('60', None), ('388', 'NOTIONAL_LIMIT')):
+            with self.subTest(amount=amount):
+                plan['sizing']['amount'] = amount
+                with patch('agentrader.bot.v2_preflight.time.time', return_value=1001):
+                    result = scenario(plan, account, limits)
+                self.assertEqual(result['risk_notional_limit'], '100')
+                self.assertFalse(result['execution_authorized'])
+                self.assertFalse(result['order_sent'])
+                if reason is None:
+                    self.assertEqual(result['constraints'], [])
+                    self.assertEqual(prepare_single(plan, account, limits, now=1001)['state'], 'READY')
+                else:
+                    self.assertIn(reason, result['constraints'])
+                    with self.assertRaises(PreflightRejection) as caught:
+                        prepare_single(plan, account, limits, now=1001)
+                    self.assertEqual(caught.exception.reason, reason)
+
     def test_calculator_collector_skips_execution_history_and_still_rejects_stale_reads(self):
         from test_v2_preflight import SnapshotExchange
         from agentrader.application.bot_analytics import collect_snapshot

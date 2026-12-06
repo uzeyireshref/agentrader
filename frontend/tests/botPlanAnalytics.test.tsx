@@ -65,17 +65,25 @@ test('account settings copy is explicit, freshness gated and never changes the a
  globalThis.fetch=async(_url,init)=>{
   actions.push(JSON.parse(String(init?.body)).action);
   if(disconnected)throw Error('offline');
-  return new Response(JSON.stringify({state:'SUCCEEDED',result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',account_leverage:20,account_margin:'CROSSED',account_position_mode:'one-way',constraints:['ACCOUNT_SETTINGS_MISMATCH'],execution_authorized:false,order_sent:false}}));
+  return new Response(JSON.stringify({state:'SUCCEEDED',result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',account_leverage:20,account_margin:'CROSSED',account_position_mode:'one-way',notional_ceiling:'384.65',risk_notional_limit:'100',constraints:['ACCOUNT_SETTINGS_MISMATCH','NOTIONAL_LIMIT'],execution_authorized:false,order_sent:false}}));
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
   await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={initialBotDraft} active enabled onApplyAccountSettings={v=>copies.push(v)}/>));
   await act(async()=>{t.mock.timers.tick(2000);});
   const button=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Hesaptaki ayarları taslağa aktar')!;
+  const metric=(name:string)=>[...host.querySelectorAll('dt')].find(el=>el.textContent?.startsWith(name))?.nextElementSibling?.textContent;
   assert.match(host.textContent!,/20x · CROSSED · one-way/);assert.equal(copies.length,0);
+  assert.equal(metric('Planın hesaplanan nominali'),'384,65');
+  assert.equal(metric('Sunucunun nominal risk tavanı'),'100');
+  assert.match(host.textContent!,/Plan sunucunun nominal risk tavanını aşıyor/);
+  assert.equal(host.querySelector('.bot-warning')?.closest('details'),null);
   await act(async()=>button().click());assert.deepEqual(copies,[{leverage:20,margin:'CROSSED',positionMode:'one-way'}]);
   disconnected=true;await act(async()=>{t.mock.timers.tick(16000);});
   assert.ok(button().disabled);await act(async()=>button().click());assert.equal(copies.length,1);
+  await act(async()=>{t.mock.timers.tick(45000);});
+  assert.doesNotMatch(host.textContent!,/20x · CROSSED|nominal risk tavanını aşıyor/);
+  assert.equal(metric('Sunucunun nominal risk tavanı'),'—');
   assert.ok(actions.every(a=>a==='ANALYZE_PLAN'));
  }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();dom.window.close();}
 });

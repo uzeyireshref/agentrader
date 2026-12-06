@@ -137,7 +137,7 @@ export type BotSnapshot = {
   entry_halted: boolean;
 };
 export type BotAccountSettings={leverage:number;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge'};
-export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
+export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;risk_notional_limit?:string;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
 type ReviewBase = {
   account_ref: string;
   expires_at: number;
@@ -231,7 +231,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   LOT_SIZE_REJECTED:'Hesaplanan miktar sözleşmenin lot adımına veya miktar sınırına uymuyor. Bütçeyi, hedef dağılımını ve sözleşme filtrelerini kontrol edin.',
   REVERSE_SOURCE_LOT_UNSUPPORTED:'Kaynak pozisyon güncel lot sınırlarıyla tek bir MARKET emrinde kapatılamıyor.',
   MIN_NOTIONAL_REJECTED:'Hesaplanan emir tutarı borsanın minimum emir tutarının altında. Miktar adımı ve masraf/sapma rezervleri bütçeyi küçültebilir; bütçe ile sunucu risk sınırlarını birlikte kontrol edin.',
-  NOTIONAL_LIMIT:'Plan toplam nominal risk sınırını aşıyor. Bütçeyi ve mevcut maruziyeti inceleyin.',
+  NOTIONAL_LIMIT:'Plan sunucunun nominal risk tavanını aşıyor. Bütçeyi ve mevcut maruziyeti inceleyin.',
   POSITION_COUNT_LIMIT:'İzin verilen pozisyon sayısı sınırı aşılıyor. Mevcut oturumları inceleyin.',
   TRADE_RISK_LIMIT:'İşlem başına stop kaybı ve masraf toplamı risk sınırını aşıyor. Bütçeyi ve stop mesafesini inceleyin.',
   TOTAL_RISK_LIMIT:'Toplam açık risk ve masraf rezervi sınırı aşılıyor. Mevcut pozisyonlarla birlikte plan bütçesini inceleyin.',
