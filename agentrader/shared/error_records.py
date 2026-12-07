@@ -38,7 +38,7 @@ _numbers = frozenset('''leverage entry stop target amount quantity price stopPri
     expires_ms observed_at checked_at age_seconds max_age_seconds ttl_seconds countdown_ms heartbeat_ms lease_ms
     period offset length deviation width height lineWidth opacity before limit_price stop_price activation_price
     callback_rate trigger_price interpolation budget multiplier size window k d smoothing value ttl
-    price_floor price_ceiling next_version expected_binding_revision activation callback floor ceiling cooldown_seconds'''.split())
+    price_floor price_ceiling reference_price next_version expected_binding_revision activation callback floor ceiling cooldown_seconds'''.split())
 _containers = frozenset('''payload draft parameters scope execution options entry targets trailing grid sizing risk_limits
     definition condition schedule channels actions inputs context queries query requests members plans orders
     operations configuration indicators params geometry anchors points style settings layout panes

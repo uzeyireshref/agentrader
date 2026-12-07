@@ -20,6 +20,7 @@ const outcomes: Record<string, string> = {
   AUTHORIZED: "Plan yetkilendirildi",
   PENDING_APPROVAL: "Plan onay bekliyor",
   MONITOR_RESUMED: "Otomatik izleme sürüyor",
+  MONITOR_BUDGET_DEFERRED: "Emir ve koruma doğrulaması sürüyor",
   PREPARED: "Ön kontrol hazır",
   SUBMITTING: "Teslimat bekleniyor",
 };

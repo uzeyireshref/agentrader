@@ -288,7 +288,9 @@ def _monitor_sessions(engine,timers):
                         deadlines.append((timer['last_attempt_ms']+body['heartbeat_ms'])/1000-time.time())
                 budget=max(0,min(deadlines))
             with request_budget(budget):
-                engine.x.sync_time()
+                # SINGLE refreshes time inside its own reconciliation turn.
+                if session.get('engine') != 'v2':
+                    engine.x.sync_time()
                 engine.owned_session(sid)
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
                 baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retrying else None

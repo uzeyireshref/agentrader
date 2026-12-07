@@ -90,7 +90,9 @@ def indicative(plan,snapshot):
         valuation=max(number(plan['grid']['upper']),stop,number(plan['targets'][0]['price']))
         risk_entry=number(plan['grid']['upper'] if sign==1 else plan['grid']['lower'])
     else:
-        risk_entry,valuation=single_prices(plan['direction'],entry,mark,number(plan['entry']['max_drift_bps']))
+        reference = number(plan['entry']['reference_price']) if plan['entry']['condition'] != 'LIMIT' else None
+        risk_entry, valuation = single_prices(plan['direction'], entry, mark,
+                                              number(plan['entry']['max_drift_bps']), reference=reference)
     loss_unit,stop_fee,fee_reserve=stop_unit_costs(risk_entry,stop,valuation)
     raw_ratio=Fraction(amount)/budget_unit_cost(kind,risk_entry,stop,valuation,lev,refill_envelope=grid)/count
     raw=Decimal(raw_ratio.numerator)/Decimal(raw_ratio.denominator)

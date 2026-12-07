@@ -179,3 +179,7 @@ Koşu logu ve test edilmiş artifact .tmp/github-deploy/run-47151001547 altında
 ## Kullanıcı eylemi teşhis kaydı — yerel aday
 
 Kilitli ve ağ rotası olmayan Ubuntu 24.04’te 389 ortak regresyon taban ve adayda geçti. Adayın 14 yeni teşhis testi de geçti. Windows temiz adayda hedefli 109 ve frontend’de 587 test geçti. İlk arşiv denemesinde tarihsel binding manifesti taban ve adayda QUERY_EVIDENCE_STALE_OR_MISSING üretti. Arşivlerin ayrı çalışma kopyalarında manifest yeniden oluşturuldu. SQLite, borsa ve ağ girdileri kullanıcı verisi taşımayan yerel örneklerdi. Yerel wheel tekrarı, RECORD, binding ve 36 replay kanıtı, kaynak özetiyle birlikte .tmp/error-records/ altında. Bağımsız nihai kabul, kanonik yayın, VPS restart ve Binance Demo kabulü açık. [Kapsam](ERROR_RECORDS.md)
+
+## VPS SINGLE MARKET incelemesi — 8 Aralık 2026
+
+caa057d üzerinde VPS worker yaşam döngüsü, son onay, emir kimlikleri ve üç hesap sorgusu salt okunur doğrulandı. Son iş worker kesintisiyle işaretlenmedi. Son onaya ait giriş ve korumalar brokerda bulunmadı. Yerel adayda lot sınırı, kesin gönderilmeme, değişmeyen izleme süresinde ilk SL/TP ve onaylı ile ikinci ön kontrolün JSONL kaydı doğrulandı. İzole kilitli WSL’de olay odaklı 20/20 ve kararlı test saatiyle geniş 414/414 geçti. Yerel duvar saati gerilemesiyle hatalı girdiyi güvenli reddeden ilk koşular ayrıca saklandı. Kaynak sabitlemesi aynı adayın kodunu, testini ve paketini bağlar. Yayımdan sonraki yeni broker girişi ayrı testtir.

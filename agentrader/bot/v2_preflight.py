@@ -190,7 +190,7 @@ def joint_step(*steps):
     return Decimal(lcm(*(int(s*scale) for s in steps))) / scale
 
 
-def prepare_single(plan, snapshot, limits, now=None):
+def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
     validate_v2(plan)
     if plan['execution']['strategy'] != 'SINGLE':
         raise ValueError('Grid için ayrı rezervasyon ve yürütme gerekli.')
@@ -233,9 +233,13 @@ def prepare_single(plan, snapshot, limits, now=None):
     amount = number(plan['sizing']['amount'])
     leverage = plan['execution']['leverage']
     kind = plan['sizing']['kind']
-    risk_entry, worst_price = single_prices(plan['direction'], entry, price, number(plan['entry']['max_drift_bps']))
+    reference = number(plan['entry']['reference_price']) if condition != 'LIMIT' else None
+    risk_entry, worst_price = single_prices(plan['direction'], entry, price,
+                                           number(plan['entry']['max_drift_bps']), reference=reference)
     unit_cost = budget_unit_cost(kind, risk_entry, stop, worst_price, leverage)
     quantity = order_lots(filters, market=True).floor(Fraction(amount) / unit_cost)
+    if observation is not None:
+        observation['quantity'] = str(quantity)
     if quantity <= 0:
         raise PreflightRejection('BUDGET_TOO_SMALL','Bütçe geçerli miktara yetmiyor.')
     notional = quantity*worst_price

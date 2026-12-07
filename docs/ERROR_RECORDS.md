@@ -23,6 +23,10 @@ Oturum açılmadan tarayıcıda duran form, çevrimdışı tarayıcı, sunucuya 
 
 `ACCOUNT_SETTINGS_MISMATCH` kaydında `input` veya onaya bağlanan `review_input`, formdaki güvenli kaldıraç ve teminat değerini taşır. `normalized` karşılaştırılan plan değerlerini, `observed` kullanılan hesap değerlerini ve ölçülmüş yaşı taşır. `observation_source=BINANCE_USDM_SYMBOL_CONFIG` yalnız bu snapshot toplayıcısının işaretlediği kaynak için yazılır. `observed_at` snapshot toplamanın başlangıcıdır. `checked_at`, `age_seconds` ve `max_age_seconds` kontrol sırasında kullanılan yerel freshness ölçüsüdür. Tanı için ek hesap sorgusu yapılmaz.
 
+## SINGLE onayında ikinci ön kontrol
+
+SINGLE onayı ikinci ön kontrolden sonra hata verirse `approved_preflight` onaylanan mark fiyatını, planın referans fiyatını ve lot miktarını taşır. `second_preflight` gönderim öncesi ikinci okumadaki mark fiyatını ve derleyicinin hesapladığı miktarı taşır. Miktar hesaplanmadan ret oluşmuşsa miktar alanı boş kalır. Önceden oluşturulmuş ve mark kaydı olmayan önizlemede referans ve miktar korunur. Tanı için ek broker sorgusu yapılmaz.
+
 ## Kalıcılık ve operatör kullanımı
 
 Servis unit’leri `LogsDirectory` ile API ve worker’a sırasıyla `/var/log/agentrader-diagnostics/api` ve `/var/log/agentrader-diagnostics/worker` dizinlerini verir. Dizin modu `0700`, kayıt ve kilit dosyaları `0600`. Operatör CLI’si yetkili ve ayrı bir dizin için `AGENTRADER_ERROR_DIRECTORY` ile açılabilir. Her dizin 5 MiB aktif `errors.jsonl` ve en fazla üç eski dosya tutar. Her olay 8 KiB, her yazıcı kuyruğu 256 kayıtla sınırlıdır. Aktif dosyaya yazım ve rotasyon aynı kilit altında yapılır. Kuyruk kaybı, bozuk son satır ve disk arızası güvenli sayaçlarla `USER_ERROR_RECORDS_DROPPED` olarak süreç loguna gider. Ani sonlanmada henüz yazılmamış kayıtlar kaybolabilir. Satırın `release.commit` alanı, varsa çalışan release manifestinden gelir.

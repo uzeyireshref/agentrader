@@ -22,6 +22,7 @@ from agentrader.bot.order_send_guard import validate_before_send
 from agentrader.bot.plans import digest, timestamp, transaction
 from agentrader.bot.risk import number
 from agentrader.bot.portfolio import Exposure
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.reservations import ReservationBook
 from agentrader.bot.management import split_targets
 from agentrader.bot.lot_rules import market_close_quantity, order_lots, round_price
@@ -330,11 +331,20 @@ class V2Runner:
             try:
                 if entry:
                     current = self._scope(session, entry=True)
-                    snapshot = self._snapshot(session['symbol'],session['id'])
-                    prepared = prepare_single(current['plan'], snapshot, self.limits)
+                    snapshot = self._snapshot(session['symbol'], session['id'])
+                    from agentrader.shared.error_records import current_attempt
+
+                    attempt = current_attempt()
+                    mark = snapshot.get('mark')
+                    observation = {'price': mark.get('markPrice') if isinstance(mark, dict) else None} if attempt is not None else None
+                    try:
+                        prepared = prepare_single(current['plan'], snapshot, self.limits, observation=observation)
+                    finally:
+                        if attempt is not None:
+                            attempt.input(observation, 'second_preflight')
                     if (prepared['state'] != 'READY'
                             or number(params['quantity']) > number(prepared['quantity'])):
-                        raise ValueError('Gönderim öncesi koşul veya bütçe değişti.')
+                        raise EntryPriceDeferred('Gönderim öncesi koşul veya bütçe değişti.')
                     self._scope(session, entry=True)
                     self._joint_risk(snapshot)
                     if guard_chart_entry(self.service, self.x, self.limits, current['plan']):
@@ -398,7 +408,7 @@ class V2Runner:
             except ValueError as exc:
                 if not reserved:
                     raise
-                if isinstance(exc, EntryPriceDeferred):
+                if entry and not delivery_started and isinstance(exc, (EntryPriceDeferred, PreflightRejection)):
                     record('REJECTED', {'delivery_status': 'NOT_SENT', 'reason': exc.reason})
                     raise
                 not_sent = (isinstance(exc, SingleActionDenied) or ((normal_evidence is not None or market_guard is not None) and not delivery_started) or
@@ -419,6 +429,9 @@ class V2Runner:
                         evidence = broker_evidence | {'broker_rejected_sync': True}
                 if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                     record('REJECTED', evidence | {'reason': exc.reason})
+                    raise
+                if entry and isinstance(exc, RequestBudgetExpired) and rejected:
+                    record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
                     raise
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
@@ -549,16 +562,23 @@ class V2Runner:
                 if not self.store.halt_reason() and not uncertain_financial(self.store):
                     return {'state':'MONITOR_BUDGET_DEFERRED','session_id':sid,'executed':True,
                             'automatic_resend':False}
-            intent = self.store.intent(entry_id) if isinstance(error, ExchangeError) else None
+            intent = self.store.intent(entry_id) if not entry_sent else None
             evidence = json.loads(intent['response']) if intent and intent['response'] else None
             if not isinstance(evidence, dict):
                 evidence = {}
-            if (isinstance(error, ExchangeError) and intent and intent['state'] == 'REJECTED'
-                    and evidence.get('reason') == 'ENTRY_PREFLIGHT_READ_FAILED'
+            rejected_before_send = (
+                isinstance(error, (EntryPriceDeferred, PreflightRejection))
+                and evidence.get('reason') == error.reason
+                or isinstance(error, RequestBudgetExpired)
+                and evidence.get('reason') == 'REQUEST_BUDGET_PRE_DISPATCH'
+                or isinstance(error, ExchangeError) and evidence.get('reason') == 'ENTRY_PREFLIGHT_READ_FAILED')
+            if (rejected_before_send and intent is not None and intent['state'] == 'REJECTED'
                     and evidence.get('delivery_status') == 'NOT_SENT'):
-                # Preserve the session and reservation until a monitoring turn
-                # independently proves the account flat. There is no unknown write.
+                # The monitor still verifies flatness before releasing the reservation.
                 self.service.outcome(plan_id, version, 'NEEDS_REVIEW')
+                if _authorize is not None:
+                    return {'state': 'NOT_SENT', 'session_id': sid, 'executed': False,
+                            'delivery_status': 'NOT_SENT', 'reason': evidence['reason'], 'automatic_resend': False}
                 raise
             if isinstance(error, MutationDeadlineExpired):
                 if intent and intent['state'] == 'REJECTED' and evidence.get('reason') == error.reason:
@@ -1477,6 +1497,7 @@ class V2Runner:
     def _manage(self, sid, execute=False):
         from agentrader.shared.restore_fence import RestoreReviewRequired, review_required, verified_recovery_request
         from agentrader.shared.mutation_deadline import MutationDeadline
+        from agentrader.shared.transport import RequestBudgetExpired
         restoring = review_required(self.store.path, self.store.db)
         s = self._session(sid)
         self.x.sync_time()
@@ -1969,18 +1990,28 @@ class V2Runner:
                             self._post(s, proposal, deadline=recovery_deadline, recovery_amount=amount,
                                        protection_evidence=algos, normal_evidence=normal_evidence,
                                        absent=absent_exits + absent_protections, defer_budget=True)
-                    elif index == 0:
-                        # These ownership views were collected earlier in this same
-                        # turn. _post rechecks them and the position before writing.
-                        self._post(s, proposal, normal_evidence=observed_orders, protection_evidence=algos,
-                                   defer_budget=True, owned_amount=amount)
                     else:
-                        normal_evidence = {}
-                        owned = self._owned(s, self._entry(s), algos, normal_evidence=normal_evidence)
-                        self._post(s, proposal, normal_evidence=normal_evidence, protection_evidence=algos,
-                                   defer_budget=True, owned_amount=owned)
+                        # Reuse this turn's ownership evidence. _post rechecks the
+                        # orders (including a newly verified SL) and current position.
+                        try:
+                            self._post(s, proposal, normal_evidence=observed_orders, protection_evidence=algos,
+                                       defer_budget=True, owned_amount=amount)
+                        except ProtectionBudgetDeferred:
+                            from agentrader.bot.uncertainty import uncertain_financial
+
+                            if index == 0 or uncertain_financial(self.store):
+                                raise
+                            # SL is verified and this TP definitely did not dispatch.
+                            return {'state': 'MONITOR_BUDGET_DEFERRED', 'session_id': sid,
+                                    'executed': True, 'automatic_resend': False}
                     # A successful HTTP POST is not proof of an active protection.
-                    result = self._review_protection(s, proposal, self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}))
+                    try:
+                        observed = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                        result = self._review_protection(s, proposal, observed)
+                    except RequestBudgetExpired:
+                        # The POST outcome is saved. The next turn queries this identity.
+                        return {'state': 'MONITOR_BUDGET_DEFERRED', 'session_id': sid,
+                                'executed': True, 'automatic_resend': False}
                     algos[cid] = result
                     self._protection_journal(s).classify(amount, algos)
                 else:

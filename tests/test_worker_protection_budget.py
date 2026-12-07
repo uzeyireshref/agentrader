@@ -148,6 +148,59 @@ def position():
         case.tearDown()
 
 
+def test_worker_finishes_first_stop_and_target_after_a_bounded_retry(position):
+    from agentrader.shared.transport import RequestBudgetExpired
+
+    position.authorize()
+    position.x.mutation_sequence = 0
+
+    def expire_initial_stop(exchange, proposals, *args, **kwargs):
+        if proposals[0]['params']['type'] == 'STOP_MARKET':
+            raise RequestBudgetExpired('GET')
+        return validate_before_send(exchange, proposals, *args, **kwargs)
+
+    with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=expire_initial_stop):
+        opening = position.open()
+    assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
+    sid = opening['session_id']
+    initialize_authority(position.path)
+    clock = [100.]
+    original_get = position.x.get
+    delayed = False
+
+    def lagged_get(path, params=None):
+        nonlocal delayed
+        if path == '/fapi/v1/premiumIndex' and not delayed:
+            delayed = True
+            available = remaining_budget(60)
+            clock[0] += min(14, available)
+            if available <= 14:
+                raise RequestBudgetExpired('GET')
+        return original_get(path, params)
+
+    with patch.object(position.x, 'get', side_effect=lagged_get):
+        worker_turn(position.path, position.x, clock, 'healthy')
+
+    assert delayed and clock[0] == 112.
+    assert health(position.store, sid) == 'MONITOR_BUDGET_DEFERRED'
+    assert [params['type'] for method, _, params in position.x.calls if method == 'POST'] == ['MARKET']
+    syncs = []
+    send = position.x.request
+
+    def verify_before_first_protection(method, path, params):
+        if params['type'] == 'STOP_MARKET':
+            assert len(syncs) == 1
+        return send(method, path, params)
+
+    with (patch.object(position.x, 'sync_time', side_effect=lambda: syncs.append(True)),
+          patch.object(position.x, 'request', side_effect=verify_before_first_protection)):
+        worker_turn(position.path, position.x, clock, 'healthy')
+    assert health(position.store, sid) == 'MANAGING'
+    assert [params['type'] for method, _, params in position.x.calls if method == 'POST'] == [
+        'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
+    assert position.store.halt_reason() is None
+
+
 @pytest.mark.parametrize('kind,expected', [('stop','STOP_MARKET'),('target','TAKE_PROFIT_MARKET'),('exit','MARKET')])
 def test_definite_pre_dispatch_budget_is_recovered_once(position, kind, expected):
     sid = seed(position, kind)

@@ -688,10 +688,51 @@ class BotTerminalTests(unittest.TestCase):
             self.assertEqual(self.process()['state'],'FAILED')
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
 
-    def test_plan_price_change_invalidates_review_before_any_post(self):
-        draft,snap=self.plan_fixture();draft['amount']='80.5';self.job('PREVIEW_PLAN',{'draft':draft});p=self.process();self.assertEqual(p['state'],'SUCCEEDED',p)
-        snap['mark']['markPrice']='80100';self.consent(p)
-        self.assertEqual(self.process(True)['error_code'],'PLAN_PREFLIGHT_CHANGED');self.assertEqual(self.x.calls,[])
+    def test_market_review_survives_in_range_mark_moving_across_lot_boundary(self):
+        draft, snap = self.plan_fixture()
+        draft['amount'] = '80.5'
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        preview = self.process()
+        self.assertEqual(preview['state'], 'SUCCEEDED', preview)
+        reviewed = preview['result']['data']['preflight']['entry']['params']['quantity']
+        final = copy.deepcopy(snap)
+        final['mark']['markPrice'] = '80100'
+        self.consent(preview)
+        with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=[snap, final]):
+            result = self.process(True)
+        self.assertEqual(result['state'], 'SUCCEEDED', result)
+        self.assertEqual(result['result']['state'], 'MANAGING')
+        self.assertEqual([params['type'] for method, _, params in self.x.calls if method == 'POST'],
+                         ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        self.assertEqual(self.x.calls[0][2]['quantity'], reviewed)
+        self.consent(preview, 'market-second-tab')
+        self.assertIsNone(self.process(True))
+        self.assertEqual(len(self.x.calls), 3)
+
+    def test_late_market_price_rejection_reports_no_send_and_retires_without_halt(self):
+        draft, snap = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        preview = self.process()
+        self.assertEqual(preview['state'], 'SUCCEEDED', preview)
+        changed = copy.deepcopy(snap)
+        changed['mark']['markPrice'] = '81000'
+        self.consent(preview)
+        with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=[snap, changed]):
+            result = self.process(True)
+        self.assertEqual(result['state'], 'SUCCEEDED', result)
+        self.assertEqual(result['result']['state'], 'NOT_SENT')
+        self.assertEqual(result['result']['reason'], 'PRICE_DRIFT_EXCEEDED')
+        session, = self.store.sessions()
+        intent = self.store.intent(session['entry_id'])
+        self.assertEqual(json.loads(intent['response'])['delivery_status'], 'NOT_SENT')
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.x.calls, [])
+        from agentrader.bot.v2_runner import V2Runner
+
+        runner = V2Runner(self.engine.plans, self.x, self.engine.limits)
+        self.assertNotEqual(runner.book.state(session['id']), 'RELEASED')
+        self.assertEqual(runner.manage(session['id'], False)['state'], 'CLOSED')
+        self.assertEqual(runner.book.state(session['id']), 'RELEASED')
 
     def test_unchanged_limit_order_survives_in_tolerance_mark_valuation_change(self):
         draft,snap=self.plan_fixture();draft['orderType']='LIMIT'
@@ -703,10 +744,13 @@ class BotTerminalTests(unittest.TestCase):
         self.assertTrue(self.x.calls)
 
     def test_final_runner_snapshot_cannot_change_reviewed_quantity_before_post(self):
-        draft,snap=self.plan_fixture();draft['amount']='80.5'
+        draft,snap=self.plan_fixture();draft['amount']='800'
         self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
         self.assertEqual(p['state'],'SUCCEEDED',p)
-        changed=copy.deepcopy(snap);changed['mark']['markPrice']='80100'
+        changed = copy.deepcopy(snap)
+        for f in changed['symbol_info']['filters']:
+            if f['filterType'] in ('LOT_SIZE', 'MARKET_LOT_SIZE'):
+                f.update(minQty='0.001', stepSize='0.001')
         self.consent(p)
         with patch('agentrader.bot.v2_runner.V2Runner._snapshot',return_value=changed):
             result=self.process(True)

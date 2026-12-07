@@ -38,3 +38,7 @@ GitHub main → izole test → doğrulanmış paket → Google VM salt okunur de
 ## Kullanıcı eylemi teşhis kaydı — kabul sırası
 
 Yerel JSONL adayı ve kanıt paketi hazır. Sıradaki ayrı adımlar bağımsız kod ve mimari kabulü, kaynak sabitlemesi ve yayın kararı, ardından salt okunur VPS restart/release tatbikatı. Binance Demo girdileriyle kök neden araştırması ayrı yetki ve kabul gerektiriyor. Bu çalışma R aşamasındaki açık finansal ve dağıtım kapılarının sırasını değiştirmiyor. [Girdi kapsamı](ERROR_RECORDS.md)
+
+### VPS SINGLE MARKET takip kaydı — 8 Aralık 2026
+
+Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur incelendi. Mevcut SINGLE giriş ve koruma zincirindeki düzeltme onaylı lotu ve ikinci ön kontrol değerlerini kayıt altına alır. VPS release sağlık kontrolünden sonra ayrı Demo işlem testi sürer.

@@ -6,11 +6,14 @@ from fractions import Fraction
 FEE_RATE = Decimal('.001')
 
 
-def single_prices(direction, entry, mark, drift_bps):
+def single_prices(direction, entry, mark, drift_bps, *, reference=None):
     """Use adverse execution prices within the theoretical drift window."""
     with localcontext() as context:
         context.prec = 80
         drift = drift_bps / 10000
+        if reference is not None:
+            # A market entry's reviewed lot covers every mark the plan permits.
+            entry, mark = reference * (1 - drift), reference * (1 + drift)
         high = max(entry, mark) * (1 + drift)
         adverse = high if direction == 'LONG' else min(entry, mark) * (1 - drift)
     return adverse, high

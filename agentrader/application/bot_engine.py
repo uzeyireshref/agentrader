@@ -189,9 +189,14 @@ class BotEngine:
 
     def prepare_plan(self,draft,jid,authorize_only=False):
         self.check_source(draft);plan=make_plan(draft,jid,self.clock())
-        runner=plan_runner(self.plans,self.x,self.limits,plan);compiled=compile_plan(plan,runner._snapshot(plan['symbol']),self.limits)
+        runner = plan_runner(self.plans, self.x, self.limits, plan)
+        snapshot = runner._snapshot(plan['symbol'])
+        compiled = compile_plan(plan, snapshot, self.limits)
+        data = dict(plan=plan, preflight=compiled, fingerprint=fingerprint(compiled))
+        if plan['execution']['strategy'] == 'SINGLE':
+            data['preflight_mark'] = snapshot['mark']['markPrice']
         self.plans.create(plan,self.settings.owner)  # plaintext local approval token is intentionally discarded
-        return self.review('PLAN',dict(plan_id=plan['plan_id'],version=1,plan_digest=digest(plan),draft=draft,authorize_only=authorize_only),dict(plan=plan,preflight=compiled,fingerprint=fingerprint(compiled)),jid)
+        return self.review('PLAN',dict(plan_id=plan['plan_id'],version=1,plan_digest=digest(plan),draft=draft,authorize_only=authorize_only),data,jid)
 
     def analyze_plan(self,draft,jid):
         from .bot_analytics import scenario,collect_snapshot
@@ -373,6 +378,11 @@ class BotEngine:
                 raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409) from None
 
         if plan['execution']['strategy']=='SINGLE' and not payload.get('authorize_only'):
+            if attempt is not None:
+                data = r['data']
+                attempt.input({'price': data.get('preflight_mark'),
+                               'reference_price': plan['entry']['reference_price'],
+                               'quantity': data['preflight'].get('quantity')}, 'approved_preflight')
             try:
                 return runner.open(plan['plan_id'],plan['version'],execute=True,
                                    expected_preflight=r['data']['fingerprint'],entry_deadline=deadline,_authorize=authorize)

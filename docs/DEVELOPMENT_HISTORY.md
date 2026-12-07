@@ -249,3 +249,7 @@ GitHub dağıtım erişiminin somut kapsamı kullanıcı tarafından onaylandı;
 ## 5 Aralık 2026 — Kullanıcı eylemi teşhis kaydı
 
 HTTP/worker sınırları ve açık tarayıcı doğrulama retleri ortak, sınırlı JSONL adayına bağlandı. SINGLE, GRID ve NEUTRAL karşılaştırmasındaki plan ve hesap değerleri mevcut gözlemden alınıyor. Mevcut journal ve finansal akışlar tanı kaydından yetki almıyor. İlk yalıtılmış regresyon, binding manifesti hash eşliği için yeniden üretildikten sonra tabanda 389, adayda 403 test geçti. VPS, Demo ve bağımsız nihai kabul açık. [Kapsama ve saklama](ERROR_RECORDS.md)
+
+## 8 Aralık 2026 — VPS SINGLE onayı ve ilk koruma
+
+VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sürecinde broker gönderiminden önce sonlandırdığını gösterdi. Taze okumalar arasında lot değişebiliyordu. Önceki gerçekleşen girişlerde ilk stop gönderim bütçesi doluyordu. Yerel aday MARKET büyüklüğünü onaylı fiyat aralığına bağlar, kesin gönderilmedi kanıtını korur ve ilk SL/TP için tekrar broker okumalarını azaltır. Onay ve izleme süreleri caa057d sınırında kalır. Başarısız onaylarda JSONL, incelenen mark ve lot ile ikinci ön kontrolün kullandığı mark ve hesaplanan lotu kaydeder. LIMIT iptal yarışında özgün kimliğe bağlı terminal okuma ve mutasyon tekrar etmeme sözleşmesi korunur. VPS ve broker mutasyon kabulü açıktır.

@@ -1123,8 +1123,8 @@ export default function BotConnected({
           {jobsIssue && tab !== "Kayıtlar" && <p role="alert">{jobsIssue}</p>}
           {jobs.some((j) => j.state === "NEEDS_REVIEW") && (
             <p role="alert">
-              Kesintiye uğramış işler var. Kayıtlardaki kimlikleri ve oturumları
-              inceleyin; aynı işlemi yeni bir kimlikle tekrar göndermeyin.
+              İnceleme bekleyen işler var. Kayıtlardan mevcut işin ve oturumun
+              durumunu kontrol edin.
             </p>
           )}
           {queued && (

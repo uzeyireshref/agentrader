@@ -529,6 +529,48 @@ class V2RunnerTests(unittest.TestCase):
         repeated_ownership.assert_not_called()
         self.assertEqual([p['type'] for method,path,p in self.x.calls],['MARKET','STOP_MARKET','TAKE_PROFIT_MARKET'])
 
+    def test_target_budget_expiry_after_verified_stop_keeps_single_entry_and_stop(self):
+        from agentrader.shared.transport import PreDispatchBudgetExpired
+
+        self.authorize()
+        self.x.mutation_sequence = 0
+        send = self.x.request
+
+        def expire_target(method, path, params):
+            self.x.mutation_sequence += 1
+            if params['type'] == 'TAKE_PROFIT_MARKET':
+                raise PreDispatchBudgetExpired('POST')
+            return send(method, path, params)
+
+        with patch.object(self.x, 'request', side_effect=expire_target):
+            report = self.open()
+        self.assertEqual(report['state'], 'MONITOR_BUDGET_DEFERRED')
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual([p['type'] for method, _, p in self.x.calls], ['MARKET', 'STOP_MARKET'])
+        self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'MANAGING')
+        self.assertEqual([p['type'] for method, _, p in self.x.calls],
+                         ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+
+    def test_stop_ack_is_reconciled_after_budget_expires_during_its_verification(self):
+        from agentrader.shared.transport import RequestBudgetExpired
+
+        self.authorize()
+        original_get = self.x.get
+
+        def expire_after_stop_post(path, params=None):
+            if path == '/fapi/v1/openAlgoOrders' and self.x.algos:
+                raise RequestBudgetExpired('GET')
+            return original_get(path, params)
+
+        with patch.object(self.x, 'get', side_effect=expire_after_stop_post):
+            report = self.open()
+        self.assertEqual(report['state'], 'MONITOR_BUDGET_DEFERRED')
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual([p['type'] for method, _, p in self.x.calls], ['MARKET', 'STOP_MARKET'])
+        self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'MANAGING')
+        self.assertEqual([p['type'] for method, _, p in self.x.calls],
+                         ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+
     def test_unknown_missing_entry_is_not_retired_as_unsent(self):
         self.authorize();self.x.timeout=True
         with self.assertRaises(ExchangeError):self.open()

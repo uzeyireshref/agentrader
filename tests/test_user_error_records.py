@@ -166,6 +166,30 @@ def test_real_preflight_mismatch_preserves_compared_values_without_sending(termi
     assert row['message_key'] == 'ACCOUNT_SETTINGS_MISMATCH' and row['stage'] == 'preflight'
 
 
+def test_second_single_preflight_logs_the_compared_prices_and_quantities(terminal, sink):
+    draft, snapshot = terminal.plan_fixture()
+    draft['amount'] = '800'
+    terminal.job('PREVIEW_PLAN', {'draft': draft})
+    preview = terminal.process()
+    assert preview['state'] == 'SUCCEEDED'
+    approved = preview['result']['data']['preflight']['quantity']
+    later = copy.deepcopy(snapshot)
+    later['mark']['markPrice'] = '80100'
+    for price_filter in later['symbol_info']['filters']:
+        if price_filter['filterType'] in ('LOT_SIZE', 'MARKET_LOT_SIZE'):
+            price_filter.update(minQty='0.001', stepSize='0.001')
+    consent = terminal.consent(preview)
+    with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=[snapshot, later]):
+        result = process_bot_once(terminal.inbox, execute=True, factory=terminal.factory, error_records=sink)
+    assert result['result']['state'] == 'NOT_SENT' and terminal.x.calls == []
+    sink.close()
+    row, = read_records(sink.path.parent)
+    assert row['job_id'] == consent['job_id'] and row['error_code'] == 'ENTRY_PRICE_DEFERRED'
+    assert row['approved_preflight'] == {'price': '80000', 'reference_price': '80000', 'quantity': approved}
+    assert row['second_preflight'] == {'price': '80100', 'quantity': '0.009'}
+    assert approved != row['second_preflight']['quantity']
+
+
 def test_worker_keeps_delivery_semantics_and_never_records_exception_text(terminal, sink):
     terminal.job('READ_COMMAND', {'operation':'GET_MARK_PRICE','scope':{'symbol':'BTCUSDT'},'parameters':{}})
     with patch.object(terminal.engine, 'perform', side_effect=ExchangeError(TOKEN, -1007, 503, delivery_status='UNKNOWN')):
