@@ -104,7 +104,8 @@ def test_single_replaces_terminal_protection_with_new_identity(index):
 
 
 @pytest.mark.parametrize('fixture', [grids.GridRunnerTests, neutrals.NeutralTests])
-def test_restore_reconciles_explicit_operator_close(fixture):
+@pytest.mark.parametrize('restoring', [True, False])
+def test_restore_reconciles_explicit_operator_close(fixture, restoring):
     case = fixture()
     case.setUp()
     try:
@@ -115,7 +116,8 @@ def test_restore_reconciles_explicit_operator_close(fixture):
             case.runner.manage(sid, True)
         amount = case.x.legs['BTCUSDT', 'LONG'] if neutral else case.x.amount
         assert amount > 0
-        (case.path.parent / MARKER).touch()
+        if restoring:
+            (case.path.parent / MARKER).touch()
         for order in case.x.orders.values():
             if order['status'] in ('NEW', 'PARTIALLY_FILLED'):
                 order['status'] = 'CANCELED'
@@ -140,8 +142,9 @@ def test_restore_reconciles_explicit_operator_close(fixture):
         journal = [tuple(row) for row in case.store.db.execute(
             'SELECT client_id,state,response FROM intents ORDER BY client_id')]
         with case.store.db:
-            case.store.db.execute("""CREATE TRIGGER fail_manual_audit BEFORE INSERT ON events
-                WHEN NEW.event='restore_operator_close_verified'
+            event = 'restore_operator_close_verified' if restoring else 'operator_close_verified'
+            case.store.db.execute(f"""CREATE TRIGGER fail_manual_audit BEFORE INSERT ON events
+                WHEN NEW.event='{event}'
                 BEGIN SELECT RAISE(ABORT, 'simulated failure'); END""")
         with pytest.raises(sqlite3.IntegrityError, match='simulated failure'):
             reconcile_operator_close(case.runner, sid, [observed['orderId']])
@@ -161,6 +164,43 @@ def test_restore_reconciles_explicit_operator_close(fixture):
     finally:
         case.tearDown()
 
+
+
+def test_live_single_external_close_releases_reservation_without_broker_writes():
+    from agentrader.maintenance.restore_operator import reconcile_operator_close
+    from agentrader.shared.execution_owner import initialize_authority
+
+    case = singles.V2RunnerTests()
+    case.setUp()
+    try:
+        case.authorize()
+        sid = case.open()['session_id']
+        session = case.store.active_session(sid)
+        stop, target = [row['params']['clientAlgoId'] for row in session['protections']]
+        with case.store.db:
+            case.store.db.execute('DELETE FROM single_protection_evidence WHERE session_id=?',(sid,))
+            case.store.db.execute('DELETE FROM intents WHERE client_id=?',(target,))
+        case.store.update(stop,'REJECTED',{'delivery_status':'NOT_SENT'})
+        case.x.algos.clear()
+        case.store.halt('review external close')
+        original_get = case.x.get
+
+        def get(path, params=None):
+            if path == '/fapi/v3/account':
+                return {'positions':original_get('/fapi/v3/positionRisk')}
+            return original_get(path, params)
+
+        case.x.get = get
+        close = case.x.request('POST','/fapi/v1/order',dict(symbol='BTCUSDT',side='SELL',positionSide='BOTH',
+            type='MARKET',reduceOnly='true',quantity=str(case.x.amount),newClientOrderId='external-live-close'))
+        case.x.calls.clear()
+        initialize_authority(case.store.path)
+        assert reconcile_operator_close(case.runner,sid,[close['orderId']])['state']=='CLOSED'
+        assert case.runner.book.state(sid)=='RELEASED'
+        assert case.store.halt_reason()=='review external close'
+        assert not case.x.calls
+    finally:
+        case.tearDown()
 
 
 def test_idle_source_must_release_lease_and_cannot_restart_after_handover(tmp_path):

@@ -1,4 +1,4 @@
-"""Read-only, explicit external close proof for an active restored session."""
+"""Read-only, explicit external close proof for an active session."""
 from .history import TERMINAL_ORDER_STATES
 from .risk import number
 

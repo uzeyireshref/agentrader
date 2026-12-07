@@ -35,6 +35,7 @@ def main(argv=None):
         review = sub.add_parser(name)
         review.add_argument('--account-ref', required=True, help='Expected SHA-256 demo API credential reference')
         if name == 'reconcile-restore-close':
+            review.description = 'Verify an explicit external close for an active Bot V2 or restored session.'
             review.add_argument('--session-id', required=True)
             review.add_argument('--order-id', type=int, action='append', required=True)
     enrollment = sub.add_parser('initialize-execution-authority')

@@ -1,4 +1,4 @@
-"""Verified operator intervention on restored positions, with no exchange writes."""
+"""Verify an operator's external close against the session and broker fills."""
 import json
 import time
 
@@ -18,11 +18,12 @@ def reconcile_operator_close(runner, session_id, order_ids):
     ids = sorted(order_ids)
     store = runner.store
     with mutation_lock(store.path), execution_owner(store.path):
-        if not review_required(store.path, store.db):
-            raise ValueError('RESTORE_REVIEW_NOT_PENDING')
+        restoring = review_required(store.path, store.db)
         row = store.db.execute('SELECT active,body FROM managed_sessions WHERE session_id=?', (session_id,)).fetchone()
         if row is None:
             raise ValueError('RESTORE_OPERATOR_SESSION_REQUIRED')
+        if not restoring and json.loads(row['body']).get('engine') not in ('v2','grid-v2','neutral-v2'):
+            raise ValueError('RESTORE_REVIEW_NOT_PENDING')
         if not row['active']:
             session = json.loads(row['body'])
             proof = session.get('restore_operator_close', {})
@@ -73,7 +74,8 @@ def reconcile_operator_close(runner, session_id, order_ids):
                 settle_cancel_aliases(db, runner.account_ref, session['symbol'], cid, actual)
             runner.book.close_session(session, flat_verified=True, orders_terminal=True, _db=db)
             runner.service.sync(db)
-            runner.service.event(db, 'restore_operator_close_verified', session['restore_operator_close'])
+            event = 'restore_operator_close_verified' if restoring else 'operator_close_verified'
+            runner.service.event(db, event, session['restore_operator_close'])
         return {'state':'CLOSED','session_id':session_id,'duplicate':False}
 
 
