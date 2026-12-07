@@ -882,8 +882,11 @@ class V2Runner:
         trades, checkpoint = checked_session_trades(self,s,normal_orders + children)
         expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
         ps = s['prepared']['entry']['params']['positionSide']
-        positions = self.x.get('/fapi/v3/positionRisk')
         multi=len(self.store.sessions())>1
+        if multi:
+            positions = self.x.get('/fapi/v3/positionRisk')
+        else:
+            positions,open_normal=read_many(self.x,(('/fapi/v3/positionRisk',None),('/fapi/v1/openOrders',None)))
         if not multi and any(number(p['positionAmt']) and (p['symbol'] != s['symbol'] or p['positionSide'] != ps) for p in positions):
             raise ValueError('V2 oturumu dışında pozisyon var.')
         amount = sum((number(p['positionAmt']) for p in positions if p['symbol'] == s['symbol'] and p['positionSide'] == ps), number(0))
@@ -904,7 +907,7 @@ class V2Runner:
                 raise ValueError('Çoklu SINGLE sahiplik görünümü eskidi.')
             if verified_trades is not None:verified_trades.extend(trades)
             return amount
-        normal_orders = self.x.get('/fapi/v1/openOrders')
+        normal_orders = open_normal
         verify_normal_views(normal_details, normal_orders)
         if any(o.get('symbol')!=s['symbol'] or (o['clientOrderId'] not in own_normal and str(o.get('orderId')) not in known)
                for o in normal_orders):
@@ -1338,13 +1341,14 @@ class V2Runner:
         if intent['state'] in ('SUBMITTING', 'UNKNOWN'):
             self.store.update(cid, state, raw_order(actual))
 
-    def _fresh_restore_protection(self, session, index, proposal, terminal=None):
+    def _fresh_restore_protection(self, session, index, proposal, terminal=None, *, absence_verified=False):
         from uuid import uuid4
         from agentrader.shared.restore_fence import RestoreReviewRequired
         cid = proposal['params']['clientAlgoId']
         intent = intent_for(self.store, proposal)
         if terminal is None:
-            self._require_absent(session, proposal)
+            if not absence_verified:
+                self._require_absent(session, proposal)
             if intent is None and str(index) in session.get('restore_protection_ids', {}):
                 return proposal
         else:
@@ -1940,11 +1944,20 @@ class V2Runner:
                     recovering_protection = restoring or proposal in absent_protections
                     if recovering_protection:
                         recovery_deadline = MutationDeadline(time.time() + self.limits.max_age_seconds)
-                        owned, normal_evidence = self._recovery_owned(s, algos)
-                        if owned != amount:
-                            raise RestoreReviewRequired()
+                        absence_verified = proposal in absent_protections
+                        if not restoring and index == 0 and absence_verified:
+                            # Use the ownership views from this turn; _post refreshes
+                            # order evidence and rechecks the amount before submission.
+                            if self.store.unresolved_account_command() or any(
+                                    row['status'] not in NORMAL_TERMINAL for row in observed_orders.values()):
+                                raise RestoreReviewRequired()
+                            normal_evidence = observed_orders
+                        else:
+                            owned, normal_evidence = self._recovery_owned(s, algos)
+                            if owned != amount:
+                                raise RestoreReviewRequired()
                         prior = proposal
-                        proposal = self._fresh_restore_protection(s, index, prior, terminal)
+                        proposal = self._fresh_restore_protection(s, index, prior, terminal, absence_verified=absence_verified)
                         params = proposal['params']
                         cid = params['clientAlgoId']
                         if prior == proposal and prior in absent_protections:

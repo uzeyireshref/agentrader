@@ -524,7 +524,9 @@ class V2RunnerTests(unittest.TestCase):
         sid=report['session_id']
         stop=self.store.active_session(sid)['protections'][0]['params']['clientAlgoId']
         self.assertIn('REQUEST_BUDGET_PRE_DISPATCH',self.store.intent(stop)['response'])
-        self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
+        with patch.object(self.runner,'_recovery_owned',wraps=self.runner._recovery_owned) as repeated_ownership:
+            self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
+        repeated_ownership.assert_not_called()
         self.assertEqual([p['type'] for method,path,p in self.x.calls],['MARKET','STOP_MARKET','TAKE_PROFIT_MARKET'])
 
     def test_unknown_missing_entry_is_not_retired_as_unsent(self):

@@ -382,13 +382,17 @@ def refresh_active_protections(exchange, store, session_id, proposals, evidence)
 
 
 def refresh_normal_views(exchange, evidence):
+    from agentrader.bot.v2_preflight import read_many
+
+    requests = tuple(('/fapi/v1/order', {'symbol': prior['symbol'], 'origClientOrderId': cid})
+                     for cid, prior in evidence.items())
+    *details, opened = read_many(exchange, requests + (('/fapi/v1/openOrders', None),))
     current = {}
-    for cid, prior in evidence.items():
-        actual = exchange.get('/fapi/v1/order', {'symbol': prior['symbol'], 'origClientOrderId': cid})
+    for (cid, prior), actual in zip(evidence.items(), details):
         if _financial_fields(actual, False) != _financial_fields(prior, False):
             raise ValueError('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
         current[cid] = actual
-    verify_normal_views(current, exchange.get('/fapi/v1/openOrders'))
+    verify_normal_views(current, opened)
 
 
 def intent_for(store, proposal, *, observe_conflict=False):
