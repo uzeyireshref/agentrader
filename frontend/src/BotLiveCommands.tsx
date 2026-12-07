@@ -377,10 +377,7 @@ export default function BotLiveCommands({
           <p className="bot-scope-label">
             İşlem kapsamı <strong>{symbol}</strong>
           </p>
-          <fieldset
-            className="bot-live-fieldset"
-            disabled={readOnly.has(op) ? readDisabled : disabled(op)}
-          >
+          <fieldset className="bot-live-fieldset">
             <div className="bot-field-grid">
               {sessions && (
                 <label>
@@ -627,7 +624,7 @@ export default function BotLiveCommands({
                 </button>
               </div>
             )}
-            <button className="bot-primary">
+            <button className="bot-primary" disabled={readOnly.has(op) ? readDisabled : disabled(op)}>
               {readOnly.has(op)
                 ? "Sorgula · sonuç Kayıtlar bölümünde"
                 : "Hesapta ön kontrol yap"}

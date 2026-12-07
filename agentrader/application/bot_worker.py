@@ -409,6 +409,7 @@ def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sle
 def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records):
     from .worker_readiness import WorkerReadiness
     readiness = WorkerReadiness()
+    idle_job_budget = 12
     pending_completion = None
     worker_error = None
 
@@ -424,7 +425,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if engine.store.db.in_transaction:
                 engine.store.db.rollback()
             active = bool(engine.store.db.execute('SELECT 1 FROM managed_sessions WHERE active=1 LIMIT 1').fetchone())
-            observed = readiness.observe(engine,completed,delayed=delayed)
+            observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
             return active, None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
@@ -489,7 +490,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 # view even while safe jobs are allowed to run.
                                 publish(error=worker_error)
                         phase = 'JOB'
-                        job_budget = (3 if active or timers else 12) if execute else None
+                        job_budget = (3 if active or timers else idle_job_budget) if execute else None
                         if not retrying_completion:
                             with request_budget(job_budget):
                                 inbox.progress('JOB')

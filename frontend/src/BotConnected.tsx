@@ -287,8 +287,9 @@ export default function BotConnected({
         document.visibilityState === "hidden") return;
     accountReading.current = true;
     const generation = ++accountSerial.current;
-    nextAccountRead.current = Date.now() + 10000;
-    setRefreshing(true);
+    const loadFromBroker = force || nextAccountRead.current === 0;
+    nextAccountRead.current = Date.now() + 15000;
+    if (force) setRefreshing(true);
     try {
       const current = () => currentWork(work) && generation === accountSerial.current;
       const path = '/api/bot/snapshot?symbol=' + encodeURIComponent(draft.symbol);
@@ -305,17 +306,17 @@ export default function BotConnected({
         setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
       }
       if (cached) {
+        const cachedSnapshot = cached;
         const age = Date.now()/1000 - cached.observed_at;
-        if (age >= 0 && age <= 60) {
-          setSnapshot(cached);
+        if (age >= 0) {
+          setSnapshot(previous => previous && previous.observed_at >= cachedSnapshot.observed_at ? previous : cachedSnapshot);
           setSnapshotIssue(null);
           setNow(Date.now());
         }
-        if (age >= 0 && age < 5) {
-          nextAccountRead.current = cached.observed_at * 1000 + 5000;
-          return;
-        }
+        if (age >= 0) return;
       }
+      if (!loadFromBroker || gate.current) return;
+      setRefreshing(true);
       const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner, force);
       if (!current()) return;
       if (job.state !== 'SUCCEEDED') throw Error('Hesap görünümü henüz doğrulanamadı. Hesabı yenileyin.');
@@ -323,7 +324,6 @@ export default function BotConnected({
       setSnapshot(verified);
       setSnapshotIssue(null);
       setNow(Date.now());
-      nextAccountRead.current = Math.max(verified.observed_at * 1000 + 5000,Date.now()+1000);
     } catch (error) {
       if (currentWork(work) && generation === accountSerial.current && !handleSessionError(error, work)) {
         nextAccountRead.current = Date.now() + 30000;
@@ -427,10 +427,13 @@ export default function BotConnected({
   const queued = jobs.some(
     (j) => ["PENDING", "RUNNING"].includes(j.state) && j.action === "CONFIRM",
   );
-  const controlsDisabled = busy || refreshing || !workerReady || stale || queued;
+  const controlsDisabled = busy || !workerReady || stale || queued;
   const protectiveDisabled = controlsDisabled || !(canProtect || newRiskPreview);
-  const commandDisabled = (operation: string) => isProtectiveOperation(operation)
-    ? protectiveDisabled : controlsDisabled || !newRiskPreview || !jobsReady;
+  const commandDisabled = (operation: string) => {
+    if (isProtectiveOperation(operation)) return protectiveDisabled;
+    const symbolSetting = operation === 'SET_MARGIN_TYPE' || operation === 'SET_LEVERAGE';
+    return busy || !workerReady || queued || (!symbolSetting && stale) || !newRiskPreview || !jobsReady;
+  };
   const reviewCanExecute = Boolean(review && workerReady && !snapshotIssue && (
     review.value.kind === "CONTROL" || (review.value.kind === "COMMAND" &&
       isProtectiveOperation(review.value.data.request?.operation ?? ""))
@@ -676,7 +679,7 @@ export default function BotConnected({
                     : !snapshot
                     ? "Hesap görünümü otomatik alınıyor."
                     : stale
-                      ? "Hesap görünümü eski. Ön kontrol için tekrar yenileyin."
+                      ? "Son alınan hesap görünümü. Pozisyona bağlı işlemler için hesabı yenileyin."
                       : canProtect && !canIncrease
                         ? "Yeni risk kapalı. Hesap ve izinli risk azaltma işlemleri kullanılabilir."
                       : !status?.execution_enabled

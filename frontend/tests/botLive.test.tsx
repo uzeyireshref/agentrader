@@ -183,23 +183,25 @@ test('an unexpired review remains confirmable after the separate account snapsho
  }finally{t.mock.timers.reset();await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
 
-test('automatic account reads run only in the active visible view and never submit a financial action',async(t)=>{
+test('visible account refreshes reuse the stored view after the first broker read',async(t)=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;
  const descriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');const actions:string[]=[];let requests=0;
+ let cached:unknown=null;
  globalThis.fetch=async(input,init)=>{requests++;const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
-  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={job_id:'job-auto-'+actions.length,state:'SUCCEEDED',result:{observed_at:Date.now()/1000,account:{totalWalletBalance:'100'},account_ref:'a'.repeat(64),positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false}};}
+  else if(url.startsWith('/api/bot/snapshot'))data={snapshot:cached};
+  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);cached={observed_at:Date.now()/1000,account:{totalWalletBalance:'100'},account_ref:'a'.repeat(64),positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false};data={job_id:'job-auto-'+actions.length,state:'SUCCEEDED',result:cached};}
   else data={jobs:[]};return new Response(JSON.stringify(data),{status:200});};
  const render=(active:boolean)=>root.render(<BotConnected active={active} draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>);
  try{t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});await act(async()=>render(false));assert.equal(requests,0);
   await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT']);assert.match(host.textContent!,/100/);
-  await act(async()=>{t.mock.timers.tick(10000);});assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT']);
+  await act(async()=>{t.mock.timers.tick(15000);});assert.deepEqual(actions,['SNAPSHOT']);
   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
-  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
+  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,1);
   await act(async()=>render(false));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
-  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
-  await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT','SNAPSHOT']);
+  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,1);
+  await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT']);
   const section=[...host.querySelectorAll('button')].find(b=>b.textContent==='Yönetim')!;await act(async()=>section.click());assert.equal(new URLSearchParams(window.location.search).get('section'),'Yönetim');assert.equal(new URLSearchParams(window.location.search).get('view'),'bot');
  }finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;t.mock.timers.reset();if(descriptor)Object.defineProperty(document,'visibilityState',descriptor);else Reflect.deleteProperty(document,'visibilityState');}
 });

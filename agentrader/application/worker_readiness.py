@@ -47,7 +47,7 @@ class WorkerReadiness:
                     reasons.append('INDEPENDENT_DEMO_GUARDIAN_REQUIRED')
         return reasons
 
-    def observe(self, engine, completed, *, delayed=False):
+    def observe(self, engine, completed, *, delayed=False, job_budget=0):
         store=engine.store
         now=time.time()
         reasons=self.financial_blockers(engine,now)
@@ -56,7 +56,8 @@ class WorkerReadiness:
         if completed is not True:
             reasons.append('MONITOR_BUDGET_EXHAUSTED')
         account, account_until = self.account, self.account_until
-        if not reasons and (account != engine.account_ref or time.monotonic() >= account_until):
+        # A ready turn must leave time for the job's bounded preflight.
+        if not reasons and (account != engine.account_ref or account_until-time.monotonic() <= job_budget):
             try:
                 engine.x.sync_time()
                 if engine.x.get('/fapi/v1/accountConfig').get('canTrade') is not True:
@@ -68,6 +69,7 @@ class WorkerReadiness:
         if reasons:
             account_until = 0
         reasons = list(dict.fromkeys(reasons))
+        now = time.time()
         ttl = max(0, min(30, account_until-time.monotonic()))
         deadline = MutationDeadline(now+ttl)
         evidence = dict(observed_at=now, expires_at=now+ttl, reasons=reasons)

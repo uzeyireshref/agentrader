@@ -100,6 +100,36 @@ def test_heartbeat_cannot_refresh_loop_or_read_only_mode(worker):
     assert 'READ_ONLY' in inbox.status()['readiness']['reasons']
 
 
+def test_ready_turn_refreshes_account_before_a_slow_confirm(worker, monkeypatch):
+    from agentrader.shared.mutation_deadline import send_mutation
+
+    engine, inbox, readiness = worker
+    elapsed = 0
+    wall = time.time()
+    mono = time.monotonic()
+    monkeypatch.setattr(time, 'time', lambda: wall + elapsed)
+    monkeypatch.setattr(time, 'monotonic', lambda: mono + elapsed)
+    readiness.observe(engine, True, job_budget=12)
+
+    elapsed = 8
+    readiness.observe(engine, True, job_budget=12)
+    assert engine.x.get.call_count == 1
+
+    elapsed = 23
+    readiness.observe(engine, True, job_budget=12)
+    assert engine.x.get.call_count == 2
+    deadline = readiness.admit(engine, {'kind': 'PLAN'}, wall + elapsed, inbox)
+    elapsed += 9
+    send_mutation(engine.x, 'POST', '/fapi/v1/leverage', {'leverage': 3}, deadline)
+    engine.x.request.assert_called_once()
+
+    elapsed += 22
+    engine.x.get.return_value = {'canTrade': False}
+    readiness.observe(engine, True, job_budget=12)
+    with pytest.raises(BotError, match='BROKER_ACCOUNT_UNVERIFIED'):
+        readiness.admit(engine, {'kind': 'PLAN'}, wall + elapsed, inbox)
+
+
 def test_eight_live_keys_and_one_unserved_subscription():
     hub=MarketFeedHub(Mock(),clock=lambda:100,monotonic=lambda:100)
     wanted=[(str(i),'1m') for i in range(9)]

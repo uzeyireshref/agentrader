@@ -85,12 +85,17 @@ export function validSnapshotCommand(value: unknown): value is CommandResult {
     (identity(value.operation) || (record(value.request) && identity(value.request.operation)));
 }
 
+const optionalRiskLimits = new Set([
+  'max_notional', 'max_positions', 'max_trade_loss', 'max_total_loss', 'max_daily_loss',
+]);
+
 /** The cache and successful worker jobs publish the same account view. */
 export function parseBotSnapshot(value: unknown, symbol: string): BotSnapshot {
   const valid = record(value) && identity(value.account_ref) && finite(value.observed_at) && value.observed_at > 0 &&
     (value.symbol === undefined || value.symbol === symbol) &&
     typeof value.entry_halted === 'boolean' && record(value.risk_limits) &&
-    Object.values(value.risk_limits).every(limit => finite(limit) || decimal(limit)) &&
+    Object.entries(value.risk_limits).every(([name, limit]) =>
+      (limit === null && optionalRiskLimits.has(name)) || finite(limit) || decimal(limit)) &&
     account(value.account) && list(value.positions,position) && list(value.orders,order) &&
     list(value.algo_orders,order) && list(value.sessions,session) &&
     list(value.plans, row => record(row) && identity(row.state) && identity(row.digest) &&

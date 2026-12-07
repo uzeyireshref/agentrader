@@ -6,6 +6,7 @@ import BotConnected from '../src/BotConnected';
 import BotPlanForm from '../src/BotPlanForm';
 import {initialBotDraft} from '../src/botPrototype';
 import {workerCanExecute} from '../src/botConnection';
+import {parseBotSnapshot} from '../src/botSnapshot';
 import type {BotJob, BotStatus} from '../src/botApi';
 
 const healthy: BotStatus = {
@@ -263,6 +264,65 @@ test('fine tick at an ordinary price keeps the exact terminal draft through prev
     await act(async()=>button(ctx.host,'Hesapta ön kontrol yap').click());
     assert.deepEqual(observed,draft);
   } finally {await ctx.cleanup();}
+});
+
+test('account snapshots accept unset risk limits and reject unset freshness',()=>{
+  const risk_limits = {
+    max_notional: null, max_positions: null, max_trade_loss: null,
+    max_total_loss: null, max_daily_loss: null, max_age_seconds: 15,
+  };
+  const value = {...snapshot(), risk_limits};
+  assert.deepEqual(parseBotSnapshot(value, 'BTCUSDT').risk_limits, risk_limits);
+  assert.throws(() => parseBotSnapshot({...value, risk_limits: {...risk_limits, max_age_seconds: null}}, 'BTCUSDT'));
+});
+
+test('a pending account refresh leaves fresh controls usable and an invalid result blocks them', async()=>{
+  let finish!: (response: Response) => void;
+  const ctx = await mount('Yönetim', async (url, init) => {
+    if (url === '/api/session') return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if (url === '/api/bot/status') return Response.json(healthy);
+    if (String(url).startsWith('/api/bot/snapshot')) return Response.json({snapshot:snapshot()});
+    if (init?.body) return new Promise<Response>(resolve => {finish = resolve;});
+    return Response.json({jobs:[]});
+  });
+  const prepare = () => button(ctx.host, 'Hesapta ön kontrol yap');
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    assert.equal(disabled(prepare()), false);
+    await act(async()=>button(ctx.host, 'Hesabı yenile').click());
+    assert.ok(finish);
+    assert.equal(disabled(prepare()), false);
+    await act(async()=>finish(Response.json(job('snapshot', 'SUCCEEDED', {result:{}}), {status:202})));
+    assert.equal(disabled(prepare()), true);
+  } finally { await ctx.cleanup(); }
+});
+
+test('account polling reuses the inbox view and only explicit refresh requests another broker snapshot', async t=>{
+  let jobs = 0;
+  let cacheReads = 0;
+  const ctx = await mount('Yönetim', async (url, init) => {
+    if (url === '/api/session') return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if (url === '/api/bot/status') return Response.json(healthy);
+    if (String(url).startsWith('/api/bot/snapshot')) {
+      cacheReads++;
+      return Response.json({snapshot:null});
+    }
+    if (init?.body) {
+      assert.equal(JSON.parse(String(init.body)).action, 'SNAPSHOT');
+      jobs++;
+      return Response.json(job('snapshot','SUCCEEDED',{result:snapshot()}),{status:202});
+    }
+    return Response.json({jobs:[]});
+  });
+  try {
+    t.mock.timers.enable({apis:['Date','setInterval']});
+    await act(async()=>ctx.root.render(terminal));
+    for (let i=0; i<12; i++) await act(async()=>t.mock.timers.tick(5000));
+    assert.ok(cacheReads >= 4 && cacheReads <= 5);
+    assert.equal(jobs, 1);
+    await act(async()=>button(ctx.host,'Hesabı yenile').click());
+    assert.equal(jobs, 2);
+  } finally { await ctx.cleanup(); t.mock.timers.reset(); }
 });
 
 test('invalid snapshot cache and successful worker payload are isolated and later reads recover',async()=>{
