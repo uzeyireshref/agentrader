@@ -230,14 +230,19 @@ def _verify_active(runner,sid):
     return abs(runner._owned(session,entry,_protections(runner,session)))
 
 
-def _protections(runner,session,*,include_native=False):
+def _protections(runner,session,*,include_native=False,prove_unsent=False):
+    from agentrader.bot.single_recovery import definitely_unsent
+
     proposals=session['protections']+[t['proposal'] for t in session.get('stop_transitions',[])]
     proposals += [t['proposal'] for t in session.get('restore_retired_protections',[])]
     journal = runner._protection_journal(session)
     protections = {}
     for proposal in proposals:
         cid = proposal['params']['clientAlgoId']
-        if runner.store.intent(cid):
+        intent=runner.store.intent(cid)
+        if prove_unsent and definitely_unsent(intent):
+            runner._require_absent(session,proposal)
+        elif intent:
             detail = runner.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
             protections[cid] = journal.observe(proposal, detail, None)
     if include_native:
@@ -440,7 +445,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             if op==REVERSE:entry,reverse_amount,reverse_proposal=_reverse_source(runner,s,body['command_id'])
             else:entry=runner._entry(s)
             if entry['status'] not in TERMINAL:raise ValueError('Başlangıç giriş kalanı terminal değil.')
-        protections=_protections(runner,s,include_native=op==CLOSE) if op!=REVERSE else None
+        protections=_protections(runner,s,include_native=op==CLOSE,prove_unsent=op==CLOSE) if op!=REVERSE else None
         amount=(reverse_amount if op==REVERSE else _close_amount(runner,s,entry,protections) if op==CLOSE
                 else abs(runner._owned(s,entry,protections)))
         if ceiling is not None and amount>ceiling:raise ValueError('Kalan pozisyon kapanış yetkisi kapsamını aşıyor.')
@@ -484,7 +489,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             mark=commands.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
             proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN' if op==INCREASE else 'REDUCE',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
         validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds)
-        latest=(_close_amount(runner,s,runner._entry(s),_protections(runner,s,include_native=True)) if op in (CLOSE,REVERSE)
+        latest=(_close_amount(runner,s,runner._entry(s),_protections(runner,s,include_native=True,prove_unsent=op==CLOSE)) if op in (CLOSE,REVERSE)
                 else abs(runner._owned(s,runner._entry(s),protections)))
         if latest<=0 or (op!=INCREASE and q>latest) or (op in (CLOSE,REVERSE) and latest!=amount):
             raise ValueError('Gönderim öncesi sahip olunan pozisyon değişti.')

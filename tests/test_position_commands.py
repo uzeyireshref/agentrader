@@ -375,6 +375,40 @@ class PositionCommandTests(unittest.TestCase):
         _,r=self.execute(CLOSE);self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['result']['source_plan_state'],'CLOSED')
         self.assertEqual(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
         self.assertTrue(all(a['algoStatus']=='CANCELED' for a in self.x.algos.values()))
+
+    def test_halted_close_requires_broker_absence_for_definitely_unsent_stop(self):
+        import json
+
+        session=self.store.active_session(self.sid)
+        # Model a stop that never reached the broker, with an otherwise owned fill.
+        stop=session['protections'][0]['params']['clientAlgoId']
+        self.store.halt('new entries blocked')
+        with self.store.db:
+            self.store.db.execute('DELETE FROM single_protection_evidence WHERE session_id=?',(self.sid,))
+        self.store.update(stop,'REJECTED',{'delivery_status':'NOT_SENT'})
+        del self.x.algos[stop]
+        get=self.x.get
+
+        def get_with_absence(path,params=None):
+            if path=='/fapi/v1/algoOrder' and params['clientAlgoId']==stop:
+                raise ExchangeError('not found',-2013,400,delivery_status='READ_FAILED')
+            return get(path,params)
+
+        with patch.object(self.x,'get',side_effect=get_with_absence) as reads:
+            _,result=self.execute(CLOSE,'safe-close')
+        self.assertEqual(result['state'],'APPLIED',result)
+        self.assertEqual(self.x.amounts['BTCUSDT'],0)
+        self.assertEqual(self.store.halt_reason(),'new entries blocked')
+        self.assertEqual(json.loads(self.store.intent(stop)['response']),{'delivery_status':'NOT_SENT'})
+        self.assertTrue(any(call.args[0]=='/fapi/v1/openAlgoOrders' for call in reads.call_args_list))
+
+    def test_halted_close_refuses_contradictory_unsent_stop(self):
+        stop=self.store.active_session(self.sid)['protections'][0]['params']['clientAlgoId']
+        self.store.halt('new entries blocked')
+        self.store.update(stop,'REJECTED',{'delivery_status':'NOT_SENT'})
+        _,result=self.execute(CLOSE,'conflicting-close')
+        self.assertEqual(result['state'],'NOT_SENT')
+        self.assertEqual(self.changes(),[])
     def test_increase_uses_separate_authority_and_risk_envelope(self):
         before=self.service.show(self.plan['plan_id'],1)['digest'];_,r=self.execute(INCREASE)
         self.assertEqual(r['state'],'APPLIED');self.assertEqual(self.x.amounts['BTCUSDT'],number('.0014'))

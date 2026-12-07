@@ -418,8 +418,14 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     pending_completion = None
     worker_error = None
 
-    def admit_job(engine, job, *, active):
+    def admit_job(engine, job, *, active, paused_session):
         timer_budget = timer_job_admission(engine, timers, inbox, job)
+        if paused_session and not timers and job['action'] == 'CONFIRM':
+            review = inbox.row(json.loads(job['payload'])['review_id'])
+            if review['action'] == 'PREVIEW_COMMAND' and review['state'] == 'SUCCEEDED':
+                request = json.loads(review['payload'])
+                if request['operation'] == 'CLOSE_POSITION' and request['parameters']['session_id'] == paused_session:
+                    return SINGLE_CONFIRM_BUDGET
         if active or timers:
             return min(3, timer_budget) if timer_budget is not None else 3
         if job['action'] == 'CONFIRM':
@@ -441,9 +447,13 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 completed=monitor(engine,timers)
             if engine.store.db.in_transaction:
                 engine.store.db.rollback()
-            active = bool(engine.store.db.execute('SELECT 1 FROM managed_sessions WHERE active=1 LIMIT 1').fetchone())
+            active = engine.store.db.execute('SELECT session_id FROM managed_sessions WHERE active=1 LIMIT 2').fetchall()
+            paused_session = None
+            if len(active) == 1 and engine.store.db.execute('SELECT 1 FROM control WHERE name=?',
+                    ('bot_monitor_paused:'+active[0][0],)).fetchone():
+                paused_session = active[0][0]
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
-            return active, None if observed else READINESS_STORAGE_UNAVAILABLE
+            return bool(active), paused_session, None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
         # Shared application state is advisory and must not delay protection
@@ -496,18 +506,19 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 raise BotError(REQUIRED)
                             phase_factory, store_seconds = turn.enter_context(turn_engine_factory(settings, factory, execute))
                             active = False
+                            paused_session = None
                             worker_error = None
                             if execute:
                                 publish('MONITORING')
                                 started = time.monotonic()
                                 with phase_factory(settings) as engine:
-                                    active, worker_error = observe(engine)
+                                    active, paused_session, worker_error = observe(engine)
                                 monitor_seconds = time.monotonic() - started
                                 # Keep the previous proof out of the API readiness
                                 # view even while safe jobs are allowed to run.
                                 publish(error=worker_error)
                         phase = 'JOB'
-                        job_budget = (3 if active or timers else SINGLE_CONFIRM_BUDGET) if execute else None
+                        job_budget = (3 if timers or active and not paused_session else SINGLE_CONFIRM_BUDGET) if execute else None
                         if not retrying_completion:
                             with request_budget(job_budget):
                                 inbox.progress('JOB')
@@ -515,7 +526,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                     inbox, execute=execute, factory=phase_factory,
                                     checkpoint=(lambda _: check_read_budget()) if execute else None,
                                     readiness=readiness if execute else None,
-                                    admission=(lambda engine,job: admit_job(engine,job,active=active)) if execute else None,
+                                    admission=(lambda engine,job: admit_job(engine,job,active=active,paused_session=paused_session)) if execute else None,
                                     finalize=finish_job, error_records=error_records)
                         if execute and once and result is not None:
                             phase = 'MONITOR'
@@ -523,7 +534,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                             with request_budget(12):
                                 publish('MONITORING')
                                 with phase_factory(settings) as engine:
-                                    _, worker_error = observe(engine)
+                                    _, _, worker_error = observe(engine)
                         publish('IDLE')
                 except ExecutionBusy:
                     worker_error = 'EXECUTION_BUSY'
