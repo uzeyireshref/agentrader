@@ -288,7 +288,15 @@ def run(commands,body,*,batch=False):
                 pending.append(target);continue
             path,params=_params(target)
             try:
-                send_mutation(commands.x,'DELETE',path,params,deadline);state='RESPONSE_RECEIVED'
+                session = commands.store.active_session(target['session_id']) if target['owned'] else None
+                if session and session.get('engine') == 'v2':
+                    from agentrader.bot.single_action import SingleAction
+                    SingleAction(commands.store, session, 'DELETE', path, params, 'operator', None, None,
+                                 deadline=deadline, command_id=body['command_id']).send(
+                                     commands.x, 'DELETE', path, params)
+                else:
+                    send_mutation(commands.x,'DELETE',path,params,deadline)
+                state='RESPONSE_RECEIVED'
             except ExchangeError as exc:state='NOT_SENT' if exc.delivery_status=='NOT_SENT' else 'REJECTED' if exc.delivery_status=='REJECTED' else 'UNKNOWN'
             with commands.store.db:
                 commands.store.db.execute('UPDATE cancellation_members SET state=? WHERE member_id=?',('PREPARED' if state=='NOT_SENT' else state,mid))

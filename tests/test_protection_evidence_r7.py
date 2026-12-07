@@ -42,17 +42,12 @@ def test_worker_and_snapshot_keep_current_protection_failure(request, tmp_path, 
         return snapshot, session
 
     before = list(case.x.calls)
+    case.x.algos[cid]['updateTime'] = 20
     monitor(engine, {})
     _, normal = session_snapshot()
     assert normal['runtime_health']['state'] == 'MANAGING'
     success_time = normal['runtime_health']['last_success_at']
     assert isinstance(success_time, float)
-
-    if scenario == 'stale':
-        case.x.algos[cid]['updateTime'] = 20
-        with case.store.db:
-            case.store.db.execute('UPDATE intents SET response=? WHERE client_id=?',
-                                  (json.dumps(case.x.algos[cid]), cid))
 
     def changed(path, params=None):
         if path.endswith('/algoOrder') and (params or {}).get('clientAlgoId') == cid:
@@ -105,6 +100,7 @@ def test_worker_and_snapshot_keep_current_protection_failure(request, tmp_path, 
     with pytest.raises(ProtectionEvidenceError):
         engine._confirm_control(payload, MutationDeadline(time.time() + 15))
     case.x.get = original
+    case.x.algos[cid]['updateTime'] = 30
     resumed = engine._confirm_control(payload, MutationDeadline(time.time() + 15))
     assert resumed['state'] == 'MONITOR_RESUMED' and not resumed['order_sent']
     monitor(engine, {})

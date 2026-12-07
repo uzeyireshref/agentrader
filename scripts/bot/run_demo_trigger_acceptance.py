@@ -19,10 +19,13 @@ import uuid
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
 from scripts.bot.run_bounded_demo_acceptance import AcceptanceRunner,make_plan,test_limits,fresh_snapshot,flatten_owned
+from scripts.bot.run_bounded_demo_acceptance import (
+    acceptance_database, pause_acceptance, release_acceptance_halt, require_acceptance_halt,
+)
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.execution import TERMINAL
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_lock, execution_lock_path
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.shared.state import StateStore
@@ -79,19 +82,23 @@ def inherited_limits(previous,account_ref,now_ms):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--execute-demo',action='store_true')
+    parser.add_argument('--database', type=Path)
     parser.add_argument('--budget-report',type=Path,default=Path('reports/bounded-demo-acceptance-0441916fb777.json'))
     args=parser.parse_args()
     if not args.execute_demo:parser.error('--execute-demo required')
+    database=acceptance_database(parser,args)
     previous=json.loads(args.budget_report.read_text(encoding='utf-8'));run_id=uuid.uuid4().hex[:12]
     path=Path(f'reports/demo-trigger-acceptance-{run_id}.json')
     report=dict(schema='demo-trigger-acceptance/1',run_id=run_id,started_at=time.time(),environment='demo',state='PREPARING',
                 inherited_budget_report=str(args.budget_report),cases=[],new_loss_allowance='0',default_risk_changed=False)
     def save():path.write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding='utf-8')
     save()
-    with execution_lock():
-        store=StateStore();x=DemoExchange(Config.load());owner='local:'+getpass.getuser()
-        service=PlanService(store,owner);runner=None;halt=store.halt_reason();deadline=time.time()+600
+    reason=f'Demo trigger acceptance {run_id}; new entries paused.'
+    with execution_lock(execution_lock_path(database)):
+        store=StateStore(database);x=DemoExchange(Config.load(),database=database);owner='local:'+getpass.getuser()
+        service=PlanService(store,owner);runner=None;deadline=time.time()+600
         try:
+            require_acceptance_halt(store, reason)
             if store.sessions() or store.unresolved_account_command() or any(v['state'] not in TERMINAL for v in store.intents()):
                 raise ValueError('LOCAL_IDLE_TERMINAL_HISTORY_REQUIRED')
             snapshot=fresh_snapshot(x,'BTCUSDT',RiskLimits.load('risk-demo.json'))
@@ -102,6 +109,7 @@ def main():
             store.event('demo_trigger_test_authorized',dict(run_id=run_id,ceiling=str(limits.max_daily_loss),expires_at=deadline))
             save()
             for kind in ('STOP','TARGET'):
+                require_acceptance_halt(store, reason)
                 if time.time()>deadline:raise ValueError('TEST_WINDOW_EXPIRED')
                 snapshot=fresh_snapshot(x,'BTCUSDT',limits)
                 p=trigger_plan(snapshot,kind,run_id);prepared=prepare_single(p,snapshot,limits)
@@ -110,7 +118,7 @@ def main():
                 report['cases'].append(case);save()
                 created=service.create(p,owner);service.authorize(p['plan_id'],1,created['authorization_token'],'approve',owner,300)
                 if time.time()>deadline:raise ValueError('TEST_WINDOW_EXPIRED')
-                store.clear_halt()
+                release_acceptance_halt(store, reason)
                 try:
                     case['open_result']=runner.open(p['plan_id'],1,execute=True);save()
                     sessions=[s for s in store.sessions() if s['plan']['plan_id']==p['plan_id']]
@@ -134,7 +142,10 @@ def main():
                         if any(v['id']==s['id'] for v in store.sessions()):flatten_owned(runner,s['id'])
                         case['state']=('PASSED' if any(v['kind']==kind for v in triggered) else 'OTHER_NATIVE_TRIGGER' if triggered else 'TIMEOUT_CLEANED')
                     final=fresh_snapshot(x,'BTCUSDT',limits);case.update(flat_after=True,daily_loss_after=final['daily_loss'])
-                finally:store.halt('Demo trigger test gate; no unattended entries.');save()
+                finally:
+                    pause_acceptance(store, reason)
+                    save()
+                require_acceptance_halt(store, reason)
             report['state']='PASSED' if all(c['state']=='PASSED' for c in report['cases']) else 'PARTIAL'
         except Exception as exc:
             report.update(state='STOPPED',error_type=type(exc).__name__)
@@ -145,14 +156,14 @@ def main():
                     if s.get('plan',{}).get('plan_id','').startswith('trigger-'+run_id+'-'):
                         try:flatten_owned(runner,s['id'])
                         except Exception as exc:report['cleanup_error_type']=type(exc).__name__
-            store.halt(halt or 'Demo trigger test complete; new entries require next authorized test.')
+            pause_acceptance(store, reason)
             try:
                 final=fresh_snapshot(x,'BTCUSDT',RiskLimits.load('risk-demo.json'))
                 report.update(final_flat=True,final_daily_loss=final['daily_loss'])
             except Exception:report['final_flat']=False
             report.update(active_sessions=len(store.sessions()),halt_restored=bool(store.halt_reason()),finished_at=time.time());save();store.close()
     print(json.dumps(dict(report=str(path),state=report['state'],final_flat=report.get('final_flat')),ensure_ascii=False))
-    return 0 if report.get('final_flat') else 1
+    return 0 if report['state'] != 'STOPPED' and report.get('final_flat') else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

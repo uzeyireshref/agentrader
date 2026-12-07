@@ -201,6 +201,8 @@ def test_stop_transition_requires_matching_terminal_proof(failure):
         assert case.runner.book.state(sid)=='COMMITTED'
         if failure=='transaction':
             case.store.db.execute('DROP TRIGGER fail_stop_commit')
+        elif failure in ('wrong_identity', 'still_open'):
+            case.x.algos[old]['updateTime'] += 1
         count=len(case.x.calls)
         assert case.runner.manage(sid,True)['state']=='STOP_MOVED'
         assert len(case.x.calls)==count
@@ -414,7 +416,7 @@ def test_replacement_expires_during_old_stop_cancel(terminal, monkeypatch):
             if method == 'DELETE' and path == '/fapi/v1/algoOrder':
                 transition = case.runner._session(sid)['stop_transitions'][-1]
                 replacement = case.x.algos[transition['proposal']['params']['clientAlgoId']]
-                replacement['algoStatus'] = terminal
+                replacement.update(algoStatus=terminal, updateTime=replacement['updateTime'] + 1)
                 if terminal == 'FINISHED':
                     cid = 'broker-stop-child'
                     child = request('POST', '/fapi/v1/order', {
@@ -519,7 +521,7 @@ def test_restore_distinguishes_moved_stop_loss_from_healthy_handover(tmp_path, m
             result = request(method, path, params)
             if method == 'DELETE' and path == '/fapi/v1/algoOrder':
                 transition = case.runner._session(sid)['stop_transitions'][-1]
-                case.x.algos[transition['proposal']['params']['clientAlgoId']]['algoStatus'] = 'EXPIRED'
+                case.x.algos[transition['proposal']['params']['clientAlgoId']].update(algoStatus='EXPIRED', updateTime=case.x.algos[transition['proposal']['params']['clientAlgoId']].get('updateTime', 0) + 1)
             return result
 
         if condition == 'during_cancel':
@@ -551,7 +553,7 @@ def test_restore_distinguishes_moved_stop_loss_from_healthy_handover(tmp_path, m
             assert adapter(source.execution_database).request('POST', '/fapi/v1/leverage') == {}
             assert case.x.calls == before
             return
-        case.x.algos[stop['clientAlgoId']]['algoStatus'] = 'EXPIRED'
+        case.x.algos[stop['clientAlgoId']].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop['clientAlgoId']].get('updateTime', 0) + 1)
         handover = begin_restore_handover(target, case.x, expected_account_ref=ref)
         assert handover['status'] == 'RESTORE_HANDOVER_RECOVERY_REQUIRED'
         assert handover['protection_recovery_sessions'] == [sid]
@@ -628,6 +630,8 @@ def test_moved_stop_uncertainty_leaves_no_false_application_or_resend(monkeypatc
                 case.runner.manage(sid, True)
             assert case.x.calls == before
             case.x.algos[cid] = broker_order
+        elif failure == 'wrong_stop_id':
+            case.x.algos[cid]['updateTime'] += 1
         monkeypatch.setattr(case.x, 'get', get)
         assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
         assert sum(method == 'POST' and params.get('clientAlgoId') == cid
@@ -646,7 +650,8 @@ def test_unresolved_moved_stop_blocks_second_exit_at_crossed_trigger(status):
         sid = case.break_even_plan()
         assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
         stop = case.runner._session(sid)['stop_transitions'][-1]['proposal']['params']
-        case.x.algos[stop['clientAlgoId']]['algoStatus'] = status
+        broker_stop = case.x.algos[stop['clientAlgoId']]
+        broker_stop.update(algoStatus=status, updateTime=broker_stop['updateTime'] + 1)
         case.x.price = '79999'
         before = list(case.x.calls)
         with pytest.raises(ValueError, match='henüz (uzlaştırılmadı|eksik)'):
@@ -683,7 +688,7 @@ def test_restore_stop_repair_after_definite_not_sent(tmp_path, monkeypatch, outc
         initialize_authority(source.execution_database)
         create_backup(source, tmp_path/'backup', governor=tmp_path/'unused')
         target = restore_settings(source, tmp_path/'backup', tmp_path/'restored')
-        case.x.algos[old_stop['clientAlgoId']]['algoStatus'] = 'EXPIRED'
+        case.x.algos[old_stop['clientAlgoId']].update(algoStatus='EXPIRED', updateTime=case.x.algos[old_stop['clientAlgoId']].get('updateTime', 0) + 1)
         ref = hashlib.sha256(case.x.config.api_key.encode()).hexdigest()
         assert begin_restore_handover(target, case.x, expected_account_ref=ref)['status'] == 'RESTORE_HANDOVER_RECOVERY_REQUIRED'
         before = len(case.x.calls)

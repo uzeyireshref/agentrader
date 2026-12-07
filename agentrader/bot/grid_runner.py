@@ -22,6 +22,7 @@ from agentrader.bot.order_rules import validate_order
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest, timestamp
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio
+from agentrader.bot.recovery_guardian import guardian_required, require_guardian
 from agentrader.bot.reservations import ReservationBook
 from agentrader.bot.risk import number
 from agentrader.bot.v2_preflight import collect_flat_snapshot, collateral_usdt,current_collateral, fresh
@@ -134,6 +135,8 @@ class GridRunner(V2Runner):
         if not execute or compiled['state']!='READY':
             if compiled['state']=='READY':compiled['portfolio_risk']=self._joint_risk(snap,[Exposure(**e) for e in compiled['exposures']])
             return compiled|{'executed':False}
+        if guardian_required(self.store.path, row['plan']):
+            require_guardian(self.store.path, self.service.owner, self.x, self.limits)
         sid='grid-'+digest([plan_id,version,row['digest']])[:27]
         with self._claim_opening(row, sid, compiled, snap) as (db, entry_id):
             s={'id':sid,'engine':'grid-v2','active':True,'status':'OPENING','phase':'ACTIVE',
@@ -241,6 +244,7 @@ class GridRunner(V2Runner):
         self.journal.register(params['newClientOrderId'],s['id'],s['symbol'],params['side'],params['quantity'])
         if opening:
             self._entry_scope(s, first_send)
+            deadline = self._guardian_deadline(s['plan'], deadline)
         self.book.mark_submitted(s['id'])
         guard = (lambda data: self._entry_mark(s, data, first_send, algos, exposed=bool(amount))) if opening else None
         self._post(s, p, deadline=deadline, market_guard=guard)
@@ -324,6 +328,8 @@ class GridRunner(V2Runner):
 
         self.book.mark_submitted(s['id'])
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired
+        if opening:
+            deadline = self._guardian_deadline(s['plan'], deadline)
         try:
             report=NativeBatchCreate(self.x,self.store,s['id'],max_age_seconds=self.limits.max_age_seconds).submit(
                 [r['proposal']for r in records], authorize, deadline=deadline, market_guard=market_guard)
@@ -354,6 +360,8 @@ class GridRunner(V2Runner):
                 if cached.get('status')=='REJECTED'and cached.get('orderId')is not None:value=cached
                 elif reason := no_send_reason(cached):
                     value.update(reason=reason, delivery_status='NOT_SENT')
+                    if 'code' in cached:
+                        value['code'] = cached['code']
             elif saved['state']=='FILLED'and saved['response']:
                 # A fully executed owned order cannot acquire another fill.
                 # Keep its authoritative identity after exchange history retention.

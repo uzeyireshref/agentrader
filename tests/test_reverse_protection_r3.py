@@ -168,6 +168,10 @@ def test_protection_evidence_classification(request,scenario):
     state='NEW'
     expected='NEW'
     if scenario=='response_rejection':
+        # This branch models a first rejection without any earlier broker acceptance.
+        with case.store.db:
+            case.store.db.execute('DELETE FROM single_protection_evidence WHERE session_id=?',
+                                  (session['id'],))
         state='REJECTED'
         previous={'delivery_status':'REJECTED','code':-2021}
         observed={}

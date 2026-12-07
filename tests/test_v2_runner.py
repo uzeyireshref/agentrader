@@ -24,6 +24,7 @@ class ExecutionExchange:
     def __init__(self, short=False, hedge=False):
         self.short, self.hedge = short, hedge
         self.orders, self.algos, self.trades, self.calls = {}, {}, [], []
+        self.last_algo_id = 0
         self.amount, self.price = number(0), '80000'
         self.timeout = False
         self.partial = False
@@ -69,7 +70,10 @@ class ExecutionExchange:
         self.calls.append((method,path,copy.deepcopy(params)))
         if method == 'DELETE':
             if path.endswith('algoOrder'):
-                self.algos[params['clientAlgoId']]['algoStatus']='CANCELED'
+                order = self.algos[params['clientAlgoId']]
+                order['algoStatus'] = 'CANCELED'
+                if 'updateTime' in order:
+                    order['updateTime'] += 1
             else:
                 cid = params.get('origClientOrderId')
                 if cid is None:
@@ -80,8 +84,10 @@ class ExecutionExchange:
                 raise ExchangeError('cancel timeout', delivery_status='UNKNOWN')
             return {}
         if path.endswith('algoOrder'):
+            existing = [int(order['algoId']) for order in self.algos.values()]
+            self.last_algo_id = max([self.last_algo_id, *existing]) + 1
             self.algos[params['clientAlgoId']] = params | {'algoStatus':'NEW','orderType':params['type'],
-                                                         'algoId':len(self.algos)+1}
+                                                         'algoId':self.last_algo_id,'updateTime':1}
             if self.algo_timeout:
                 self.algo_timeout=False
                 raise ExchangeError('algo timeout', delivery_status='UNKNOWN')
@@ -165,6 +171,9 @@ class V2RunnerTests(unittest.TestCase):
         del self.x.algos[missing]
         with self.store.db:
             self.store.db.execute('DELETE FROM intents WHERE client_id=?', (missing,))
+            # Model a pre-R2 backup with the proposal but no previous protection evidence.
+            if self.store.db.execute("SELECT 1 FROM sqlite_master WHERE name='single_protection_evidence'").fetchone():
+                self.store.db.execute('DELETE FROM single_protection_evidence WHERE session_id=?', (sid,))
         (self.path.parent / MARKER).write_text('{}')
         send = self.x.request
 

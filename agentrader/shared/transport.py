@@ -91,6 +91,8 @@ class _AuthorityHTTPSConnection(HTTPSConnection):
             budget = _deadline.get()
             if budget is not None and time.monotonic() >= budget:
                 raise PreDispatchBudgetExpired(method)
+            from agentrader.bot.single_action import check_first_write
+            check_first_write()
             self._pending_method = None
         return super().send(data)
 

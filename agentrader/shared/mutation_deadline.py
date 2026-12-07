@@ -132,6 +132,10 @@ class MutationDeadline:
         self.monotonic_until = start + (expires_at - self.started_at)
         self.proofs = proofs
 
+    @classmethod
+    def from_duration(cls, seconds):
+        return cls(time.time() + seconds)
+
     def remaining(self, now=None):
         now = self.clock() if now is None else now
         if now < self.started_at:

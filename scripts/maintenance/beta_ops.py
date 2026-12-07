@@ -147,7 +147,9 @@ def initialize_authority_command(settings, exchange, args):
         raise ValueError('EXECUTION_AUTHORITY_CREDENTIAL_MISMATCH')
     if review_required(settings.execution_database):
         raise ValueError('EXECUTION_AUTHORITY_RESTORE_INELIGIBLE')
+    from agentrader.shared.locking import deployment_lock
     with ExitStack() as stack:
+        stack.enter_context(deployment_lock(settings.execution_database))
         for lock in service_locks(settings):
             stack.enter_context(execution_lock(lock))
         store = stack.enter_context(closing(StateStore(settings.execution_database)))

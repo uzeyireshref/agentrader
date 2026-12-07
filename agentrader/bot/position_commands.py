@@ -13,7 +13,7 @@ from agentrader.bot.portfolio import exposure_payload
 from agentrader.bot.single_recovery import OrderEvidence, broker_id
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
-    check_execution_authority, command_deadline, execution_authority, send_mutation)
+    check_execution_authority, command_deadline, execution_authority)
 
 INCREASE='INCREASE_POSITION';REDUCE='REDUCE_POSITION';CLOSE='CLOSE_POSITION';REVERSE='REVERSE_POSITION'
 OPERATIONS={INCREASE,REDUCE,CLOSE,REVERSE}
@@ -233,13 +233,18 @@ def _verify_active(runner,sid):
 def _protections(runner,session,*,include_native=False):
     proposals=session['protections']+[t['proposal'] for t in session.get('stop_transitions',[])]
     proposals += [t['proposal'] for t in session.get('restore_retired_protections',[])]
-    protections={x['params']['clientAlgoId']:runner.x.get('/fapi/v1/algoOrder',{'clientAlgoId':x['params']['clientAlgoId']})
-                 for x in proposals if runner.store.intent(x['params']['clientAlgoId'])}
+    journal = runner._protection_journal(session)
+    protections = {}
+    for proposal in proposals:
+        cid = proposal['params']['clientAlgoId']
+        if runner.store.intent(cid):
+            detail = runner.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+            protections[cid] = journal.observe(proposal, detail, None)
     if include_native:
         from agentrader.bot.native_trailing import read, session_proposals
         for proposal in session_proposals(runner.store,session,runner.account_ref,runner.service.owner):
             params=proposal['params']
-            protections[params['clientAlgoId']]=read(runner.x,runner.store,params)|{'type':params['type']}
+            protections[params['clientAlgoId']]=read(runner.x,runner.store,params,journal=journal)|{'type':params['type']}
     return protections
 
 
@@ -431,7 +436,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
 
             with execution_authority(target_deadline):
                 runner._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':s['entry_id']},
-                               deadline=deadline,_on_state=record_source_cancel)
+                               deadline=deadline,_on_state=record_source_cancel, session=s, reason='operator', command_id=body['command_id'])
             if op==REVERSE:entry,reverse_amount,reverse_proposal=_reverse_source(runner,s,body['command_id'])
             else:entry=runner._entry(s)
             if entry['status'] not in TERMINAL:raise ValueError('Başlangıç giriş kalanı terminal değil.')
@@ -531,7 +536,10 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         return stop('EXPIRED_BEFORE_DELIVERY')
     try:
         with execution_authority(target_deadline):
-            send_mutation(commands.x,'POST','/fapi/v1/order',params,deadline)
+            from agentrader.bot.single_action import SingleAction
+            SingleAction(commands.store, s, 'POST', '/fapi/v1/order', params, 'operator',
+                         amount if op != INCREASE else q, limits, deadline=deadline,
+                         command_id=body['command_id']).send(commands.x, 'POST', '/fapi/v1/order', params)
     except ExchangeError as exc:
         commands.store.update(params['newClientOrderId'],'REJECTED' if exc.delivery_status in ('NOT_SENT','REJECTED') else 'UNKNOWN',
                               {'code':exc.code,'delivery_status':exc.delivery_status})
@@ -543,7 +551,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         actual=read_order(commands.x,commands.store,params,s['id'],write=True)
         if actual['status'] not in TERMINAL:
             runner._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':params['newClientOrderId']},
-                           deadline=deadline if op==CLOSE else None)
+                           deadline=deadline if op==CLOSE else None, session=s, reason='operator', command_id=body['command_id'])
             actual=read_order(commands.x,commands.store,params,s['id'],write=True)
             if actual['status'] not in TERMINAL:return reconcile(commands,body)
         if op==INCREASE and number(actual['executedQty'])>0 and not number(p['price_floor'])<=number(actual['avgPrice'])<=number(p['price_ceiling']):

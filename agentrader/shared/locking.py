@@ -1,11 +1,15 @@
 """Süreç çökmesinde işletim sistemi tarafından bırakılan tek yürütücü kilidi."""
 import os
+import stat
 from contextlib import contextmanager
 from pathlib import Path
 from threading import local
 
 
 _owned = local()
+DEPLOY_LOCK = Path('/run/lock/agentrader-deploy.lock')
+VPS_DATA = Path('/var/lib/agentrader')
+VPS_RELEASES = Path('/opt/agentrader/releases')
 
 
 def execution_database(path=None):
@@ -31,15 +35,43 @@ def execution_lock_path(database=None):
 def mutation_lock(database):
     """Reuse the physical lock only within its owning thread and process."""
     path = execution_lock_path(database)
-    if path in getattr(_owned, 'paths', ()) and _owned.pid == os.getpid():
-        yield
-    else:
-        with execution_lock(path):
+    with deployment_lock(database):
+        if path in getattr(_owned, 'paths', ()) and _owned.pid == os.getpid():
             yield
+        else:
+            with execution_lock(path):
+                yield
 
 
 class ExecutionBusy(ValueError):
     """The OS lock is held; callers must never force a second writer."""
+
+
+@contextmanager
+def deployment_lock(database=None, *, financial=True):
+    if not financial or not managed_deployment(database):
+        yield
+        return
+    import fcntl
+
+    fd = os.open(DEPLOY_LOCK, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as lock:
+        metadata = os.fstat(fd)
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0
+                or metadata.st_nlink != 1 or metadata.st_mode & 0o022):
+            raise ValueError('DEPLOY_LOCK_INVALID')
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ExecutionBusy('DEPLOYMENT_IN_PROGRESS') from None
+        yield
+
+
+def managed_deployment(database=None):
+    return os.name == 'posix' and (
+        Path(__file__).resolve().is_relative_to(VPS_RELEASES)
+        or execution_database(database).is_relative_to(VPS_DATA)
+    )
 
 
 @contextmanager

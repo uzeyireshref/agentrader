@@ -50,7 +50,8 @@ class NativeExchange(ExecutionExchange):
         child={'symbol':algo['symbol'],'orderId':oid,'clientOrderId':client,'side':algo['side'],
                'positionSide':algo['positionSide'],'type':'MARKET','origQty':str(q),'executedQty':str(filled),
                'status':child_status,'updateTime':int(time.time()*1000),'reduceOnly':algo.get('reduceOnly','false')}
-        self.orders[client]=child;algo.update(actualOrderId=str(oid),algoStatus=parent_status)
+        self.orders[client] = child
+        algo.update(actualOrderId=str(oid), algoStatus=parent_status, updateTime=algo['updateTime'] + 1)
         self.amount+=filled*(1 if algo['side']=='BUY' else -1)
         self.trades.append({'orderId':oid,'qty':str(filled),'side':algo['side']})
 
@@ -125,7 +126,9 @@ class NativeTrailingTests(unittest.TestCase):
         child=self.store.db.execute("SELECT * FROM order_projection WHERE client_id LIKE 'native-child:%'").fetchone()
         self.assertEqual(number(child['filled']),number('.0003'))
     def test_finished_parent_without_child_is_not_a_fill(self):
-        p,r=self.create();self.x.algos[r['result']['client_algo_id']]['algoStatus']='FINISHED'
+        p,r = self.create()
+        algo = self.x.algos[r['result']['client_algo_id']]
+        algo.update(algoStatus='FINISHED', updateTime=algo['updateTime'] + 1)
         _,q=self.command(QUERY,p['command_id'],'no-child');self.assertEqual(q['state'],'UNKNOWN');self.assertIsNone(q['result']['filled_quantity'])
     def test_child_identity_mismatch_blocks_observation(self):
         p,r=self.create();self.x.trigger(r['result']['client_algo_id']);child=next(o for o in self.x.orders.values() if o['orderId']>=1000)
@@ -154,7 +157,8 @@ class NativeTrailingTests(unittest.TestCase):
         s=self.runner._session(self.sid);params={'symbol':'BTCUSDT','side':'SELL','positionSide':'BOTH','type':'MARKET',
             'quantity':str(self.x.amount),'reduceOnly':'true','newClientOrderId':self.runner._id(s,'test-flat')}
         proposal=validate_order(params,self.snap['symbol_info'],'one-way','REDUCE','80000',int(time.time()*1000))
-        s['exits'].append(proposal);self.runner._save(s);self.runner._post(s,proposal)
+        s['exits'].append(proposal);self.runner._save(s)
+        self.runner._post(s, proposal, owned_amount=self.x.amount)
         self.assertEqual(self.runner.manage(self.sid,False)['state'],'CLEANUP_REQUIRED')
         self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')

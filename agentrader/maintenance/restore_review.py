@@ -253,7 +253,7 @@ def restore_stores(settings, exchange, expected_account_ref):
 def compare_source_evidence(prior, store):
     from agentrader.bot.plans import digest
 
-    proof_tables = ('managed_sessions', 'intents', 'risk_reservations',
+    proof_tables = ('managed_sessions', 'intents', 'single_protection_evidence', 'risk_reservations',
                     'plan_actions', 'v2_cancellations', 'batch_cancellations',
                     'position_actions', 'order_modifications', 'order_modify_batches', 'cancel_timers',
                     'cancel_timer_attempts', 'ws_deliveries', 'exchange_commands',

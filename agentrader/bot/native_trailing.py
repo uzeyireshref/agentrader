@@ -97,22 +97,54 @@ def session_proposals(store,s,account_ref,owner,*,include_rejected=False):
     return result
 
 
-def read(exchange,store,params):
+def read(exchange,store,params,*,journal=None, observe_listing=True):
     """Read and bind algo and normal child namespaces separately; no writes."""
     from agentrader.bot.single_recovery import ProtectionEvidenceError, bind_protection
     previous=store.intent(params['clientAlgoId'])
     previous=(json.loads(previous['response']) or {}) if previous and previous['response'] else {}
     if not isinstance(previous,dict):raise ValueError('Trailing önceki yanıt kaydı geçersiz.')
+    proposal = {'path': '/fapi/v1/algoOrder', 'params': params}
+
+    def listing():
+        return exchange.get('/fapi/v1/openAlgoOrders')
+
     try:
         raw=exchange.get('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']})
     except ExchangeError as error:
-        if error.code != -2013 or previous.get('algoStatus') != 'NEW':
+        if error.code != -2013:
+            raise
+        if journal is not None:
+            journal.observe(proposal, None, listing)
+        if previous.get('algoStatus') != 'NEW':
             raise
         raise ProtectionEvidenceError(params, 'DETAIL', 'Kayıtlı etkin emir ayrıntısı bulunamadı.',
                                       status='MISSING') from error
-    actual=bind_protection(raw,params,previous)
-    result=dict(actual)
-    child=actual.get('actualOrderId');result['child']=None
+    child = None
+
+    def check_child(parent):
+        nonlocal child
+        child = _read_child(exchange, params, previous, parent)
+        return child
+
+    if journal is not None and observe_listing:
+        actual = journal.observe(proposal, raw, listing, child_check=check_child)
+    else:
+        actual = journal.observe(proposal, raw, None) if journal is not None else bind_protection(raw, params, previous)
+        try:
+            check_child(actual)
+        except (ValueError, ExchangeError) as child_error:
+            if journal is not None:
+                def failed_check(parent):
+                    raise child_error
+
+                journal.observe(proposal, raw, listing, child_check=failed_check)
+            raise
+    return dict(actual, child=child)
+
+
+def _read_child(exchange, params, previous, actual):
+    child=actual.get('actualOrderId')
+    result=None
     old_child=previous.get('actualOrderId')
     if old_child not in (None,'','0',0) and str(child)!=str(old_child):raise ValueError('Trailing alt emir kimliği değişti.')
     if child not in (None,'','0',0):
@@ -127,9 +159,9 @@ def read(exchange,store,params):
                 order['status'] in ('NEW','REJECTED') and number(order['executedQty'])!=0 or
                 'reduceOnly' in params and str(order.get('reduceOnly')).lower()!='true'):
             raise ValueError('Trailing alt emri algo ile uyuşmuyor.')
-        result['child']={k:order[k] for k in ('orderId','symbol','side','positionSide','status','origQty','executedQty')}
+        result={k:order[k] for k in ('orderId','symbol','side','positionSide','status','origQty','executedQty')}
         if type(order.get('updateTime',0)) is not int or order.get('updateTime',0)<0:raise ValueError('Alt emir gözlem zamanı geçersiz.')
-        result['child']['updateTime']=order.get('updateTime',0)
+        result['updateTime']=order.get('updateTime',0)
     return result
 
 
@@ -151,9 +183,14 @@ def _observe(commands,body,*,cancel=False):
         return commands._finish(body['command_id'],'NOT_SENT',{'client_algo_id':cid,'automatic_resend':False})
     if intent['state']=='REJECTED':return commands._finish(body['command_id'],'REJECTED',{'client_algo_id':cid,'automatic_resend':False})
     try:
-        actual=read(commands.x,commands.store,params)
+        from agentrader.bot.single_evidence import SingleProtectionEvidence
+        journal = SingleProtectionEvidence(commands.store, s) if s['active'] else None
+        actual = read(commands.x, commands.store, params, journal=journal)
         observe_child(commands.store,s['id'],actual)
-        commands.store.update(cid,actual['algoStatus'],actual)
+        if journal is None:
+            commands.store.update(cid, actual['algoStatus'], actual)
+        elif not journal.order(cid).get('child_pending'):
+            journal.reconcile_delivery({'path': '/fapi/v1/algoOrder', 'params': params}, actual)
         child=actual['child'];status=actual['algoStatus']
         resolved=(status in TERMINAL and (child is None and status in ('CANCELED','EXPIRED','REJECTED') or
                                          child is not None and child['status'] in NORMAL_TERMINAL)) if cancel else (
@@ -168,7 +205,7 @@ def _observe(commands,body,*,cancel=False):
 
 
 def run(commands,body):
-    from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired, send_mutation
+    from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired
     from agentrader.bot.v2_runner import V2Runner
     from agentrader.bot.plans import PlanService
     from agentrader.bot.order_send_guard import validate_before_send
@@ -178,10 +215,10 @@ def run(commands,body):
     runner=V2Runner(PlanService(commands.store,commands.owner),commands.x,RiskLimits())
     if operation==CANCEL:
         try:
-            actual=read(commands.x,commands.store,params)
+            actual = read(commands.x, commands.store, params, journal=runner._protection_journal(s))
             if actual['algoStatus'] not in TERMINAL:
                 if time.time()>=body['expires_at']:return commands._finish(body['command_id'],'EXPIRED',{'automatic_resend':False})
-                runner._cancel('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']},deadline=deadline)
+                runner._cancel('/fapi/v1/algoOrder',{'clientAlgoId':params['clientAlgoId']},deadline=deadline,session=s,reason='operator', command_id=body['command_id'])
         except MutationDeadlineExpired as exc:
             return commands._finish(body['command_id'],'NOT_SENT',{'reason':exc.reason,'automatic_resend':False})
         except (ValueError,ExchangeError):return _observe(commands,body,cancel=True)
@@ -192,11 +229,12 @@ def run(commands,body):
         if outcome.get('status')!='protected':raise ValueError('Trailing öncesi etkin koruma doğrulanmalı.')
         s=runner._session(s['id']);entry=runner._entry(s)
         if entry['status'] not in NORMAL_TERMINAL:raise ValueError('Trailing öncesi giriş kalanı terminal olmalı.')
-        protections={p['params']['clientAlgoId']:commands.x.get('/fapi/v1/algoOrder',{'clientAlgoId':p['params']['clientAlgoId']}) for p in s['protections']}
+        from agentrader.bot.position_commands import _protections
+        protections = _protections(runner, s)
         amount=runner._owned(s,entry,protections)
         if not 0<number(params['quantity'])<=abs(amount):raise ValueError('Trailing miktarı sahip olunan pozisyonu aşıyor.')
         for proposal in session_proposals(commands.store,s,commands.account_ref,commands.owner):
-            existing=read(commands.x,commands.store,proposal['params'])
+            existing=read(commands.x,commands.store,proposal['params'], journal=runner._protection_journal(s))
             if (existing['algoStatus'] not in TERMINAL or
                     existing['child'] is not None and existing['child']['status'] not in NORMAL_TERMINAL):
                 raise ValueError('Oturumda zaten etkin bir native trailing var.')
@@ -209,7 +247,10 @@ def run(commands,body):
     if time.time()>=body['expires_at']:
         commands.store.update(params['clientAlgoId'],'REJECTED',{'delivery_status':'NOT_SENT'})
         return commands._finish(body['command_id'],'NOT_SENT',{'reason':'EXPIRED_BEFORE_DELIVERY','automatic_resend':False})
-    try:send_mutation(commands.x,'POST','/fapi/v1/algoOrder',params,deadline)
+    try:
+        from agentrader.bot.single_action import SingleAction
+        SingleAction(commands.store, s, 'POST', '/fapi/v1/algoOrder', params, 'operator',
+                     amount, runner.limits, deadline=deadline, command_id=body['command_id']).send(commands.x, 'POST', '/fapi/v1/algoOrder', params)
     except ExchangeError as exc:
         if exc.delivery_status in ('REJECTED','NOT_SENT'):
             commands.store.update(params['clientAlgoId'],'REJECTED',{'delivery_status':exc.delivery_status,'code':exc.code})

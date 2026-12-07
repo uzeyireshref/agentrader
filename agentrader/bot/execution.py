@@ -166,7 +166,36 @@ def reconcile(exchange, store, clear_halt=False):
     restoring = review_required(store.path, store.db)
     exchange.sync_time()
     report = {'environment': 'demo', 'orders': [], 'issues': []}
+    from agentrader.bot.single_evidence import declared_protections
+    single_sessions = [session for session in store.sessions() if session.get('engine') == 'v2']
+    managed = {session['entry_id'] for session in single_sessions}
+    for session in single_sessions:
+        managed.update(proposal['params']['clientAlgoId'] for proposal in declared_protections(session))
+        managed.update(proposal['params']['newClientOrderId'] for proposal in session['exits'])
+    if single_sessions:
+        from agentrader.bot.native_trailing import session_proposals
+        from agentrader.bot.plans import PlanService
+        from agentrader.bot.position_commands import session_actions
+        from agentrader.bot.v2_runner import V2Runner
+
+        owner = store.db.execute("SELECT value FROM control WHERE name='plan_owner'").fetchone()
+        if owner:
+            runner = V2Runner(PlanService(store, owner[0]), exchange, RiskLimits())
+            for session in single_sessions:
+                try:
+                    managed.update(p['params']['clientAlgoId'] for p in session_proposals(
+                        store, session, runner.account_ref, owner[0], include_rejected=True,
+                    ))
+                    managed.update(action['proposal']['params']['newClientOrderId'] for action in session_actions(
+                        store, session, runner.account_ref, owner[0],
+                    ))
+                    result = runner.manage(session['id'], execute=False)
+                    report['orders'].append({'session_id': session['id'], 'status': result['state']})
+                except (ValueError, ExchangeError):
+                    report['issues'].append('SINGLE_PROTECTION_REVIEW_REQUIRED: ' + session['id'])
     for row in store.intents():
+        if row['client_id'] in managed:
+            continue
         params = json.loads(row['params'])
         try:
             result = exchange.get(row['path'], DurableExchange(exchange, store).lookup(row['path'], params))

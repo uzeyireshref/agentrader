@@ -69,11 +69,13 @@ class MultiExchange:
             if method=='POST':return [self.request(method,'/fapi/v1/order',p) for p in json.loads(params['batchOrders'])]
             if method=='DELETE':return [self.request(method,'/fapi/v1/order',{'symbol':params['symbol'],'origClientOrderId':cid}) for cid in json.loads(params['origClientOrderIdList'])]
         if method=='DELETE':
-            if path.endswith('/algoOrder'):self.algos[params['clientAlgoId']]['algoStatus']='CANCELED'
+            if path.endswith('/algoOrder'):
+                order = self.algos[params['clientAlgoId']]
+                order.update(algoStatus='CANCELED', updateTime=order['updateTime'] + 1)
             else:self.orders[params['origClientOrderId']]['status']='CANCELED'
             return {}
         if path.endswith('/algoOrder'):
-            self.algos[params['clientAlgoId']]=params|{'algoStatus':'NEW','orderType':params['type'],'algoId':len(self.algos)+1}
+            self.algos[params['clientAlgoId']]=params|{'algoStatus':'NEW','orderType':params['type'],'algoId':len(self.algos)+1,'updateTime':1}
             return copy.deepcopy(self.algos[params['clientAlgoId']])
         cid=params['newClientOrderId'];symbol=params['symbol']
         ident=1+sum(o['symbol']==symbol for o in self.orders.values())
@@ -133,6 +135,21 @@ class MultiSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):other.open(p['plan_id'],1,True)
         self.assertEqual(len(self.x.calls),count)
         self.assertEqual(self.service.show(p['plan_id'],1)['state'],'AUTHORIZED')
+
+    def test_default_position_limit_still_blocks_second_before_post(self):
+        """Replay the historical test with its former, now opt-in limits."""
+        from agentrader.bot.preflight_errors import PreflightRejection
+
+        self.open('BTCUSDT')
+        plan = self.authorize('ETHUSDT')
+        before = list(self.x.calls)
+        limits = RiskLimits(max_positions=1, max_notional=Decimal('100'), max_trade_loss=Decimal('5'),
+                            max_total_loss=Decimal('10'), max_daily_loss=Decimal('25'))
+        with self.assertRaises(PreflightRejection) as raised:
+            V2Runner(self.service, self.x, limits).open(plan['plan_id'], 1, True)
+        self.assertEqual(raised.exception.reason, 'NOTIONAL_LIMIT')
+        self.assertEqual(self.x.calls, before)
+        self.assertEqual(self.service.show(plan['plan_id'], 1)['state'], 'AUTHORIZED')
 
     def test_individually_valid_plans_cannot_exceed_shared_notional(self):
         self.runner=V2Runner(self.service,self.x,replace(self.limits,max_notional=Decimal('100')))

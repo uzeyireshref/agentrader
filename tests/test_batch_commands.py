@@ -6,6 +6,7 @@ import time
 import unittest
 from contextlib import redirect_stdout
 from dataclasses import asdict
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -65,10 +66,13 @@ class BatchCommandTests(unittest.TestCase):
     def request(self,op=CREATE,key='group',symbols=('BTCUSDT','ETHUSDT'),parameters=None):
         return dict(schema_version=1,client_command_id=key,environment='demo',exchange='binance',product='USD-M',account_ref=self.commands.account_ref,
                     operation=op,scope={'symbols':list(symbols)} if op==CREATE else {'symbol':symbols[0]},parameters=parameters)
-    def plans(self,types=('MARKET','LIMIT'),options=None,*,version=1):
+    def plans(self,types=('MARKET','LIMIT'),options=None,*,version=1, plan_time=None):
         refs=[]
         for symbol,kind in zip(('BTCUSDT','ETHUSDT'),types):
             p=plan_v2();p.update(plan_id=symbol.lower(),symbol=symbol,version=version);p['sizing']['amount']='60'
+            if plan_time is not None:
+                p.update(created_at=(plan_time - timedelta(seconds=1)).isoformat(),
+                         expires_at=(plan_time + timedelta(hours=1)).isoformat())
             p['entry'].update(condition='LIMIT' if kind=='LIMIT' else 'IMMEDIATE',trigger_price='79900' if kind=='LIMIT' else None)
             if kind=='LIMIT' and options:p['entry']['order_options']=options
             row=self.service.create(p,self.owner);self.service.authorize(p['plan_id'],version,row['authorization_token'],'approve',self.owner)
@@ -105,8 +109,10 @@ class BatchCommandTests(unittest.TestCase):
 
     def test_new_batch_member_is_protected_when_previous_close_overlaps(self):
         self.x.supports_trade_cursor=True
-        with fixed_trade_clock(time.time()+.2):
-            _,first=self.execute(self.plans(types=('MARKET',)))
+        instant = time.time()
+        plan_time = datetime.fromtimestamp(instant, timezone.utc)
+        with fixed_trade_clock(instant):
+            _,first=self.execute(self.plans(types=('MARKET',), plan_time=plan_time))
             self.assertEqual(first['state'],'APPLIED',first)
             old,=self.store.sessions()
             runner=V2Runner(self.service,self.x,RiskLimits())
@@ -114,7 +120,7 @@ class BatchCommandTests(unittest.TestCase):
             self.assertEqual(runner.manage(old['id'],True)['state'],'EXIT_SUBMITTED')
             self.assertEqual(runner.manage(old['id'],True)['state'],'CLOSED')
             self.x.prices['BTCUSDT']='80000'
-            request=self.plans(types=('MARKET',),version=2)
+            request=self.plans(types=('MARKET',),version=2, plan_time=plan_time)
             request['client_command_id']='next-group'
             _,result=self.execute(request)
         self.assertEqual(result['state'],'APPLIED',result)

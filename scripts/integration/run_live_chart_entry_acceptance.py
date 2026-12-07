@@ -51,6 +51,7 @@ from agentrader.integration.shadow_tracking import ShadowTracking
 from agentrader.integration.signal_previews import SignalPreviews
 from agentrader.shared.state import StateStore
 from scripts.bot.run_bounded_demo_acceptance import AcceptanceRunner,fresh_snapshot,make_plan,flatten_owned
+from scripts.bot.run_bounded_demo_acceptance import pause_acceptance, release_acceptance_halt, require_acceptance_halt
 from scripts.bot.run_demo_trigger_acceptance import inherited_limits
 
 
@@ -96,13 +97,16 @@ def start_preview_server(previews,port):
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--execute-demo',action='store_true');args=parser.parse_args()
     if not args.execute_demo:parser.error('--execute-demo required')
+    if not os.environ.get('AGENTRADER_EXECUTION_DATABASE'):
+        parser.error('Set AGENTRADER_EXECUTION_DATABASE to the chart worker execution database.')
     run_id=uuid.uuid4().hex[:12];path=Path(f'reports/live-chart-entry-{run_id}.json')
     r=dict(schema='live-chart-entry-acceptance/1',run_id=run_id,started_at=time.time(),state='PREPARING',
            environment='demo',new_loss_allowance='0',autonomous_strategy=False,default_risk_changed=False)
     def save():path.write_text(json.dumps(r,indent=2,ensure_ascii=False),encoding='utf-8')
     save();settings=WebSettings.load();x=DemoExchange(Config.load(), database=settings.execution_database);guardian=None;guardian_log=None
-    hub=None;feed=None;server=None;server_thread=None;binding=None;runner=None;store=None;old_halt=None;profile=None
+    hub=None;feed=None;server=None;server_thread=None;binding=None;runner=None;store=None;profile=None
     settings_owner=settings.owner;deadline=time.time()+900
+    reason=f'Chart entry acceptance {run_id}; new entries paused.'
     try:
         require_demo_acceptance()
         # Verify the real chart terminal/worker; never start a duplicate shadow writer.
@@ -111,7 +115,8 @@ def main():
         if not health['shadow_tracking']['worker_running'] or health['market_environment']!='demo_public':
             raise ValueError('REAL_DEMO_CHART_WORKER_REQUIRED')
         with execution_lock(execution_lock_path(settings.execution_database)):
-            store=StateStore(settings.execution_database);old_halt=store.halt_reason()
+            store=StateStore(settings.execution_database)
+            require_acceptance_halt(store, reason)
             if store.sessions() or store.unresolved_account_command() or any(v['state'] not in TERMINAL for v in store.intents()):
                 raise ValueError('IDLE_TERMINAL_HISTORY_REQUIRED')
             snapshot=fresh_snapshot(x,'BTCUSDT',RiskLimits.load('risk-demo.json'))
@@ -122,7 +127,8 @@ def main():
             store.close();store=None
         profile=Path(f'reports/live-chart-risk-{run_id}.json');profile.write_text(json.dumps(r['limits']),encoding='utf-8')
         guardian_log=Path(f'reports/live-chart-guardian-{run_id}.log').open('w',encoding='utf-8')
-        guardian=subprocess.Popen([sys.executable,'-m','agentrader','service','guardian','--execute-demo','--risk-profile',str(profile)],
+        guardian=subprocess.Popen([sys.executable,'-m','agentrader','service','guardian','--execute-demo',
+                                   '--database',str(settings.execution_database),'--risk-profile',str(profile)],
             stdout=guardian_log,stderr=subprocess.STDOUT,creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
         until=time.time()+40
         while time.time()<until and not status(settings.execution_database)['entry_ready']:
@@ -166,6 +172,7 @@ def main():
         r['preview_port']=port
         with execution_lock(execution_lock_path(settings.execution_database)):
             store=StateStore(settings.execution_database);service=PlanService(store,settings_owner);runner=AcceptanceRunner(service,x,limits)
+            require_acceptance_halt(store, reason)
             require_guardian(store.path,settings_owner,x,limits)
             snapshot=fresh_snapshot(x,'BTCUSDT',limits);inputs=preview_inputs(snapshot,run_id)
             preview=previews.create('main',event['event_id'],0,inputs)
@@ -179,14 +186,17 @@ def main():
             guard_chart_entry(service,x,limits,reviewed['plan']);require_guardian(store.path,settings_owner,x,limits)
             service.authorize(r['plan_id'],1,reviewed['authorization_token'],'approve',settings_owner,300)
             if time.time()>deadline:raise ValueError('TEST_WINDOW_EXPIRED')
-            store.clear_halt();r['open_result']=runner.open(r['plan_id'],1,execute=True);r['state']='CHART_ENTRY_SUBMITTED';save()
+            release_acceptance_halt(store, reason)
+            r['open_result']=runner.open(r['plan_id'],1,execute=True);r['state']='CHART_ENTRY_SUBMITTED';save()
             s=chart_session(store.sessions()+store.sessions(active=False),r['plan_id'])
             r['session_id']=s['id'];r['exchange_entry']=runner._entry(s);save()
             if s['active']:
                 flatten_owned(runner,s['id'])
             final=fresh_snapshot(x,'BTCUSDT',limits)
+            pause_acceptance(store, reason)
+            require_acceptance_halt(store, reason)
             r.update(state='PASSED',final_flat=True,final_daily_loss=final['daily_loss']);save()
-            store.halt(old_halt or 'Chart entry test complete; new entries paused.');store.close();store=None
+            store.close();store=None
     except Exception as exc:
         r.update(state='STOPPED',error_type=type(exc).__name__)
         if isinstance(exc,ValueError):r['reason']=str(exc)[:200]
@@ -197,12 +207,12 @@ def main():
         try:
             with execution_lock(execution_lock_path(settings.execution_database)):
                 store=StateStore(settings.execution_database);service=PlanService(store,settings_owner)
-                if 'limits' in locals():
+                if 'limits' in locals() and r.get('plan_id'):
                     runner=AcceptanceRunner(service,x,limits)
                     for s in list(store.sessions()):
                         if s.get('plan',{}).get('plan_id')==r.get('plan_id'):
                             flatten_owned(runner,s['id'])
-                store.halt(old_halt or 'Chart test finished; new entries remain paused.')
+                pause_acceptance(store, reason)
                 final=fresh_snapshot(x,'BTCUSDT',RiskLimits.load('risk-demo.json'))
                 r.update(final_flat=True,final_daily_loss=final['daily_loss'],active_sessions=len(store.sessions()),halt_restored=bool(store.halt_reason()))
                 store.close();store=None

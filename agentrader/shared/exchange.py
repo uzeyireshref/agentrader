@@ -91,8 +91,10 @@ class DemoExchange:
         with mutation_lock(self.database):
             db = self.store.db if self.store is not None else None
             check_dispatch(self.database, method, path, params, db)
-            with execution_owner(self.database) as authority, dispatch_record(
-                    authority, self.database, method, path, params):
+            from agentrader.bot.single_action import managed_dispatch
+            with execution_owner(self.database) as authority, managed_dispatch(
+                self.database, db, authority, self.config, method, path, params,
+            ), dispatch_record(authority, self.database, method, path, params):
                 return self._request(method, path, params)
 
     def _request(self, method, path, params):

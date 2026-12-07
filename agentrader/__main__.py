@@ -11,7 +11,7 @@ from agentrader.bot.orders import order_cycle
 from agentrader.bot.positions import position_cycle
 from agentrader.bot.execution import DurableExchange, reconcile
 from agentrader.shared.state import StateStore
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import deployment_lock, execution_lock, managed_deployment
 from agentrader.bot.risk import RiskLimits
 from agentrader.bot.watchdog import Watchdog, watch_loop
 
@@ -137,6 +137,8 @@ def _main():
     parser.add_argument('--crash-after-ready', action='store_true', help='Yalnızca demo kesinti testi: koruma kurulduktan sonra süreci aniden bitir')
     parser.add_argument('--test-only', action='store_true', help='Yalnızca eski, açıkça istenen demo altyapı deneyleri; plan onayı yerine geçmez')
     args = parser.parse_args()
+    if args.execute_demo and managed_deployment():
+        parser.error('VPS Demo yürütmesi yalnız Bot V2 üzerinden yapılabilir.')
     capture_input(vars(args))
     if args.execute_demo and args.command in ('order-cycle', 'position-cycle', 'managed-open') and not args.test_only:
         parser.error('Yeni işlem için plans akışını kullanın. Eski altyapı deneyleri ayrıca --test-only gerektirir.')
@@ -179,7 +181,7 @@ def _main():
                 finally:
                     store.close()
         elif args.command == 'recover' or args.execute_demo:
-            with execution_lock():
+            with deployment_lock(financial=args.clear_halt), execution_lock():
                 store = StateStore()
                 try:
                     exchange = DemoExchange(config, store=store)

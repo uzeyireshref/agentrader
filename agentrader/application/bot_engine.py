@@ -153,6 +153,7 @@ class BotEngine:
             mark=dict(symbol=symbol,price=quote['markPrice'],time=quote['time'],observed_at=self.clock())
         except (ValueError,KeyError,TypeError,ExchangeError):pass
         if not 0<=self.clock()-started<=15:raise BotError('ACCOUNT_SNAPSHOT_STALE')
+        from agentrader.bot.single_evidence import projected_status
         sessions=[]
         for s in self.store.sessions():
             ref=s.get('plan_ref',{});row=self.plans.show(ref['plan_id'],ref['version'])
@@ -161,7 +162,7 @@ class BotEngine:
             pause=self.store.db.execute('SELECT value FROM control WHERE name=?',('bot_monitor_paused:'+s['id'],)).fetchone()
             pause_data=json.loads(pause[0]) if pause else None
             pause_data={k:v for k,v in pause_data.items() if k in ('reason','observed_at','diagnostic')} if isinstance(pause_data,dict) else None
-            sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=s.get('status'),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
+            sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=projected_status(self.store.db,s),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
         plans=self.plans.recent()
         return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,finished_at=self.clock(),atomic_snapshot=False,symbol=symbol,
                     account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,
@@ -266,8 +267,12 @@ class BotEngine:
                         close_status=closing),time.time())
                 raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
             mark = marks[-1] if marks else None
+            from agentrader.bot.single_evidence import read_session_evidence
             with transaction(self.store) as db:
                 deadline.check()
+                evidence = read_session_evidence(db, s['id'])
+                if (evidence[0] if evidence else 0) != baseline.get('protection_revision', 0):
+                    raise BotError('MONITOR_RECONCILIATION_REQUIRED', 409)
                 if uncertain_financial(self.store):
                     raise BotError('MONITOR_UNCERTAIN_MUTATION', 409)
                 current_mark = db.execute('SELECT value FROM control WHERE name=?', (mark_key,)).fetchone()

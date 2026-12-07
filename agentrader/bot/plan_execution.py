@@ -112,7 +112,10 @@ def run_plan(service, exchange, limits, plan_id, version, execute=False):
     if plan.get('market_guard'):
         raise ValueError('Eski canlı/demo karşılaştırmalı plan demo veri kipinde yürütülemez; yeni demo planı ve onayı gerekli.')
     if execute:
+        from agentrader.shared.locking import managed_deployment
         from agentrader.shared.restore_fence import require_reviewed
+        if managed_deployment(service.store.path):
+            raise ValueError('VPS_LEGACY_EXECUTION_DISABLED')
         require_reviewed(service.store)
     deadline = service.entry_deadline(row)
     exchange.sync_time()

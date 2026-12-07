@@ -4,7 +4,7 @@ Supports bounded SINGLE market/limit entries, staged targets and break-even stop
 Every POST identity is reserved before delivery. Lost responses are queried only.
 Caller holds execution_lock. Nothing in this module enables live trading.
 """
-from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_session_trades, conditional_child, native_child_identity_pending,
+from agentrader.bot.history import (PendingTradeHistory, TERMINAL_ORDER_STATES, checked_session_trades, conditional_child, native_child_identity_pending,
                                    record_closed_trade_proof, save_trade_checkpoints)
 import hashlib
 import json
@@ -27,15 +27,24 @@ from agentrader.bot.management import split_targets
 from agentrader.bot.lot_rules import market_close_quantity, order_lots, round_price
 from agentrader.bot.v2_preflight import collect_flat_snapshot, prepare_single, fresh,read_many
 from agentrader.integration.chart_execution import guard_chart_entry
-from agentrader.bot.recovery_guardian import require_guardian
+from agentrader.bot.recovery_guardian import GuardianDeadline, guardian_required, require_guardian
 from agentrader.bot.entry_options import apply_options,price_in_scope
-from agentrader.bot.single_recovery import (OrderEvidence, ProtectionBudgetDeferred, broker_id, raw_order, definitely_unsent, intent_for, refresh_normal_views,
-                                            refresh_protection_views, require_absent, verify_normal_views,
+from agentrader.bot.single_recovery import (OrderEvidence, ProtectionBudgetDeferred, ProtectionEvidenceError,
+                                            broker_id, confirmed_sl_rejection,
+                                            definitely_unsent, intent_for, raw_order,
+                                            refresh_normal_views, refresh_protection_views, require_absent,
+                                            require_absent_after_sync_reject, verify_normal_views,
                                             verify_protection_views)
 
 NORMAL_TERMINAL = TERMINAL_ORDER_STATES
 ALGO_ACTIVE = {'NEW'}
 ALGO_TERMINAL = {'CANCELED', 'FINISHED', 'REJECTED', 'EXPIRED'}
+
+
+from agentrader.bot.single_action import SingleAction, SingleActionDenied, submission_reason
+from agentrader.bot.single_evidence import SingleProtectionEvidence, declared_protections
+from agentrader.shared.locking import mutation_lock
+from agentrader.shared.restore_fence import review_required
 
 
 class V2Runner:
@@ -135,6 +144,13 @@ class V2Runner:
                         'triggerPrice': str(number(trigger)), 'workingType': 'MARK_PRICE',
                         'algoType': 'CONDITIONAL', 'clientAlgoId': self._id(session, role)}
             proposal = session['protections'][index]
+            if index == 0 and (repair := session.get('sl_repair')) is not None:
+                original_cid = self._id(session, 'protection-0')
+                original = dict(proposal, params=dict(expected, clientAlgoId=original_cid))
+                if repair != original:
+                    raise ValueError('SINGLE stop onarım kaydı uyuşmuyor.')
+                if nonce is None:
+                    expected['clientAlgoId'] = self._id(session, ['sl-repair', original_cid])
             if proposal['path'] != '/fapi/v1/algoOrder' or proposal['params'] != expected:
                 raise ValueError('V2 kayıtlı koruma onaylanan seviyelerle uyuşmuyor.')
         retired_ids = set()
@@ -144,6 +160,8 @@ class V2Runner:
                 raise ValueError('RESTORE_PROTECTION_HISTORY_INVALID')
             current = session['protections'][index]
             role = ['restore-protection', index, nonce] if nonce else 'protection-'+str(index)
+            if index == 0 and nonce is None and session.get('sl_repair') is not None:
+                role = ['sl-repair', self._id(session, 'protection-0')]
             cid = self._id(session, role)
             if (proposal != dict(current, params=dict(current['params'], clientAlgoId=cid)) or
                     cid in retired_ids or cid == current['params']['clientAlgoId']):
@@ -199,18 +217,94 @@ class V2Runner:
                 raise ValueError('V2 giriş yetkisi iptal edildi.')
         return row
 
+    def _guardian_deadline(self, plan, deadline):
+        if guardian_required(self.store.path, plan):
+            return GuardianDeadline(deadline, lambda: require_guardian(self.store.path, self.service.owner, self.x, self.limits))
+        return deadline
+
+    def _protection_journal(self, session):
+        return SingleProtectionEvidence(self.store, session)
+
+    def _require_absent(self, session, proposal):
+        journal = None
+        if session.get('engine') == 'v2' and proposal['path'] == '/fapi/v1/algoOrder':
+            journal = self._protection_journal(session)
+        with mutation_lock(self.store.path):
+            require_absent(self.store, self.x, proposal, journal=journal)
+
+    def _review_protection(self, session, proposal, detail):
+        def listing():
+            return self.x.get('/fapi/v1/openAlgoOrders', {'symbol': session['symbol']})
+
+        def child_check(parent):
+            return conditional_child(self, parent, terminal=parent['algoStatus'] in ALGO_TERMINAL)
+
+        verify_child = None if proposal['params']['type'] == 'TRAILING_STOP_MARKET' else child_check
+        return self._protection_journal(session).observe(proposal, detail, listing, child_check=verify_child)
+
+    def _refresh_managed_protections(self, session, prior):
+        proposals = list(declared_protections(session))
+        from agentrader.bot.native_trailing import session_proposals
+        proposals.extend(session_proposals(self.store, session, self.account_ref, self.service.owner))
+        for proposal in proposals:
+            cid = proposal['params']['clientAlgoId']
+            if cid not in prior:
+                continue
+            try:
+                raw = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+            except ExchangeError as exc:
+                if exc.code != -2013:
+                    raise
+                raw = None
+            checked = self._review_protection(session, proposal, raw)
+            if checked is None or checked.get('algoStatus') != prior[cid].get('algoStatus'):
+                raise SingleActionDenied('SINGLE koruma kanıtı son denetimde değişti.')
+
+    def _close_protection_listing(self, session, algos):
+        from agentrader.bot.close_status import read_open_protections
+        from agentrader.bot.native_trailing import session_proposals
+
+        listed = read_open_protections(self.x, algos)
+        if listed is None:
+            return None
+        journal = self._protection_journal(session)
+        proposals = list(declared_protections(session))
+        proposals.extend(session_proposals(self.store, session, self.account_ref, self.service.owner))
+        journal.inspect_listing((p for p in proposals if p['params']['clientAlgoId'] not in algos), listed)
+        failure = None
+        for proposal in proposals:
+            cid = proposal['params']['clientAlgoId']
+            if cid in algos:
+                try:
+                    journal.observe(proposal, algos[cid], listed)
+                except ProtectionEvidenceError as error:
+                    failure = failure or error
+        if failure is not None:
+            raise failure
+        return listed
+
     def _post(self, session, proposal, *, entry=False, deadline=None, recovery_amount=None, absent=(), exit_check=None,
-              protection_evidence=None, normal_evidence=None, defer_budget=False, market_guard=None):
+              protection_evidence=None, normal_evidence=None, defer_budget=False, market_guard=None,
+              sl_recovery_check=None, owned_amount=None):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         from agentrader.shared.transport import PreDispatchBudgetExpired
 
         params, path = proposal['params'], proposal['path']
         cid = params.get('newClientOrderId', params.get('clientAlgoId'))
+        journal = (self._protection_journal(session) if not entry and session.get('engine') == 'v2'
+                   and path == '/fapi/v1/algoOrder' else None)
+
+        def record(state, response=None):
+            if journal is not None:
+                journal.record_delivery(proposal, state, response)
+            else:
+                self.store.update(cid, state, response)
+
         row = self._scope(session, entry=entry)
         if entry:
             deadline = self.service.entry_deadline(row)
             guard_chart_entry(self.service, self.x, self.limits, session['plan'])
-            if session['plan'].get('analysis_ref','').startswith('shadow-event:'):
+            if guardian_required(self.store.path, session['plan']):
                 require_guardian(self.store.path,self.service.owner,self.x,self.limits)
         existing = self.store.intent(cid)
         if existing:
@@ -221,6 +315,8 @@ class V2Runner:
             query = {'clientAlgoId': cid} if path.endswith('algoOrder') else {
                 'symbol': session['symbol'], 'origClientOrderId': cid}
             result = self.x.get(path, query)
+            if not entry and session.get('engine') == 'v2' and path == '/fapi/v1/algoOrder':
+                result = raw_order(self._review_protection(session, proposal, result))
         else:
             # A prepared ordinary stop can resume with this ID until it acquires
             # an intent. Keep that boundary after its final read-only checks.
@@ -229,7 +325,8 @@ class V2Runner:
             if not prepared_stop and not self.store.reserve(cid, path, params):
                 raise ValueError('V2 emir kimliği başka yürütücüde ayrılmış.')
             reserved = not prepared_stop
-            delivery_started=False
+            delivery_started = False
+            decision = None
             try:
                 if entry:
                     current = self._scope(session, entry=True)
@@ -251,18 +348,19 @@ class V2Runner:
                                else validate_before_send(*send_args))
                 self._scope(session,entry=entry)
                 if entry:
-                    if session['plan'].get('analysis_ref','').startswith('shadow-event:'):
-                        require_guardian(self.store.path,self.service.owner,self.x,self.limits)
                     self.book.mark_submitted(session['id'])
                 if normal_evidence is not None:
                     refresh_normal_views(self.x, normal_evidence)
-                    refresh_protection_views(self.x, protection_evidence)
+                    if session.get('engine') == 'v2':
+                        self._refresh_managed_protections(session, protection_evidence)
+                    else:
+                        refresh_protection_views(self.x, protection_evidence)
                 if recovery_amount is not None:
                     for attempt in session.get('stop_transitions', []):
                         if attempt['state'] == 'NOT_SENT' or self._stop_repair_not_sent(attempt):
-                            require_absent(self.store, self.x, attempt['proposal'])
+                            self._require_absent(session, attempt['proposal'])
                     for prior in absent:
-                        require_absent(self.store, self.x, prior)
+                        self._require_absent(session, prior)
                     self._check_recovery_position(session, recovery_amount)
                     if exit_check is not None:
                         entry_order, stop = exit_check
@@ -271,45 +369,73 @@ class V2Runner:
                               self.limits.max_age_seconds)
                         if not self._exit_crossed(session, entry_order, stop, number(mark['markPrice'])):
                             raise ValueError('SINGLE azaltıcı çıkış koşulu gönderim öncesinde değişti.')
+                if (session.get('engine') == 'v2' and not entry and recovery_amount is None
+                        and owned_amount is not None):
+                    self._check_recovery_position(session, owned_amount)
+                if sl_recovery_check is not None:
+                    market_mark = sl_recovery_check()
                 if prepared_stop:
                     reserved = self.store.reserve(cid, path, params)
                     if not reserved:
                         raise ValueError('V2 emir kimliği başka yürütücüde ayrılmış.')
+                if entry:
+                    plan = session['plan']
+                    if plan.get('analysis_ref', '').startswith('shadow-event:'):
+                        require_guardian(self.store.path, self.service.owner, self.x, self.limits)
+                    else:
+                        deadline = self._guardian_deadline(plan, deadline)
+                elif session.get('engine') == 'v2':
+                    reason = submission_reason(self.store, session, proposal, k3=sl_recovery_check is not None)
+                    amount = recovery_amount if recovery_amount is not None else owned_amount
+                    decision = SingleAction(self.store, session, 'POST', path, params, reason,
+                                            amount, self.limits, deadline=deadline, mark=market_mark)
                 delivery_started=True
-                result = (send_mutation(self.x, 'POST', path, params, deadline, market_mark=market_mark)
-                          if deadline is not None or market_mark is not None else self.x.request('POST', path, params))
+                if decision is not None:
+                    result = decision.send(self.x, 'POST', path, params)
+                else:
+                    result = (send_mutation(self.x, 'POST', path, params, deadline, market_mark=market_mark)
+                              if deadline is not None or market_mark is not None else self.x.request('POST', path, params))
             except ValueError as exc:
                 if not reserved:
                     raise
                 if isinstance(exc, EntryPriceDeferred):
-                    self.store.update(cid, 'REJECTED', {'delivery_status': 'NOT_SENT', 'reason': exc.reason})
+                    record('REJECTED', {'delivery_status': 'NOT_SENT', 'reason': exc.reason})
                     raise
-                not_sent = (((normal_evidence is not None or market_guard is not None) and not delivery_started) or
+                not_sent = (isinstance(exc, SingleActionDenied) or ((normal_evidence is not None or market_guard is not None) and not delivery_started) or
                             recovery_amount is not None and isinstance(exc, ExchangeError)
                             and exc.delivery_status == 'NOT_SENT')
-                state = 'UNKNOWN' if recovery_amount is not None and delivery_started and not not_sent else 'REJECTED'
-                self.store.update(cid, state, {'delivery_status': 'NOT_SENT'} if not_sent else None)
+                state = ('UNKNOWN' if (decision is not None or recovery_amount is not None)
+                         and delivery_started and not not_sent else 'REJECTED')
+                record(state, {'delivery_status': 'NOT_SENT'} if not_sent else None)
                 raise
             except ExchangeError as exc:
                 if not reserved:
                     raise
                 rejected = not delivery_started or exc.delivery_status in ('NOT_SENT', 'REJECTED')
                 evidence = {'code': exc.code, 'delivery_status': exc.delivery_status if delivery_started else 'NOT_SENT'}
+                if not entry and session.get('engine') == 'v2' and proposal in session.get('protections', ())[:1]:
+                    broker_evidence = evidence | {'http_status': exc.http_status}
+                    if confirmed_sl_rejection(proposal, broker_evidence) is not None:
+                        evidence = broker_evidence | {'broker_rejected_sync': True}
                 if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
-                    self.store.update(cid, 'REJECTED', evidence | {'reason': exc.reason})
+                    record('REJECTED', evidence | {'reason': exc.reason})
                     raise
                 if defer_budget and not entry and delivery_started and isinstance(exc, PreDispatchBudgetExpired):
-                    self.store.update(cid, 'REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
+                    record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
                     raise ProtectionBudgetDeferred(exc) from exc
-                self.store.update(cid, 'REJECTED' if rejected else 'UNKNOWN', evidence)
+                record('REJECTED' if rejected else 'UNKNOWN', evidence)
                 if not (recovery_amount is not None and not delivery_started
                         and exc.delivery_status == 'READ_FAILED' and exc.retryable):
                     self.store.halt('V2 emir yanıtı doğrulanmalı; otomatik tekrar yok.')
                 raise
-        self.store.update(cid, result.get('status', result.get('algoStatus', 'UNKNOWN')), result)
+        state = result.get('status', result.get('algoStatus', 'UNKNOWN'))
+        if existing or journal is None:
+            self.store.update(cid, state, result)
+        else:
+            record(state, result)
         return result
 
-    def _cancel(self, path, params, *, deadline=None, _on_state=None):
+    def _cancel(self, path, params, *, deadline=None, _on_state=None, session=None, reason="safe-cancel", command_id=None):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         body = json.dumps([path, params], sort_keys=True)
         cid = digest(body)
@@ -329,12 +455,16 @@ class V2Runner:
             if _on_state is not None:
                 _on_state(self.store.db, cid, 'SUBMITTING')
         try:
-            if deadline is None:
+            if session is not None:
+                decision = SingleAction(self.store, session, 'DELETE', path, params, reason,
+                                        None, self.limits, deadline=deadline, command_id=command_id)
+                decision.send(self.x, 'DELETE', path, params)
+            elif deadline is None:
                 self.x.request('DELETE', path, params)
             else:
                 send_mutation(self.x, 'DELETE', path, params, deadline)
         except ExchangeError as exc:
-            state = 'NOT_SENT' if isinstance(exc, MutationDeadlineExpired) else 'UNKNOWN'
+            state = 'NOT_SENT' if isinstance(exc, (MutationDeadlineExpired, SingleActionDenied)) else 'UNKNOWN'
             if _on_state is not None and exc.delivery_status in ('NOT_SENT', 'REJECTED'):
                 state = exc.delivery_status
             with self.store.db:
@@ -365,7 +495,7 @@ class V2Runner:
             raise ValueError('Aktif oturum veya çözülmemiş durdurma/hesap ayarı var.')
         deadline = self.service.entry_deadline(row)
         guard_chart_entry(self.service, self.x, self.limits, plan)
-        if execute and plan.get('analysis_ref','').startswith('shadow-event:'):
+        if execute and guardian_required(self.store.path, plan):
             require_guardian(self.store.path,self.service.owner,self.x,self.limits)
         snapshot = self._snapshot(plan['symbol'])
         prepared = prepare_single(plan, snapshot, self.limits)
@@ -447,12 +577,12 @@ class V2Runner:
         self.store.update(s['entry_id'], status, raw_order(result))
         return result
 
-    def _exit_orders(self, s):
+    def _exit_orders(self, s, sl_blocked=None):
         orders, absent = {}, []
         identities = set()
         position_side = s['prepared']['entry']['params']['positionSide']
         side = 'SELL' if s['plan']['direction'] == 'LONG' else 'BUY'
-        for proposal in s['exits']:
+        for index, proposal in enumerate(s['exits']):
             params = proposal['params']
             cid = params['newClientOrderId']
             if (cid in identities or proposal['path'] != '/fapi/v1/order'
@@ -464,15 +594,28 @@ class V2Runner:
                 raise ValueError('SINGLE çıkış niyeti azaltıcı oturum kapsamıyla uyuşmuyor.')
             identities.add(cid)
             saved = intent_for(self.store, proposal)
-            if saved is None or definitely_unsent(saved):
+            sl_exit = proposal.get('sl_recovery') is True and sl_blocked is not None
+            if proposal.get('sl_recovery') is True and cid != self._id(s, ['sl-exit', index]):
+                raise ValueError('SINGLE stop çıkışı kimliği uyuşmuyor.')
+            previous = (json.loads(saved['response'] or 'null') or {}) if saved else {}
+            if saved is None or (not sl_exit and definitely_unsent(saved)):
                 # The proposal is persisted before reserve(), which precedes POST.
-                require_absent(self.store, self.x, proposal)
+                self._require_absent(s, proposal)
                 absent.append(proposal)
                 continue
-            previous = json.loads(saved['response'] or 'null') or {}
-            if saved['state'] == 'REJECTED' and 'orderId' not in previous:
+            rejected = saved['state'] == 'REJECTED' and 'orderId' not in previous
+            if rejected and not sl_exit:
                 raise ValueError('SINGLE çıkış teslimatı doğrulanamadı.')
-            result = self._read_order('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid})
+            try:
+                result = self._read_order('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid})
+            except ExchangeError as exc:
+                if not sl_exit or exc.code != -2013:
+                    raise
+                sl_blocked.append('REJECTED' if rejected else 'UNKNOWN')
+                continue
+            if rejected:
+                self.store.update(cid, 'UNKNOWN', previous | {'broker_observed': True})
+                saved = self.store.intent(cid)
             params = effective_params(self.store, cid)
             status = result['status']
             filled = number(result['executedQty'])
@@ -490,6 +633,8 @@ class V2Runner:
                     or (saved['state'] in NORMAL_TERMINAL and status != saved['state'])):
                 raise ValueError('V2 kapanış emri kayıtlı niyetle uyuşmuyor.')
             orders[cid] = result
+            if sl_exit and (status not in NORMAL_TERMINAL or not filled):
+                sl_blocked.append(status)
         return orders, absent
 
     def _recovery_owned(self, session, algos):
@@ -521,19 +666,134 @@ class V2Runner:
         return ('priceMatch' in session['prepared']['entry']['params']
                 and (not price_in_scope(plan, entry['price']) or not price_in_scope(plan, entry.get('avgPrice', 0))))
 
+    def _sl_crossed(self, session, price):
+        sign = 1 if session['plan']['direction'] == 'LONG' else -1
+        return sign * (price - number(session['protections'][0]['params']['triggerPrice'])) <= 0
+
+    def _sl_recovery_action(self, s, amount, mark, algos, normal, failed_sl, absent_exits, execute):
+        from agentrader.bot.uncertainty import uncertain_financial
+        from agentrader.shared.mutation_deadline import MutationDeadline
+        from agentrader.shared.restore_fence import review_required
+
+        crossed = self._sl_crossed(s, mark.price)
+        intent = intent_for(self.store, failed_sl, observe_conflict=True)
+        evidence = (json.loads(intent['response'] or 'null') or {}) if intent else {}
+        watch = self._sl_watch(s, delivery=evidence.get('delivery_status'), amount=amount, crossed=crossed)
+        original = s.get('sl_repair', s['protections'][0])
+        original_intent = intent_for(self.store, original, observe_conflict=True)
+        rejection = (json.loads(original_intent['response'] or 'null') or {}) if original_intent else {}
+        delay = confirmed_sl_rejection(original, rejection)
+        if (delay is None or original_intent['state'] != 'REJECTED'
+                or not rejection.get('broker_rejected_sync') or rejection.get('broker_observed') or not amount
+                or s['plan']['position_mode'] != 'one-way' or s.get('stop_transitions')
+                or s.get('restore_protection_ids', {}).get('0') or review_required(self.store.path, self.store.db)
+                or self.store.unresolved_account_command() or uncertain_financial(self.store)
+                or any(row['status'] not in NORMAL_TERMINAL for row in normal.values())):
+            return watch
+        repairs = []
+        if s.get('sl_repair') and intent is not None:
+            if intent['state'] != 'REJECTED' or not crossed:
+                return watch
+            repairs.append(failed_sl)
+        if not crossed and (s['exits'] or (s.get('sl_repair') and intent is not None)):
+            return watch
+        if any(p.get('sl_recovery') is not True for p in absent_exits):
+            return watch
+        journal = self._protection_journal(s)
+        elapsed = require_absent_after_sync_reject(self.store, self.x, original, journal=journal)
+        for repair in repairs:
+            if definitely_unsent(intent):
+                self._require_absent(s, repair)
+            else:
+                require_absent_after_sync_reject(self.store, self.x, repair, journal=self._protection_journal(s))
+        if not execute:
+            return dict(state='EXIT_REQUIRED' if crossed else 'PROTECTION_REQUIRED',
+                        session_id=s['id'], executed=False, quantity=str(abs(amount)))
+        if elapsed < delay:
+            return watch
+
+        if crossed:
+            info = next(row for row in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if row['symbol'] == s['symbol'])
+            params = dict(symbol=s['symbol'], side='SELL' if amount > 0 else 'BUY', positionSide='BOTH',
+                          type='MARKET', reduceOnly='true', quantity=str(market_close_quantity(abs(amount), info)),
+                          newClientOrderId=self._id(s, ['sl-exit', len(s['exits']) - len(absent_exits)]))
+            if absent_exits:
+                proposal = absent_exits[0]
+                if len(absent_exits) != 1 or params != proposal['params']:
+                    return watch
+            else:
+                proposal = validate_order(params, info, 'one-way', 'REDUCE', mark.data['markPrice'],
+                                          int(time.time() * 1000) + getattr(self.x, 'offset_ms', 0))
+                proposal['sl_recovery'] = True
+                s['exits'].append(proposal)
+                self._save(s)
+        elif s.get('sl_repair'):
+            proposal = failed_sl  # The durable proposal predates its first intent.
+        else:
+            cid = original['params']['clientAlgoId']
+            proposal = dict(original, params=dict(original['params'], clientAlgoId=self._id(s, ['sl-repair', cid])))
+            s['sl_repair'] = original
+            s['protections'][0] = proposal
+            self._save(s)  # This single durable record consumes N=1.
+        self._require_absent(s, proposal)
+
+        def final_check():
+            if require_absent_after_sync_reject(self.store, self.x, original, journal=journal) < delay:
+                raise SingleActionDenied('SINGLE yokluk gözlemi süresi tamamlanmadı.')
+            for repair in repairs:
+                if definitely_unsent(intent):
+                    self._require_absent(s, repair)
+                else:
+                    require_absent_after_sync_reject(self.store, self.x, repair, journal=self._protection_journal(s))
+            fresh_mark = self._read_strategy_mark(s)
+            if fresh_mark.data['time'] <= mark.data['time']:
+                raise ValueError('SINGLE stop gönderimi için daha yeni mark gerekli.')
+            if self._sl_crossed(s, fresh_mark.price) != crossed:
+                raise ValueError('SINGLE stop koşulu gönderim öncesinde değişti.')
+            self._check_recovery_position(s, amount)
+            return fresh_mark
+
+        self._post(s, proposal, deadline=MutationDeadline(time.time() + self.limits.max_age_seconds),
+                   recovery_amount=amount, normal_evidence=normal, protection_evidence=algos,
+                   sl_recovery_check=final_check)
+        return dict(state='EXIT_SUBMITTED' if crossed else 'PROTECTION_PENDING',
+                    session_id=s['id'], executed=True)
+
     def _owned(self, s, entry, algos, *, verified_trades=None, exit_orders=None, recovering=False,
-               normal_evidence=None, native_listing=None):
+               normal_evidence=None, native_listing=None, native_failures=None):
         observed=time.time()
         from agentrader.bot.native_trailing import session_proposals,read as read_native
         native={}
-        for proposal in session_proposals(self.store,s,self.account_ref,self.service.owner):
+        native_proposals = session_proposals(self.store, s, self.account_ref, self.service.owner)
+        evidence_journal = self._protection_journal(s)
+        for proposal in native_proposals:
             cid = proposal['params']['clientAlgoId']
             native[cid] = (algos[cid] if native_listing is not None and cid in algos
-                           else read_native(self.x,self.store,proposal['params']))
-        algos = {cid: row if cid in native or isinstance(row, OrderEvidence) else OrderEvidence(row, algo=True)
-                 for cid, row in algos.items()}
-        children = [child for cid, algo in algos.items() if cid not in native
-                    if (child := conditional_child(self, algo, terminal=verified_trades is not None)) is not None]
+                           else read_native(self.x, self.store, proposal['params'], journal=evidence_journal,
+                                            observe_listing=False))
+        algos = dict(algos) | native
+        algo_orders = self.x.get('/fapi/v1/openAlgoOrders')
+        proposals = [*declared_protections(s), *native_proposals]
+        evidence_journal.inspect_listing((p for p in proposals if p['params']['clientAlgoId'] not in algos),
+                                         algo_orders)
+        children = []
+
+        def check_child(algo):
+            child = conditional_child(self, algo, terminal=verified_trades is not None)
+            if child is not None:
+                children.append(child)
+            return child
+
+        for proposal in proposals:
+            cid = proposal['params']['clientAlgoId']
+            if cid in algos:
+                check = None if cid in native else check_child
+                try:
+                    evidence_journal.observe(proposal, algos[cid], algo_orders, child_check=check)
+                except ProtectionEvidenceError as error:
+                    if native_failures is None or cid not in native:
+                        raise
+                    native_failures.append(error)
         conditional_orders = {order['clientOrderId']: order for order in children}
         for actual in native.values():
             child = actual['child']
@@ -543,7 +803,6 @@ class V2Runner:
                 if verified_trades is not None and child['status'] not in NORMAL_TERMINAL:
                     raise ValueError('Trailing alt emir terminal değil; kapanış kanıtı oluşturulamaz.')
                 children.append(child)
-        algos=dict(algos)|native
         mode_data,settings=read_many(self.x,(('/fapi/v1/positionSide/dual',None),('/fapi/v1/symbolConfig',{'symbol':s['symbol']})))
         mode = mode_data['dualSidePosition']
         if mode != (s['plan']['position_mode'] == 'hedge'):
@@ -589,15 +848,14 @@ class V2Runner:
         own_algo = set(algos)
         if multi:
             from agentrader.bot.account_ownership import AccountOwnership
-            listing = self.x.get('/fapi/v1/openAlgoOrders') if native and native_listing is not None else None
-            AccountOwnership(self).verify(positions=positions, algos=listing)
-            if listing is not None:
-                native_listing.extend(listing)
+            AccountOwnership(self).verify(positions=positions, algos=algo_orders)
+            if native and native_listing is not None:
+                native_listing.extend(algo_orders)
             if not 0<=time.time()-observed<=self.limits.max_age_seconds:
                 raise ValueError('Çoklu SINGLE sahiplik görünümü eskidi.')
             if verified_trades is not None:verified_trades.extend(trades)
             return amount
-        normal_orders,algo_orders=read_many(self.x,(('/fapi/v1/openOrders',None),('/fapi/v1/openAlgoOrders',None)))
+        normal_orders = self.x.get('/fapi/v1/openOrders')
         verify_normal_views(normal_details, normal_orders)
         if any(o.get('symbol')!=s['symbol'] or (o['clientOrderId'] not in own_normal and str(o.get('orderId')) not in known)
                for o in normal_orders):
@@ -613,10 +871,46 @@ class V2Runner:
         if verified_trades is not None:verified_trades.extend(trades)
         return amount
 
+    def _sl_watch(self, session, *, delivery=None, amount=None, crossed=None):
+        # A write attempt may already have committed a newer proposal this turn.
+        self._protection_journal(session).classify(None)
+        current = self.store.active_session(session['id'])
+        if current is not None and current['status'] != 'CRITICAL_UNPROTECTED':
+            current['status'] = 'CRITICAL_UNPROTECTED'
+            self._save(current)
+        session['status'] = 'CRITICAL_UNPROTECTED'
+        return dict(state='CRITICAL_UNPROTECTED', session_id=session['id'], executed=False,
+                    reconciliation_pending=True, operator_required=True, automatic_resend=False,
+                    sl_delivery=delivery, quantity=None if amount is None else str(abs(amount)),
+                    stop_crossed=crossed)
+
+    def _watching_sl_delivery(self, session):
+        if not session or session.get('engine') != 'v2':
+            return False
+        if session['status'] == 'CRITICAL_UNPROTECTED' or any(p.get('sl_recovery') for p in session.get('exits', ())):
+            return True
+        proposal = session['protections'][0]
+        intent = intent_for(self.store, proposal, observe_conflict=True)
+        return (session.get('sl_repair') is not None and intent is None
+                or intent is not None and (intent['state'] in ('UNKNOWN', 'SUBMITTING')
+                    or intent['state'] == 'REJECTED' and not definitely_unsent(intent)))
+
     def manage(self, sid, execute=False):
+        from agentrader.shared.execution_owner import ExecutionAuthorityDenied
+        from agentrader.shared.restore_fence import RestoreReviewRequired, review_required
+
         before=getattr(self.x,'mutation_sequence',None)
+        session = self.store.active_session(sid)
+        watching_sl = False
         try:
-            return self._manage(sid, execute)
+            watching_sl = self._watching_sl_delivery(session)
+            with mutation_lock(self.store.path):
+                result = self._manage(sid, execute)
+                if session and session.get('engine') == 'v2':
+                    result['protection_revision'] = self._protection_journal(session).read()[0]
+                return result
+        except (ExecutionAuthorityDenied, RestoreReviewRequired):
+            raise
         except (ValueError, ExchangeError) as exc:
             # A proven GET-only transient failure is retried through the
             # worker's read-only barrier, without poisoning other sessions.
@@ -635,8 +929,23 @@ class V2Runner:
             read_only=(not execute or before is not None and before==after)
             safe_read=(isinstance(exc,ExchangeError) and exc.delivery_status=='READ_FAILED' and exc.retryable
                        and read_only and not uncertain_financial(self.store))
+            if (session and session.get('engine') == 'v2' and isinstance(exc, ExchangeError)
+                    and exc.delivery_status == 'READ_FAILED'):
+                self._protection_journal(session).classify(None)
             if not safe_read and not self.store.halt_reason():
                 self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
+            permanent_read = (isinstance(exc, ExchangeError) and exc.delivery_status == 'READ_FAILED'
+                              and (not exc.retryable or before is not None and before != after))
+            core_failure = (isinstance(exc, ProtectionEvidenceError) and session
+                            and session.get('engine') == 'v2'
+                            and session['protections'][0]['params']['clientAlgoId'] == exc.client_id
+                            and not any(view['state'] in ('TRIGGERING', 'TRIGGERED')
+                                        for view in exc.observations))
+            if core_failure and not watching_sl and self.store.active_session(sid).get('stop_transitions'):
+                raise
+            if (watching_sl or core_failure) and not permanent_read and not review_required(self.store.path, self.store.db):
+                self._scope(session)
+                return self._sl_watch(session)
             raise
 
     def stop(self, sid, *, close_position=False, execute=False):
@@ -672,7 +981,7 @@ class V2Runner:
                 if result['status'] not in NORMAL_TERMINAL:
                     if not execute:
                         return {'state': 'TARGET_CANCEL_REQUIRED', 'stage': stage['index'], 'session_id': s['id'], 'executed': False}
-                    self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid})
+                    self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid}, session=s)
                     result = self._read_order('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid})
                     if result['status'] not in NORMAL_TERMINAL:
                         raise ValueError('Kademeli hedef kalanı terminal iptal bekliyor.')
@@ -704,7 +1013,7 @@ class V2Runner:
             proposal['stage_index'] = stage['index']
             s['exits'].append(proposal)
             self._save(s)
-            self._post(s, proposal, normal_evidence=evidence, protection_evidence=algos)
+            self._post(s, proposal, normal_evidence=evidence, protection_evidence=algos, owned_amount=owned)
             return {'state': 'TARGET_EXIT_SUBMITTED', 'stage': stage['index'], 'session_id': s['id'], 'executed': True}
         return None
 
@@ -754,12 +1063,12 @@ class V2Runner:
         if owned != amount:
             raise ValueError('Stop geçişi sırasında kalan pozisyon değişti.')
         if crossed:
-            from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+            from agentrader.bot.close_status import close_status, pending_close_order
             pending = [pending_close_order(self.store,cid,row['status']) for cid,row in evidence.items()
                        if row['status'] not in NORMAL_TERMINAL]
             status = close_status(s,s['prepared']['entry']['params']['positionSide'],owned,info,
                                   algos,self.book.state(s['id']),pending,store=self.store,
-                                  open_algos=read_open_protections(self.x,algos),owner=self.service.owner)
+                                  open_algos=self._close_protection_listing(s,algos),owner=self.service.owner)
             if not execute or status['blocker']:
                 return {'state':'STOP_MOVE_REQUIRED','session_id':s['id'],'executed':False,'close_status':[status]}
             params = {'symbol': s['symbol'], 'side': 'SELL' if sign == 1 else 'BUY',
@@ -769,7 +1078,7 @@ class V2Runner:
             if s['plan']['position_mode'] == 'one-way':params['reduceOnly']='true'
             proposal = validate_order(params, info, s['plan']['position_mode'], 'REDUCE', mark['markPrice'], int(time.time()*1000))
             s['exits'].append(proposal);self._save(s)
-            self._post(s, proposal, normal_evidence=evidence, protection_evidence=algos)
+            self._post(s, proposal, normal_evidence=evidence, protection_evidence=algos, owned_amount=owned)
             return {'state': 'EXIT_SUBMITTED', 'session_id': s['id'], 'executed': True}
         if transitions and transitions[-1].get('previous_retained'):
             previous = transitions[-1]['previous']
@@ -789,8 +1098,9 @@ class V2Runner:
         if number(params['triggerPrice']) != trigger or number(params['quantity']) != abs(amount):
             raise ValueError('Bekleyen stop geçişi güncel fiyat/miktarla uyuşmuyor.')
         if transition['state'] == 'PREPARED' and self.store.intent(params['clientAlgoId']) is None:
-            self._post(s, transition['proposal'], normal_evidence=evidence, protection_evidence=algos)
-        actual = self._read_order('/fapi/v1/algoOrder', {'clientAlgoId': params['clientAlgoId']})
+            self._post(s, transition['proposal'], normal_evidence=evidence, protection_evidence=algos, owned_amount=owned)
+        actual = self._review_protection(s, transition['proposal'],
+                                         self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': params['clientAlgoId']}))
         algos[params['clientAlgoId']] = actual
         proposal = self._previous_stop(s, transition)
         if actual.get('algoStatus') in ALGO_TERMINAL:
@@ -803,9 +1113,11 @@ class V2Runner:
         transition['state'] = 'VERIFIED'
         s['status'] = 'PROTECTION_UNVERIFIED'
         self._save(s)
+        self._protection_journal(s).classify(owned, algos)
         # New stop is proven active before retiring the previous stop.
-        self._cancel('/fapi/v1/algoOrder', {'clientAlgoId': transition['previous']})
+        self._cancel('/fapi/v1/algoOrder', {'clientAlgoId': transition['previous']}, session=s, reason='retire-stop')
         previous = self._read_order('/fapi/v1/algoOrder', {'clientAlgoId': transition['previous']})
+        self._protection_journal(s).observe(proposal, previous, None)
         if previous.get('algoId') != algos[transition['previous']].get('algoId'):
             raise ValueError('Önceki stop iptali borsa kimliğiyle uyuşmuyor.')
         self._verified_restore_terminal(proposal, previous)
@@ -815,6 +1127,9 @@ class V2Runner:
     def _finish_quantity_transition(self, s, transition, proposal, previous, actual, algos, amount):
         candidate = transition['proposal']
         params = candidate['params']
+        journal = self._protection_journal(s)
+        journal.observe(candidate, actual, None)
+        journal.observe(proposal, previous, None)
         lost = actual.get('algoStatus') in ALGO_TERMINAL
         retired = previous.get('algoStatus') in ALGO_TERMINAL
         if lost:
@@ -838,6 +1153,7 @@ class V2Runner:
         remaining = self._owned(s, self._entry(s), algos)
         if not lost:
             actual = self._read_order(candidate['path'], {'clientAlgoId': params['clientAlgoId']})
+            journal.observe(candidate, actual, None)
             lost = actual.get('algoStatus') in ALGO_TERMINAL
             if lost:
                 self._verified_restore_terminal(candidate, actual)
@@ -849,7 +1165,10 @@ class V2Runner:
         if not lost and remaining != amount:
             raise ValueError('Stop iptali sırasında pozisyon değişti.')
         transition['state'] = 'PROTECTION_LOST' if lost else 'APPLIED'
-        s['status'] = 'PROTECTION_REQUIRED' if lost else 'PROTECTED'
+        self._review_protection(s, candidate, actual)
+        self._review_protection(s, proposal, previous)
+        protected = self._protection_journal(s).classify(remaining, algos)
+        s['status'] = 'PROTECTION_REQUIRED' if lost else protected
         with transaction(self.store) as db:
             key = digest(json.dumps([proposal['path'], {'clientAlgoId': transition['previous']}], sort_keys=True))
             if retired:
@@ -949,9 +1268,9 @@ class V2Runner:
                 or ('algoId' in saved and broker_id(saved, 'algoId') != actual['algoId'])):
             raise ValueError('Miktarlı stop borsa kimliğiyle uyuşmuyor.')
 
-    def _verify_close_protection(self, proposal, result):
+    def _verify_close_protection(self, proposal, result, *, observe_conflict=False):
         params = proposal['params']
-        saved = intent_for(self.store, proposal)
+        saved = intent_for(self.store, proposal, observe_conflict=observe_conflict)
         previous = (json.loads(saved['response'] or 'null') or {}) if saved else {}
         if (result.get('algoStatus') not in ALGO_ACTIVE
                 or any(result.get(key) != params[key] for key in
@@ -976,7 +1295,7 @@ class V2Runner:
         cid = proposal['params']['clientAlgoId']
         intent = intent_for(self.store, proposal)
         if terminal is None:
-            require_absent(self.store, self.x, proposal)
+            self._require_absent(session, proposal)
             if intent is None and str(index) in session.get('restore_protection_ids', {}):
                 return proposal
         else:
@@ -1021,10 +1340,10 @@ class V2Runner:
     def _stop_repair_not_sent(self, transition):
         if not transition.get('restore_nonce') or transition['state'] not in ('PREPARED', 'NOT_SENT'):
             return False
-        return definitely_unsent(intent_for(self.store, transition['proposal']))
+        return definitely_unsent(intent_for(self.store, transition['proposal'], observe_conflict=True))
 
-    def _retire_unsubmitted_stop(self, proposal):
-        require_absent(self.store, self.x, proposal)
+    def _retire_unsubmitted_stop(self, session, proposal):
+        self._require_absent(session, proposal)
         with transaction(self.store) as db:
             db.execute('INSERT INTO intents(client_id,path,params,state,response) VALUES (?,?,?,?,?)',
                        (proposal['params']['clientAlgoId'], proposal['path'], json.dumps(proposal['params']),
@@ -1073,7 +1392,7 @@ class V2Runner:
             raise RestoreReviewRequired()
         if (current['state'] == 'PREPARED' and not retry and number(params['quantity']) != abs(owned)
                 and self.store.intent(params['clientAlgoId']) is None):
-            self._retire_unsubmitted_stop(proposal)
+            self._retire_unsubmitted_stop(s, proposal)
             retry = True
         if retry or current['state'] in ('APPLIED', 'PROTECTION_LOST'):
             nonce = uuid4().hex
@@ -1096,7 +1415,7 @@ class V2Runner:
             raise RestoreReviewRequired()
         with verified_recovery_request(self.store, 'POST', proposal['path'], params):
             if actual is None and self.store.intent(params['clientAlgoId']) is None:
-                require_absent(self.store, self.x, proposal)
+                self._require_absent(s, proposal)
                 self._post(s, proposal, deadline=deadline, recovery_amount=owned, absent=absent,
                            protection_evidence=algos, normal_evidence=normal_evidence, defer_budget=True)
             actual = self._read_order(proposal['path'], {'clientAlgoId':params['clientAlgoId']})
@@ -1108,6 +1427,22 @@ class V2Runner:
         restoring = review_required(self.store.path, self.store.db)
         s = self._session(sid)
         self.x.sync_time()
+        if not restoring and (original := s.get('sl_repair')) is not None:
+            prior = intent_for(self.store, original, observe_conflict=True)
+            if prior is not None and prior['state'] == 'UNKNOWN':
+                self._sl_watch(s, delivery='UNKNOWN')
+                params = original['params']
+                try:
+                    raw = self.x.get(original['path'], {'clientAlgoId': params['clientAlgoId']})
+                except ExchangeError as error:
+                    if error.code != -2013:
+                        raise
+                    raw = None
+                observed = self._review_protection(s, original, raw)
+                if observed is not None:
+                    conditional_child(self, observed, terminal=observed['algoStatus'] in ALGO_TERMINAL)
+                    self._protection_journal(s).reconcile_delivery(original, observed, only_pending=True)
+                return self._sl_watch(s, delivery='UNKNOWN' if observed is None else None)
         saved_entry = self.store.intent(s['entry_id'])
         if saved_entry is None or saved_entry['state'] == 'REJECTED':
             if restoring:
@@ -1136,7 +1471,7 @@ class V2Runner:
                 raise RestoreReviewRequired()
             params = {'symbol': s['symbol'], 'orderId': entry['orderId']}
             with verified_recovery_request(self.store, 'DELETE', path, params):
-                self._cancel(path, params, deadline=recovery_deadline)
+                self._cancel(path, params, deadline=recovery_deadline, session=s)
             entry = self._entry(s)
             if entry['status'] not in NORMAL_TERMINAL or entry['orderId'] != params['orderId']:
                 raise RestoreReviewRequired()
@@ -1180,7 +1515,7 @@ class V2Runner:
                     return {'state': 'ENTRY_PENDING', 'executed': execute, 'session_id': sid}
             if not execute:
                 return {'state': 'ENTRY_CANCEL_REQUIRED', 'executed': False, 'session_id': sid}
-            self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']})
+            self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']}, session=s)
             entry = self._entry(s)
             if entry['status'] not in NORMAL_TERMINAL:
                 raise ValueError('V2 giriş kalanı terminal iptal bekliyor.')
@@ -1190,7 +1525,7 @@ class V2Runner:
         for transition in transitions:
             if self._stop_repair_not_sent(transition):
                 proposal = transition['proposal']
-                require_absent(self.store, self.x, proposal)
+                self._require_absent(s, proposal)
                 unsent_repairs.add(proposal['params']['clientAlgoId'])
             elif transition['state'] == 'NOT_SENT':
                 raise RestoreReviewRequired()
@@ -1198,47 +1533,91 @@ class V2Runner:
         all_protections = s['protections'] + retired + [t['proposal'] for t in transitions]
         restore_protections = s['protections'] + retired
         absent_protections = []
+        failed_sl = None
         from agentrader.bot.native_trailing import session_proposals,read as read_native
         all_protections+=session_proposals(self.store,s,self.account_ref,self.service.owner)
         for proposal in all_protections:
             cid = proposal['params']['clientAlgoId']
             if cid in unsent_repairs:
                 continue
-            saved = intent_for(self.store, proposal)
+            base_sl = proposal is s['protections'][0]
+            observe_sl = base_sl and not restoring
+            saved = intent_for(self.store, proposal, observe_conflict=True)
+            if base_sl and s.get('sl_repair') and (saved is None or definitely_unsent(saved)):
+                failed_sl = proposal
+                continue
             if proposal in restore_protections:
                 if definitely_unsent(saved):
-                    require_absent(self.store, self.x, proposal)
+                    self._require_absent(s, proposal)
                     absent_protections.append(proposal)
                     continue
+                if saved is None and self._protection_journal(s).order(cid):
+                    if restoring:
+                        raise RestoreReviewRequired()
+                    return self._sl_watch(s, delivery='UNKNOWN')
                 if saved is None and (restoring or proposal in retired or s.get('restore_protection_ids')):
-                    require_absent(self.store, self.x, proposal)
+                    self._require_absent(s, proposal)
                     absent_protections.append(proposal)
             if saved:
-                if saved['state'] == 'REJECTED' and 'algoId' not in (json.loads(saved['response'] or 'null') or {}):
+                before = json.loads(saved['response'] or 'null') or {}
+                rejected = saved['state'] == 'REJECTED' and 'algoId' not in before
+                pending_sl = observe_sl and (s['status'] == 'CRITICAL_UNPROTECTED'
+                                             or saved['state'] in ('REJECTED', 'UNKNOWN', 'SUBMITTING'))
+                if rejected and not base_sl:
                     raise ValueError('V2 koruma reddedilmiş; otomatik yeniden gönderilmez.')
-                algos[cid] = (read_native(self.x,self.store,proposal['params']) if proposal['params']['type']=='TRAILING_STOP_MARKET'
-                              else self._read_order('/fapi/v1/algoOrder', {'clientAlgoId': cid}))
+                try:
+                    if proposal['params']['type'] == 'TRAILING_STOP_MARKET':
+                        journal = self._protection_journal(s)
+                        algos[cid] = read_native(self.x, self.store, proposal['params'], journal=journal,
+                                                 observe_listing=journal.order(cid).get('child_pending', False))
+                    else:
+                        algos[cid] = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                except ExchangeError as exc:
+                    if exc.code != -2013:
+                        raise
+                    try:
+                        self._review_protection(s, proposal, None)
+                    except ValueError as conflict:
+                        if restoring:
+                            raise exc from conflict
+                        raise
+                    if not pending_sl:
+                        raise
+                    failed_sl = proposal
+                    self._sl_watch(s)
+                    continue
                 if proposal['params']['type']=='TRAILING_STOP_MARKET':
                     from agentrader.bot.native_trailing import observe_child
                     observe_child(self.store,s['id'],algos[cid])
                 params = proposal['params']
                 result = algos[cid]
-                if any(result.get(key) != params[key] for key in ('clientAlgoId', 'symbol', 'side', 'positionSide')):
-                    raise ValueError('V2 koşullu emir kimliği kayıtlı niyetle uyuşmuyor.')
+                if params['type'] != 'TRAILING_STOP_MARKET':
+                    result = algos[cid] = self._review_protection(s, proposal, result)
+                if (base_sl and restoring and result.get('algoStatus') not in ALGO_ACTIVE
+                        and (rejected or s['status'] == 'CRITICAL_UNPROTECTED' or s.get('sl_repair'))):
+                    self._sl_watch(s)
+                    raise RestoreReviewRequired()
+                if rejected:
+                    self.store.update(cid, 'UNKNOWN', before | {'broker_observed': True})
+                    saved = self.store.intent(cid)
+                if (observe_sl and (result.get('algoStatus') == 'REJECTED'
+                        or (pending_sl or s.get('sl_repair')) and result.get('algoStatus') not in ALGO_ACTIVE)):
+                    self._sl_watch(s)
+                    failed_sl = proposal
                 if proposal in restore_protections and (
-                        restoring or proposal in retired or saved['state'] in ('SUBMITTING', 'UNKNOWN')):
+                        restoring or proposal in retired or pending_sl or saved['state'] in ('SUBMITTING', 'UNKNOWN')):
                     if result.get('algoStatus') in ALGO_TERMINAL:
                         self._verified_restore_terminal(proposal, result)
                         conditional_child(self, result, terminal=True)
                     else:
                         if proposal in retired:
                             raise RestoreReviewRequired()
-                        self._verify_close_protection(proposal, result)
+                        self._verify_close_protection(proposal, result, observe_conflict=True)
         if transitions and transitions[-1].get('restore_nonce'):
             proposal = transitions[-1]['proposal']
             cid = proposal['params']['clientAlgoId']
             if self.store.intent(cid) is None:
-                require_absent(self.store, self.x, proposal)
+                self._require_absent(s, proposal)
                 absent_protections.append(proposal)
         if transitions:
             transition = transitions[-1]
@@ -1256,12 +1635,14 @@ class V2Runner:
                     raise ValueError('Bekleyen stop tetiklenmesi veya teslimatı henüz uzlaştırılmadı.')
                 elif proposal == transition['proposal']:
                     self._verify_active_quantity_stop(proposal, actual)
-        exit_orders, absent_exits = self._exit_orders(s)
+        sl_blocked = []
+        exit_orders, absent_exits = self._exit_orders(s, sl_blocked)
         observed_orders = {}
         native_listing = []
+        native_failures = [] if not execute and not restoring else None
         amount = self._owned(s, entry, algos, exit_orders=exit_orders, recovering=restoring,
-                             normal_evidence=observed_orders, native_listing=native_listing)
-        from agentrader.bot.single_recovery import ProtectionEvidenceError, corroborate_protection, read_protection_conflicts
+                             normal_evidence=observed_orders, native_listing=native_listing,
+                             native_failures=native_failures)
 
         def closing_status(current, info=None, *, failure=None):
             from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
@@ -1270,34 +1651,28 @@ class V2Runner:
                 info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
             orders = [pending_close_order(self.store,cid,order['status']) for cid,order in observed_orders.items()
                       if cid != s['entry_id'] and order['status'] not in NORMAL_TERMINAL]
+            listed = native_listing
+            if failure is None:
+                try:
+                    listed = self._close_protection_listing(s, algos)
+                except ProtectionEvidenceError as error:
+                    if execute:
+                        raise
+                    failure = error
+                    listed = None
             status = close_status(s,s['prepared']['entry']['params']['positionSide'],current,info,
                                   algos,self.book.state(sid),orders,store=self.store,
-                                  open_algos=native_listing if failure else read_open_protections(self.x,algos),
-                                  owner=self.service.owner,failure=failure)
+                                  open_algos=listed, owner=self.service.owner, failure=failure)
             report = {'state':'EXIT_REQUIRED','session_id':sid,'executed':False,'close_status':[status],
                       'reconciliation_pending':native_child_identity_pending(algos)}
             if failure:
                 report['service_stopped'] = True
             return report
 
-        protection_failure = None
-        conflicts = None
-        for proposal in all_protections:
-            params = proposal['params']
-            cid = params['clientAlgoId']
-            if params['type'] != 'TRAILING_STOP_MARKET' or cid not in algos:
-                continue
-            if conflicts is None:
-                conflicts = read_protection_conflicts(self.store, sid)
-            prior = json.loads(self.store.intent(cid)['response'] or 'null') or {}
-            try:
-                corroborate_protection(algos[cid], native_listing, params, prior, conflict=conflicts.get(cid))
-            except ProtectionEvidenceError as error:
-                if execute or not amount:
-                    raise
-                protection_failure = error  # A dry close can still display the retained observation.
-                break
-        if protection_failure:
+        if native_failures:
+            protection_failure = native_failures[0]
+            if not amount:
+                raise protection_failure
             mark = self.x.get('/fapi/v1/premiumIndex', {'symbol': s['symbol']})
             fresh(mark, s['symbol'], int(time.time()*1000)+getattr(self.x,'offset_ms',0), self.limits.max_age_seconds)
             stop = next((t['proposal']['params']['triggerPrice'] for t in reversed(transitions)
@@ -1314,7 +1689,19 @@ class V2Runner:
         for proposal in restore_protections:
             cid = proposal['params']['clientAlgoId']
             if cid in algos:
-                self._record_reconciled_intent(cid, algos[cid]['algoStatus'], algos[cid])
+                self._protection_journal(s).reconcile_delivery(proposal, algos[cid], only_pending=True)
+        if sl_blocked and (amount or any(status in ('NEW', 'PARTIALLY_FILLED', 'PENDING_CANCEL', 'UNKNOWN')
+                                        for status in sl_blocked)):
+            return self._sl_watch(s, amount=amount)
+        if s.get('sl_repair') and failed_sl is None:
+            require_absent_after_sync_reject(self.store, self.x, s['sl_repair'], journal=self._protection_journal(s))
+        if failed_sl is not None and not amount and failed_sl['params']['clientAlgoId'] not in algos:
+            try:
+                require_absent_after_sync_reject(self.store, self.x, s.get('sl_repair', failed_sl),
+                                                 journal=self._protection_journal(s))
+            except (ValueError, ExchangeError):
+                return self._sl_watch(s, amount=amount)
+        self._protection_journal(s).classify(amount, algos)
         if not restoring:
             self._reconcile_applied_stop_cancellations(s, algos)
         if amount == 0:
@@ -1341,15 +1728,17 @@ class V2Runner:
             for cid, actual in closing_orders.items():
                 if actual['status'] not in NORMAL_TERMINAL:
                     if not execute:return {'state':'CLEANUP_REQUIRED','session_id':sid,'executed':False}
-                    self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})
+                    self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid}, session=s)
                     if self._read_order('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})['status'] not in NORMAL_TERMINAL:
                         raise ValueError('SINGLE kapanış emri kalanı terminal değil; rezerv korunuyor.')
             for cid, algo in algos.items():
                 if algo.get('algoStatus') not in ALGO_TERMINAL:
                     if not execute:
                         return {'state': 'CLEANUP_REQUIRED', 'executed': False, 'session_id': sid}
-                    self._cancel('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                    self._cancel('/fapi/v1/algoOrder', {'clientAlgoId': cid}, session=s)
                     current = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                    proposal = next(p for p in all_protections if p['params']['clientAlgoId'] == cid)
+                    self._protection_journal(s).observe(proposal, current, None)
                     if isinstance(algo, OrderEvidence):
                         current = OrderEvidence(current, algo=True)
                     if current.get('algoStatus') not in ALGO_TERMINAL:
@@ -1359,12 +1748,12 @@ class V2Runner:
                     algos[cid] = current
             for proposal in all_protections:
                 if proposal['params']['type']!='TRAILING_STOP_MARKET':continue
-                current=read_native(self.x,self.store,proposal['params'])
+                current=read_native(self.x,self.store,proposal['params'], journal=self._protection_journal(s))
                 child=current['child']
                 if child is not None and child['status'] not in NORMAL_TERMINAL:
                     if not execute:return {'state':'CLEANUP_REQUIRED','session_id':sid,'executed':False}
-                    self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'orderId':child['orderId']})
-                    current=read_native(self.x,self.store,proposal['params'])
+                    self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'orderId':child['orderId']}, session=s)
+                    current=read_native(self.x,self.store,proposal['params'], journal=self._protection_journal(s))
                     if current['child']['status'] not in NORMAL_TERMINAL:
                         raise ValueError('Trailing alt emir terminal değil; risk rezervi korunuyor.')
                 if current['algoStatus'] not in ALGO_TERMINAL:raise ValueError('Trailing parent terminal değil.')
@@ -1372,6 +1761,8 @@ class V2Runner:
             verified_trades=[]
             if self._owned(s, self._entry(s), algos, verified_trades=verified_trades) != 0:
                 raise ValueError('V2 temizleme sırasında pozisyon değişti.')
+            if any(order.get('child_pending') for order in self._protection_journal(s).read()[1]['orders'].values()):
+                raise PendingTradeHistory('Koşullu alt emir henüz uzlaştırılmadı; risk rezervi korunuyor.')
             record_closed_trade_proof(s,verified_trades)
             s.update(status='CLOSED', active=False)
             if s['prepared'].get('exposures'):
@@ -1380,6 +1771,9 @@ class V2Runner:
             state = self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])['state']
             return {'state': state, 'executed': execute, 'session_id': sid}
         observed_mark = self._read_strategy_mark(s)
+        if failed_sl is not None:
+            return self._sl_recovery_action(s, amount, observed_mark, algos, observed_orders,
+                                            failed_sl, absent_exits, execute)
         mark, price = observed_mark.data, observed_mark.price
         now_ms = int(time.time()*1000)+getattr(self.x, 'offset_ms', 0)
         sign = 1 if s['plan']['direction'] == 'LONG' else -1
@@ -1398,7 +1792,7 @@ class V2Runner:
                     self._verified_restore_terminal(predecessor, previous)
                     conditional_child(self, previous, terminal=True)
                     if self.store.intent(cid) is None:
-                        self._retire_unsubmitted_stop(candidate)
+                        self._retire_unsubmitted_stop(s, candidate)
                         retry_stop = True
                     else:
                         actual = algos[cid]
@@ -1428,7 +1822,7 @@ class V2Runner:
                 if result['status'] not in NORMAL_TERMINAL:
                     if restoring:
                         raise RestoreReviewRequired()
-                    self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid})
+                    self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid}, session=s)
                     if self._read_order('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': cid})['status'] not in NORMAL_TERMINAL:
                         raise ValueError('V2 önceki kapanış kalanı iptal bekliyor.')
             recovering_exit = restoring or retry_stop or bool(absent_exits)
@@ -1467,12 +1861,12 @@ class V2Runner:
                           if restoring else nullcontext())
             with permission:
                 if recovering_exit:
-                    require_absent(self.store, self.x, proposal)
+                    self._require_absent(s, proposal)
                 self._post(s, proposal, deadline=recovery_deadline,
                            protection_evidence=algos, normal_evidence=normal_evidence,
                            recovery_amount=amount if recovering_exit else None,
                            absent=absent_exits + absent_protections,
-                           exit_check=(entry, effective_stop) if recovering_exit else None, defer_budget=True)
+                           exit_check=(entry, effective_stop) if recovering_exit else None, defer_budget=True, owned_amount=amount)
             return {'state': 'EXIT_SUBMITTED', 'session_id': sid, 'executed': True}
         missing = []
         for index, proposal in enumerate(s['protections']):
@@ -1512,24 +1906,27 @@ class V2Runner:
                         permission = (verified_recovery_request(self.store, 'POST', proposal['path'], params)
                                       if restoring else nullcontext())
                         with permission:
-                            require_absent(self.store, self.x, proposal)
+                            self._require_absent(s, proposal)
                             self._post(s, proposal, deadline=recovery_deadline, recovery_amount=amount,
                                        protection_evidence=algos, normal_evidence=normal_evidence,
                                        absent=absent_exits + absent_protections, defer_budget=True)
                     else:
                         normal_evidence = {}
-                        self._owned(s, self._entry(s), algos, normal_evidence=normal_evidence)
+                        owned = self._owned(s, self._entry(s), algos, normal_evidence=normal_evidence)
                         self._post(s, proposal, normal_evidence=normal_evidence, protection_evidence=algos,
-                                   defer_budget=True)
+                                   defer_budget=True, owned_amount=owned)
                     # A successful HTTP POST is not proof of an active protection.
-                    result = self._read_order('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                    result = self._review_protection(s, proposal, self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}))
                     algos[cid] = result
+                    self._protection_journal(s).classify(amount, algos)
                 else:
                     missing.append(cid)
                     continue
             self._verify_close_protection(proposal, result)
         if missing:
             return {'state': 'PROTECTION_REQUIRED', 'missing': missing, 'executed': False, 'session_id': sid}
+        if self._protection_journal(s).classify(amount, algos) != 'PROTECTED':
+            return self._sl_watch(s, amount=amount)
         s['status'] = 'PROTECTED'
         self._save(s)
         if restoring:

@@ -1,15 +1,46 @@
 import copy
+import sqlite3
+import tempfile
 import time
 import unittest
+from contextlib import closing
 from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock,patch
 from scripts.bot.run_bounded_demo_acceptance import test_limits as limits_for_test, make_plan, flatten_owned, fresh_snapshot
+from scripts.bot.run_bounded_demo_acceptance import pause_acceptance, release_acceptance_halt
 from agentrader.bot.risk import RiskLimits
 from agentrader.bot.v2_preflight import prepare_single
 from test_v2_preflight import snapshot
 
 
 class BoundedDemoAcceptanceTests(unittest.TestCase):
+    def test_release_and_cleanup_preserve_halt_written_by_another_connection(self):
+        own_reason = 'Bounded Demo acceptance fixture; new entries paused.'
+        foreign_reason = 'Guardian stopped entries.'
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / 'execution.sqlite3'
+            with closing(sqlite3.connect(database)) as db, closing(sqlite3.connect(database)) as guardian:
+                db.execute('CREATE TABLE control(name TEXT PRIMARY KEY, value TEXT NOT NULL)')
+
+                def reason():
+                    row = db.execute("SELECT value FROM control WHERE name='halt'").fetchone()
+                    return row[0] if row else None
+
+                store = SimpleNamespace(db=db, halt_reason=reason)
+                pause_acceptance(store, own_reason)
+                release_acceptance_halt(store, own_reason)
+                self.assertIsNone(reason())
+
+                pause_acceptance(store, own_reason)
+                with guardian:
+                    guardian.execute("UPDATE control SET value=? WHERE name='halt'", (foreign_reason,))
+                with self.assertRaisesRegex(ValueError, '^FOREIGN_HALT$'):
+                    release_acceptance_halt(store, own_reason)
+                pause_acceptance(store, own_reason)
+                self.assertEqual(reason(), foreign_reason)
+
     def test_old_loss_is_preserved_with_only_three_extra_dollars(self):
         limits=limits_for_test('529.69467203')
         self.assertEqual(limits.max_daily_loss,Decimal('532.69467203'))

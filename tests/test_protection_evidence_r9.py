@@ -1,5 +1,4 @@
 """Temporal authority of a durable broker protection review."""
-import copy
 from contextlib import closing
 import json
 import sqlite3
@@ -142,16 +141,26 @@ def test_recovery_cannot_commit_over_replaced_review(request,tmp_path,monkeypatc
     original_monitor = runtime.monitor_session
 
     def intervening_review(*args, **kwargs):
+        from agentrader.bot.native_trailing import session_proposals
+        from agentrader.bot.single_evidence import SingleProtectionEvidence
+        from agentrader.bot.close_status import unresolved_closes
+
         baseline = next(original_monitor(*args,**kwargs))
-        report = copy.deepcopy(t.snapshot()['runtime_health'])
-        for leg in report['close_status']:
-            for order in leg['local_protections']:
-                if order['client_algo_id'] == t.cid:
-                    for observation in order['broker_observations']:
-                        if observation['source'] == 'OPEN_LIST':
-                            observation['broker_update_time_ms'] = t.start_ms + 400
+        t.views(300, 400, conflict='OPEN_LIST')
         with closing(StateStore(t.case.path)) as concurrent:
-            concurrent.runtime_health(t.case.sid,report,time.time())
+            session = concurrent.active_session(t.case.sid)
+            proposal, = session_proposals(concurrent, session, session['account_ref'], t.case.owner)
+            journal = SingleProtectionEvidence(concurrent, session)
+            detail = t.case.x.get('/fapi/v1/algoOrder', {'clientAlgoId': t.cid})
+            listed = t.case.x.get('/fapi/v1/openAlgoOrders')
+            with pytest.raises(ProtectionEvidenceError) as conflict:
+                journal.observe(proposal, detail, listed)
+            report = dict(state='SESSION_REVIEW_REQUIRED', service_stopped=True,
+                          diagnostic={'category': 'PROTECTION_EVIDENCE'})
+            report['close_status'] = unresolved_closes(
+                concurrent, session, session['account_ref'], t.case.owner, failure=conflict.value,
+            )
+            concurrent.runtime_health(t.case.sid, report, time.time())
         yield baseline
 
     monkeypatch.setattr(runtime,'monitor_session',intervening_review)

@@ -390,6 +390,8 @@ def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sle
     next_cleanup=0
     timers={}  # Only leases explicitly armed in THIS process; never reload on restart.
     with ExitStack() as worker:
+        from agentrader.shared.locking import deployment_lock
+        worker.enter_context(deployment_lock(settings.execution_database, financial=execute))
         worker.enter_context(execution_lock(path))
         if execute:
             worker.enter_context(execution_lock(execution_lock_path(settings.execution_database)))

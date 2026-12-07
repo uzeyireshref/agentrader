@@ -31,6 +31,14 @@ Secret dosyaları root sahipliğinde, 0600 olmalı; systemd yükler. Risk dosyas
 servis kullanıcısı tarafından okunabilmeli. Kod salt okunur, veri servis
 kullanıcısına ait olmalı. Yerel `.env`, data, logs ve reports sunucuya kopyalanmaz.
 
+Dağıtım ve finansal yürütme `/run/lock/agentrader-deploy.lock` dosyasını paylaşır.
+Kurulumda systemd-tmpfiles tanımına `f /run/lock/agentrader-deploy.lock 0640 root agentrader -`
+satırını ekle. Bu tanım yeniden başlatmadan sonra aynı yolu hazırlar. Root,
+ortam dosyası ve yürütme drop-in değişikliklerini `flock --exclusive --nonblock`
+ile bu dosyayı tutarak yapar ve `systemctl daemon-reload` komutunu aynı kilit
+altında çalıştırır. Finansal servisi başlatmadan önce root kilidi bırakır.
+Finansal süreç kendi paylaşımlı kilidini alır. Kilit çakışırsa komut durur.
+
 ## 4.5.2-A kimlikleri ve kontrollü geçiş
 
 | Alan | Sahip ve izin | Kullanım |

@@ -19,6 +19,8 @@ class StateStore:
               client_id TEXT PRIMARY KEY, path TEXT NOT NULL, params TEXT NOT NULL,
               state TEXT NOT NULL, response TEXT, updated_at TEXT DEFAULT CURRENT_TIMESTAMP);
             CREATE TABLE IF NOT EXISTS control (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS single_protection_evidence (
+              session_id TEXT PRIMARY KEY, revision INTEGER NOT NULL, body TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS events (
               id INTEGER PRIMARY KEY, event TEXT NOT NULL, payload TEXT NOT NULL,
               created_at TEXT DEFAULT CURRENT_TIMESTAMP);
@@ -80,10 +82,14 @@ class StateStore:
         except sqlite3.IntegrityError:
             return False
 
-    def update(self, client_id, state, response=None):
-        with self.db:
-            self.db.execute('UPDATE intents SET state=?,response=?,updated_at=CURRENT_TIMESTAMP WHERE client_id=?',
-                            (state, json.dumps(response), client_id))
+    def update(self, client_id, state, response=None, *, transaction=None):
+        from contextlib import nullcontext
+
+        if transaction is not None and (transaction is not self.db or not self.db.in_transaction):
+            raise ValueError('Emir niyeti etkin depo işlemi gerektirir.')
+        with (self.db if transaction is None else nullcontext(transaction)) as db:
+            db.execute('UPDATE intents SET state=?,response=?,updated_at=CURRENT_TIMESTAMP WHERE client_id=?',
+                       (state, json.dumps(response), client_id))
 
     def intents(self):
         return [dict(row) for row in self.db.execute('SELECT * FROM intents ORDER BY rowid')]
@@ -140,15 +146,20 @@ class StateStore:
             self._write_runtime_health(session_id,report,observed_at,pause)
 
     def _write_runtime_health(self,session_id,report,observed_at,pause):
-        from agentrader.bot.single_recovery import protection_conflicts
+        from agentrader.bot.single_evidence import read_session_evidence
+        from agentrader.bot.single_recovery import protection_conflicts, read_protection_conflicts
         body={'session_id':session_id,'state':report['state'],'observed_at':observed_at,
               'service_stopped':report.get('service_stopped',False)}
+        evidence = read_session_evidence(self.db, session_id)
+        if evidence:
+            body.update(protection_revision=evidence[0], protection_state=evidence[1]['status'])
         old=self.db.execute('SELECT value FROM control WHERE name=?',('runtime_health:'+session_id,)).fetchone()
         previous=json.loads(old[0]) if old else {}
         pause_key='bot_monitor_paused:'+session_id
         paused=self.db.execute('SELECT 1 FROM control WHERE name=?',(pause_key,)).fetchone() is not None
         known=protection_conflicts(previous)
-        conflicts=protection_conflicts(dict(report,protection_conflicts=known))
+        conflicts = (read_protection_conflicts(self, session_id) if evidence else
+                     protection_conflicts(dict(report, protection_conflicts=known)))
         if (paused and (previous.get('diagnostic') or {}).get('category')=='PROTECTION_EVIDENCE'
                 and conflicts==known):
             return  # A stale or uninformative read must not replace a pending review.

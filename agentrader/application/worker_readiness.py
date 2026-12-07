@@ -8,6 +8,7 @@ from agentrader.shared.monitor_health import monitor_health
 from agentrader.shared.mutation_deadline import MutationDeadline
 from agentrader.shared.restore_fence import review_required
 from agentrader.bot.uncertainty import uncertain_financial
+from agentrader.bot.recovery_guardian import guardian_required
 from .bot_inbox import BotError, READINESS_STORAGE_UNAVAILABLE
 
 
@@ -38,7 +39,7 @@ class WorkerReadiness:
             report = json.loads(row[0]) if row else None
             if not report or monitor_health(report, now) != 'FRESH':
                 reasons.append(report['state'] if report else 'SESSION_NOT_OBSERVED')
-            if session.get('plan', {}).get('analysis_ref','').startswith('shadow-event:'):
+            if guardian_required(store.path, session.get('plan', {})):
                 from agentrader.bot.recovery_guardian import require_guardian
                 try:
                     require_guardian(store.path, engine.settings.owner, engine.x, engine.limits)
@@ -99,7 +100,7 @@ class WorkerReadiness:
         if review.get('kind')=='PLAN' and review.get('payload',{}).get('plan_id'):
             payload=review['payload']
             plan=engine.plans.show(payload['plan_id'],payload['version'])['plan']
-            if plan.get('analysis_ref','').startswith('shadow-event:'):
+            if guardian_required(engine.store.path, plan):
                 from agentrader.bot.recovery_guardian import require_guardian
                 try:
                     require_guardian(engine.store.path,engine.settings.owner,engine.x,engine.limits)

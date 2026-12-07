@@ -578,7 +578,7 @@ class PositionCommandTests(unittest.TestCase):
         order=self.x.request('POST','/fapi/v1/order',dict(
             newClientOrderId='exchange-native-child',symbol='BTCUSDT',side='SELL',
             positionSide='BOTH',type='MARKET',reduceOnly='true',quantity='0.0007'))
-        stop.update(algoStatus='FINISHED',actualOrderId=str(order['orderId']))
+        stop.update(algoStatus='FINISHED', actualOrderId=str(order['orderId']), updateTime=stop['updateTime'] + 1)
         return stop,self.x.trades[-1]
 
     def test_conditional_child_conflicting_fills_cannot_certify_close(self):
@@ -609,6 +609,13 @@ class PositionCommandTests(unittest.TestCase):
         stop,fill=self.native_stop_fill()
         child=self.x.orders['exchange-native-child']
         before=list(self.x.calls)
+        # A parent with no child identity keeps reconciliation pending. The
+        # later authoritative child identity must be part of a newer observation.
+        stop['actualOrderId']=''
+        with self.assertRaises(PendingTradeHistory):
+            self.runner.manage(self.sid,True)
+        stop['actualOrderId']=str(child['orderId'])
+        stop['updateTime'] += 1
         for altered,exception,error in (
             (dict(child,orderId=999),ValueError,'kimliği'),
             (dict(child,positionSide='SHORT'),ValueError,'tarafı'),
@@ -625,10 +632,6 @@ class PositionCommandTests(unittest.TestCase):
                     self.runner.manage(self.sid,True)
                 self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
                 self.assertNotIn('closed_trade_proof',self.store.active_session(self.sid))
-        stop['actualOrderId']='999'
-        with self.assertRaises(PendingTradeHistory):
-            self.runner.manage(self.sid,True)
-        stop['actualOrderId']=str(child['orderId'])
         fill['positionSide']='SHORT'
         with self.assertRaisesRegex(ValueError,'gerçekleşme tarafı'):
             self.runner.manage(self.sid,True)
@@ -714,13 +717,14 @@ class PositionCommandTests(unittest.TestCase):
         self.next_plan(expires_at=(datetime.now(timezone.utc)+timedelta(seconds=30)).isoformat())
         prepared=self.commands.prepare(self.request(REVERSE))
         uptime=[clocks.continuous_time()]
+        send = clocks.send_mutation
 
         def dispatch(*args):
             uptime[0]+=31
-            return clocks.send_mutation(*args)
+            return send(*args)
 
         with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
-              patch('agentrader.bot.position_commands.send_mutation',side_effect=dispatch)):
+              patch('agentrader.shared.mutation_deadline.send_mutation',side_effect=dispatch)):
             result=self.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
         self.assertEqual(result['state'],'NOT_SENT')
         self.assertEqual(self.changes(),[])

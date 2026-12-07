@@ -11,8 +11,11 @@ from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_session_trade
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest
 from agentrader.bot.risk import number
-from agentrader.bot.single_recovery import (OrderEvidence, broker_id, definitely_unsent, raw_order,
+from agentrader.bot.single_evidence import SingleProtectionEvidence, declared_protections
+from agentrader.bot.single_recovery import (OrderEvidence, ProtectionEvidenceError, broker_id, definitely_unsent, raw_order,
                                             require_absent, verify_normal_views, verify_protection_views)
+
+from agentrader.shared.errors import ExchangeError
 
 
 class AccountOwnership:
@@ -35,6 +38,29 @@ class AccountOwnership:
         symbols=set();normal_ids=set();algo_clients=set();broker_ids=set();expected={}
         proofs=[];normal_map={};algo_map={};child_ids=set();isolated={}
         single_symbols = {s['symbol'] for s in sessions if s['engine'] == 'v2'}
+        from agentrader.bot.native_trailing import read as read_native, session_proposals
+
+        def read_algos():
+            nonlocal algos
+            if algos is None:
+                algos = self.x.get('/fapi/v1/openAlgoOrders')
+            return algos
+
+        if single_symbols:
+            opened = read_algos()
+            failure = None
+            for session in sessions:
+                if session['engine'] != 'v2' or session['account_ref'] != self.runner.account_ref:
+                    continue
+                proposals = [*declared_protections(session),
+                             *session_proposals(self.store, session, self.runner.account_ref,
+                                                self.runner.service.owner)]
+                try:
+                    SingleProtectionEvidence(self.store, session).inspect_listing(proposals, opened)
+                except ProtectionEvidenceError as error:
+                    failure = failure or error
+            if failure is not None:
+                raise failure
         for s in sessions:
             if (s.get('engine') not in ('v2','grid-v2','neutral-v2') or s.get('account_ref')!=self.runner.account_ref
                     or s['symbol'] in symbols):
@@ -130,18 +156,19 @@ class AccountOwnership:
                         raise ValueError('RESTORE_OWNED_ORDER_NOT_TERMINAL')
                     terminal_intents.append((cid, status, raw_order(actual)))
                 own_orders[cid]=actual;own_brokers.add(bid);broker_sides[bid]=actual['positionSide']
+            journal = SingleProtectionEvidence(self.store, s) if s['engine'] == 'v2' else None
             retired = [item['proposal'] for item in s.get('restore_retired_protections', [])]
             for proposal in s['protections']+retired+[t['proposal'] for t in s.get('stop_transitions',[])]:
                 p=proposal['params'];cid=p['clientAlgoId'];saved=self.store.intent(cid)
                 if saved is None:
-                    if external and any((o.get('clientAlgoId') == cid) for o in self.x.get('/fapi/v1/openAlgoOrders')):
+                    if external and any(o.get('clientAlgoId') == cid for o in read_algos()):
                         raise ValueError('RESTORE_ALGO_INTENT_MISSING')
                     continue
                 if saved['path']!=proposal['path'] or json.loads(saved['params'])!=p:
                     raise ValueError('Eş oturum koşullu niyeti planla uyuşmuyor.')
                 if saved['state']=='REJECTED':
                     if s['engine'] == 'v2' and definitely_unsent(saved):
-                        require_absent(self.store, self.x, proposal)
+                        require_absent(self.store, self.x, proposal, journal=journal)
                         continue
                     evidence = json.loads(saved['response'] or 'null') or {}
                     if s['engine'] == 'v2' and 'algoId' not in evidence:
@@ -150,9 +177,25 @@ class AccountOwnership:
                         raise ValueError('RESTORE_ALGO_DELIVERY_UNPROVEN')
                     if s['engine'] != 'v2':
                         continue
-                actual=self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid})
-                if s['engine'] == 'v2':
-                    actual = OrderEvidence(actual, algo=True)
+                try:
+                    actual = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                except ExchangeError as error:
+                    if journal is not None and error.code == -2013:
+                        journal.observe(proposal, None, read_algos)
+                    raise
+                if journal is not None:
+                    def check_child(parent):
+                        child = conditional_child(peer, parent, terminal=closing)
+                        if child is not None:
+                            children.append(child)
+
+                    actual = journal.observe(proposal, actual, read_algos, child_check=check_child)
+                    if external:
+                        if actual['algoStatus'] not in ('CANCELED','EXPIRED','FINISHED','REJECTED'):
+                            raise ValueError('RESTORE_OWNED_ALGO_NOT_TERMINAL')
+                        terminal_intents.append((cid, actual['algoStatus'], raw_order(actual)))
+                    own_algos[cid] = actual
+                    continue
                 if s['engine']=='neutral-v2' and proposal.get('retired_flat') and (
                         actual.get('algoStatus') not in ('CANCELED','EXPIRED') or actual.get('actualOrderId') not in (None,'','0',0)):
                     raise ValueError('Neutral emekli koruma sahipliği/durumu uyuşmuyor.')
@@ -178,9 +221,10 @@ class AccountOwnership:
                 if child is not None:children.append(child)
             if s['engine'] == 'v2':
                 normal_map.update({(s['symbol'], row['clientOrderId']): row for row in children})
-            from agentrader.bot.native_trailing import session_proposals,read as read_native
             for proposal in session_proposals(self.store,s,self.runner.account_ref,self.runner.service.owner):
-                p=proposal['params'];actual=read_native(self.x,self.store,p);own_algos[p['clientAlgoId']]=actual
+                p = proposal['params']
+                actual = read_native(self.x, self.store, p, journal=journal)
+                own_algos[p['clientAlgoId']] = actual
                 child=actual['child']
                 if child is None and closing:
                     conditional_child(peer,actual,terminal=True)
@@ -223,7 +267,7 @@ class AccountOwnership:
                 if s['plan']['execution']['margin_mode']=='ISOLATED':
                     isolated[s['symbol'],ps]=s['plan']['execution']['leverage']
                 protected=False
-                for proposal in s['protections']+[t['proposal'] for t in s.get('stop_transitions',[])]:
+                for proposal in (() if journal is not None else s['protections'] + [t['proposal'] for t in s.get('stop_transitions', [])]):
                     p=proposal['params'];a=own_algos.get(p['clientAlgoId'])
                     if (a is None or p['positionSide']!=ps or p['type']!='STOP_MARKET' or a.get('algoStatus')!='NEW' or
                             a.get('workingType')!='MARK_PRICE' or number(a.get('triggerPrice',0))!=number(p['triggerPrice'])):
@@ -264,7 +308,7 @@ class AccountOwnership:
             if any(q and account_map.get(key,number(0))!=q for key,q in actual.items()):
                 raise ValueError('Hesap görünümü sahip olunan pozisyonları eksik gösteriyor.')
         normal=self.x.get('/fapi/v1/openOrders') if normal is None else normal
-        algos=self.x.get('/fapi/v1/openAlgoOrders') if algos is None else algos
+        algos = read_algos()
         for session in sessions:
             if session['engine'] == 'v2':
                 symbol = session['symbol']
@@ -272,7 +316,13 @@ class AccountOwnership:
                                     (o for o in normal if o['symbol'] == symbol))
                 details = {cid: row for (sym, cid), row in algo_map.items() if sym == symbol
                            and row.get('orderType', row.get('type')) in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')}
-                verify_protection_views(details, (o for o in algos if o['symbol'] == symbol))
+                listed = [o for o in algos if o['symbol'] == symbol]
+                journal = SingleProtectionEvidence(self.store, session)
+                verify_protection_views(details, listed)
+                for proof in proofs:
+                    if proof['session_id'] == session['id']:
+                        amount = number(proof['amount'])
+                        proof['protected'] = not amount or journal.classify(amount, details) == 'PROTECTED'
         for o in normal:
             owned=normal_map.get((o['symbol'],o['clientOrderId']))
             if owned is not None:

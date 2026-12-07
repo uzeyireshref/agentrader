@@ -73,9 +73,8 @@ class OrderAmendments:
             if cid!=s['entry_id']:raise ValueError('SINGLE için yalnız mevcut LIMIT giriş emri değiştirilebilir.')
             operation='OPEN'
             entry=runner._entry(s)
-            algos={a['params']['clientAlgoId']:self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':a['params']['clientAlgoId']})
-                   for a in s['protections']if self.store.intent(a['params']['clientAlgoId'])}
-            runner._owned(s,entry,algos)
+            from agentrader.bot.position_commands import _protections
+            runner._owned(s, entry, _protections(runner, s))
         else:
             record=next((r for r in s['orders']if r['proposal']['params']['newClientOrderId']==cid),None)
             if record is None or record['kind']not in('OPEN','REDUCE'):raise ValueError('Grid hücre emri gerekli.')

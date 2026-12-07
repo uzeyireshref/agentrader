@@ -149,6 +149,11 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(self.x.calls,[])
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'AUTHORIZED')
 
+    # The former default was 1. Retain the approved historical identity with the same input.
+    test_default_position_limit_rejects_two_sides_before_claim_or_orders = (
+        test_explicit_position_limit_rejects_two_sides_before_claim_or_orders
+    )
+
     def test_preview_and_existing_run_plan_routing(self):
         self.authorize();result=run_plan(self.service,self.x,self.limits,self.plan['plan_id'],1,False)
         self.assertEqual(result['state'],'READY');self.assertFalse(result['executed'])

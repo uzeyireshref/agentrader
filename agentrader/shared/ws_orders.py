@@ -133,6 +133,9 @@ class WsOrders:
             from .transport import remaining_budget
             if remaining_budget(15) <= 0:
                 raise MutationDeadlineExpired()
+            if mutation:
+                from agentrader.bot.single_action import check_first_write
+                check_first_write()
             started = True  # send() may fail after writing part/all of the frame.
             socket.send(frame)
             if hasattr(socket,'settimeout'):

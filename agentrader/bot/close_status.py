@@ -33,10 +33,19 @@ def protection_status(store,session,position_side,observed,open_algos,*,owner=No
     broker=[]
     local=[]
     conflicts=read_protection_conflicts(store,session['id']) if observed else {}
+    from agentrader.bot.single_evidence import read_session_evidence, timed_observation
+    proof = read_session_evidence(store.db, session['id']) if session.get('engine') == 'v2' else None
+    canonical = proof[1]['orders'] if proof else {}
     for cid,params,state,prior,scope_matches in _protection_intents(store,session,owner):
         if params.get('positionSide')!=position_side:
             continue
         kind=params['type']
+        evidence = canonical.get(cid)
+        if evidence:
+            delivery = prior.get('delivery_status', evidence['delivery'])
+            prior = evidence['last'] | {key: prior[key] for key in ('delivery_status', 'code') if key in prior}
+            if delivery is not None:
+                prior['delivery_status'] = delivery
         previous=({'algo_id':prior['algoId'],'state':prior.get('algoStatus')}
                   if scope_matches and type(prior.get('algoId')) is int and prior['algoId']>0 else None)
         record={'client_algo_id':cid,'type':kind,'intent_state':state,
@@ -44,6 +53,9 @@ def protection_status(store,session,position_side,observed,open_algos,*,owner=No
                       'response_code':prior.get('code') if type(prior.get('code')) is int else None,
                       'last_broker_record':previous,'evidence_status':'MISSING'}
         local.append(record)
+        if evidence and (evidence['unresolved'] or evidence.get('pending_detail') or evidence.get('child_pending')):
+            record.update(evidence['failure'] or {'evidence_status':'UNVERIFIED'})
+            continue
         if scope_matches and failure is not None and cid == failure.client_id:
             record.update(failure.status_fields())
             continue
@@ -52,12 +64,19 @@ def protection_status(store,session,position_side,observed,open_algos,*,owner=No
             if prior.get('delivery_status')=='NOT_SENT':
                 record['evidence_status']='NOT_SENT'
             continue
+        if session.get('engine') == 'v2' and not (evidence and timed_observation(evidence)):
+            continue
         try:
             record['observed_broker_record']={'algo_id':broker_id(row,'algoId'),'state':row.get('algoStatus')}
             if not scope_matches:
                 raise ValueError('Koruma niyeti oturum kapsamıyla uyuşmuyor.')
             detail=bind_protection(row,params,prior)
             if open_algos is None:
+                continue
+            if evidence and (detail.get('updateTime') != evidence['detail_ms']
+                    or detail['algoStatus'] == 'NEW' and not any(
+                        entry.get('clientAlgoId') == cid and entry.get('updateTime') == evidence['list_ms']
+                        for entry in open_algos if isinstance(entry, dict))):
                 continue
             corroborate_protection(detail,open_algos,params,prior,conflict=conflicts.get(cid))
         except ProtectionEvidenceError as error:
@@ -75,7 +94,7 @@ def read_open_protections(exchange, algos):
     if algos:
         try:
             opened=exchange.get('/fapi/v1/openAlgoOrders')
-            if isinstance(opened,list) and all(isinstance(row,dict) for row in opened):
+            if isinstance(opened,list):
                 return opened
         except ExchangeError:
             pass  # Missing corroboration must not be presented as broker verification.

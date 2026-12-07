@@ -230,6 +230,15 @@ def _stream_event_barrier(runner, session_id, event, *, sleep):
                 raise StreamProtocolError('WebSocket olayı REST üzerinde henüz doğrulanamadı; yürütme durdu.')
             sleep(1)
     elif event['kind'] == 'ALGO_UPDATE':
+        session = runner.store.active_session(session_id)
+        proposal = None
+        if session and session.get('engine') == 'v2':
+            from agentrader.bot.native_trailing import session_proposals
+            from agentrader.bot.single_evidence import declared_protections
+            proposals = [*declared_protections(session),
+                         *session_proposals(runner.store, session, runner.account_ref, runner.service.owner)]
+            proposal = next((p for p in proposals
+                             if p['params']['clientAlgoId'] == event['client_algo_id']), None)
         ranks = {'NEW': 0, 'TRIGGERING': 1, 'TRIGGERED': 2,
                  'FINISHED': 3, 'CANCELED': 3, 'EXPIRED': 3, 'REJECTED': 3}
         for attempt in range(3):
@@ -240,6 +249,11 @@ def _stream_event_barrier(runner, session_id, event, *, sleep):
                     raise
                 order = None
             if order is not None:
+                if proposal is not None:
+                    try:
+                        runner._protection_journal(session).observe(proposal, order, None)
+                    except ValueError as exc:
+                        raise StreamProtocolError('REST koşullu emir kanıtı doğrulanamadı.') from exc
                 if (order.get('clientAlgoId') != event['client_algo_id'] or
                         order.get('symbol') != event['symbol'] or order.get('side') != event['side'] or
                         order.get('algoId') != event['algo_id']):

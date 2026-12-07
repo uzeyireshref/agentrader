@@ -526,8 +526,12 @@ class BotTerminalTests(unittest.TestCase):
         source.x.amounts[session['symbol']]=number('.0003')
         source.x.trades.append(dict(symbol=session['symbol'],id=1,orderId=entry['orderId'],
                                     time=int(time.time()*1000),side='BUY',positionSide='BOTH',qty='.0003'))
+        algos = {}
         for protection in session['protections']:
-            fixture.runner._post(session,protection)
+            fixture.runner._post(session, protection, owned_amount=number('.0003'))
+            cid = protection['params']['clientAlgoId']
+            algos[cid] = fixture.runner._review_protection(session, protection, source.x.algos[cid])
+            fixture.runner._protection_journal(session).classify(number('.0003'), algos)
         prepared=source.commands.prepare(fixture.request)
         source.x.lost_ids.add(fixture.entry)
         self.assertEqual(source.commands.apply(prepared['command_id'],prepared['digest'],execute=True)['state'],'UNKNOWN')

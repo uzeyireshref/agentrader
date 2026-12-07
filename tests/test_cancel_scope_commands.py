@@ -48,7 +48,10 @@ class CancelExchange(MultiExchange):
             if cid in self.reject_ids:raise ExchangeError('rejected',-2011,400,delivery_status='REJECTED')
             if cid in self.no_effect_ids:raise ExchangeError('unknown',delivery_status='UNKNOWN')
             if cid==self.race_id and not path.endswith('/algoOrder'):self.fill(cid)
-            else:target['algoStatus' if path.endswith('/algoOrder') else 'status']='CANCELED'
+            elif path.endswith('/algoOrder'):
+                target.update(algoStatus='CANCELED', updateTime=target.get('updateTime', 0) + 1)
+            else:
+                target['status'] = 'CANCELED'
             if cid in self.lost_ids:raise ExchangeError('lost',delivery_status='UNKNOWN')
             return {}
         return super().request(method,path,params)

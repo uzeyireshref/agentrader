@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 import subprocess
 
+from server_deploy import data_contract
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -16,7 +18,8 @@ if __name__ == '__main__':
     commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
     files = {p.relative_to(root).as_posix(): digest(p)
              for p in sorted(root.rglob('*')) if p.is_file()}
+    wheel, = root.glob('agentrader-*.whl')
     (root / 'manifest.json').write_text(json.dumps({
         'schema': 'github-readonly-deploy/1', 'commit': commit, 'files': files,
-        'financial_execution': False,
+        'financial_execution': False, 'data_contract': data_contract(wheel, root),
     }, indent=2) + '\n', encoding='utf-8')

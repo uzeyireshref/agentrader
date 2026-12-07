@@ -110,9 +110,13 @@ def test_running_age_cannot_transfer_ownership_or_override_restart(terminal):
 def test_only_readiness_write_fault_isolated_from_jobs(terminal, independent_blocker):
     case = terminal
     ready_review = case.preview()
-    case.job('CONTEXT', {}, 'proof-primer')
-    risk_job = case.consent(ready_review)['job_id']
-    read_job = case.job('CONTEXT', {}, 'safe-reading')['job_id']
+    # Claim ties are resolved by job ID. Give the primer its own queue time
+    # so the readiness fault is installed before the financial job is claimed.
+    queued_at = time.time()
+    with patch.object(case.inbox, 'clock', side_effect=(queued_at - .003, queued_at - .002, queued_at - .001)):
+        case.job('CONTEXT', {}, 'proof-primer')
+        risk_job = case.consent(ready_review)['job_id']
+        read_job = case.job('CONTEXT', {}, 'safe-reading')['job_id']
     ticks = 0
     proof = None
     health = []

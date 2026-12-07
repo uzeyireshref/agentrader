@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 
 from .errors import ExchangeError
-from .locking import execution_database, execution_lock, mutation_lock
+from .locking import deployment_lock, execution_database, execution_lock, mutation_lock
 
 
 class ExecutionAuthorityDenied(ValueError, ExchangeError):
@@ -81,7 +81,7 @@ def pinned_descriptor(db, *, check_config=True):
 def execution_owner(database=None):
     """The OS-user anchor is authoritative, independent of runtime configuration."""
     anchor = authority_anchor()
-    with execution_lock(anchor / 'domain.lock'):
+    with deployment_lock(database), execution_lock(anchor / 'domain.lock'):
         ledger = anchor / 'domain.sqlite3'
         if not ledger.is_file():
             raise ExecutionAuthorityDenied('EXECUTION_AUTHORITY_INITIALIZATION_REQUIRED')
@@ -221,7 +221,7 @@ def initialize_authority(database, *, legacy=False):
 def recover_authority_descriptor():
     """Reissue only the pinned descriptor, keeping active store and dispatch evidence."""
     anchor = authority_anchor()
-    with execution_lock(anchor / 'domain.lock'):
+    with deployment_lock(), execution_lock(anchor / 'domain.lock'):
         ledger = anchor / 'domain.sqlite3'
         stage = anchor / '.domain-enrollment.sqlite3'
         enrolling = not ledger.exists() and stage.is_file()

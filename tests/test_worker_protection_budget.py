@@ -21,6 +21,9 @@ from agentrader.shared.exchange import DemoExchange, ExchangeError
 from agentrader.shared.execution_owner import initialize_authority
 from agentrader.shared.state import StateStore
 from agentrader.shared.transport import JsonTransport, remaining_budget
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_v2_runner as single_fixture
 
 
@@ -117,7 +120,8 @@ def seed(case, kind):
         session = case.store.active_session(sid)
         stop = session['stop_transitions'][-1]['proposal']['params']['clientAlgoId']
         if kind != 'timing':
-            case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+            previous = case.x.algos[stop]
+            previous.update(algoStatus='EXPIRED', updateTime=previous['updateTime'] + 1)
         if kind == 'exit':
             case.x.price = '79999'
     case.x.calls.clear()
@@ -206,7 +210,8 @@ def test_fresh_owned_fill_changes_stop_repair(position, partial):
     child = position.x.request('POST','/fapi/v1/order',params)
     if partial:
         position.x.orders['target-child']['status'] = 'EXPIRED'
-    position.x.algos[target].update(algoStatus='FINISHED',actualOrderId=str(child['orderId']))
+    target_order = position.x.algos[target]
+    target_order.update(algoStatus='FINISHED', actualOrderId=str(child['orderId']), updateTime=target_order['updateTime'] + 1)
     position.x.calls.clear()
     clock[0] += 1
     worker_turn(position.path, position.x, clock, 'healthy')
@@ -238,7 +243,8 @@ def test_slow_inbox_read_does_not_delay_required_stop(position):
     def lose_stop():
         if not lost:
             lost.append(clock[0])
-            position.x.algos[old]['algoStatus'] = 'EXPIRED'
+            previous = position.x.algos[old]
+            previous.update(algoStatus='EXPIRED', updateTime=previous['updateTime'] + 1)
 
     class EndOfFixture(BaseException):
         pass

@@ -53,6 +53,8 @@ def main():
             if phase == 'transport':
                 hold()
             result = wire(method, path, params)
+            if method == 'POST' and path == '/fapi/v1/algoOrder' and hasattr(broker, 'listed_algos'):
+                broker.listed_algos.append(dict(result))
             data = {key: getattr(broker, key) for key in ('orders', 'algos', 'trades', 'price', 'calls')}
             with snapshot.open('w') as stream:
                 json.dump(dict(data, amount=str(broker.amount)), stream)
@@ -85,11 +87,11 @@ def main():
             hold()
         return reserve(self, *args)
 
-    def update_intent(self, cid, state, response=None):
+    def update_intent(self, cid, state, response=None, **kwargs):
         if phase == 'before_commit' and state in ('NEW', 'FILLED') and any(
                 cid in (params.get('newClientOrderId'), params.get('clientAlgoId')) for _, _, params in broker.calls):
             hold()
-        return update(self, cid, state, response)
+        return update(self, cid, state, response, **kwargs)
 
     broker.request = dispatch
     os.environ['AGENTRADER_EXECUTION_DATABASE'] = str(database)

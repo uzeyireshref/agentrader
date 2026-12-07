@@ -74,7 +74,7 @@ def latest(session, kind):
 
 
 def recovery_required(case, kind, stop, target):
-    case.x.algos[target if kind == 'target' else stop]['algoStatus'] = 'EXPIRED'
+    case.x.algos[target if kind == 'target' else stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[target if kind == 'target' else stop].get('updateTime', 0) + 1)
     if kind == 'exit':
         case.x.price = '79999'
 
@@ -93,7 +93,7 @@ def reopen(case, store):
 def test_repeated_expiration_restarts_with_fresh_identity_and_keeps_history(single, kind, expected):
     case, sid, stop, target = single
     if kind == 'exit':
-        case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+        case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
         expire(case.runner, sid)
         stop_attempt = latest(case.store.active_session(sid), 'stop')
         stop_proof = case.store.intent(stop_attempt)
@@ -137,7 +137,7 @@ def test_unsent_other_leg_allows_stop_first(single, failure):
     if failure == 'exit':
         case.x.price = '80001'
     else:
-        case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+        case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
     assert case.runner.manage(sid, False)['state'] == 'PROTECTION_REQUIRED'
     assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
     assert [call[2]['type'] for call in case.x.calls] == ['STOP_MARKET']
@@ -156,7 +156,7 @@ def test_unproven_delivery_blocks_mutations(single, kind, state):
     cid = latest(case.store.active_session(sid), kind)
     case.store.update(cid, state)
     if kind != 'stop':
-        case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+        case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
         case.x.price = '80001'
     with closing(StateStore(case.path)) as store:
         with pytest.raises((ExchangeError, ValueError)):
@@ -204,11 +204,11 @@ def test_acceptance_without_response_uses_original_order(single, kind):
         with pytest.raises(ExchangeError) as err:
             runner.manage(sid, True)
         assert err.value.code == -2013
-        broker[cid] = actual | {'positionSide': 'SHORT'}
+        broker[cid] = actual | {'positionSide': 'SHORT', 'updateTime': 100}
         with pytest.raises(ValueError):
             runner.manage(sid, True)
         assert store.intent(cid)['state'] == 'UNKNOWN'
-        broker[cid] = actual
+        broker[cid] = actual | {'updateTime': 200}
         runner.manage(sid, True)
         assert store.intent(cid)['state'] in ('NEW', 'FILLED')
         assert len(case.x.calls) == 1
@@ -286,7 +286,8 @@ def test_confirmed_flatness_can_release_after_an_unsent_exit(single):
     params = dict(symbol='BTCUSDT', side='SELL', type='MARKET', quantity=str(case.x.amount),
                   positionSide='BOTH', reduceOnly='true', newClientOrderId='target-child')
     child = case.x.request('POST', '/fapi/v1/order', params)
-    case.x.algos[target].update(algoStatus='FINISHED', actualOrderId=str(child['orderId']))
+    case.x.algos[target].update(algoStatus='FINISHED', actualOrderId=str(child['orderId']),
+        updateTime=case.x.algos[target]['updateTime'] + 1)
     case.x.calls.clear()
     assert case.runner.manage(sid, True)['state'] == 'CLOSED'
     assert case.runner.book.state(sid) == 'RELEASED'
@@ -316,7 +317,7 @@ def test_crossed_prepared_stop_after_exit_deadline(single, retreat):
 
 def test_prepared_stop_without_intent_is_replanned_after_owned_fill(single):
     case, sid, stop, target = single
-    case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+    case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
     with patch.object(case.store, 'reserve', side_effect=KeyboardInterrupt):
         with pytest.raises(KeyboardInterrupt):
             case.runner.manage(sid, True)
@@ -327,7 +328,8 @@ def test_prepared_stop_without_intent_is_replanned_after_owned_fill(single):
                   positionSide='BOTH', reduceOnly='true', newClientOrderId='target-child')
     child = case.x.request('POST', '/fapi/v1/order', params)
     case.x.orders['target-child']['status'] = 'EXPIRED'
-    case.x.algos[target].update(algoStatus='FINISHED', actualOrderId=str(child['orderId']))
+    case.x.algos[target].update(algoStatus='FINISHED', actualOrderId=str(child['orderId']),
+        updateTime=case.x.algos[target]['updateTime'] + 1)
     case.x.calls.clear()
     assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
     assert len(case.x.calls) == 1 and case.x.calls[0][2]['quantity'] == str(case.x.amount)
@@ -429,11 +431,11 @@ def test_guardian_restores_missing_stop_before_unsent_target():
             sid = case.open()['session_id']
         stop, target = [p['params']['clientAlgoId'] for p in case.store.active_session(sid)['protections']]
         (case.path.parent / MARKER).touch()
-        case.x.algos[target]['algoStatus'] = 'EXPIRED'
+        case.x.algos[target].update(algoStatus='EXPIRED', updateTime=case.x.algos[target].get('updateTime', 0) + 1)
         expire(case.runner, sid)
         cid = latest(case.store.active_session(sid), 'target')
         proof = case.store.intent(cid)
-        case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+        case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
         case.x.calls.clear()
         result = recover_once(case.store, 'local:test', case.x, case.runner.limits, execute=True)
         assert result['sessions'][0]['state'] == 'MANAGING'
@@ -459,8 +461,9 @@ def test_stop_crossed_during_cli_restart(single, tmp_path, phase, terminal):
 @pytest.mark.parametrize('conflict', ['missing', 'identity', 'status', 'read_error', 'preflight', 'preflight_price'])
 def test_active_target_evidence_required_to_replace_lost_stop(single, conflict):
     case, sid, stop, target = single
-    case.x.algos[stop]['algoStatus'] = 'EXPIRED'
+    case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
     assert case.runner.manage(sid, False)['state'] == 'PROTECTION_REQUIRED'
+    case.x.algos[target]['updateTime'] = 100
     read = case.x.get
     at_send = False
 
@@ -487,6 +490,7 @@ def test_active_target_evidence_required_to_replace_lost_stop(single, conflict):
         with pytest.raises((ExchangeError, ValueError)):
             case.runner.manage(sid, True)
     assert not case.x.calls and case.runner.book.state(sid) == 'COMMITTED'
+    case.x.algos[target]['updateTime'] = 200
     assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
     assert len(case.x.calls) == 1 and case.x.algos[target]['algoStatus'] == 'NEW'
 
@@ -502,7 +506,7 @@ def test_terminal_stop_list_conflict_cli(single, tmp_path, transition):
             case.runner.manage(sid, True)
         cid = latest(case.store.active_session(sid), 'stop')
         active = dict(case.x.algos[cid])
-        case.x.algos[cid]['algoStatus'] = 'EXPIRED'
+        case.x.algos[cid].update(algoStatus='EXPIRED', updateTime=case.x.algos[cid].get('updateTime', 0) + 1)
     case.x.price = '79999'
     if transition == 'PROTECTION_LOST':
         expire(case.runner, sid)
@@ -513,7 +517,10 @@ def test_terminal_stop_list_conflict_cli(single, tmp_path, transition):
         assert definitely_unsent(history)
     initialize_authority(case.path)
     view = {key: getattr(case.x, key) for key in ('orders', 'algos', 'trades', 'price')}
-    view.update(calls=[], amount=str(case.x.amount), listed_algos=case.x.get('/fapi/v1/openAlgoOrders') + [active])
+    conflict_cid = active['clientAlgoId']
+    case.x.algos[conflict_cid]['updateTime'] = 100
+    view.update(calls=[], amount=str(case.x.amount),
+                listed_algos=case.x.get('/fapi/v1/openAlgoOrders') + [active | {'updateTime': 100}])
     snapshot = tmp_path / 'broker.json'
     snapshot.write_text(json.dumps(view))
     script = Path(__file__).with_name('helpers') / 'single_recovery_process.py'
@@ -522,6 +529,7 @@ def test_terminal_stop_list_conflict_cli(single, tmp_path, transition):
         blocked = subprocess.run(command, capture_output=True, timeout=20)
         assert blocked.returncode != 0 and json.loads(snapshot.read_text())['calls'] == []
     del view['listed_algos']
+    view['algos'][conflict_cid]['updateTime'] = 200
     snapshot.write_text(json.dumps(view))
     for expected in ('EXIT_SUBMITTED', 'CLEANUP_REQUIRED'):
         recovered = subprocess.run(command, capture_output=True, timeout=20)
@@ -536,7 +544,8 @@ def test_terminal_stop_list_conflict_cli(single, tmp_path, transition):
 def test_financial_conflict_cli(single, tmp_path, field, value, late):
     case, sid, stop, target = single
     cid, lost = (target, stop) if field == 'closePosition' else (stop, target)
-    case.x.algos[lost]['algoStatus'] = 'EXPIRED'
+    case.x.algos[lost].update(algoStatus='EXPIRED', updateTime=case.x.algos[lost].get('updateTime', 0) + 1)
+    case.x.algos[cid]['updateTime'] = 100
     initialize_authority(case.path)
     snapshot = tmp_path / 'broker.json'
     view = {key: getattr(case.x, key) for key in ('orders', 'algos', 'trades', 'price')}
@@ -549,6 +558,7 @@ def test_financial_conflict_cli(single, tmp_path, field, value, late):
     blocked = subprocess.run(command, capture_output=True, timeout=20)
     assert blocked.returncode != 0 and json.loads(snapshot.read_text())['calls'] == []
     del view['listed_algos']
+    view['algos'][cid]['updateTime'] = 200
     snapshot.write_text(json.dumps(view))
     for _ in range(2):
         resumed = subprocess.run(command, capture_output=True, timeout=20)
@@ -565,12 +575,14 @@ def test_financial_conflict_cli(single, tmp_path, field, value, late):
 ])
 def test_normalized_evidence_cli(single, tmp_path, variant, allowed):
     case, sid, stop, target = single
-    case.x.algos[target]['algoStatus'] = 'EXPIRED'
+    case.x.algos[target].update(algoStatus='EXPIRED', updateTime=case.x.algos[target].get('updateTime', 0) + 1)
     initialize_authority(case.path)
     view = {key: getattr(case.x, key) for key in ('orders', 'algos', 'trades', 'price')}
     view.update(calls=[], amount=str(case.x.amount))
-    listed = case.x.get('/fapi/v1/openAlgoOrders')
     row = case.x.algos[stop]
+    if not allowed:
+        row['updateTime'] = 100
+    listed = case.x.get('/fapi/v1/openAlgoOrders')
     if variant in ('bad_price', 'late_bad_price'):
         view.update(listed_algos=[o | {'triggerPrice': '80_000'} if o['clientAlgoId'] == stop else o
                                   for o in listed], late_conflict=variant == 'late_bad_price')
@@ -600,6 +612,7 @@ def test_normalized_evidence_cli(single, tmp_path, variant, allowed):
         assert blocked.returncode != 0 and json.loads(snapshot.read_text())['calls'] == []
         row.pop('qty', None)
         row['quantity'] = '0.0004'
+        row['updateTime'] = 200
         view.pop('listed_algos', None)
         snapshot.write_text(json.dumps(view))
     for _ in range(2):
@@ -637,6 +650,8 @@ def test_ordinary_stop_move_retries_after_last_read_conflict():
     case.setUp()
     try:
         sid = case.break_even_plan()
+        for order in case.x.algos.values():
+            order['updateTime'] = 100
         read = case.x.get
         at_send = False
 
@@ -657,6 +672,8 @@ def test_ordinary_stop_move_retries_after_last_read_conflict():
               pytest.raises(ValueError)):
             case.runner.manage(sid, True)
         assert case.x.calls == []
+        for order in case.x.algos.values():
+            order['updateTime'] = 200
         assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
         assert case.runner.manage(sid, True)['state'] == 'MANAGING'
         assert [method for method, _, _ in case.x.calls] == ['POST', 'DELETE']

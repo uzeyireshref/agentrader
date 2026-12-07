@@ -45,8 +45,9 @@ def execution_status(database, owner, clock=time.time):
                     raise StorageUnavailable()
                 for row in rows:
                     body = json.loads(row['body'])
+                    from agentrader.bot.single_evidence import projected_status
                     item = {'session_id': row['session_id'], 'symbol': body.get('symbol'),
-                            'engine': body.get('engine', 'legacy'), 'state': body.get('status')}
+                            'engine': body.get('engine', 'legacy'), 'state': projected_status(db, body)}
                     h = db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:' + row['session_id'],)).fetchone() if 'control' in tables else None
                     if h:
                         health = json.loads(h[0])

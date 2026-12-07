@@ -10,6 +10,7 @@ export SOURCE_DATE_EPOCH
 SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)
 # Isolate test processes and all descendants from external networks.
 sudo unshare --net bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups env PATH="$3" HOME="$4" python scripts/acceptance/run_hardening.py' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME"
+sudo unshare --net bash -c 'ip link set lo up; exec setpriv --reuid="$1" --regid="$2" --init-groups env PATH="$3" HOME="$4" python -m unittest discover -s deploy/github -p test_deploy.py' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME"
 python scripts/acceptance/verify_local_release.py
 mkdir -p .ci-package/wheelhouse .ci-wheel-repeat
 python -c 'from setuptools.build_meta import build_wheel; build_wheel(".ci-package")'

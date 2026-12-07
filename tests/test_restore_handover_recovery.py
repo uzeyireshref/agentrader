@@ -90,7 +90,7 @@ def test_single_replaces_terminal_protection_with_new_identity(index):
         case.authorize()
         sid = case.open()['session_id']
         old = case.store.active_session(sid)['protections'][index]['params']['clientAlgoId']
-        case.x.algos[old]['algoStatus'] = 'CANCELED'
+        case.x.algos[old].update(algoStatus='CANCELED', updateTime=case.x.algos[old].get('updateTime', 0) + 1)
         (case.path.parent / MARKER).touch()
         case.x.calls.clear()
         assert case.runner.manage(sid, True)['state'] == 'MANAGING'
@@ -121,7 +121,7 @@ def test_restore_reconciles_explicit_operator_close(fixture):
                 order['status'] = 'CANCELED'
         for algo in case.x.algos.values():
             if algo['algoStatus'] == 'NEW':
-                algo['algoStatus'] = 'CANCELED'
+                algo.update(algoStatus='CANCELED', updateTime=algo.get('updateTime', 0) + 1)
         params = dict(symbol='BTCUSDT', side='SELL', type='MARKET', quantity=str(amount),
                       positionSide='LONG' if neutral else 'BOTH', newClientOrderId='operator-close')
         if not neutral:
@@ -243,7 +243,7 @@ def test_single_replaces_terminal_moved_stop_at_same_level():
         assert case.runner.manage(sid, True)['state']=='STOP_MOVED'
         session = case.store.active_session(sid)
         old = session['stop_transitions'][-1]['proposal']['params']
-        case.x.algos[old['clientAlgoId']]['algoStatus'] = 'CANCELED'
+        case.x.algos[old['clientAlgoId']].update(algoStatus='CANCELED', updateTime=case.x.algos[old['clientAlgoId']].get('updateTime', 0) + 1)
         (case.path.parent/MARKER).touch()
         case.x.calls.clear()
         assert case.runner.manage(sid, False)['state']=='PROTECTION_REQUIRED'
@@ -329,7 +329,7 @@ def test_grid_operator_close_allows_completed_handover(tmp_path):
                 order['status']='CANCELED'
         for algo in case.x.algos.values():
             if algo['algoStatus']=='NEW':
-                algo['algoStatus']='CANCELED'
+                algo.update(algoStatus='CANCELED', updateTime=algo.get('updateTime', 0) + 1)
         close = case.x.request('POST','/fapi/v1/order',dict(symbol='BTCUSDT',side='SELL',positionSide='BOTH',
             type='MARKET',reduceOnly='true',quantity=str(case.x.amount),newClientOrderId='external-close'))
         with closing(StateStore(restored.execution_database)) as store:

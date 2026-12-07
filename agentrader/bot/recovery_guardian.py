@@ -18,7 +18,8 @@ import time
 
 from agentrader.chart.chart_bindings import binding_hash
 from agentrader.shared.exchange import DemoExchange, allowed_requests
-from agentrader.shared.locking import execution_lock, execution_lock_path, ExecutionBusy
+from agentrader.shared.locking import deployment_lock, execution_lock, execution_lock_path, ExecutionBusy, managed_deployment
+from agentrader.shared.mutation_deadline import MutationDeadlineExpired
 from agentrader.shared.restore_fence import check_dispatch, review_required
 from agentrader.shared.execution_owner import execution_owner
 from agentrader.shared.transport import request_budget,remaining_budget,RequestBudgetExpired
@@ -134,6 +135,39 @@ def status(database,*,clock=time.time):
     except (OSError,ValueError,KeyError,TypeError):return dict(state='INVALID',entry_ready=False)
 
 
+def guardian_required(database, plan):
+    source = plan.get('analysis_ref', '')
+    strategy = plan.get('execution', {}).get('strategy')
+    return (source.startswith('shadow-event:') and strategy in (None, 'SINGLE')) or (
+        managed_deployment(database) and source.startswith('web-terminal:')
+        and (plan.get('environment'), plan.get('exchange'), plan.get('product')) == ('demo', 'binance', 'USD-M')
+        and strategy in ('SINGLE', 'GRID')
+    )
+
+
+class GuardianDeadline:
+    """Use the existing mutation deadline checks through the first network write."""
+
+    def __init__(self, deadline, check_guardian):
+        self.deadline = deadline
+        self.check_guardian = check_guardian
+
+    def check(self):
+        self.deadline.check()
+        try:
+            self.check_guardian()
+        except ValueError:
+            error = MutationDeadlineExpired()
+            error.code = 'INDEPENDENT_DEMO_GUARDIAN_REQUIRED'
+            raise error from None
+
+
+def supported_session(database, session):
+    plan = session.get('plan', {})
+    expected = 'grid-v2' if plan.get('execution', {}).get('strategy') == 'GRID' else 'v2'
+    return session.get('engine') == expected and guardian_required(database, plan)
+
+
 class RecoveryExchange:
     """Every mutation must match an existing session and durable V2 intent."""
     def __init__(self,exchange,store,session_id,execute):
@@ -152,6 +186,29 @@ class RecoveryExchange:
     def sync_time(self):return self._exchange.sync_time()
     def get(self,path,params=None):return self.request('GET',path,params)
 
+    def grid_child(self, session, params, protections):
+        from agentrader.bot.single_recovery import bind_protection
+
+        found = self.get('/fapi/v1/order', params)
+        if (found.get('clientOrderId') != params['origClientOrderId'] or found.get('symbol') != session['symbol']
+                or type(found.get('orderId')) is not int or found['orderId'] <= 0):
+            return False
+        for proposal in protections:
+            expected = proposal['params']
+            cid = expected['clientAlgoId']
+            intent = self.store.intent(cid)
+            if not intent or not intent['response']:
+                continue
+            saved = json.loads(intent['response'])
+            if not saved.get('algoId'):
+                continue
+            row = self.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+            parent = bind_protection(row, expected, saved, source='DETAIL')
+            if (parent.get('actualOrderId') == found['orderId']
+                    and all(found.get(key) == expected[key] for key in ('side', 'positionSide'))):
+                return True
+        return False
+
     def request(self,method,path,params=None):
         if remaining_budget(12)<=0:
             raise RequestBudgetExpired(method)
@@ -162,34 +219,46 @@ class RecoveryExchange:
         if len(sessions)!=1:raise ValueError('RECOVERY_SESSION_REQUIRED')
         s=sessions[0];plan=s['plan'];p=dict(params or {})
         check_dispatch(self.store.path, method, path, p, self.store.db)
-        if (s.get('engine')!='v2' or not plan.get('analysis_ref','').startswith('shadow-event:')
-                or s['account_ref']!=account_ref(self._exchange)):
+        if not supported_session(self.store.path, s) or s['account_ref'] != account_ref(self._exchange):
             raise ValueError('RECOVERY_SCOPE_MISMATCH')
-        proposals=s['protections']+s.get('exits',[])
-        restoring = review_required(self.store.path, self.store.db)
-        repairs = [item['proposal'] for item in s.get('stop_transitions', []) if item.get('restore_nonce')]
-        proposals += repairs
+        grid = s['engine'] == 'grid-v2'
+        grid_orders = [row['proposal'] for row in s.get('orders', ())] if grid else []
+        grid_closes = [row['proposal'] for row in s.get('orders', ()) if row['kind'] == 'CLOSE'] if grid else []
+        repairs = [row['proposal'] for row in s.get('stop_transitions', ()) if grid or row.get('restore_nonce')]
+        protections = s['protections'] + repairs
+        closes = s.get('exits', []) + grid_closes
+        if s.get('sl_repair'):
+            protections = protections + [s['sl_repair']]
+        maximum = (sum(number(slot['quantity']) for slot in s['compiled']['slots'])
+                   if grid else number(s['prepared']['quantity']))
         if method=='DELETE':
-            normal={s['entry_id']}|{v['params']['newClientOrderId'] for v in s.get('exits',[])}
-            algos={v['params']['clientAlgoId'] for v in s['protections']}
+            normal={s['entry_id']}|{v['params']['newClientOrderId'] for v in closes + grid_orders}
+            algos={v['params']['clientAlgoId'] for v in protections}
             permitted=(path=='/fapi/v1/order' and set(p)=={'symbol','origClientOrderId'} and p['symbol']==s['symbol'] and p['origClientOrderId'] in normal
                        or path=='/fapi/v1/algoOrder' and set(p)=={'clientAlgoId'} and p['clientAlgoId'] in algos)
             if path=='/fapi/v1/order' and set(p)=={'symbol','orderId'} and p['symbol']==s['symbol']:
                 saved = self.store.intent(s['entry_id'])
                 permitted = bool(saved and saved['response'] and json.loads(saved['response']).get('orderId')==p['orderId'])
+            if grid and path == '/fapi/v1/batchOrders' and set(p) == {'symbol', 'origClientOrderIdList'} and p['symbol'] == s['symbol']:
+                ids = json.loads(p['origClientOrderIdList'])
+                permitted = (type(ids) is list and 1 <= len(ids) <= 10 and all(type(cid) is str and cid in normal for cid in ids)
+                             and len(set(ids)) == len(ids))
+            if (not permitted and grid and s.get('phase') == 'STOPPING' and path == '/fapi/v1/order'
+                    and set(p) == {'symbol', 'origClientOrderId'} and p['symbol'] == s['symbol']):
+                permitted = self.grid_child(s, p, protections)
         elif method=='POST':
-            permitted=any(v['path']==path and v['params']==p for v in proposals)
+            permitted=any(v['path']==path and v['params']==p for v in protections + closes)
             side='SELL' if plan['direction']=='LONG' else 'BUY'
             ps='BOTH' if plan['position_mode']=='one-way' else plan['direction']
             permitted=permitted and p.get('symbol')==s['symbol'] and p.get('side')==side and p.get('positionSide')==ps
             if path=='/fapi/v1/order':
-                permitted=permitted and p.get('type')=='MARKET' and 0<number(p.get('quantity','0'))<=number(s['prepared']['quantity'])
+                permitted=permitted and p.get('type')=='MARKET' and 0<number(p.get('quantity','0'))<=maximum
                 if ps=='BOTH':permitted=permitted and p.get('reduceOnly')=='true'
             elif path=='/fapi/v1/algoOrder':
                 close_all = p.get('type') in ('STOP_MARKET','TAKE_PROFIT_MARKET') and p.get('closePosition')=='true'
                 quantity_stop = (any(v['path']==path and v['params']==p for v in repairs) and
                                  p.get('type')=='STOP_MARKET' and
-                                 0<number(p.get('quantity',0))<=number(s['prepared']['quantity']) and
+                                 0<number(p.get('quantity',0))<=maximum and
                                  (ps!='BOTH' or p.get('reduceOnly')=='true'))
                 permitted=permitted and (close_all or quantity_stop)
             else:permitted=False
@@ -197,30 +266,39 @@ class RecoveryExchange:
             permitted=permitted and bool(intent and intent['state']=='SUBMITTING' and intent['path']==path and json.loads(intent['params'])==p)
         else:permitted=False
         if not permitted:raise ValueError('RECOVERY_NEW_ENTRY_OR_SETTINGS_DENIED')
+        if not grid:
+            from agentrader.bot.single_action import guardian_dispatch
+            guardian_dispatch(self.store, account_ref(self._exchange), method, path, p)
         return self._exchange.request(method,path,p)
+
+
+def orphan_blocker(database, db):
+    # A claim without a session could not have reached POST. Keep its authority and reserve for review.
+    orphans = db.execute("SELECT body FROM plan_versions p WHERE state IN ('EXECUTING','MANAGING','NEEDS_REVIEW') AND NOT EXISTS (SELECT 1 FROM managed_sessions m WHERE m.session_id=p.session_id)")
+    if any(guardian_required(database, json.loads(body)) for (body,) in orphans):
+        return 'ORPHAN_PLAN_REVIEW_REQUIRED', 'Guardian: oturum kaydı eksik; giriş ve rezerv uzlaştırılmalı.'
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='risk_reservations'").fetchone():
+        if db.execute("SELECT 1 FROM risk_reservations r WHERE state!='RELEASED' AND NOT EXISTS (SELECT 1 FROM managed_sessions m WHERE m.session_id=r.reservation_id) LIMIT 1").fetchone():
+            return 'ORPHAN_RESERVATION_REVIEW_REQUIRED', 'Guardian: kullanılmamış rezerv uzlaştırılmalı; otomatik serbest bırakılmaz.'
+    return None
 
 
 @request_budget(12)
 def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None):
     """Caller owns the execution store lock. Read-only reconciliation precedes every mutation."""
     from agentrader.bot.plans import PlanService
-    from agentrader.bot.v2_runner import V2Runner
-    service=PlanService(store,owner);factory=runner_factory or V2Runner
-    selected=[s for s in store.sessions() if s.get('engine')=='v2' and s.get('plan',{}).get('analysis_ref','').startswith('shadow-event:')]
+    from agentrader.bot.account_runtime import runner_for
+    service=PlanService(store,owner)
+    selected=[s for s in store.sessions() if supported_session(store.path, s)]
     foreign=[s for s in store.sessions() if s not in selected]
     if foreign:
         return dict(state='UNSUPPORTED_ACTIVE_SESSION',sessions=[],entry_ready=False)
-    # A crash between claim and session persistence cannot have sent an entry:
-    # POST is strictly later. Keep its reservation/authority blocked for review.
-    orphans=store.db.execute("SELECT plan_id,version FROM plan_versions p WHERE state IN ('EXECUTING','MANAGING','NEEDS_REVIEW') AND json_extract(body,'$.analysis_ref') LIKE 'shadow-event:%' AND NOT EXISTS (SELECT 1 FROM managed_sessions m WHERE m.session_id=p.session_id)").fetchall()
-    if orphans:
-        if execute:store.halt('Guardian: oturum kaydı eksik; giriş ve rezerv uzlaştırılmalı.')
-        return dict(state='ORPHAN_PLAN_REVIEW_REQUIRED',sessions=[],entry_ready=False)
-    if store.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='risk_reservations'").fetchone():
-        orphan_reserve=store.db.execute("SELECT 1 FROM risk_reservations r WHERE state!='RELEASED' AND NOT EXISTS (SELECT 1 FROM managed_sessions m WHERE m.session_id=r.reservation_id) LIMIT 1").fetchone()
-        if orphan_reserve:
-            if execute:store.halt('Guardian: kullanılmamış rezerv uzlaştırılmalı; otomatik serbest bırakılmaz.')
-            return dict(state='ORPHAN_RESERVATION_REVIEW_REQUIRED',sessions=[],entry_ready=False)
+    orphan = orphan_blocker(store.path, store.db)
+    if orphan:
+        state, reason = orphan
+        if execute:
+            pause_entries(store, reason)
+        return dict(state=state,sessions=[],entry_ready=False)
     if not selected:
         if review_required(store.path, store.db):
             return dict(state='RESTORE_RECONCILIATION_REQUIRED',sessions=[],entry_ready=False)
@@ -241,15 +319,16 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
         try:
             if s['account_ref']!=account_ref(exchange):raise ValueError('RECOVERY_ACCOUNT_MISMATCH')
             wrapped=RecoveryExchange(exchange,store,s['id'],execute)
-            runner=factory(service,wrapped,limits)
+            runner = runner_factory(service, wrapped, limits) if runner_factory else runner_for(service, wrapped, limits, s)
             if execute:
-                store.halt('Guardian devraldı; yeni girişler kapalı, mevcut pozisyon korunuyor.')
+                pause_entries(store, 'Guardian devraldı; yeni girişler kapalı, mevcut pozisyon korunuyor.')
                 service.cancel(s['plan_ref']['plan_id'],s['plan_ref']['version'],owner)
             barrier=runner.manage(s['id'],execute=False)
             active=any(v['id']==s['id'] for v in store.sessions())
-            result=runner.manage(s['id'],execute=True) if execute and active else barrier
+            watch_only = barrier['state'] == 'CRITICAL_UNPROTECTED'
+            result=runner.manage(s['id'],execute=True) if execute and active and not watch_only else barrier
             store.runtime_health(s['id'],result,time.time())
-            rows.append(dict(session_id=s['id'],state=result['state'],executed=execute))
+            rows.append(dict(session_id=s['id'],state=result['state'],executed=execute and not watch_only))
         except ProtectionBudgetDeferred:
             report = dict(session_id=s['id'], state='MONITOR_BUDGET_DEFERRED',
                           executed=False, delivery_status='NOT_SENT', automatic_resend=False)
@@ -257,9 +336,32 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
             rows.append(report)
         except Exception:
             # Never export signed URLs, credentials or raw account payloads.
-            if execute:store.halt('Guardian doğrulaması eksik; yeni giriş kapalı, yerel inceleme gerekiyor.')
+            if execute:
+                pause_entries(store, 'Guardian doğrulaması eksik; yeni giriş kapalı, yerel inceleme gerekiyor.')
             rows.append(dict(session_id=s['id'],state='NEEDS_REVIEW',error_code='RECOVERY_RECONCILIATION_REQUIRED',executed=False))
-    return dict(state='NEEDS_REVIEW' if any(v['state']=='NEEDS_REVIEW' for v in rows) else 'RECOVERING',sessions=rows,entry_ready=False)
+    return dict(state='NEEDS_REVIEW' if any(v['state'] in ('NEEDS_REVIEW', 'CRITICAL_UNPROTECTED') for v in rows)
+                else 'RECOVERING',sessions=rows,entry_ready=False)
+
+
+def pause_entries(store, reason):
+    with store.db:
+        store.db.execute("INSERT INTO control VALUES ('halt',?) ON CONFLICT(name) DO NOTHING", (reason,))
+
+
+def standby_ready(database, owner, exchange):
+    if isinstance(exchange, DemoExchange):
+        with execution_owner(database):
+            pass
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
+        db.execute('BEGIN')
+        if review_required(database, db) or orphan_blocker(database, db):
+            return False
+        configured = db.execute("SELECT value FROM control WHERE name='plan_owner'").fetchone()
+        if configured and configured[0] != owner:
+            return False
+        sessions = (json.loads(body) for (body,) in db.execute('SELECT body FROM managed_sessions WHERE active=1'))
+        account = account_ref(exchange)
+        return all(supported_session(database, session) and session['account_ref'] == account for session in sessions)
 
 
 def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval=1,iterations=0,
@@ -269,7 +371,7 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
         raise ValueError('Guardian interval 1–2 ve iterations >=0 olmalı.')
     database,guardian_lock,lease_path=paths(database)
     runtime_lock = execution_lock_path(database)
-    with execution_lock(guardian_lock):
+    with deployment_lock(database, financial=execute), execution_lock(guardian_lock):
         exchange=exchange_factory();identity=account_ref(exchange)
         if isinstance(exchange, DemoExchange) and exchange.database != database:
             raise ValueError('RECOVERY_EXECUTION_DATABASE_MISMATCH')
@@ -310,7 +412,16 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
                         last=('ARMED' if execute else 'OBSERVING') if result['state']=='IDLE' else result['state']
                         pulse(last)
                         if emit:emit(result)
-                except ExecutionBusy:pass
+                except ExecutionBusy:
+                    if execute:
+                        try:
+                            ready = standby_ready(database, owner, exchange)
+                        except (ValueError, OSError, sqlite3.Error, KeyError, TypeError):
+                            ready = False
+                        state = 'ARMED' if ready else 'STANDBY_BLOCKED'
+                        if state != last:
+                            last = state
+                            pulse(last)
                 turn+=1
                 if iterations and turn>=iterations:break
                 sleep(interval)

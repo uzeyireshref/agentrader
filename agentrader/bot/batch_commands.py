@@ -103,7 +103,10 @@ def _protect_observed(runner,s):
     start=time.time();symbol=s['symbol'];ps=entry['positionSide'];sign=1 if entry['side']=='BUY' else -1
     _, checkpoint = checked_session_trades(runner,s,[entry])
     positions=runner.x.get('/fapi/v3/positionRisk',{'symbol':symbol})
-    normal=runner.x.get('/fapi/v1/openOrders',{'symbol':symbol});algos=runner.x.get('/fapi/v1/openAlgoOrders',{'symbol':symbol})
+    normal = runner.x.get('/fapi/v1/openOrders', {'symbol': symbol})
+    algos = runner.x.get('/fapi/v1/openAlgoOrders', {'symbol': symbol})
+    journal = runner._protection_journal(s)
+    journal.inspect_listing(s['protections'], algos)
     if (any(p['symbol']!=symbol or p['positionSide']!=ps and number(p['positionAmt'])!=0 for p in positions) or
             sum((number(p['positionAmt']) for p in positions if p['positionSide']==ps),number(0))!=sign*number(entry['executedQty']) or
             any(o['clientOrderId']!=s['entry_id'] for o in normal) or
@@ -111,7 +114,15 @@ def _protect_observed(runner,s):
         raise ValueError('Toplu gerçekleşen sembol sahipliği doğrulanamadı.')
     if not 0<=time.time()-start<=runner.limits.max_age_seconds:raise ValueError('Toplu koruma görünümü eskidi.')
     save_trade_checkpoints(runner.store.db, [checkpoint])
-    for proposal in s['protections']:runner._post(s,proposal)
+    owned = sign * number(entry['executedQty'])
+    observed = {}
+    for proposal in s['protections']:
+        runner._post(s, proposal, owned_amount=owned)
+        params = proposal['params']
+        cid = params['clientAlgoId']
+        raw = runner.x.get(proposal['path'], {'clientAlgoId': cid})
+        observed[cid] = runner._review_protection(s, proposal, raw)
+        journal.classify(owned, observed)
 
 
 def _create(commands,body):

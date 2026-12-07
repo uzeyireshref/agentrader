@@ -149,7 +149,9 @@ def test_protection_older_than_record_is_only_observed(request):
     case,sid=close_all_case(request,'SINGLE')
     stop=intent_for_stop(case)
     cid=stop['clientAlgoId']
-    case.store.update(cid,'NEW',stop|{'updateTime':100})
+    session = case.store.active_session(sid)
+    accepted = stop | {'updateTime': 100}
+    case.runner._protection_journal(session).observe(session['protections'][0], accepted, [accepted])
     observed=stop|{'updateTime':99}
     broker,local=protection_status(case.store,case.store.active_session(sid),'BOTH',{cid:observed},[observed])
     assert broker==[]

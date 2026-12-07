@@ -16,6 +16,7 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 import getpass
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -25,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.execution import TERMINAL
-from agentrader.shared.locking import execution_lock
+from agentrader.shared.locking import execution_database, execution_lock, execution_lock_path
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits, number
@@ -45,6 +46,30 @@ def fresh_snapshot(exchange,symbol,limits,**options):
 class AcceptanceRunner(V2Runner):
     def _collect_snapshot(self,symbol,**options):
         return fresh_snapshot(self.x,symbol,self.limits,**options)
+
+
+def acceptance_database(parser, args):
+    if args.database is not None:
+        return execution_database(args.database)
+    if os.environ.get('AGENTRADER_EXECUTION_DATABASE'):
+        return execution_database()
+    parser.error('Set --database or AGENTRADER_EXECUTION_DATABASE to the Demo acceptance store.')
+
+
+def require_acceptance_halt(store, reason):
+    if store.halt_reason() not in (None, reason):
+        raise ValueError('FOREIGN_HALT')
+
+
+def release_acceptance_halt(store, reason):
+    with store.db:
+        store.db.execute("DELETE FROM control WHERE name='halt' AND value=?", (reason,))
+        require_acceptance_halt(store, reason)
+
+
+def pause_acceptance(store, reason):
+    with store.db:
+        store.db.execute("INSERT INTO control VALUES ('halt',?) ON CONFLICT(name) DO NOTHING", (reason,))
 
 
 def test_limits(initial_loss):
@@ -101,10 +126,12 @@ def flatten_owned(runner,sid):
 
 def run():
     parser=argparse.ArgumentParser();parser.add_argument('--execute-demo',action='store_true')
+    parser.add_argument('--database', type=Path)
     parser.add_argument('--resume',type=Path,help='Resume only uncreated cases, preserving the original loss ceiling and deadline')
     parser.add_argument('--extend-read-recovery-window',action='store_true',help='One audited 300-second extension, same loss budget, after read latency repair')
     args=parser.parse_args()
     if not args.execute_demo:parser.error('Explicit --execute-demo required; this sends Demo orders.')
+    database=acceptance_database(parser,args)
     run_id=uuid.uuid4().hex[:12]; path=Path(f'reports/bounded-demo-acceptance-{run_id}.json')
     report=dict(schema='bounded-demo-acceptance/1',run_id=run_id,environment='demo',started_at=time.time(),
                 authority='User explicitly authorized Demo feature-test entries and risk-rule change in this conversation',
@@ -126,11 +153,13 @@ def run():
         report['state']='RESUMING'
     else:deadline=time.time()+600
     save()
-    with execution_lock():
-        store=StateStore();owner='local:'+getpass.getuser()
-        x=DemoExchange(Config.load());service=PlanService(store,owner);runner=None;current=None
+    reason=f'Bounded Demo acceptance {run_id}; new entries paused.'
+    with execution_lock(execution_lock_path(database)):
+        store=StateStore(database);owner='local:'+getpass.getuser()
+        x=DemoExchange(Config.load(),database=database);service=PlanService(store,owner);runner=None;current=None
         previous_halt=store.halt_reason()
         try:
+            require_acceptance_halt(store, reason)
             if store.sessions() or store.unresolved_account_command():raise ValueError('LOCAL_RUNTIME_NOT_IDLE')
             if any(v['state'] not in TERMINAL for v in store.intents()):raise ValueError('UNRESOLVED_HISTORY')
             # Fresh flat proof is mandatory even if a previous final read expired.
@@ -146,6 +175,7 @@ def run():
             store.event('bounded_demo_test_authorized',dict(run_id=run_id,limits=report['limits'],expires_at=deadline,previous_halt=previous_halt))
             save()
             for direction,condition in [('LONG','LIMIT'),('LONG','IMMEDIATE'),('SHORT','IMMEDIATE')]:
+                require_acceptance_halt(store, reason)
                 if args.resume:
                     old=next((c for c in report['cases'] if c['direction']==direction and c['condition']==condition),None)
                     if old and old['state']=='PASSED':continue
@@ -165,7 +195,7 @@ def run():
                 service.authorize(plan['plan_id'],1,created['authorization_token'],'approve',owner,120)
                 # Release only after flat account, terminal history and full small-budget risk preflight.
                 if time.time()>deadline:raise ValueError('TEST_WINDOW_EXPIRED_BEFORE_ENTRY')
-                store.clear_halt()
+                release_acceptance_halt(store, reason)
                 try:
                     result=runner.open(plan['plan_id'],1,execute=True);case['open_result']=result
                     sessions=[s for s in store.sessions() if s['plan']['plan_id']==plan['plan_id']]
@@ -178,8 +208,9 @@ def run():
                     final=fresh_snapshot(x,'BTCUSDT',limits)
                     case.update(state='PASSED',final_daily_loss=final['daily_loss'],flat_after=True)
                 finally:
-                    store.halt('Bounded Demo test gate: no unattended entries.')
+                    pause_acceptance(store, reason)
                     save()
+                require_acceptance_halt(store, reason)
             report['state']='PASSED'
         except Exception as exc:
             report.update(state='STOPPED',error_type=type(exc).__name__)
@@ -191,7 +222,7 @@ def run():
                     if session.get('plan',{}).get('plan_id','').startswith('accept-'+run_id+'-'):
                         try:flatten_owned(runner,session['id'])
                         except Exception as exc:report['cleanup_error_type']=type(exc).__name__
-            store.halt(previous_halt or 'Demo acceptance complete; new entries require explicit next test.')
+            pause_acceptance(store, reason)
             try:
                 final=fresh_snapshot(x,'BTCUSDT',RiskLimits.load('risk-demo.json'))
                 report.update(final_flat=True,final_daily_loss=final['daily_loss'])

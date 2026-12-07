@@ -207,6 +207,14 @@ def _scoped_conflict_view(order, view):
 
 
 def read_protection_conflicts(store, session_id):
+    from agentrader.bot.single_evidence import read_session_evidence
+
+    proof = read_session_evidence(store.db, session_id)
+    if proof:
+        return {cid: dict(algo_id=row['algo_id'], symbol=row['params']['symbol'],
+                          position_side=row['params']['positionSide'], type=row['params']['type'],
+                          update_time_ms=row['floor'])
+                for cid, row in proof[1]['orders'].items() if row['unresolved']}
     row = store.db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:'+session_id,)).fetchone()
     return protection_conflicts(json.loads(row[0])) if row else {}
 
@@ -383,13 +391,14 @@ def refresh_normal_views(exchange, evidence):
     verify_normal_views(current, exchange.get('/fapi/v1/openOrders'))
 
 
-def intent_for(store, proposal):
+def intent_for(store, proposal, *, observe_conflict=False):
+    """Bind the intent to its proposal. Only read-side reconciliation may inspect a conflict."""
     params = proposal['params']
     cid = params.get('clientAlgoId', params.get('newClientOrderId'))
     intent = store.intent(cid)
     if intent is not None and (intent['path'] != proposal['path'] or json.loads(intent['params']) != params):
         raise ValueError('SINGLE kurtarma niyeti kayıtlı emirle uyuşmuyor.')
-    if intent is not None:
+    if intent is not None and not observe_conflict:
         evidence = json.loads(intent['response'] or 'null')
         if isinstance(evidence, dict) and evidence.get('broker_observed'):
             raise ValueError('SINGLE kurtarma kimliği borsada görünüyor; uzlaştırma gerekli.')
@@ -404,7 +413,57 @@ def definitely_unsent(intent):
             and evidence.keys() <= {'delivery_status', 'code', 'reason'})
 
 
-def require_absent(store, exchange, proposal):
+# DA-02 must verify the endpoint, code, status and visibility behavior before
+# a combination can be added. Values are verified minimum visibility delays.
+CONFIRMED_SL_REJECTIONS = {}
+
+
+def confirmed_sl_rejection(proposal, evidence):
+    if (proposal['path'] == '/fapi/v1/algoOrder'
+            and proposal['params'].get('type') == 'STOP_MARKET'
+            and evidence.get('delivery_status') == 'REJECTED'):
+        return CONFIRMED_SL_REJECTIONS.get((evidence.get('code'), evidence.get('http_status')))
+    return None
+
+
+def require_absent_after_sync_reject(store, exchange, proposal, *, journal=None):
+    """Corroborate a separately verified rejection using the original algo ID."""
+    cid = proposal['params']['clientAlgoId']
+    intent = intent_for(store, proposal, observe_conflict=True)
+    evidence = json.loads(intent['response'] or 'null') if intent else None
+    if not isinstance(evidence, dict) or evidence.get('broker_rejected_sync') is not True:
+        raise ValueError('SINGLE senkron stop reddi doğrulanmadı.')
+    conflicted = intent['state'] == 'UNKNOWN' and evidence.get('broker_observed') is True
+    if not conflicted and (intent['state'] != 'REJECTED' or confirmed_sl_rejection(proposal, evidence) is None):
+        raise ValueError('SINGLE senkron stop reddi doğrulanmadı.')
+    try:
+        detail = exchange.get(proposal['path'], {'clientAlgoId': cid})
+    except ExchangeError as exc:
+        if exc.code != -2013:
+            raise
+        detail = None
+    try:
+        listed = exchange.get('/fapi/v1/openAlgoOrders', {'symbol': proposal['params']['symbol']})
+    except (ValueError, ExchangeError, OSError):
+        if journal is not None and detail is not None:
+            journal.observe(proposal, detail, None, expected_absent=True)
+        raise
+    bound = journal.order(cid).get('algo_id') if journal is not None else None
+    observed = [row for row in listed if row.get('clientAlgoId') == cid or
+                bound is not None and str(row.get('algoId')) == str(bound)]
+    if detail is None and not observed and not conflicted:
+        return journal.record_rejection_absence(proposal, evidence) if journal is not None else None
+    if journal is not None:
+        journal.observe(proposal, detail, listed, expected_absent=True)
+    elif detail is not None or observed:
+        timestamps = [row['updateTime'] for row in [detail, *observed]
+                      if row and type(row.get('updateTime')) is int]
+        floor = max([evidence.get('sl_conflict_update_ms', 0), *timestamps])
+        store.update(cid, 'UNKNOWN', evidence | {'broker_observed': True, 'sl_conflict_update_ms': floor})
+    raise ValueError('Reddedilen SINGLE stop kimliği borsada görünüyor.')
+
+
+def require_absent(store, exchange, proposal, *, journal=None):
     """Check both order views and retain any contradiction across restarts."""
     params = proposal['params']
     algo = 'clientAlgoId' in params
@@ -414,14 +473,27 @@ def require_absent(store, exchange, proposal):
     intent = intent_for(store, proposal)
     if intent is not None and not definitely_unsent(intent):
         raise ValueError('SINGLE kurtarma teslimatı belirsiz.')
+    opened = []
     try:
-        exchange.get(proposal['path'], query)
+        detail = exchange.get(proposal['path'], query)
     except ExchangeError as exc:
         if exc.code != -2013:
             raise
         open_path = '/fapi/v1/openAlgoOrders' if algo else '/fapi/v1/openOrders'
-        if not any(order.get(field) == cid for order in exchange.get(open_path)):
+        detail = None
+        opened = exchange.get(open_path)
+        bound = journal.order(cid).get('algo_id') if journal is not None else None
+        if not any(order.get(field) == cid or (bound is not None and order.get('symbol') == params['symbol']
+                   and str(order.get('algoId')) == str(bound)) for order in opened):
             return
+    if journal is not None:
+        if intent is None:
+            store.reserve(cid, proposal['path'], params)
+        try:
+            journal.observe(proposal, detail, opened, expected_absent=True)
+        except ProtectionEvidenceError as conflict:
+            raise ValueError('SINGLE kurtarma kimliği borsada görünüyor; uzlaştırma gerekli.') from conflict
+        raise ValueError('SINGLE kurtarma kimliği borsada görünüyor; uzlaştırma gerekli.')
     if intent is not None:
         evidence = json.loads(intent['response'])
         store.update(cid, intent['state'], evidence | {'broker_observed': True})

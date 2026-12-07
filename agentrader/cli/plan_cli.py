@@ -9,7 +9,7 @@ from pathlib import Path
 
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange, ExchangeError
-from agentrader.shared.locking import execution_database, execution_lock
+from agentrader.shared.locking import deployment_lock, execution_database, execution_lock
 from agentrader.bot.plans import PlanService, example_plan
 from agentrader.bot.plan_execution import run_plan
 from agentrader.bot.risk import RiskLimits
@@ -95,7 +95,7 @@ def main(argv=None):
             report.update(read_only=True, executed=False)
         else:
             lock = nullcontext() if args.command in ('list','show','reservations') else execution_lock()
-            with lock:
+            with deployment_lock(financial=getattr(args, 'execute_demo', False)), lock:
                 store = StateStore(execution_database())
                 try:
                     # CLI yerel oturumu güvenilir sınır kabul eder. Ağdan gelen actor burada kabul edilmez.
