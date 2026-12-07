@@ -416,7 +416,7 @@ class BotTerminalTests(unittest.TestCase):
 
         def slow_snapshot(*args, **kwargs):
             nonlocal mono, snapshots
-            mono += 5
+            mono += 8
             snapshots += 1
             if remaining_budget(24) <= 0:
                 raise RequestBudgetExpired('GET')
@@ -434,7 +434,7 @@ class BotTerminalTests(unittest.TestCase):
             result = run_bot_worker(self.settings, once=True, execute=True, factory=self.factory)
 
         self.assertEqual(result['state'], 'SUCCEEDED', result)
-        self.assertEqual(snapshots, 3)
+        self.assertEqual(snapshots, 2)
         self.assertTrue(self.store.sessions())
 
     def test_control_review_expiring_during_session_validation_cannot_revoke_entry(self):
@@ -708,7 +708,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(p['state'],'SUCCEEDED',p)
         changed=copy.deepcopy(snap);changed['mark']['markPrice']='80100'
         self.consent(p)
-        with patch('agentrader.bot.v2_runner.V2Runner._snapshot',side_effect=[snap,changed]):
+        with patch('agentrader.bot.v2_runner.V2Runner._snapshot',return_value=changed):
             result=self.process(True)
         self.assertEqual(result['error_code'],'PLAN_PREFLIGHT_CHANGED',result)
         self.assertEqual(self.x.calls,[])

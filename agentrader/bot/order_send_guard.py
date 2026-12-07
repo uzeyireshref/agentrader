@@ -3,6 +3,7 @@ import time
 
 from agentrader.bot.order_rules import CONDITIONAL,validate_order
 from agentrader.bot.risk import number
+from agentrader.bot.v2_preflight import read_many
 
 
 def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,additional_order=True,clock=None,
@@ -22,8 +23,8 @@ def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,addi
     metadata=selected[0]
     counts=None
     if any(f.get('filterType') in ('MAX_NUM_ORDERS','MAX_NUM_ALGO_ORDERS') for f in metadata.get('filters',[])):
-        normal=exchange.get('/fapi/v1/openOrders',{'symbol':symbol})
-        algos=exchange.get('/fapi/v1/openAlgoOrders',{'symbol':symbol})
+        normal,algos=read_many(exchange, (('/fapi/v1/openOrders',{'symbol':symbol}),
+                                         ('/fapi/v1/openAlgoOrders',{'symbol':symbol})))
         if any(not isinstance(rows,list) or any(not isinstance(o,dict) or not isinstance(o.get('symbol'),str) for o in rows) for rows in (normal,algos)):
             raise ValueError('Gönderim öncesi açık emir sayıları doğrulanamadı.')
         counts={'normal':sum(o['symbol']==symbol for o in normal),'algo':sum(o['symbol']==symbol for o in algos)}

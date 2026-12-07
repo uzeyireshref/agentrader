@@ -251,7 +251,13 @@ class V2RunnerTests(unittest.TestCase):
         with self.assertRaises(ExchangeError):self.open()
         intent=self.store.intent(self.store.sessions()[0]['entry_id'])
         self.assertEqual(intent['state'],'REJECTED')
-        self.assertEqual(json.loads(intent['response'])['delivery_status'],'NOT_SENT')
+        self.assertEqual(json.loads(intent['response']),
+                         {'code': None, 'delivery_status': 'NOT_SENT', 'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
+        self.assertIsNone(self.store.halt_reason())
+        sid=self.store.sessions()[0]['id']
+        self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'NEEDS_REVIEW')
+        self.x.get=original_get
+        self.assertEqual(self.runner.manage(sid,False)['state'],'CLOSED')
         self.assertEqual(self.x.calls,[])
 
     def test_dense_trade_history_reconciles_and_foreign_fill_on_later_page_halts(self):

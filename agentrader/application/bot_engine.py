@@ -355,22 +355,34 @@ class BotEngine:
         self.check_source(payload['draft'])
         row=self.plans.show(payload['plan_id'],payload['version']);plan=row['plan']
         if row['digest']!=payload['plan_digest'] or row['state']!='PENDING_APPROVAL':raise BotError('PLAN_AUTHORITY_CHANGED',409)
-        runner=plan_runner(self.plans,self.x,self.limits,plan);compiled=compile_plan(plan,runner._snapshot(plan['symbol']),self.limits)
-        if compiled['state']!='READY' or fingerprint(compiled)!=r['data']['fingerprint']:raise BotError('PLAN_PREFLIGHT_CHANGED',409)
-        token=secrets.token_urlsafe(32)
-        try:
-            with transaction(self.store) as db:
-                deadline.check()
-                current=self.plans.row(db,plan['plan_id'],plan['version'])
-                if current['state']!='PENDING_APPROVAL' or current['digest']!=row['digest']:raise BotError('PLAN_AUTHORITY_CHANGED',409)
-                db.execute('UPDATE plan_versions SET token_hash=? WHERE plan_id=? AND version=?',(hashlib.sha256(token.encode()).hexdigest(),plan['plan_id'],plan['version']))
-                self.plans.event(db,'authenticated_terminal_consent',dict(review_id=p['review_id'],review_digest=p['review_digest'],account_ref=self.account_ref))
-                authorization=self.plans.authorize(plan['plan_id'],plan['version'],token,'approve',self.settings.owner,
-                                                   ttl=60, deadline=deadline, _db=db)
-        except MutationDeadlineExpired:
-            raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409) from None
-        if payload.get('authorize_only'):return authorization|{'plan_id':plan['plan_id'],'version':plan['version'],'order_sent':False}
         from agentrader.bot.preflight_identity import PreflightChanged
+        runner=plan_runner(self.plans,self.x,self.limits,plan)
+
+        def authorize():
+            token=secrets.token_urlsafe(32)
+            try:
+                with transaction(self.store) as db:
+                    deadline.check()
+                    current=self.plans.row(db,plan['plan_id'],plan['version'])
+                    if current['state']!='PENDING_APPROVAL' or current['digest']!=row['digest']:raise BotError('PLAN_AUTHORITY_CHANGED',409)
+                    db.execute('UPDATE plan_versions SET token_hash=? WHERE plan_id=? AND version=?',(hashlib.sha256(token.encode()).hexdigest(),plan['plan_id'],plan['version']))
+                    self.plans.event(db,'authenticated_terminal_consent',dict(review_id=p['review_id'],review_digest=p['review_digest'],account_ref=self.account_ref))
+                    return self.plans.authorize(plan['plan_id'],plan['version'],token,'approve',self.settings.owner,
+                                                ttl=60, deadline=deadline, _db=db)
+            except MutationDeadlineExpired:
+                raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409) from None
+
+        if plan['execution']['strategy']=='SINGLE' and not payload.get('authorize_only'):
+            try:
+                return runner.open(plan['plan_id'],plan['version'],execute=True,
+                                   expected_preflight=r['data']['fingerprint'],entry_deadline=deadline,_authorize=authorize)
+            except PreflightChanged:
+                raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
+
+        compiled=compile_plan(plan,runner._snapshot(plan['symbol']),self.limits)
+        if compiled['state']!='READY' or fingerprint(compiled)!=r['data']['fingerprint']:raise BotError('PLAN_PREFLIGHT_CHANGED',409)
+        authorization=authorize()
+        if payload.get('authorize_only'):return authorization|{'plan_id':plan['plan_id'],'version':plan['version'],'order_sent':False}
         try:
             return runner.open(plan['plan_id'],plan['version'],execute=True,
                                expected_preflight=r['data']['fingerprint'], entry_deadline=deadline)

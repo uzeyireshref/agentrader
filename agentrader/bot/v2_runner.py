@@ -420,6 +420,9 @@ class V2Runner:
                 if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                     record('REJECTED', evidence | {'reason': exc.reason})
                     raise
+                if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
+                    record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
+                    raise
                 if defer_budget and not entry and delivery_started and isinstance(exc, PreDispatchBudgetExpired):
                     record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
                     raise ProtectionBudgetDeferred(exc) from exc
@@ -477,7 +480,7 @@ class V2Runner:
             if _on_state is not None:
                 _on_state(self.store.db, cid, 'ACKNOWLEDGED')
 
-    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None):
+    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None, _authorize=None):
         if execute:
             from agentrader.shared.restore_fence import require_reviewed
             require_reviewed(self.store)
@@ -487,13 +490,17 @@ class V2Runner:
         if execute:
             from agentrader.bot.cancel_timers import assert_entry_allowed
             assert_entry_allowed(self.store,plan['symbol'],self.account_ref)
-        if row['state'] != 'AUTHORIZED':
+        required_state = 'AUTHORIZED'
+        if _authorize is not None:
+            if not execute or expected_preflight is None or entry_deadline is None:
+                raise ValueError('Terminal onayı için incelenmiş plan ve aktif süre gerekli.')
+            required_state = 'PENDING_APPROVAL'
+        if row['state'] != required_state:
             raise ValueError('V2 planı yetkili değil veya giriş hakkı kullanıldı.')
         if plan['schema_version'] != 2 or plan['execution']['strategy'] != 'SINGLE':
             raise ValueError('V2 yürütücüsü SINGLE girişini destekler.')
         if self.store.halt_reason() or self.store.unresolved_account_command():
             raise ValueError('Aktif oturum veya çözülmemiş durdurma/hesap ayarı var.')
-        deadline = self.service.entry_deadline(row)
         guard_chart_entry(self.service, self.x, self.limits, plan)
         if execute and guardian_required(self.store.path, plan):
             require_guardian(self.store.path,self.service.owner,self.x,self.limits)
@@ -507,6 +514,13 @@ class V2Runner:
             if prepared['state']=='READY':
                 prepared['portfolio_risk']=self._joint_risk(snapshot,[Exposure(**e) for e in prepared['exposures']])
             return prepared | {'executed': False}
+        if _authorize is not None:
+            _authorize()
+            authorized = self.service.show(plan_id, version)
+            if authorized['state'] != 'AUTHORIZED' or authorized['digest'] != row['digest']:
+                raise ValueError('V2 giriş yetkisi veya plan kimliği değişti.')
+            row = authorized
+        deadline = self.service.entry_deadline(row)
         sid = 'v2-' + digest([plan_id, version, row['digest']])[:28]
         with self._claim_opening(row, sid, prepared, snapshot) as (db, entry_id):
             proposal = prepared['entry']
@@ -526,9 +540,18 @@ class V2Runner:
                 self._post(session, proposal, entry=True)
             return self.manage(sid, execute=True)
         except Exception as error:
+            intent = self.store.intent(entry_id) if isinstance(error, ExchangeError) else None
+            evidence = json.loads(intent['response']) if intent and intent['response'] else None
+            if not isinstance(evidence, dict):
+                evidence = {}
+            if (isinstance(error, ExchangeError) and intent and intent['state'] == 'REJECTED'
+                    and evidence.get('reason') == 'ENTRY_PREFLIGHT_READ_FAILED'
+                    and evidence.get('delivery_status') == 'NOT_SENT'):
+                # Preserve the session and reservation until a monitoring turn
+                # independently proves the account flat. There is no unknown write.
+                self.service.outcome(plan_id, version, 'NEEDS_REVIEW')
+                raise
             if isinstance(error, MutationDeadlineExpired):
-                intent = self.store.intent(entry_id)
-                evidence = json.loads(intent['response']) if intent and intent['response'] else {}
                 if intent and intent['state'] == 'REJECTED' and evidence.get('reason') == error.reason:
                     try:
                         retired = self.manage(sid, execute=False)
