@@ -83,7 +83,7 @@ class WorkerReadiness:
         self.reasons, self.deadline = reasons, deadline
         return True
 
-    def admit(self, engine, review, created_at, inbox):
+    def admit(self, engine, review, created_at, inbox, *, job_budget=0):
         if review.get('kind') == 'CONTROL':
             return
         if review.get('kind') == 'COMMAND':
@@ -108,4 +108,11 @@ class WorkerReadiness:
                     require_guardian(engine.store.path,engine.settings.owner,engine.x,engine.limits)
                 except ValueError:
                     raise BotError('INDEPENDENT_DEMO_GUARDIAN_REQUIRED',409) from None
+        if job_budget and self.deadline.remaining() <= job_budget:
+            # The current turn's monitor already passed. Renew only the broker
+            # proof for this confirmation, using the normal evidence checks.
+            if not self.observe(engine, True, delayed=inbox.queue_delayed(), job_budget=job_budget):
+                raise BotError(READINESS_STORAGE_UNAVAILABLE,409)
+            if self.reasons or self.deadline.remaining() <= 0:
+                raise BotError(self.reasons[0] if self.reasons else 'WORKER_EVIDENCE_STALE',409)
         return self.deadline

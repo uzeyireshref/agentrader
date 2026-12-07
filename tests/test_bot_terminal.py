@@ -401,6 +401,42 @@ class BotTerminalTests(unittest.TestCase):
         self.assertTrue(self.store.sessions());count=len(self.x.calls)
         self.consent(p,'other-tab');self.assertIsNone(self.process(True));self.assertEqual(len(self.x.calls),count)
 
+    def test_idle_single_confirmation_can_finish_three_slow_snapshots(self):
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.shared.transport import remaining_budget, RequestBudgetExpired
+
+        draft, snap = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        preview = self.process()
+        self.assertEqual(preview['state'], 'SUCCEEDED', preview)
+        self.consent(preview)
+        mono = time.monotonic()
+        snapshots = 0
+        original_get = self.x.get
+
+        def slow_snapshot(*args, **kwargs):
+            nonlocal mono, snapshots
+            mono += 5
+            snapshots += 1
+            if remaining_budget(24) <= 0:
+                raise RequestBudgetExpired('GET')
+            return copy.deepcopy(snap)
+
+        def get(path, params=None):
+            if path == '/fapi/v1/accountConfig':
+                return {'canTrade': True}
+            return original_get(path, params)
+
+        with (patch('time.monotonic', lambda: mono),
+              patch.object(self.x, 'get', side_effect=get),
+              patch('agentrader.application.bot_worker.monitor', return_value=True),
+              patch('agentrader.bot.v2_runner.collect_flat_snapshot', side_effect=slow_snapshot)):
+            result = run_bot_worker(self.settings, once=True, execute=True, factory=self.factory)
+
+        self.assertEqual(result['state'], 'SUCCEEDED', result)
+        self.assertEqual(snapshots, 3)
+        self.assertTrue(self.store.sessions())
+
     def test_control_review_expiring_during_session_validation_cannot_revoke_entry(self):
         draft,_=self.plan_fixture()
         self.job('PREVIEW_PLAN',{'draft':draft})

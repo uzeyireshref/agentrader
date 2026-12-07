@@ -51,6 +51,9 @@ def turn_engine_factory(settings, factory, execute):
         yield factory, None
 
 
+SINGLE_CONFIRM_BUDGET = 24
+
+
 def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None,readiness=None,finalize=None,
                      error_records=None):
     """Process one job. The long-running worker retains an unwritten completion."""
@@ -113,7 +116,9 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
                 if checkpoint is not None:
                     engine.commands.read_checkpoint = lambda: checkpoint(engine)
                 if readiness:
-                    engine.review_gate=lambda review:readiness.admit(engine,review,job['created_at'],inbox)
+                    engine.review_gate=lambda review:readiness.admit(
+                        engine, review, job['created_at'], inbox,
+                        job_budget=budget if budget == SINGLE_CONFIRM_BUDGET else 0)
                 with request_budget(budget):
                     check_read_budget()
                     possibly_mutating = job['action'] == 'RECONCILE' or (execute and job['action'] == 'CONFIRM')
@@ -413,6 +418,18 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     pending_completion = None
     worker_error = None
 
+    def admit_job(engine, job, *, active):
+        timer_budget = timer_job_admission(engine, timers, inbox, job)
+        if active or timers:
+            return min(3, timer_budget) if timer_budget is not None else 3
+        if job['action'] == 'CONFIRM':
+            review = inbox.row(json.loads(job['payload'])['review_id'])
+            if (review['action'] == 'PREVIEW_PLAN' and review['state'] == 'SUCCEEDED'
+                    and json.loads(review['payload'])['draft']['kind'] == 'SINGLE'):
+                # SINGLE confirmation takes fresh broker snapshots at multiple entry boundaries.
+                return SINGLE_CONFIRM_BUDGET
+        return idle_job_budget
+
     def observe(engine):
         from agentrader.shared.mutation_deadline import monitor_entry_window
         window=readiness.deadline if readiness.account==engine.account_ref and not readiness.reasons else None
@@ -490,7 +507,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 # view even while safe jobs are allowed to run.
                                 publish(error=worker_error)
                         phase = 'JOB'
-                        job_budget = (3 if active or timers else idle_job_budget) if execute else None
+                        job_budget = (3 if active or timers else SINGLE_CONFIRM_BUDGET) if execute else None
                         if not retrying_completion:
                             with request_budget(job_budget):
                                 inbox.progress('JOB')
@@ -498,7 +515,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                     inbox, execute=execute, factory=phase_factory,
                                     checkpoint=(lambda _: check_read_budget()) if execute else None,
                                     readiness=readiness if execute else None,
-                                    admission=(lambda engine,job: timer_job_admission(engine,timers,inbox,job)) if execute else None,
+                                    admission=(lambda engine,job: admit_job(engine,job,active=active)) if execute else None,
                                     finalize=finish_job, error_records=error_records)
                         if execute and once and result is not None:
                             phase = 'MONITOR'

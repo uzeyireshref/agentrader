@@ -130,6 +130,27 @@ def test_ready_turn_refreshes_account_before_a_slow_confirm(worker, monkeypatch)
         readiness.admit(engine, {'kind': 'PLAN'}, wall + elapsed, inbox)
 
 
+@pytest.mark.parametrize('can_trade', [True, False])
+def test_single_confirmation_renews_short_broker_proof(worker, monkeypatch, can_trade):
+    from agentrader.application.bot_worker import SINGLE_CONFIRM_BUDGET
+
+    engine, inbox, readiness = worker
+    mono = time.monotonic()
+    monkeypatch.setattr(time, 'monotonic', lambda: mono)
+    readiness.observe(engine, True, job_budget=12)
+    mono += 14
+    engine.x.get.return_value = {'canTrade': can_trade}
+    if can_trade:
+        deadline = readiness.admit(engine, {'kind': 'PLAN'}, time.time(), inbox,
+                                   job_budget=SINGLE_CONFIRM_BUDGET)
+        assert SINGLE_CONFIRM_BUDGET < deadline.remaining() <= 30
+    else:
+        with pytest.raises(BotError, match='BROKER_ACCOUNT_UNVERIFIED'):
+            readiness.admit(engine, {'kind': 'PLAN'}, time.time(), inbox,
+                            job_budget=SINGLE_CONFIRM_BUDGET)
+    assert engine.x.get.call_count == 2
+
+
 def test_eight_live_keys_and_one_unserved_subscription():
     hub=MarketFeedHub(Mock(),clock=lambda:100,monotonic=lambda:100)
     wanted=[(str(i),'1m') for i in range(9)]
