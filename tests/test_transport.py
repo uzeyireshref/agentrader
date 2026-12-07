@@ -1,3 +1,4 @@
+import gzip
 import io
 import json
 import os
@@ -43,6 +44,31 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(self.call(),{})
         self.assertEqual(self.opener.open.call_count,2)
         self.sleep.assert_called_once_with(.25)
+
+    def test_demo_exchange_info_accepts_gzip_without_account_signature(self):
+        exchange=DemoExchange(Config('key','secret'),transport=self.transport)
+        exchange.opener=self.opener
+        response=io.BytesIO(gzip.compress(b'{"symbols":[]}'))
+        response.headers={'Content-Encoding':'gzip'}
+        self.opener.open.return_value=response
+        self.assertEqual(exchange.get('/fapi/v1/exchangeInfo'),{'symbols':[]})
+        request=self.opener.open.call_args.args[0]
+        self.assertEqual(request.get_header('Accept-encoding'),'gzip')
+        self.assertNotIn('signature',request.full_url)
+
+    def test_expired_response_body_is_read_budget_or_unknown_write(self):
+        from http.client import HTTPResponse
+        from agentrader.shared.transport import RequestBudgetExpired, request_budget, response_json
+
+        response=Mock(spec=HTTPResponse)
+        response.fp=object()
+        response.headers={}
+        with request_budget(5), patch('agentrader.shared.transport.remaining_budget',return_value=0):
+            with self.assertRaises(RequestBudgetExpired):
+                response_json(response,'GET')
+            with self.assertRaises(ExchangeError) as caught:
+                response_json(response,'POST')
+        self.assertEqual(caught.exception.delivery_status,'UNKNOWN')
 
     def test_mutations_never_retry_timeout(self):
         for method in ('POST','PUT','DELETE'):

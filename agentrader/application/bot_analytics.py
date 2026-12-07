@@ -10,17 +10,17 @@ def collect_snapshot(exchange,symbol,limits,clock):
     from agentrader.bot.v2_preflight import read_many,fresh,collateral_usdt,usdt_eligibility
     from agentrader.bot.preflight_errors import PreflightRejection
     start=clock();exchange.sync_time()
-    config,mode,account,settings,brackets,info=read_many(exchange,(
-        ('/fapi/v1/accountConfig',None),('/fapi/v1/positionSide/dual',None),('/fapi/v3/account',None),
-        ('/fapi/v1/symbolConfig',{'symbol':symbol}),('/fapi/v1/leverageBracket',{'symbol':symbol}),('/fapi/v1/exchangeInfo',None)))
+    info,config,mode,account,settings,brackets,mark=read_many(exchange,(
+        ('/fapi/v1/exchangeInfo',None),('/fapi/v1/accountConfig',None),('/fapi/v1/positionSide/dual',None),('/fapi/v3/account',None),
+        ('/fapi/v1/symbolConfig',{'symbol':symbol}),('/fapi/v1/leverageBracket',{'symbol':symbol}),('/fapi/v1/premiumIndex',{'symbol':symbol})))
     selected=[s for s in settings if s['symbol']==symbol]
     ladder=[brackets] if isinstance(brackets,dict) else brackets
     ladder=[b for b in ladder if b['symbol']==symbol]
     symbols=[s for s in info['symbols'] if s['symbol']==symbol]
     if len(selected)!=1 or len(ladder)!=1 or len(symbols)!=1:raise ValueError('Analysis metadata unavailable')
     if type(mode.get('dualSidePosition')) is not bool:raise ValueError('Analysis position mode unavailable')
-    quotes=read_many(exchange,((('/fapi/v1/assetIndex',{'symbol':'USDTUSD'}),) if config.get('multiAssetsMargin') is True else ())+(('/fapi/v1/premiumIndex',{'symbol':symbol}),))
-    mark=quotes[-1];index=quotes[0] if len(quotes)==2 else None;end=clock()
+    index=exchange.get('/fapi/v1/assetIndex',{'symbol':'USDTUSD'}) if config.get('multiAssetsMargin') is True else None
+    end=clock()
     fresh(mark,symbol,int(end*1000)+getattr(exchange,'offset_ms',0),limits.max_age_seconds)
     if number(mark['markPrice'])<=0:raise ValueError('Analysis mark must be positive')
     if index is not None:fresh(index,'USDTUSD',int(end*1000)+getattr(exchange,'offset_ms',0),limits.max_age_seconds)

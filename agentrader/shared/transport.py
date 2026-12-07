@@ -1,4 +1,5 @@
 """Shared JSON transport: bounded GET retry, persistent cooldown, no mutation retry."""
+import gzip
 import json
 import math
 import re
@@ -24,20 +25,26 @@ def remaining_budget(maximum):
     return maximum if deadline is None else min(maximum, max(0., deadline-time.monotonic()))
 
 def response_json(response,method):
+    compressed = (getattr(response, 'headers', None) or {}).get('Content-Encoding', '').lower() == 'gzip'
     if _deadline.get() is None or not isinstance(response,HTTPResponse):
+        if compressed:
+            return json.loads(gzip.decompress(response.read()))
         return json.load(response)
     body=bytearray()
     while response.fp is not None:
         remaining=remaining_budget(15)
         if remaining<=0:
-            raise ExchangeError('Yanıt için ayrılan süre doldu.',
-                                delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN')
+            if method == 'GET':
+                raise RequestBudgetExpired(method)
+            raise ExchangeError('Yanıt için ayrılan süre doldu.', delivery_status='UNKNOWN')
         sock=getattr(getattr(response.fp,'raw',None),'_sock',None)
         if sock is not None:
             sock.settimeout(remaining)
         chunk=response.read1(65536)
         if not chunk:break
         body.extend(chunk)
+    if compressed:
+        body = gzip.decompress(body)
     return json.loads(body)
 
 class RequestBudgetExpired(ExchangeError):
@@ -240,7 +247,7 @@ class JsonTransport:
                 error=ExchangeError(f'HTTP {exc.code}, Binance kodu {code}. {hint}',code,exc.code,
                                     delivery_status=delivery,retry_after=retry,
                                     retryable=exc.code in (500,502,503,504),rate_limit_headers=self.last_rate_headers)
-            except (URLError,TimeoutError,OSError,sqlite3.Error):
+            except (URLError,TimeoutError,OSError,EOFError,sqlite3.Error):
                 error=ExchangeError('Ağ/TLS veya yanıt işleme hatası; gönderim durumu doğrulanmalı.',
                                     delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN',retryable=True)
             except ValueError:

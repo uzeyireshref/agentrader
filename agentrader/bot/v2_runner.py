@@ -287,7 +287,7 @@ class V2Runner:
               protection_evidence=None, normal_evidence=None, defer_budget=False, market_guard=None,
               sl_recovery_check=None, owned_amount=None):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
-        from agentrader.shared.transport import PreDispatchBudgetExpired
+        from agentrader.shared.transport import PreDispatchBudgetExpired, RequestBudgetExpired
 
         params, path = proposal['params'], proposal['path']
         cid = params.get('newClientOrderId', params.get('clientAlgoId'))
@@ -423,7 +423,8 @@ class V2Runner:
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
                     raise
-                if defer_budget and not entry and delivery_started and isinstance(exc, PreDispatchBudgetExpired):
+                if defer_budget and not entry and (isinstance(exc, PreDispatchBudgetExpired)
+                        or not delivery_started and isinstance(exc, RequestBudgetExpired)):
                     record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
                     raise ProtectionBudgetDeferred(exc) from exc
                 record('REJECTED' if rejected else 'UNKNOWN', evidence)
@@ -485,6 +486,7 @@ class V2Runner:
             from agentrader.shared.restore_fence import require_reviewed
             require_reviewed(self.store)
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, execution_authority
+        from agentrader.shared.transport import RequestBudgetExpired
         row = self.service.show(plan_id, version)
         plan = row['plan']
         if execute:
@@ -534,12 +536,19 @@ class V2Runner:
                 protection['params']['clientAlgoId'] = self._id(session, 'protection-'+str(index))
                 session['protections'].append(protection)
             self.store.create_session(session, _db=db)
+        entry_sent = False
         try:
             self.journal.register(entry_id, sid, plan['symbol'], proposal['params']['side'], prepared['quantity'])
             with execution_authority(deadline, entry_deadline):
                 self._post(session, proposal, entry=True)
+            entry_sent = True
             return self.manage(sid, execute=True)
         except Exception as error:
+            if entry_sent and isinstance(error, (ProtectionBudgetDeferred, RequestBudgetExpired)):
+                from agentrader.bot.uncertainty import uncertain_financial
+                if not self.store.halt_reason() and not uncertain_financial(self.store):
+                    return {'state':'MONITOR_BUDGET_DEFERRED','session_id':sid,'executed':True,
+                            'automatic_resend':False}
             intent = self.store.intent(entry_id) if isinstance(error, ExchangeError) else None
             evidence = json.loads(intent['response']) if intent and intent['response'] else None
             if not isinstance(evidence, dict):
@@ -598,6 +607,23 @@ class V2Runner:
                              cumulative_filled=result['executedQty'],
                              observed_ms=int(result.get('updateTime', time.time()*1000)))
         self.store.update(s['entry_id'], status, raw_order(result))
+        if status in NORMAL_TERMINAL:
+            # Terminal evidence for this exact order resolves its old cancel,
+            # including a fill that raced the remaining-quantity cancellation.
+            for identity in ({'origClientOrderId': s['entry_id']}, {'orderId': result['orderId']}):
+                target = {'symbol': s['symbol'], **identity}
+                body = json.dumps(['/fapi/v1/order', target], sort_keys=True)
+                cancellation = digest(body)
+                pending = self.store.db.execute("""SELECT 1 FROM v2_cancellations
+                      WHERE command_id=? AND state IN ('SUBMITTING','UNKNOWN','ACKNOWLEDGED')""",
+                    (cancellation,)).fetchone()
+                if not pending:
+                    continue
+                with self.store.db:
+                    self.store.db.execute("""UPDATE v2_cancellations SET state='TERMINAL_OBSERVED'
+                          WHERE command_id=? AND body=? AND state IN ('SUBMITTING','UNKNOWN','ACKNOWLEDGED')
+                          AND EXISTS(SELECT 1 FROM control WHERE name=? AND value=?)""",
+                        (cancellation, body, 'cancel_account:'+cancellation, self.account_ref))
         return result
 
     def _exit_orders(self, s, sl_blocked=None):
@@ -942,7 +968,7 @@ class V2Runner:
             if isinstance(exc, MarketDataDeferred) and not uncertain_financial(self.store):
                 return {'state': exc.reason, 'session_id': sid, 'executed': False, 'automatic_resend': False}
             if isinstance(exc, ProtectionBudgetDeferred):
-                if execute and before is not None and after == before + 1 and not uncertain_financial(self.store):
+                if execute and before is not None and after in (before, before + 1) and not uncertain_financial(self.store):
                     raise
                 # A second mutation in this turn or an unresolved delivery must
                 # keep the existing review barrier.
@@ -1498,13 +1524,6 @@ class V2Runner:
             entry = self._entry(s)
             if entry['status'] not in NORMAL_TERMINAL or entry['orderId'] != params['orderId']:
                 raise RestoreReviewRequired()
-        if restoring and entry['status'] in NORMAL_TERMINAL and type(entry.get('orderId')) is int:
-            target = {'symbol': s['symbol'], 'orderId': entry['orderId']}
-            cancellation = digest(json.dumps(['/fapi/v1/order', target], sort_keys=True))
-            with self.store.db:
-                self.store.db.execute("""UPDATE v2_cancellations SET state='TERMINAL_OBSERVED'
-                    WHERE command_id=? AND EXISTS(SELECT 1 FROM control WHERE name=? AND value=?)""",
-                    (cancellation, 'cancel_account:'+cancellation, self.account_ref))
         if entry['status'] not in NORMAL_TERMINAL:
             if s['prepared']['entry']['params']['type'] == 'LIMIT' and number(entry['executedQty']) == 0:
                 row = self._scope(s)
@@ -1538,7 +1557,11 @@ class V2Runner:
                     return {'state': 'ENTRY_PENDING', 'executed': execute, 'session_id': sid}
             if not execute:
                 return {'state': 'ENTRY_CANCEL_REQUIRED', 'executed': False, 'session_id': sid}
-            self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']}, session=s)
+            try:
+                self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']}, session=s)
+            except ExchangeError as error:
+                if error.code != -2011 or error.delivery_status != 'REJECTED':
+                    raise
             entry = self._entry(s)
             if entry['status'] not in NORMAL_TERMINAL:
                 raise ValueError('V2 giriş kalanı terminal iptal bekliyor.')
@@ -1933,6 +1956,11 @@ class V2Runner:
                             self._post(s, proposal, deadline=recovery_deadline, recovery_amount=amount,
                                        protection_evidence=algos, normal_evidence=normal_evidence,
                                        absent=absent_exits + absent_protections, defer_budget=True)
+                    elif index == 0:
+                        # These ownership views were collected earlier in this same
+                        # turn. _post rechecks them and the position before writing.
+                        self._post(s, proposal, normal_evidence=observed_orders, protection_evidence=algos,
+                                   defer_budget=True, owned_amount=amount)
                     else:
                         normal_evidence = {}
                         owned = self._owned(s, self._entry(s), algos, normal_evidence=normal_evidence)

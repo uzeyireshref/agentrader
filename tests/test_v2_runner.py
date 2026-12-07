@@ -472,6 +472,61 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         self.assertEqual(len([c for c in self.x.calls if c[0]=='DELETE']),1)
 
+    def test_limit_fill_racing_cancel_protects_and_reconciles_terminal_entry(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+
+        self.limit_plan()
+        self.x.limit_pending=False
+        self.x.partial=True
+        send=self.x.request
+
+        def complete_while_canceling(method,path,params):
+            if method == 'DELETE' and path == '/fapi/v1/order':
+                self.x.calls.append((method,path,params))
+                order=self.x.orders[params['origClientOrderId']]
+                remaining=number(order['origQty'])-number(order['executedQty'])
+                order.update(status='FILLED',executedQty=order['origQty'],updateTime=order['updateTime']+1)
+                self.x.amount+=remaining
+                self.x.trades.append({'orderId':order['orderId'],'qty':str(remaining),'side':'BUY'})
+                raise ExchangeError('already filled',-2011,400,delivery_status='REJECTED')
+            return send(method,path,params)
+
+        with patch.object(self.x,'request',side_effect=complete_while_canceling):
+            report=self.open()
+        self.assertEqual(report['state'],'MANAGING')
+        self.assertEqual(self.store.db.execute('SELECT state FROM v2_cancellations').fetchone()[0],'TERMINAL_OBSERVED')
+        self.assertFalse(uncertain_financial(self.store))
+        self.assertEqual([params['type'] for method,path,params in self.x.calls if method=='POST'],
+                         ['LIMIT','STOP_MARKET','TAKE_PROFIT_MARKET'])
+
+    def test_initial_stop_read_budget_defers_without_replaying_filled_entry(self):
+        from agentrader.bot.v2_runner import validate_before_send
+        from agentrader.shared.transport import RequestBudgetExpired
+
+        self.authorize()
+        self.x.mutation_sequence=0
+        send=self.x.request
+
+        def count_dispatch(method,path,params):
+            self.x.mutation_sequence+=1
+            return send(method,path,params)
+
+        def guard(exchange,proposals,*args,**kwargs):
+            if proposals[0]['params']['type']=='STOP_MARKET':
+                raise RequestBudgetExpired('GET')
+            return validate_before_send(exchange,proposals,*args,**kwargs)
+
+        with patch.object(self.x,'request',side_effect=count_dispatch), patch('agentrader.bot.v2_runner.validate_before_send',side_effect=guard):
+            report=self.open()
+        self.assertEqual(report['state'],'MONITOR_BUDGET_DEFERRED')
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual([p['type'] for method,path,p in self.x.calls],['MARKET'])
+        sid=report['session_id']
+        stop=self.store.active_session(sid)['protections'][0]['params']['clientAlgoId']
+        self.assertIn('REQUEST_BUDGET_PRE_DISPATCH',self.store.intent(stop)['response'])
+        self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
+        self.assertEqual([p['type'] for method,path,p in self.x.calls],['MARKET','STOP_MARKET','TAKE_PROFIT_MARKET'])
+
     def test_unknown_missing_entry_is_not_retired_as_unsent(self):
         self.authorize();self.x.timeout=True
         with self.assertRaises(ExchangeError):self.open()

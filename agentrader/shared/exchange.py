@@ -125,6 +125,8 @@ class DemoExchange:
 
     def _signed_request(self,method,path,params):
         headers = {}
+        if method == 'GET' and path == '/fapi/v1/exchangeInfo':
+            headers['Accept-Encoding'] = 'gzip'
         values = dict(params or {})
         if path == '/fapi/v1/listenKey' and values:
             raise ValueError('Kullanıcı akışı isteği parametre kabul etmez.')
