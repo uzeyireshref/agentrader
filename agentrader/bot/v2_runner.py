@@ -464,14 +464,19 @@ class V2Runner:
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
                     raise
-                if defer_budget and not entry and (isinstance(exc, (LocalRateLimit, PreDispatchBudgetExpired))
+                temporary_read = not delivery_started and exc.delivery_status == 'READ_FAILED' and exc.retryable
+                if defer_budget and not entry and (temporary_read or isinstance(exc, (LocalRateLimit, PreDispatchBudgetExpired))
                         or not delivery_started and isinstance(exc, RequestBudgetExpired)):
-                    reason = LocalRateLimit.reason if isinstance(exc, LocalRateLimit) else 'REQUEST_BUDGET_PRE_DISPATCH'
+                    if isinstance(exc, LocalRateLimit):
+                        reason = LocalRateLimit.reason
+                    elif isinstance(exc, RequestBudgetExpired):
+                        reason = 'REQUEST_BUDGET_PRE_DISPATCH'
+                    else:
+                        reason = 'PROTECTION_PREFLIGHT_READ_FAILED'
                     record('REJECTED', evidence | {'reason': reason})
                     raise ProtectionBudgetDeferred(exc) from exc
                 record('REJECTED' if rejected else 'UNKNOWN', evidence)
-                if not (recovery_amount is not None and not delivery_started
-                        and exc.delivery_status == 'READ_FAILED' and exc.retryable):
+                if not (recovery_amount is not None and temporary_read):
                     self.store.halt('V2 emir yanıtı doğrulanmalı; otomatik tekrar yok.')
                 raise
         state = result.get('status', result.get('algoStatus', 'UNKNOWN'))

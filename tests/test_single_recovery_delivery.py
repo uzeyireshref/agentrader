@@ -394,9 +394,10 @@ def test_normal_management_retries_initial_target_preflight_read(fence_appears):
 
         case.authorize()
         with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=preflight):
-            with pytest.raises(ExchangeError):
-                case.open()
-        sid = case.store.sessions()[0]['id']
+            opening = case.open()
+        assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
+        assert case.store.halt_reason() is None
+        sid = opening['session_id']
         cid = latest(case.store.active_session(sid), 'target')
         proof = case.store.intent(cid)
         assert definitely_unsent(proof)

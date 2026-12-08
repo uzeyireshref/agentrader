@@ -8,7 +8,7 @@ from agentrader.shared.errors import ExchangeError
 
 
 class ProtectionBudgetDeferred(ExchangeError):
-    """A temporary request limit stopped a saved protection before dispatch."""
+    """A temporary read failure or request limit stopped a saved protection before dispatch."""
 
     def __init__(self, error):
         super().__init__(str(error), delivery_status='NOT_SENT')

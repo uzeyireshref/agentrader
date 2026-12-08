@@ -111,9 +111,9 @@ def seed(case, kind):
 
         case.authorize()
         with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=temporarily_unavailable):
-            with pytest.raises(ExchangeError):
-                case.open()
-        sid = case.store.sessions()[0]['id']
+            opening = case.open()
+        assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
+        sid = opening['session_id']
     else:
         sid = case.break_even_plan()
         assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
@@ -285,6 +285,59 @@ def test_worker_finishes_first_stop_and_target_after_a_bounded_retry(position):
     assert [params['type'] for method, _, params in position.x.calls if method == 'POST'] == [
         'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
     assert position.store.halt_reason() is None
+
+
+def test_worker_recovers_unsent_target_after_transient_read_in_first_stop_turn(position):
+    from agentrader.bot.preflight_identity import preflight_fingerprint
+    from agentrader.bot.v2_preflight import prepare_single
+    from agentrader.shared.mutation_deadline import MutationDeadline
+
+    plan_id = position.plan['plan_id']
+    approval = position.service.create(position.plan, 'local:test')['authorization_token']
+    plan = position.service.show(plan_id, 1)['plan']
+    reviewed = prepare_single(plan, position.snap, position.runner.limits)
+
+    def authorize():
+        position.service.authorize(plan_id, 1, approval, 'approve', 'local:test')
+
+    opening = position.runner.open(plan_id, 1, execute=True,
+                                   expected_preflight=preflight_fingerprint(reviewed),
+                                   entry_deadline=MutationDeadline.from_duration(60),
+                                   _authorize=authorize, defer_market_protection=True)
+    assert opening['state'] == 'ENTRY_SUBMITTED'
+    sid = opening['session_id']
+    session = position.store.active_session(sid)
+    stop_id, target_id = [p['params']['clientAlgoId'] for p in session['protections']]
+    initialize_authority(position.path)
+    clock = [100.]
+
+    def temporary_read_failure(exchange, proposals, *args, **kwargs):
+        if proposals[0]['params']['type'] == 'TAKE_PROFIT_MARKET':
+            assert position.x.algos[stop_id]['algoStatus'] == 'NEW'
+            raise ExchangeError('fixture read unavailable', delivery_status='READ_FAILED', retryable=True)
+        return validate_before_send(exchange, proposals, *args, **kwargs)
+
+    with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=temporary_read_failure):
+        worker_turn(position.path, position.x, clock, 'healthy')
+    assert health(position.store, sid) == 'MONITOR_BUDGET_DEFERRED'
+    assert position.store.halt_reason() is None
+    assert position.store.db.execute('SELECT 1 FROM control WHERE name=?',
+                                     ('bot_monitor_paused:' + sid,)).fetchone() is None
+    assert position.runner.book.state(sid) == 'COMMITTED'
+    retired = position.store.intent(target_id)
+    assert retired['state'] == 'REJECTED'
+    assert json.loads(retired['response']) == {
+        'code': None, 'delivery_status': 'NOT_SENT', 'reason': 'PROTECTION_PREFLIGHT_READ_FAILED'}
+    assert target_id not in position.x.algos
+
+    clock[0] += 1
+    worker_turn(position.path, position.x, clock, 'healthy')
+    assert health(position.store, sid) == 'MANAGING'
+    assert position.store.halt_reason() is None and position.store.intent(target_id) == retired
+    assert position.x.algos[stop_id]['algoStatus'] == 'NEW'
+    posted = [params for method, _, params in position.x.calls if method == 'POST']
+    assert [params['type'] for params in posted] == ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
+    assert posted[-1]['clientAlgoId'] != target_id
 
 
 def test_first_protection_resumes_after_local_quota_before_background_reads(position):
