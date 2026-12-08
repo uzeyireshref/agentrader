@@ -229,3 +229,13 @@ Ağsız WSL regresyonu 426/426. Kanonik kaynak ve satır sonları, iki eş wheel
 0b40d73 VPS kabulünde ilk giriş onayı broker ön okuması nedeniyle NOT_SENT oldu. Binance giriş kimliğini bulamadı ve hesap boş kaldı. Sağlıklı ön okumalar sonrasında yeni web onayı 17,489 saniyede ENTRY_SUBMITTED oldu. Binance girişi tam doldurdu ve SL’yi etkinleştirdi. TP ön okumasında READ_FAILED, yerel TP niyetinde NOT_SENT ve otomatik takipte SESSION_REVIEW_REQUIRED görüldü. Guardian ARMED kaldı.
 
 Mevcut web CLOSE_POSITION onayı 39,232 saniyede APPLIED / FULL_FILL oldu. Binance pozisyonun tam kapandığını, SL’nin tetiklenmeden EXPIRED olduğunu ve TP’nin brokerda bulunmadığını doğruladı. Açık pozisyon ve emir sayıları sıfır. Oturum ve plan CLOSED, risk rezervi RELEASED. Giriş HALT’ı etkin. Guardian kilidi, web girişi, SL ve web kapanışı kabulü geçti. TP ve otomatik MANAGING kabulü açık.
+
+## SINGLE koruma ön okuması — 9 Aralık 2026
+
+Yalıtılmış worker karşı örneğinde özgün stop etkinleştikten sonra bir TP ön okumasına retryable READ_FAILED verildi. 0b40d73, SESSION_REVIEW_REQUIRED durumuna geçti. d0189f7 mevcut koruma ertelemesini kullandı. Özgün stop etkin kaldı, TP NOT_SENT olarak kaydedildi ve sonraki turda tek yeni TP kurularak MANAGING doğrulandı. Restore ve belirsiz gönderim engelleri geçti. Tarihsel VPS kaydı ilk okuma hatasının endpoint’ini veya ayrıntılı ağ nedenini taşımıyor.
+
+Üretim revizyonu `d0189f7ec4eb17ab3a5e442741e327dcbd5f3855`. Ağsız backend 437/437, frontend 590/590 ve replay 36/36. İki eş wheel, 238 RECORD üyesi, binding ve çevrimdışı kurulu CLI/API doğrulandı. VPS’te yedek, aynı fiziksel depolar ve şema doğrulandı. Etkinleştirmeden sonra onaylı recover komutu boş Binance Demo hesabını doğrulayıp giriş HALT’ını kaldırdı.
+
+Canlı web girişi 17,525 saniyede ENTRY_SUBMITTED oldu. Binance özgün stopu doğruladı. Worker dördü geçici ön okuma hatası, on üçü gönderim bütçesi ertelemesi olan kesin NOT_SENT TP kayıtlarından sonra otomatik turları sürdürdü. Son TP denemesi retryable=false / NOT_SENT ile inceleme durumunu ve HALT’ı tetikledi. TP ve MANAGING gerçekleşmedi.
+
+Web kapanışı 50,880 saniyede PRECONDITION_FAILED / NOT_SENT oldu. Binance ve yerel journal, kapanış gönderimi olmadığını ve stopun etkin kaldığını doğruladı. Aynı revizyonda mevcut güvenli CLI yolu yaklaşık 91 saniyede APPLIED / FULL_FILL oldu. Binance stopu tetiklenmeden EXPIRED, TP yok ve hesap boş olarak doğruladı. Oturum ve plan CLOSED, risk rezervi RELEASED. HALT etkin. Tam web döngüsü kabulü açık. Kanıt `.tmp/R/single-tp-read-20261209/REPORT.md` altında.

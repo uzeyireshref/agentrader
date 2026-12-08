@@ -277,3 +277,7 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 ### Guardian bekleme ve yürütme yetkisi
 
 0b40d73 guardian bekleme turunda mevcut otorite kaydını, mührü ve fiziksel depo kimliğini salt okunur doğrular. Aktif recovery ve broker gönderimi aynı özel kilitleri kullanır. Lease, bekleme koşulları denetlendikten sonra yenilenir. Durum geçişi mevcut guardian servis günlüğünde önceki durum ve gözlem zamanıyla kaydedilir. [Kilit kabulü](VERIFICATION_STATUS.md#guardian-kilit-kabulü--9-aralık-2026).
+
+### SINGLE koruma ön okuması
+
+0b40d73 Demo olayında SL kabul edildikten sonra TP ön okuması geçici olarak başarısız oldu. TP kesin NOT_SENT kaydı taşımasına rağmen genel hata dalı giriş HALT’ı yazdı. Worker aynı turdaki başarılı SL yazımı nedeniyle genel GET yeniden denemesini uygulamadı ve otomatik takip durakladı. d0189f7 kesin gönderim öncesi geçici hataları mevcut koruma ertelemesine bağlar. Sonraki tur taze broker verisiyle sahipliği ve eski kimliği uzlaştırır. Belirsiz yazımlar mevcut güvenlik engellerine tabidir. [Koruma kabulü](VERIFICATION_STATUS.md#single-koruma-ön-okuması--9-aralık-2026).
