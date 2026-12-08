@@ -68,3 +68,5 @@ d0189f7 ile geçici TP okumasından sonra izleme otomatik devam etti. VPS’te T
 3d45094 dış denemesi güvenli kapanışla sonuçlandı. On hücrenin birlikte otomatik kurulumu ve ilk web kapanışı sonrasında otomatik rezerv uzlaştırması açık.
 
 GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tekrar doğrular. Risk hesap okumaları sınırlı paralel yürür. Onaylı pozisyon kapanışı gönderilince belirsiz finansal komut yoksa STOPPING oturumu worker takibine geri döner. Hesap giriş HALT’ı korunur. İlgili 217 ağsız kontrol geçti.
+
+26a0232 Demo girişinde iki koruma etkinleşti. Worker koşullu detay GET -2013 ile durdu. Tek STOP_GRID web onayı ve otomatik worker uzlaştırmasıyla CLOSED ve RELEASED doğrulandı. Yeni aday, kayıtlı borsa kimliği bulunan koşullu emri istemci kimliği sorgusunda -2013 alırsa aynı detay endpoint’inde algoId ile okur ve iki kimliği eşleştirir.

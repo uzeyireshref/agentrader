@@ -533,6 +533,24 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(state, 'GRID_RUNNING')
         self.assertEqual(sum(path == '/fapi/v1/batchOrders' for _,path,_ in self.x.calls), 1)
 
+    def test_acknowledged_protection_survives_lagged_client_lookup(self):
+        from agentrader.bot.single_recovery import read_bound_algo
+        from agentrader.shared.exchange import ExchangeError
+        from unittest.mock import Mock
+        exchange=Mock()
+        ack={'algoId':123,'clientAlgoId':'demo-stop'}
+        exchange.get.side_effect=[ExchangeError('missing',-2013),ack]
+        self.assertEqual(read_bound_algo(exchange,ack,ack),ack)
+        self.assertEqual(exchange.get.call_args.args,('/fapi/v1/algoOrder',{'algoId':123}))
+        exchange.get.side_effect=[ExchangeError('missing',-2013),dict(ack,clientAlgoId='foreign')]
+        with self.assertRaises(ValueError):
+            read_bound_algo(exchange,ack,ack)
+        exchange.get.side_effect=ExchangeError('missing',-2013)
+        exchange.get.reset_mock()
+        with self.assertRaises(ExchangeError):
+            read_bound_algo(exchange,ack,{})
+        exchange.get.assert_called_once()
+
     def test_initial_grid_batch_keeps_open_risk_within_reserved_slots(self):
         sid=self.start();batches=[c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/batchOrders']
         self.assertEqual(len(batches),1)

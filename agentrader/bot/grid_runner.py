@@ -415,7 +415,9 @@ class GridRunner(V2Runner):
                 if saved['state']=='REJECTED' and previous.get('algoId') is None:
                     if p in s['protections']:raise ValueError('Grid koruması reddedildi; yeniden gönderilmez.')
                     a=p['params']|{'algoStatus':'REJECTED'}
-                else:a=self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid})
+                else:
+                    from agentrader.bot.single_recovery import read_bound_algo
+                    a=read_bound_algo(self.x, p['params'], previous)
                 if any(a.get(k)!=p['params'][k] for k in ('clientAlgoId','symbol','side','positionSide')):
                     raise ValueError('Grid koşullu emir kimliği uyuşmuyor.')
                 params=p['params']
@@ -531,9 +533,12 @@ class GridRunner(V2Runner):
         for p in s['protections']:
             cid=p['params']['clientAlgoId'];saved=self.store.intent(cid)
             if not saved and not execute:return False
-            if execute and not saved:self._post(s,p)
+            previous=json.loads(saved['response'] or '{}') if saved else self._post(s,p)
             a=algos.get(cid)
-            if a is None:a=self.x.get('/fapi/v1/algoOrder',{'clientAlgoId':cid});algos[cid]=a
+            if a is None:
+                from agentrader.bot.single_recovery import read_bound_algo
+                a=read_bound_algo(self.x,p['params'],previous)
+                algos[cid]=a
             params=p['params']
             if (a.get('algoStatus')not in ALGO_ACTIVE or any(a.get(k)!=params[k]for k in('clientAlgoId','symbol','side','positionSide','workingType'))
                     or a.get('orderType',a.get('type'))!=params['type']or str(a.get('closePosition')).lower()!='true'

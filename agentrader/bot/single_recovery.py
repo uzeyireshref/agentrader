@@ -394,6 +394,21 @@ def refresh_protection_views(exchange, evidence):
     verify_protection_views(current, exchange.get('/fapi/v1/openAlgoOrders'))
 
 
+def read_bound_algo(exchange, params, previous):
+    cid = params['clientAlgoId']
+    identity = previous.get('algoId')
+    try:
+        order = exchange.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+    except ExchangeError as exc:
+        # The client-ID index may lag a successful create acknowledgement.
+        if exc.code != -2013 or previous.get('clientAlgoId') != cid or type(identity) is not int or identity <= 0:
+            raise
+        order = exchange.get('/fapi/v1/algoOrder', {'algoId': identity})
+    if order.get('clientAlgoId') != cid or (identity is not None and order.get('algoId') != identity):
+        raise ValueError('Koşullu emir kimlikleri kayıtlı emirle uyuşmuyor.')
+    return order
+
+
 def refresh_active_protections(exchange, store, session_id, proposals, evidence):
     """Refresh the recorded active protections after the venue filter reads."""
     if not proposals:
@@ -407,7 +422,7 @@ def refresh_active_protections(exchange, store, session_id, proposals, evidence)
         if saved is None or cid not in evidence:
             raise ProtectionEvidenceError(params, 'DETAIL', 'Gönderim için kayıtlı etkin koruma eksik.', status='MISSING')
         prior = bind_protection(evidence[cid], params, json.loads(saved['response'] or '{}'))
-        current = bind_protection(exchange.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}), params, prior)
+        current = bind_protection(read_bound_algo(exchange, params, prior), params, prior)
         if current['algoStatus'] != 'NEW':
             raise ProtectionEvidenceError(params, 'DETAIL', 'Gönderim öncesinde koruma etkin değil.', ('DETAIL', current))
         details[cid] = (params, prior, current)
