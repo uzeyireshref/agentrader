@@ -48,3 +48,5 @@ Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur i
 67141a3 etkinleştirildi ve özgün stopun broker kanıtı doğrulandı. Tetiklenmemiş stopun detay ve açık liste alan farkı TP kurulumunun dış kabulünü engelledi. Kapanış testinin önkoşulu açık. [VPS kabul kaydı](VERIFICATION_STATUS.md#67141a3-vps-aktivasyonu--8-aralık-2026).
 
 69235b5 ile 67141a3’ün TP kabul engeli kapandı. Aynı açık Demo oturumunda Binance SL ve TP etkin, yerel koruma kanıtı PROTECTED ve üç otomatik tur MANAGING. Yeni giriş HALT’ı sürüyor. Kapanış testi ayrı takip. [Doğrulama](VERIFICATION_STATUS.md#binance-emir-görünümü-ve-vps-single-kabulü--8-aralık-2026).
+
+Mevcut SINGLE Demo oturumunun işlem döngüsü AgentTrader CLI kapanışıyla tamamlandı. Binance sıfır pozisyon ve açık emir, yerel CLOSED ve RELEASED doğrulandı. Web üzerinden CLOSE_POSITION ilk denemede NOT_SENT döndürdü. [Kapanış kaydı](VERIFICATION_STATUS.md#single-demo-kapanış-testi--8-aralık-2026).

@@ -201,3 +201,7 @@ Manuel release seçimi aynı execution ve uygulama depo kimlikleri, şema, etkin
 Sabit üretim revizyonu `69235b5da07f21061a69ee4bfadea24523eff937`. Beş karşı örnek tabanda FAIL, adayda PASS. WSL alan eşliği 84/84 ve kararlı test saatiyle ağsız geniş regresyon 421/421. Frontend 590/590, replay 36/36, iki aynı wheel ve 238 RECORD üyesi ile çevrimdışı kurulu CLI/API doğrulandı. SHA-256 `6b015605ddcf3fb0687f8314eb8cd44f9192cc1f8539ea0b6e6df40b15fab194`.
 
 VPS’te aynı yürütme deposu, şema, açık Demo pozisyonu, özgün SL ve giriş HALT’ıyla etkinleştirildi. Binance’te özgün stop ve eksik TP’nin yeni kaydı aynı pozisyon yönünde aktif close-all olarak ayrı detay ve liste GET’leriyle doğrulandı. Yerel durum PROTECTED, art arda üç otomatik tur MANAGING. Yeni giriş claim’i oluşmadı. Bu kabul mevcut SINGLE Demo oturumunun onarım ve izleme yolunu kapsar. `.tmp/R/single-order-views-20261208/REPORT.md`.
+
+## SINGLE Demo kapanış testi — 8 Aralık 2026
+
+69235b5 üzerinde mevcut SINGLE oturumu AgentTrader `commands` CLI üzerinden CLOSE_POSITION / APPLIED / FULL_FILL durumuna ulaştı. Binance Demo özgün kapanış emrinin tam dolumunu ve iki özgün SL/TP emrinin EXPIRED durumu ile child oluşmadığını doğruladı. Açık pozisyon, normal emir ve koşullu emir sayısı sıfır. Oturum ve plan CLOSED, risk rezervi RELEASED. Yeni giriş claim’i yok, HALT etkin ve servisler çalışıyor. Web önizleme ve onayı tamamlandı, ancak web kapanışı PRECONDITION_FAILED / NOT_SENT olarak kapandı ve emir niyeti oluşmadı. Kapanış kabulü CLI yolu içindir. `.tmp/R/single-order-views-20261208/REPORT.md`.

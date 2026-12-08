@@ -263,3 +263,7 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 ### Binance emir görünümü ve mevcut oturumun koruma kabulü
 
 67141a3 üzerindeki canlı karşı örnek, koruma journal’ı ile hesap sahipliğinin iki farklı alan eşitliği kullanmasından kaynaklandı. 69235b5, normal emir, koşullu emir ve son okuma yollarını tek karşılaştırmaya bağladı. Brokerın nötr göstergeleri kanıt türüne göre yorumlanır. Kimlik, kapsam, etkili emir parametreleri ve terminal/child kanıtı denetlenmeye devam eder. Aday aynı VPS deposunda etkinleştirildi. Özgün SL ile yeni TP doğrulandı ve üç otomatik MANAGING turu geçti. [Doğrulama](VERIFICATION_STATUS.md#binance-emir-görünümü-ve-vps-single-kabulü--8-aralık-2026).
+
+### Mevcut SINGLE Demo oturumunun kapanışı
+
+69235b5 üzerinde AgentTrader web terminali CLOSE_POSITION önizlemesini ve onay işini tamamladı. Komut PRECONDITION_FAILED / NOT_SENT, gönderim ve iptal kaydı sıfır. Aynı korumalı pozisyon belgelenmiş AgentTrader commands CLI yoluyla bir tam MARKET dolumuyla kapatıldı. Binance iki özgün close-all koşullu emri tetiklemeden EXPIRED durumuna geçirdi. Yerel oturum ve plan CLOSED, rezerv RELEASED. [Kapanış doğrulaması](VERIFICATION_STATUS.md#single-demo-kapanış-testi--8-aralık-2026).
