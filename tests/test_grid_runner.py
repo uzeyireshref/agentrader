@@ -91,6 +91,37 @@ class GridRunnerTests(unittest.TestCase):
         self.assertFalse(current.active(1))
         self.assertEqual(self.runner._inventory(session, current, 1), number('.15'))
 
+    def test_web_seed_reuses_authorization_preflight_and_resumes_with_close_all_echo(self):
+        from agentrader.bot.grid_plan import compile_grid
+        from agentrader.bot.preflight_identity import preflight_fingerprint
+        from agentrader.shared.mutation_deadline import MutationDeadline
+        token = self.service.create(self.plan,'local:test')['authorization_token']
+        plan_id = self.plan['plan_id']
+        def consent():
+            self.service.authorize(plan_id,1,token,'approve','local:test')
+        reviewed = compile_grid(self.plan,self.snap,self.runner.limits)
+        result = self.runner.open(plan_id,1,True,expected_preflight=preflight_fingerprint(reviewed),
+                                  entry_deadline=MutationDeadline.from_duration(60),
+                                  _authorize=consent,defer_seed_management=True)
+        self.assertEqual(result['state'],'ENTRY_SUBMITTED')
+        self.assertEqual([p['type'] for method,_,p in self.x.calls if method=='POST'],['MARKET'])
+        sid=result['session_id']
+        self.runner.manage(sid,True)
+        self.assertEqual(len(self.x.algos),2)
+        for row in self.x.algos.values():
+            row['reduceOnly']=True
+        for _ in range(8):
+            if self.runner.manage(sid,True)['state']=='GRID_RUNNING':
+                break
+        else:
+            self.fail('Grid cells did not become active')
+        self.runner.stop(sid,close_position=True,execute=True)
+        for _ in range(8):
+            if not self.store.active_session(sid):
+                break
+            self.runner.manage(sid,True)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
     def test_opening_rolls_back_all_local_records_and_commits_before_order_work(self):
         assert_atomic_opening(self)
 

@@ -16,6 +16,7 @@ from agentrader.shared.errors import MarketDataDeferred
 from agentrader.bot.strategy_market import EntryPriceDeferred, no_send_reason
 from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.bot.batch_create import NativeBatchCreate
+from agentrader.bot.single_recovery import close_all_reduce_only_echo
 from agentrader.bot.grid_plan import compile_grid
 from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.order_rules import validate_order
@@ -25,7 +26,7 @@ from agentrader.bot.portfolio import Exposure, evaluate_portfolio
 from agentrader.bot.recovery_guardian import guardian_required, require_guardian
 from agentrader.bot.reservations import ReservationBook
 from agentrader.bot.risk import number
-from agentrader.bot.v2_preflight import collect_flat_snapshot, collateral_usdt,current_collateral, fresh
+from agentrader.bot.v2_preflight import collect_flat_snapshot, collateral_usdt,current_collateral, fresh, read_many
 from agentrader.bot.v2_runner import V2Runner, NORMAL_TERMINAL, ALGO_ACTIVE, ALGO_TERMINAL
 
 
@@ -113,7 +114,7 @@ class GridRunner(V2Runner):
             self.store.save_session(s,deadline=deadline)
         return self.manage(sid,execute=True)
 
-    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None):
+    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None, _authorize=None, defer_seed_management=False):
         if execute:
             from agentrader.shared.restore_fence import require_reviewed
             require_reviewed(self.store)
@@ -122,10 +123,11 @@ class GridRunner(V2Runner):
         if execute:
             from agentrader.bot.cancel_timers import assert_entry_allowed
             assert_entry_allowed(self.store,row['plan']['symbol'],self.account_ref)
-        if row['state']!='AUTHORIZED':raise ValueError('Grid başlangıcı için geçerli plan yetkisi gerekli.')
+        if _authorize is not None and (not execute or expected_preflight is None or entry_deadline is None):
+            raise ValueError('GRID terminal onayı incelenmiş ve süreli plan gerektirir.')
+        if row['state'] != ('PENDING_APPROVAL' if _authorize is not None else 'AUTHORIZED'):raise ValueError('Grid başlangıcı için geçerli plan yetkisi gerekli.')
         if self.store.halt_reason() or self.store.unresolved_account_command():
             raise ValueError('Grid için aktif oturum/durdurma/belirsiz ayar çözülmeli.')
-        deadline = self.service.entry_deadline(row)
         snap=self._snapshot(row['plan']['symbol'])
         compiled=compile_grid(row['plan'],snap,self.limits)
         if execute and expected_preflight is not None:
@@ -137,6 +139,10 @@ class GridRunner(V2Runner):
             return compiled|{'executed':False}
         if guardian_required(self.store.path, row['plan']):
             require_guardian(self.store.path, self.service.owner, self.x, self.limits)
+        if _authorize is not None:
+            _authorize()
+            row = self.service.show(plan_id, version)
+        deadline = self.service.entry_deadline(row)
         sid='grid-'+digest([plan_id,version,row['digest']])[:27]
         with self._claim_opening(row, sid, compiled, snap) as (db, entry_id):
             s={'id':sid,'engine':'grid-v2','active':True,'status':'OPENING','phase':'ACTIVE',
@@ -155,6 +161,8 @@ class GridRunner(V2Runner):
                 except (EntryPriceDeferred, MarketDataDeferred):
                     # The reviewed seed was never sent. Do not start the cell cycle without it.
                     return self._retire_unsent_seed(s)
+                if defer_seed_management:
+                    return dict(state="ENTRY_SUBMITTED", session_id=sid, executed=True)
                 return self.manage(sid,execute=True)
             with execution_authority(deadline, entry_deadline):
                 return self.manage(sid,execute=True)
@@ -347,10 +355,17 @@ class GridRunner(V2Runner):
 
     def _results(self,s):
         result={}
+        records = []
+        queries = []
         for record in s['orders']:
-            cid=record['proposal']['params']['newClientOrderId']
-            saved=self.store.intent(cid)
-            p=effective_params(self.store,cid)if saved else record['proposal']['params']
+            cid = record['proposal']['params']['newClientOrderId']
+            saved = self.store.intent(cid)
+            params = effective_params(self.store,cid) if saved else record['proposal']['params']
+            records.append((cid, saved, params))
+            if saved and saved['state'] != 'REJECTED' and not (saved['state']=='FILLED' and saved['response']):
+                queries.append(('/fapi/v1/order', {'symbol':s['symbol'], 'origClientOrderId':cid}))
+        details = iter(read_many(self.x, queries))
+        for cid, saved, p in records:
             if saved is None:
                 # Crash before reserve means no network submission was possible.
                 value=p|{'clientOrderId':cid,'origQty':p['quantity'],'executedQty':'0','status':'REJECTED'}
@@ -369,7 +384,7 @@ class GridRunner(V2Runner):
                 if value.get('status')!='FILLED'or number(value.get('executedQty',0))!=number(p['quantity']):
                     raise ValueError('Grid tam gerçekleşme kaydı miktarla uyuşmuyor.')
             else:
-                value=self.x.get('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})
+                value=next(details)
             if (value.get('clientOrderId')!=cid or any(value.get(k)!=p[k] for k in ('symbol','side','positionSide'))
                     or value.get('type')!=p['type']or number(value['origQty'])!=number(p['quantity'])
                     or(p['type']=='LIMIT'and number(value['price'])!=number(p['price']))):
@@ -403,7 +418,8 @@ class GridRunner(V2Runner):
                         a.get('workingType')!=params['workingType'] or
                         number(a.get('triggerPrice',0))!=number(params['triggerPrice']) or
                         str(a.get('closePosition',False)).lower()!='true' or
-                        number(a.get('quantity',0))!=0 or str(a.get('reduceOnly',False)).lower()!='false'):
+                        number(a.get('quantity',0))!=0 or str(a.get('reduceOnly',False)).lower() not in
+                        (('false','true') if close_all_reduce_only_echo(params) else ('false',))):
                     raise ValueError('Grid koşullu emir koruma alanları uyuşmuyor.')
                 if previous.get('algoId') is not None and previous['algoId']!=a.get('algoId'):
                     raise ValueError('Grid koşullu istemci kimliği yeniden kullanılmış.')
@@ -412,9 +428,11 @@ class GridRunner(V2Runner):
 
     def _owned_grid(self,s,results,algos,*,verified_trades=None):
         observed=time.time()
-        if self.x.get('/fapi/v1/positionSide/dual')['dualSidePosition']!=(s['plan']['position_mode']=='hedge'):
+        mode, settings = read_many(self.x, (('/fapi/v1/positionSide/dual', None),
+                                            ('/fapi/v1/symbolConfig', {'symbol':s['symbol']})))
+        if mode['dualSidePosition']!=(s['plan']['position_mode']=='hedge'):
             raise ValueError('Grid pozisyon modu değişti.')
-        setting=next((r for r in self.x.get('/fapi/v1/symbolConfig',{'symbol':s['symbol']}) if r['symbol']==s['symbol']),None)
+        setting=next((r for r in settings if r['symbol']==s['symbol']),None)
         if setting is None or int(setting['leverage'])!=s['plan']['execution']['leverage'] or setting['marginType']!=s['plan']['execution']['margin_mode']:
             raise ValueError('Grid kaldıraç/teminat ayarı değişti.')
         normal_orders = [order for order in results.values() if 'orderId' in order]
@@ -427,8 +445,12 @@ class GridRunner(V2Runner):
         if total(t for t in trades if str(t['orderId'])in normal_ids)!=self.journal.inventory(s['id'],s['symbol']):
             raise ValueError('Grid kümülatif gerçekleşme ve işlem geçmişi uyuşmuyor.')
         ps='BOTH' if s['plan']['position_mode']=='one-way' else s['plan']['direction']
-        positions=self.x.get('/fapi/v3/positionRisk')
         multi=len(self.store.sessions())>1
+        if multi:
+            positions=self.x.get('/fapi/v3/positionRisk')
+        else:
+            positions, opened, open_algos = read_many(self.x, (
+                ('/fapi/v3/positionRisk', None), ('/fapi/v1/openOrders', None), ('/fapi/v1/openAlgoOrders', None)))
         if not multi and any(number(p['positionAmt'])and(p['symbol']!=s['symbol']or p['positionSide']!=ps) for p in positions):
             raise ValueError('Grid dışında pozisyon var.')
         amount=sum((number(p['positionAmt']) for p in positions if p['symbol']==s['symbol']and p['positionSide']==ps),number(0))
@@ -442,11 +464,11 @@ class GridRunner(V2Runner):
                 raise ValueError('Çoklu grid sahiplik görünümü eskidi.')
             if verified_trades is not None:verified_trades.extend(trades)
             return amount
-        for o in self.x.get('/fapi/v1/openOrders'):
+        for o in opened:
             if o.get('symbol')!=s['symbol'] or (o['clientOrderId']not in results and str(o.get('orderId'))not in algo_ids):
                 raise ValueError('Yabancı açık grid emri var.')
         own={p['params']['clientAlgoId']for p in self._grid_algos(s)}
-        if any(o.get('symbol')!=s['symbol'] or o['clientAlgoId']not in own for o in self.x.get('/fapi/v1/openAlgoOrders')):
+        if any(o.get('symbol')!=s['symbol'] or o['clientAlgoId']not in own for o in open_algos):
             raise ValueError('Yabancı açık koşullu grid emri var.')
         if not 0<=time.time()-observed<=self.limits.max_age_seconds:
             raise ValueError('Grid sahiplik görünümü eskidi.')

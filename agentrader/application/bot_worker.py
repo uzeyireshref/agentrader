@@ -246,7 +246,8 @@ def no_store_wait(store):
 
 
 def monitor(engine,timers,*,error_records=None):
-    with request_budget(12), no_store_wait(engine.store):
+    grid = not timers and any(s.get('engine')=='grid-v2' for s in engine.store.sessions())
+    with request_budget(45 if grid else 12), no_store_wait(engine.store):
         return _monitor_sessions(engine, timers, error_records)
 
 
@@ -447,8 +448,14 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         seconds = command_deadline(reviewed, engine.clock).remaining()
                         if seconds > 0:
                             return seconds
-                if not active and review['action'] == 'PREVIEW_PLAN' and json.loads(review['payload'])['draft']['kind'] == 'SINGLE':
+                if not active and review['action'] == 'PREVIEW_PLAN' and json.loads(review['payload'])['draft']['kind'] in ('SINGLE','GRID'):
                     return SINGLE_CONFIRM_BUDGET
+        if not timers and active and job['action']=='CONFIRM':
+            review = inbox.row(json.loads(job['payload'])['review_id'])
+            if review['state']=='SUCCEEDED' and review['action']=='PREVIEW_CONTROL':
+                reviewed = json.loads(review['result'])
+                if reviewed['payload']['kind']=='STOP_GRID' and reviewed['payload']['close_position']:
+                    return max(0, command_deadline(reviewed, engine.clock).remaining())
         if active or timers:
             return min(3, timer_budget) if timer_budget is not None else 3
         return idle_job_budget
@@ -526,7 +533,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 phase = 'MONITOR'
                 try:
                     with ExitStack() as turn:
-                        with request_budget(12 if execute else None):
+                        with request_budget(45 if execute and not timers else 12 if execute else None):
                             if execute and review_required(settings.execution_database):
                                 raise BotError(REQUIRED)
                             phase_factory, store_seconds = turn.enter_context(turn_engine_factory(settings, factory, execute))
@@ -560,7 +567,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         if execute and (entry_submitted or once and result is not None):
                             phase = 'MONITOR'
                             # Give a new MARKET fill the next monitor window without the idle sleep.
-                            with request_budget(12):
+                            with request_budget(12 if timers else 45):
                                 publish('MONITORING')
                                 with phase_factory(settings) as engine:
                                     _, _, _, worker_error = observe(engine)

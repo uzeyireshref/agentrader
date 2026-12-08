@@ -391,6 +391,13 @@ class BotEngine:
             except PreflightChanged:
                 raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
 
+        if plan['execution']['strategy']=='GRID' and not payload.get('authorize_only'):
+            try:
+                return runner.open(plan['plan_id'], plan['version'], execute=True,
+                                   expected_preflight=r['data']['fingerprint'], entry_deadline=deadline,
+                                   _authorize=authorize, defer_seed_management=review_gate is not None)
+            except PreflightChanged:
+                raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
         compiled=compile_plan(plan,runner._snapshot(plan['symbol']),self.limits)
         if compiled['state']!='READY' or fingerprint(compiled)!=r['data']['fingerprint']:raise BotError('PLAN_PREFLIGHT_CHANGED',409)
         authorization=authorize()
