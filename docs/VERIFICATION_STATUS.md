@@ -195,3 +195,9 @@ Sabit yerel üretim adayı `67141a3e061246d7bda174e81848feadc877e463`. Kaynak ar
 ### 67141a3 VPS aktivasyonu — 8 Aralık 2026
 
 Manuel release seçimi aynı execution ve uygulama depo kimlikleri, şema, etkin Binance Demo SL ve giriş HALT’ı korunarak tamamlandı. Yedek doğrulandı. API, bot, guardian ve status-reader çalışıyor. Yeni giriş claim’i oluşmadı. Stop özgün kimliğiyle iki broker görünümüne bağlandı. Tam koruma kabulü FAIL. Genel `_owned` görünüm eşitliği tetiklenmemiş stop detayındaki sıfır `actualPrice` ile açık listedeki sıfır `actualQty` farkını reddetti. Otomatik turlar sürdü, TP oluşmadı ve `MANAGING` görülmedi. Kapatma testinin önkoşulu açık. Kanıt `.tmp/R/single-4e43994-incident/REPORT.md` altında.
+
+## Binance emir görünümü ve VPS SINGLE kabulü — 8 Aralık 2026
+
+Sabit üretim revizyonu `69235b5da07f21061a69ee4bfadea24523eff937`. Beş karşı örnek tabanda FAIL, adayda PASS. WSL alan eşliği 84/84 ve kararlı test saatiyle ağsız geniş regresyon 421/421. Frontend 590/590, replay 36/36, iki aynı wheel ve 238 RECORD üyesi ile çevrimdışı kurulu CLI/API doğrulandı. SHA-256 `6b015605ddcf3fb0687f8314eb8cd44f9192cc1f8539ea0b6e6df40b15fab194`.
+
+VPS’te aynı yürütme deposu, şema, açık Demo pozisyonu, özgün SL ve giriş HALT’ıyla etkinleştirildi. Binance’te özgün stop ve eksik TP’nin yeni kaydı aynı pozisyon yönünde aktif close-all olarak ayrı detay ve liste GET’leriyle doğrulandı. Yerel durum PROTECTED, art arda üç otomatik tur MANAGING. Yeni giriş claim’i oluşmadı. Bu kabul mevcut SINGLE Demo oturumunun onarım ve izleme yolunu kapsar. `.tmp/R/single-order-views-20261208/REPORT.md`.

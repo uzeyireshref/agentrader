@@ -46,3 +46,5 @@ Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur i
 4e43994 üzerindeki 06:14 Demo işlemi Binance'te gerçekleşti. Aktif SL doğrulandı, TP ve Agentrader koruma projeksiyonu tamamlanmadı. Yerel aday, onay bütçesini ilk koruma izleme fazından ayırır ve aynı broker kanıtının yeniden okunmasını azaltır. Bağımsız nihai kabul, yetkili VPS etkinleştirmesi ve yeni canlı giriş oluşturmadan mevcut stopla uyumluluk doğrulaması açık. [Olay ve ölçüm](VERIFICATION_STATUS.md#8-aralık-2026--single-yürütme-zinciri).
 
 67141a3 etkinleştirildi ve özgün stopun broker kanıtı doğrulandı. Tetiklenmemiş stopun detay ve açık liste alan farkı TP kurulumunun dış kabulünü engelledi. Kapanış testinin önkoşulu açık. [VPS kabul kaydı](VERIFICATION_STATUS.md#67141a3-vps-aktivasyonu--8-aralık-2026).
+
+69235b5 ile 67141a3’ün TP kabul engeli kapandı. Aynı açık Demo oturumunda Binance SL ve TP etkin, yerel koruma kanıtı PROTECTED ve üç otomatik tur MANAGING. Yeni giriş HALT’ı sürüyor. Kapanış testi ayrı takip. [Doğrulama](VERIFICATION_STATUS.md#binance-emir-görünümü-ve-vps-single-kabulü--8-aralık-2026).
