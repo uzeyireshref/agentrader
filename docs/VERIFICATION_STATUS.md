@@ -212,4 +212,10 @@ Yalıtılmış web API, worker, geçici SQLite ve sentetik broker ile yeni MARKE
 
 Sabit üretim revizyonu `19d60b106c5953508ba34304419ff511a4b35fef`. Ağsız ilgili regresyonlar 531/531, frontend 590/590 ve replay 36/36. İki kanonik wheel bayt düzeyinde eşleşti. 238 RECORD üyesi ve çevrimdışı kurulu CLI/API doğrulandı. Wheel SHA-256 `88786f815e8a72f18afa067c1cb7fcfcb781a15f3bbb4d40c203657d586b61ee`.
 
-Kullanıcı onayıyla VPS’te 19d60b1 etkinleştirildi. Yedek, boş Binance Demo hesabı, aynı veritabanları, şema ve servis sağlığı doğrulandı. Önceki oturumun iki yerel NEW koruma kaydı özgün Binance kimliğiyle EXPIRED. Giriş HALT’ı sürüyor. Yeni Binance Demo döngüsünün kabulü açık. Kanıt `.tmp/R/single-web-close-20261208/REPORT.md` altında.
+Kullanıcı onayıyla VPS’te 19d60b1 etkinleştirildi. Yedek, boş Binance Demo hesabı, aynı veritabanları, şema ve servis sağlığı doğrulandı. Önceki oturumun iki yerel NEW koruma kaydı özgün Binance kimliğiyle EXPIRED. Etkinleştirme sırasında giriş HALT’ı korundu. Kanıt `.tmp/R/single-web-close-20261208/REPORT.md` altında.
+
+## SINGLE Demo giriş denemesi — 9 Aralık 2026
+
+Boş Binance Demo hesabı ve önceki oturumun CLOSED ve RELEASED sonuçları doğrulandı. Kullanıcı onayıyla mevcut recover komutu giriş HALT’ını kaldırdı. Web MARKET önizlemesi başarılı. Web onayı 22,528 saniyede BOT_EXCHANGE_UNAVAILABLE / NOT_SENT oldu. Yerel emir niyeti `INDEPENDENT_DEMO_GUARDIAN_REQUIRED` ile gönderim öncesi reddedildi. Binance özgün giriş kimliği için emir bulunamadığını doğruladı. Pozisyon, açık normal emir ve açık koşullu emir sayıları sıfır. Giriş denemesinin oturumu ve planı CLOSED, rezervi RELEASED.
+
+Yalıtılmış regresyonda fiziksel otorite kilidi tutulurken çalışan guardian `ARMED` durumundan `STANDBY_BLOCKED` durumuna geçti. Gönderim denetimi canlı denemeyle aynı NOT_SENT kodunu verdi. Kilit serbest kalınca lease yeniden `ARMED` oldu. VPS’te işlem anındaki lease geçişi saklanmadı. Canlı SL/TP, otomatik takip ve web kapanışının kabulü giriş engeli nedeniyle açık.

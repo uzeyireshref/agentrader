@@ -271,3 +271,5 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 ### SINGLE web kapanış süresi
 
 69235b5 üzerindeki web işi 3,314 saniyede gönderim öncesi sonlandı. Aynı kapanış işleyicisini çağıran CLI 34,486 saniyede tamamlandı. İç içe REST süreleri en kısa sınırı uyguladığı için aktif oturumun 3 saniyelik worker bütçesi kapanış ön kontrolünü kesti. Düzeltme, kuyruk erişim süresini broker işinden ayırır. Timer bulunmadığında tek aktif SINGLE için hazırlanmış web kapanışı mevcut onayın kalan süresini kullanır. Oturum, risk, tek kullanımlık onay ve fiziksel gönderim denetimleri mevcut komut yolunda uygulanır. [Yerel kabul](VERIFICATION_STATUS.md#single-web-kapanışı-yerel-kabulü--8-aralık-2026).
+
+9 Aralık 2026 Demo giriş denemesinde 19d60b1, web önizlemesini tamamladı ve giriş onayını ilk ağ yazımından önce `INDEPENDENT_DEMO_GUARDIAN_REQUIRED` ile sonlandırdı. Yalıtılmış karşı örnekte guardian’ın bekleme kontrolü, gönderim yolunun tuttuğu otorite kilidini almaya çalıştığında geçerli lease `STANDBY_BLOCKED` oldu. Mevcut son gönderim denetimi bu durumda `NOT_SENT` üretti. [Demo kanıtı](VERIFICATION_STATUS.md#single-demo-giriş-denemesi--9-aralık-2026).
