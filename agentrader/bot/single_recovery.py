@@ -512,7 +512,7 @@ def require_absent_after_sync_reject(store, exchange, proposal, *, journal=None)
     raise ValueError('Reddedilen SINGLE stop kimliği borsada görünüyor.')
 
 
-def require_absent(store, exchange, proposal, *, journal=None, symbol_scoped=False):
+def require_absent(store, exchange, proposal, *, journal=None, symbol_scoped=False, opened=None):
     """Check both order views and retain any contradiction across restarts."""
     params = proposal['params']
     algo = 'clientAlgoId' in params
@@ -522,7 +522,6 @@ def require_absent(store, exchange, proposal, *, journal=None, symbol_scoped=Fal
     intent = intent_for(store, proposal)
     if intent is not None and not definitely_unsent(intent):
         raise ValueError('SINGLE kurtarma teslimatı belirsiz.')
-    opened = []
     try:
         detail = exchange.get(proposal['path'], query)
     except ExchangeError as exc:
@@ -530,7 +529,8 @@ def require_absent(store, exchange, proposal, *, journal=None, symbol_scoped=Fal
             raise
         open_path = '/fapi/v1/openAlgoOrders' if algo else '/fapi/v1/openOrders'
         detail = None
-        opened = exchange.get(open_path, {'symbol': params['symbol']}) if symbol_scoped else exchange.get(open_path)
+        if opened is None:
+            opened = exchange.get(open_path, {'symbol': params['symbol']}) if symbol_scoped else exchange.get(open_path)
         if symbol_scoped and (not isinstance(opened, list) or any(
                 not isinstance(order, dict) or order.get('symbol') != params['symbol'] for order in opened)):
             raise ValueError('SINGLE yokluk kontrolünün açık emir listesi geçersiz.')
@@ -542,7 +542,7 @@ def require_absent(store, exchange, proposal, *, journal=None, symbol_scoped=Fal
         if intent is None:
             store.reserve(cid, proposal['path'], params)
         try:
-            journal.observe(proposal, detail, opened, expected_absent=True)
+            journal.observe(proposal, detail, opened if opened is not None else [], expected_absent=True)
         except ProtectionEvidenceError as conflict:
             raise ValueError('SINGLE kurtarma kimliği borsada görünüyor; uzlaştırma gerekli.') from conflict
         raise ValueError('SINGLE kurtarma kimliği borsada görünüyor; uzlaştırma gerekli.')

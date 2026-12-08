@@ -399,8 +399,8 @@ def test_normal_management_retries_initial_target_preflight_read(fence_appears):
         assert case.store.halt_reason() is None
         sid = opening['session_id']
         cid = latest(case.store.active_session(sid), 'target')
-        proof = case.store.intent(cid)
-        assert definitely_unsent(proof)
+        assert case.store.intent(cid) is None
+        assert cid not in case.x.algos
         if fence_appears:
             def dispatch(method, path, params):
                 (case.path.parent / MARKER).touch()
@@ -410,11 +410,12 @@ def test_normal_management_retries_initial_target_preflight_read(fence_appears):
             with patch.object(case.x, 'request', side_effect=dispatch):
                 with pytest.raises(RestoreReviewRequired):
                     case.runner.manage(sid, True)
-            assert len(case.x.calls) == 2
+            assert len(case.x.calls) == 2 and cid not in case.x.algos
         else:
             assert case.runner.manage(sid, True)['state'] == 'MANAGING'
             assert [params['type'] for _, _, params in case.x.calls] == ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
-        assert case.store.intent(cid) == proof
+            assert case.store.intent(cid)['state'] == 'NEW' and cid in case.x.algos
+        assert latest(case.store.active_session(sid), 'target') == cid
     finally:
         case.tearDown()
 

@@ -1,6 +1,7 @@
 """Explicit terminal worker; never started by HTTP lifespan."""
 import json
 import sqlite3
+import re
 import time
 import threading
 import logging
@@ -244,12 +245,12 @@ def no_store_wait(store):
         db.execute(f'PRAGMA busy_timeout={int(previous)}')
 
 
-def monitor(engine,timers):
+def monitor(engine,timers,*,error_records=None):
     with request_budget(12), no_store_wait(engine.store):
-        return _monitor_sessions(engine, timers)
+        return _monitor_sessions(engine, timers, error_records)
 
 
-def _monitor_sessions(engine,timers):
+def _monitor_sessions(engine,timers,error_records):
     from agentrader.bot.account_runtime import runner_for
     from agentrader.bot.history import PendingTradeHistory, TradeHistoryCoverage
     from agentrader.shared.runtime import monitor_session
@@ -279,6 +280,9 @@ def _monitor_sessions(engine,timers):
         attempts = 0
         runner = None
         pause = None
+        attempt = ErrorAttempt(error_records, 'MONITOR', 'worker', __name__) if error_records else None
+        if attempt and re.fullmatch(r'v2-[a-f0-9]{28}', sid):
+            attempt.record['session_id'] = sid
         mutation_before=getattr(engine.x,'mutation_sequence',None)
         try:
             attempts = int(flags[retry_key]) if retrying else 0
@@ -292,7 +296,7 @@ def _monitor_sessions(engine,timers):
                     if 'heartbeat_ms' in body:
                         deadlines.append((timer['last_attempt_ms']+body['heartbeat_ms'])/1000-time.time())
                 budget=max(0,min(deadlines))
-            with request_budget(budget):
+            with request_budget(budget), use_attempt(attempt):
                 # SINGLE refreshes time inside its own reconciliation turn.
                 if session.get('engine') != 'v2':
                     engine.x.sync_time()
@@ -315,6 +319,8 @@ def _monitor_sessions(engine,timers):
                 with engine.store.db:
                     engine.store.db.execute('DELETE FROM control WHERE name=?',(retry_key,))
         except (ValueError,ExchangeError,StopIteration) as exc:
+            if attempt is not None:
+                attempt.record_exception(exc, 'MONITOR_FAILED')
             from agentrader.bot.single_recovery import ProtectionEvidenceError
             from agentrader.shared.mutation_deadline import suspend_monitor_entries
             suspend_monitor_entries()
@@ -364,6 +370,9 @@ def _monitor_sessions(engine,timers):
                         if closing:report['close_status']=closing
                     except (ValueError,KeyError):
                         pass  # An invalid local scope is not evidence of a broker order.
+        finally:
+            if attempt is not None:
+                attempt.emit()
         if report.get('service_stopped') is True and pause is None:
             with engine.store.db:
                 engine.store.db.execute('INSERT OR IGNORE INTO control VALUES(?,?)',(pause_key,json.dumps({'reason':'SERVICE_STOPPED'})))
@@ -452,7 +461,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if delayed or window is not None and readiness.financial_blockers(engine,time.time()):
                 window=None
             with monitor_entry_window(window):
-                completed=monitor(engine,timers)
+                completed = monitor(engine,timers,error_records=error_records) if error_records else monitor(engine,timers)
             if engine.store.db.in_transaction:
                 engine.store.db.rollback()
             active = engine.store.db.execute("""

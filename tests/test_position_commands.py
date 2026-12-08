@@ -409,6 +409,37 @@ class PositionCommandTests(unittest.TestCase):
         _,result=self.execute(CLOSE,'conflicting-close')
         self.assertEqual(result['state'],'NOT_SENT')
         self.assertEqual(self.changes(),[])
+    def test_close_batches_retired_target_absence_and_blocks_reappearing_target(self):
+        session = self.store.active_session(self.sid)
+        target = session['protections'][1]
+        original = self.x.algos.pop(target['params']['clientAlgoId'])
+        with self.store.db:
+            self.store.db.execute('DELETE FROM single_protection_evidence WHERE session_id=?', (self.sid,))
+        retired = []
+        for index in range(18):
+            cid = target['params']['clientAlgoId']
+            if not self.store.intent(cid):
+                self.assertTrue(self.store.reserve(cid, target['path'], target['params']))
+            self.runner._protection_journal(session).record_delivery(target, 'REJECTED', {'delivery_status':'NOT_SENT'})
+            if index < 17:
+                retired.append(cid)
+                target = self.runner._fresh_restore_protection(session, 1, target, absence_verified=True)
+
+        read = self.x.get
+        def get(path, params=None):
+            if path.endswith('/algoOrder') and params['clientAlgoId'] == cid:
+                raise ExchangeError('missing', -2013, 400, delivery_status='READ_FAILED')
+            return read(path, params)
+
+        self.x.algos[retired[0]] = original
+        with patch.object(self.x, 'get', side_effect=get) as reads:
+            _, result = self.execute(CLOSE, 'retired-conflict')
+        self.assertEqual(result['state'], 'NOT_SENT')
+        self.assertFalse(self.changes())
+        self.assertFalse(any(c.args[0].endswith('/algoOrder') and c.args[1]['clientAlgoId'] in retired
+                             for c in reads.call_args_list))
+        self.assertTrue(self.runner._protection_journal(session).order(retired[0])['unresolved'])
+
     def test_increase_uses_separate_authority_and_risk_envelope(self):
         before=self.service.show(self.plan['plan_id'],1)['digest'];_,r=self.execute(INCREASE)
         self.assertEqual(r['state'],'APPLIED');self.assertEqual(self.x.amounts['BTCUSDT'],number('.0014'))

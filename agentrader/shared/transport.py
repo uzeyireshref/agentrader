@@ -3,6 +3,8 @@ import gzip
 import json
 import math
 import re
+import socket
+import ssl
 import sqlite3
 import time
 from contextlib import closing
@@ -89,9 +91,14 @@ class _AuthorityHTTPSConnection(HTTPSConnection):
                 try:
                     # A proxy tunnel may call send() for its CONNECT handshake.
                     self.connect()
-                except OSError:
-                    raise ExchangeError('REST bağlantısı kurulamadı; istek gönderilmedi.',
-                                        delivery_status='NOT_SENT') from None
+                except OSError as exc:
+                    transient = isinstance(exc, (TimeoutError, ConnectionError)) or (
+                        isinstance(exc, socket.gaierror) and exc.errno == socket.EAI_AGAIN)
+                    error = ExchangeError('REST bağlantısı kurulamadı; istek gönderilmedi.',
+                                          delivery_status='NOT_SENT', retryable=transient)
+                    error.request_phase = ('dns' if isinstance(exc, socket.gaierror) else
+                                           'tls' if isinstance(exc, ssl.SSLError) else 'connect')
+                    raise error from None
                 finally:
                     self._connecting = False
             check_mutation_deadline(method)
@@ -179,83 +186,111 @@ class JsonTransport:
     def perform(self,opener,request_factory,method,base_url,*,allow_retries=True):
         host = urlsplit(base_url).netloc
         attempts = self.read_attempts if method=='GET' and allow_retries else 1
-        for attempt in range(attempts):
-            deadline=_deadline.get()
-            remaining=deadline-time.monotonic() if deadline is not None else 15
-            if remaining<=0:
-                raise RequestBudgetExpired(method) if method=='GET' else PreDispatchBudgetExpired(method)
-            try:
-                self.governor.check(host)
-            except (sqlite3.Error,OSError):
-                raise ExchangeError('İstek sınırı kaydı okunamadı; istek gönderilmedi.',delivery_status='NOT_SENT') from None
-            request = request_factory()
-            if isinstance(self.governor,RequestGovernor):
-                from agentrader.shared.rate_budget import reserve,rest_charges
-                try: reserve(self.governor,rest_charges(request))
+        started = time.monotonic()
+        try:
+            for attempt in range(attempts):
+                phase = 'budget'
+                deadline=_deadline.get()
+                remaining=deadline-time.monotonic() if deadline is not None else 15
+                if remaining<=0:
+                    raise RequestBudgetExpired(method) if method=='GET' else PreDispatchBudgetExpired(method)
+                try:
+                    phase = 'local_quota'
+                    self.governor.check(host)
                 except (sqlite3.Error,OSError):
-                    raise ExchangeError('Ortak istek bütçesi kaydedilemedi; istek gönderilmedi.',delivery_status='NOT_SENT') from None
-            try:
-                if deadline is not None:
-                    remaining=deadline-time.monotonic()
-                    if remaining<=0:
-                        raise RequestBudgetExpired(method) if method=='GET' else PreDispatchBudgetExpired(method)
-                check_mutation_deadline(method)
-                with opener.open(request,timeout=min(15,remaining)) as response:
-                    headers = getattr(response,'headers',{})
-                    self.last_rate_headers = rate_headers(headers)
-                    try:self.governor.record(host,headers)
-                    except ExchangeError:
-                        raise ExchangeError('İstek sınırı yanıtı kaydedilemedi; gönderim durumu doğrulanmalı.',
-                            delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None
-                    result = response_json(response,method)
-                if not isinstance(result,(dict,list)):
-                    raise ValueError('Invalid root type')
-                if isinstance(result,dict) and type(result.get('code')) is int and result['code']<0:
-                    raise ExchangeError('Binance hata yanıtı döndürdü.',result['code'],200,
+                    raise ExchangeError('İstek sınırı kaydı okunamadı; istek gönderilmedi.',delivery_status='NOT_SENT') from None
+                phase = 'request'
+                request = request_factory()
+                if isinstance(self.governor,RequestGovernor):
+                    from agentrader.shared.rate_budget import reserve,rest_charges
+                    phase = 'local_quota'
+                    try: reserve(self.governor,rest_charges(request))
+                    except (sqlite3.Error,OSError):
+                        raise ExchangeError('Ortak istek bütçesi kaydedilemedi; istek gönderilmedi.',delivery_status='NOT_SENT') from None
+                try:
+                    if deadline is not None:
+                        remaining=deadline-time.monotonic()
+                        if remaining<=0:
+                            raise RequestBudgetExpired(method) if method=='GET' else PreDispatchBudgetExpired(method)
+                    phase = 'authority'
+                    check_mutation_deadline(method)
+                    phase = 'connect_or_headers'
+                    with opener.open(request,timeout=min(15,remaining)) as response:
+                        headers = getattr(response,'headers',{})
+                        self.last_rate_headers = rate_headers(headers)
+                        phase = 'local_quota'
+                        try:self.governor.record(host,headers)
+                        except ExchangeError:
+                            raise ExchangeError('İstek sınırı yanıtı kaydedilemedi; gönderim durumu doğrulanmalı.',
+                                delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None
+                        phase = 'body'
+                        result = response_json(response,method)
+                    if not isinstance(result,(dict,list)):
+                        raise ValueError('Invalid root type')
+                    if isinstance(result,dict) and type(result.get('code')) is int and result['code']<0:
+                        phase = 'broker'
+                        raise ExchangeError('Binance hata yanıtı döndürdü.',result['code'],200,
+                                            delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN')
+                    return result
+                except HTTPError as exc:
+                    phase = 'broker'
+                    code,body_message = None,''
+                    try:
+                        payload=response_json(exc.fp or exc,method)
+                        if isinstance(payload,dict):
+                            code=payload.get('code') if type(payload.get('code')) is int else None
+                            body_message=payload.get('msg','')
+                    except (ValueError,OSError): pass
+                    try:
+                        retry = self.governor.record(host,exc.headers,exc.code)
+                    except (sqlite3.Error,OSError,ExchangeError):
+                        phase = 'local_quota'
+                        raise ExchangeError('İstek sınırı yanıtı kaydedilemedi; yeni istekler durmalı.',
+                                            code,exc.code,delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None
+                    self.last_rate_headers=rate_headers(exc.headers)
+                    delivery='READ_FAILED' if method=='GET' else 'UNKNOWN'
+                    if method!='GET':
+                        if exc.code in (400,401,403,404,405,422) and code not in (None,-1006,-1007):
+                            delivery='REJECTED'
+                        elif exc.code==503 and body_message in ('Service Unavailable.',
+                                'Internal error; unable to process your request. Please try again.'):
+                            delivery='REJECTED'
+                        elif code==-1008: delivery='REJECTED'
+                    hints={-1021:'Bilgisayar saatini eşitleyin.',-1022:'Demo anahtar imzasını kontrol edin.',
+                           -2014:'Demo API anahtar biçimini kontrol edin.',-2015:'Anahtar/IP/hesap izinlerini kontrol edin.',
+                           -2013:'Sorgulanan emir bulunamadı; bu gönderimin reddedildiğini kanıtlamaz.',
+                           -4130:'Mevcut Close-All korumasıyla çakışma.',-4509:'Close-All için açık pozisyon gerekli.'}
+                    hint = 'İstek veya hesap koşullarını kontrol edin.'
+                    if code in hints: hint=hints[code]
+                    if exc.code in (418,429): hint='İstek sınırı; ortak bekleme süresi kaydedildi.'
+                    if exc.code==451: hint='Bölgesel erişim kısıtı; hesap uygunluğunu kontrol edin.'
+                    error=ExchangeError(f'HTTP {exc.code}, Binance kodu {code}. {hint}',code,exc.code,
+                                        delivery_status=delivery,retry_after=retry,
+                                        retryable=exc.code in (500,502,503,504),rate_limit_headers=self.last_rate_headers)
+                except (URLError,TimeoutError,OSError,EOFError,sqlite3.Error) as exc:
+                    cause = exc.reason if isinstance(exc, URLError) else exc
+                    if isinstance(cause, ssl.SSLError):
+                        phase = 'tls'
+                    elif isinstance(cause, socket.gaierror):
+                        phase = 'dns'
+                    error=ExchangeError('Ağ/TLS veya yanıt işleme hatası; gönderim durumu doğrulanmalı.',
+                                        delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN',retryable=True)
+                except ValueError:
+                    phase = 'decode'
+                    error=ExchangeError('Binance yanıtı geçerli JSON değil.',
                                         delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN')
-                return result
-            except HTTPError as exc:
-                code,body_message = None,''
-                try:
-                    payload=response_json(exc.fp or exc,method)
-                    if isinstance(payload,dict):
-                        code=payload.get('code') if type(payload.get('code')) is int else None
-                        body_message=payload.get('msg','')
-                except (ValueError,OSError): pass
-                try:
-                    retry = self.governor.record(host,exc.headers,exc.code)
-                except (sqlite3.Error,OSError,ExchangeError):
-                    raise ExchangeError('İstek sınırı yanıtı kaydedilemedi; yeni istekler durmalı.',
-                                        code,exc.code,delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None
-                self.last_rate_headers=rate_headers(exc.headers)
-                delivery='READ_FAILED' if method=='GET' else 'UNKNOWN'
-                if method!='GET':
-                    if exc.code in (400,401,403,404,405,422) and code not in (None,-1006,-1007):
-                        delivery='REJECTED'
-                    elif exc.code==503 and body_message in ('Service Unavailable.',
-                            'Internal error; unable to process your request. Please try again.'):
-                        delivery='REJECTED'
-                    elif code==-1008: delivery='REJECTED'
-                hints={-1021:'Bilgisayar saatini eşitleyin.',-1022:'Demo anahtar imzasını kontrol edin.',
-                       -2014:'Demo API anahtar biçimini kontrol edin.',-2015:'Anahtar/IP/hesap izinlerini kontrol edin.',
-                       -2013:'Sorgulanan emir bulunamadı; bu gönderimin reddedildiğini kanıtlamaz.',
-                       -4130:'Mevcut Close-All korumasıyla çakışma.',-4509:'Close-All için açık pozisyon gerekli.'}
-                hint = 'İstek veya hesap koşullarını kontrol edin.'
-                if code in hints: hint=hints[code]
-                if exc.code in (418,429): hint='İstek sınırı; ortak bekleme süresi kaydedildi.'
-                if exc.code==451: hint='Bölgesel erişim kısıtı; hesap uygunluğunu kontrol edin.'
-                error=ExchangeError(f'HTTP {exc.code}, Binance kodu {code}. {hint}',code,exc.code,
-                                    delivery_status=delivery,retry_after=retry,
-                                    retryable=exc.code in (500,502,503,504),rate_limit_headers=self.last_rate_headers)
-            except (URLError,TimeoutError,OSError,EOFError,sqlite3.Error):
-                error=ExchangeError('Ağ/TLS veya yanıt işleme hatası; gönderim durumu doğrulanmalı.',
-                                    delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN',retryable=True)
-            except ValueError:
-                error=ExchangeError('Binance yanıtı geçerli JSON değil.',
-                                    delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN')
-            if method=='GET' and error.retryable and attempt+1<attempts:
-                delay=.25 * 2**attempt
-                if deadline is not None and time.monotonic()+delay>=deadline:raise error from None
-                self.sleep(delay)
-                continue
-            raise error from None
+                if method=='GET' and error.retryable and attempt+1<attempts:
+                    delay=.25 * 2**attempt
+                    if deadline is not None and time.monotonic()+delay>=deadline:raise error from None
+                    self.sleep(delay)
+                    continue
+                raise error from None
+        except ExchangeError as exc:
+            if isinstance(exc, RequestBudgetExpired):
+                exc.request_phase = 'budget'
+            elif not hasattr(exc, 'request_phase'):
+                exc.request_phase = phase
+            exc.request_attempt = attempt + 1
+            exc.elapsed_ms = round(1000 * (time.monotonic() - started))
+            exc.budget_ms = None if deadline is None else round(1000 * remaining_budget(float('inf')))
+            raise

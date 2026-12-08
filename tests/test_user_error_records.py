@@ -355,3 +355,28 @@ sink.close(timeout=10)
     assert {(row['producer'], row['ordinal']) for row in rows} == {(p, n) for p in 'ab' for n in range(40)}
     if sys.platform != 'win32':
         assert (directory/'errors.jsonl').stat().st_mode & 0o777 == 0o600
+
+
+def test_failed_broker_read_records_only_route_timing_and_phase(sink):
+    import io
+    from unittest.mock import Mock
+    from agentrader.shared.config import Config
+    from agentrader.shared.exchange import DemoExchange
+    from agentrader.shared.transport import JsonTransport, request_budget
+
+    exchange = DemoExchange(Config(TOKEN, TOKEN), transport=JsonTransport(Mock()))
+    exchange.opener = Mock()
+    exchange.opener.open.return_value = io.BytesIO(TOKEN.encode())
+    with request_budget(2), pytest.raises(ExchangeError) as caught:
+        exchange.get('/fapi/v1/algoOrder', {'clientAlgoId': TOKEN})
+    attempt = ErrorAttempt(sink, 'MONITOR', 'worker', __name__)
+    attempt.record_exception(caught.value, 'MONITOR_FAILED')
+    attempt.emit()
+    sink.close()
+    record, = read_records(sink.path.parent)
+    request = record['broker_request']
+    assert (request['method'], request['route'], request['phase']) == ('GET', '/fapi/v1/algoOrder', 'decode')
+    assert request['request_attempt'] == 1 and request['retryable'] is False
+    assert 0 <= request['budget_ms'] <= 2000 and request['elapsed_ms'] >= 0
+    assert record['exchange']['delivery_status'] == 'READ_FAILED'
+    assert TOKEN not in json.dumps(record)

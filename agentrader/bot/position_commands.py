@@ -225,23 +225,35 @@ def _context(commands,body,limits):
     return runner,s
 
 
-def _verify_active(runner,sid):
+def _verify_active(runner,sid,*,closing=False):
     session=runner._session(sid);entry=runner._entry(session)
-    return abs(runner._owned(session,entry,_protections(runner,session)))
+    return abs(runner._owned(session,entry,_protections(runner,session,prove_unsent=closing)))
 
 
 def _protections(runner,session,*,include_native=False,prove_unsent=False):
-    from agentrader.bot.single_recovery import definitely_unsent
+    from agentrader.bot.single_recovery import definitely_unsent, intent_for
 
     proposals=session['protections']+[t['proposal'] for t in session.get('stop_transitions',[])]
-    proposals += [t['proposal'] for t in session.get('restore_retired_protections',[])]
+    retired = [t['proposal'] for t in session.get('restore_retired_protections',[])]
+    retired_ids = {p['params']['clientAlgoId'] for p in retired}
+    proposals += retired
     journal = runner._protection_journal(session)
     protections = {}
     for proposal in proposals:
         cid = proposal['params']['clientAlgoId']
-        intent=runner.store.intent(cid)
+        intent = intent_for(runner.store, proposal) if prove_unsent else runner.store.intent(cid)
         if prove_unsent and definitely_unsent(intent):
-            runner._require_absent(session,proposal)
+            evidence = journal.order(cid)
+            if evidence and (evidence.get('delivery') != 'NOT_SENT'
+                    or evidence.get('params') != proposal['params']
+                    or any(evidence.get(key) for key in (
+                        'algo_id', 'verified', 'ever_active', 'child_id', 'child_pending', 'unresolved', 'last'))):
+                raise ValueError('SINGLE gönderilmeme kaydı koruma kanıtıyla çelişiyor.')
+            if cid in retired_ids and evidence:
+                # Both close-amount checks pass through _owned, whose account-wide
+                # listing journals any retired identity that reappears.
+                continue
+            runner._require_absent(session,proposal, symbol_scoped=True)
         elif intent:
             detail = runner.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
             protections[cid] = journal.observe(proposal, detail, None)
@@ -488,7 +500,9 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         else:
             mark=commands.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
             proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN' if op==INCREASE else 'REDUCE',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
+        check_execution_authority(deadline,target_deadline)
         validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds)
+        check_execution_authority(deadline,target_deadline)
         latest=(_close_amount(runner,s,runner._entry(s),_protections(runner,s,include_native=True,prove_unsent=op==CLOSE)) if op in (CLOSE,REVERSE)
                 else abs(runner._owned(s,runner._entry(s),protections)))
         if latest<=0 or (op!=INCREASE and q>latest) or (op in (CLOSE,REVERSE) and latest!=amount):
@@ -513,7 +527,9 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
                 status['blocker']='MARKET_LOT_CHANGED_BEFORE_DELIVERY'
             return stop('PRECONDITION_FAILED',{'close_status':[status]})
         return stop('PRECONDITION_FAILED')
-    except (ValueError,ExchangeError):
+    except (ValueError,ExchangeError) as exc:
+        from agentrader.shared.error_records import capture_exception
+        capture_exception(exc, 'PRECONDITION_FAILED')
         if op==CLOSE:
             try:
                 pending=unresolved_closes(commands.store,s,commands.account_ref,commands.owner)
@@ -604,7 +620,7 @@ def reconcile(commands,body,*,interrupted=None,details=None):
     try:
         actual=read_order(commands.x,commands.store,params,s['id'],write=True)
         state=runner.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])['state']
-        remaining=number(0) if state=='CLOSED' else _verify_active(runner,s['id'])
+        remaining=number(0) if state=='CLOSED' else _verify_active(runner,s['id'],closing=op==CLOSE)
         result={'phase':'CHILD_PENDING','child_order_id':actual['orderId'],'child_status':actual['status'],
                 'filled_quantity':actual['executedQty'],'requested_quantity':params['quantity'],'remaining_quantity':str(remaining),
                 'source_plan_state':state,'automatic_resend':False}

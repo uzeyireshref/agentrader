@@ -109,16 +109,20 @@ class DemoExchange:
             guard_rest(self.store,hashlib.sha256(self.config.api_key.encode()).hexdigest(),method,path,dict(params or {}))
         coin=path in COIN_READS
         if coin and path not in COIN_PUBLIC and self.coin_offset_ms is None:self.sync_coin_time()
-        if path in SINGLE_SHOT_GETS:
-            return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,BASE_URL,allow_retries=False)
         def perform():
-            return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,COIN_BASE_URL if coin else BASE_URL)
+            try:
+                if path in SINGLE_SHOT_GETS:
+                    return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,BASE_URL,allow_retries=False)
+                return self.transport.perform(self.opener,lambda:self._signed_request(method,path,params),method,COIN_BASE_URL if coin else BASE_URL)
+            except ExchangeError as exc:
+                exc.request_route = (method, path)
+                raise
         try:
             return perform()
         except ExchangeError as exc:
             # Refresh a rejected read's clock once, rebuilding timestamp/signature.
             # A mutation is never repeated here, including a timestamp rejection.
-            if method=='GET' and exc.code==-1021 and path not in PUBLIC|COIN_PUBLIC|KEY_ONLY_READS:
+            if path not in SINGLE_SHOT_GETS and method=='GET' and exc.code==-1021 and path not in PUBLIC|COIN_PUBLIC|KEY_ONLY_READS:
                 self.sync_coin_time() if coin else self.sync_time()
                 return perform()
             raise

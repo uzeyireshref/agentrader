@@ -226,12 +226,12 @@ class V2Runner:
     def _protection_journal(self, session):
         return SingleProtectionEvidence(self.store, session)
 
-    def _require_absent(self, session, proposal, *, symbol_scoped=False):
+    def _require_absent(self, session, proposal, *, symbol_scoped=False, opened=None):
         journal = None
         if session.get('engine') == 'v2' and proposal['path'] == '/fapi/v1/algoOrder':
             journal = self._protection_journal(session)
         with mutation_lock(self.store.path):
-            require_absent(self.store, self.x, proposal, journal=journal, symbol_scoped=symbol_scoped)
+            require_absent(self.store, self.x, proposal, journal=journal, symbol_scoped=symbol_scoped, opened=opened)
 
     def _review_protection(self, session, proposal, detail, listing=None):
         def read_listing():
@@ -328,13 +328,13 @@ class V2Runner:
             if not entry and session.get('engine') == 'v2' and path == '/fapi/v1/algoOrder':
                 result = raw_order(self._review_protection(session, proposal, result))
         else:
-            # A prepared ordinary stop can resume with this ID until it acquires
-            # an intent. Keep that boundary after its final read-only checks.
-            prepared_stop = (normal_evidence is not None and recovery_amount is None
-                             and params['type'] == 'STOP_MARKET' and 'quantity' in params)
-            if not prepared_stop and not self.store.reserve(cid, path, params):
+            # Read-only deferrals leave the prepared protection usable until reservation.
+            reserve_after_checks = (initial_protection and params['type'] == 'TAKE_PROFIT_MARKET' or
+                                    normal_evidence is not None and recovery_amount is None
+                                    and params['type'] == 'STOP_MARKET' and 'quantity' in params)
+            if not reserve_after_checks and not self.store.reserve(cid, path, params):
                 raise ValueError('V2 emir kimliği başka yürütücüde ayrılmış.')
-            reserved = not prepared_stop
+            reserved = not reserve_after_checks
             delivery_started = False
             decision = None
             try:
@@ -367,12 +367,14 @@ class V2Runner:
                     retired = [row['proposal'] for row in session.get('restore_retired_protections', ())]
                     prior_algos = [prior for prior in (*absent, *retired) if prior['path'] == path
                                    and definitely_unsent(intent_for(self.store, prior))]
-                    if prior_algos:
-                        absent = [prior for prior in absent if prior not in prior_algos]
+                    check_details = [prior for prior in absent if prior['path'] == path and prior not in prior_algos]
+                    absent = [prior for prior in absent if prior['path'] != path]
                     journal = self._protection_journal(session)
 
                     def check_open_algos(opened):
                         journal.inspect_listing(prior_algos, opened)
+                        for prior in check_details:
+                            self._require_absent(session, prior, symbol_scoped=True, opened=opened)
                         if protection_evidence:
                             self._refresh_managed_protections(session, protection_evidence, opened)
 
@@ -412,7 +414,10 @@ class V2Runner:
                     self._check_recovery_position(session, owned_amount)
                 if sl_recovery_check is not None:
                     market_mark = sl_recovery_check()
-                if prepared_stop:
+                if reserve_after_checks:
+                    from agentrader.shared.transport import remaining_budget
+                    if remaining_budget(1) <= 0:
+                        raise PreDispatchBudgetExpired('POST')
                     reserved = self.store.reserve(cid, path, params)
                     if not reserved:
                         raise ValueError('V2 emir kimliği başka yürütücüde ayrılmış.')
@@ -447,7 +452,16 @@ class V2Runner:
                 record(state, {'delivery_status': 'NOT_SENT'} if not_sent else None)
                 raise
             except ExchangeError as exc:
+                from agentrader.shared.error_records import capture_exception
+                capture_exception(exc, 'ORDER_EXECUTION_FAILED')
+                if decision is not None and decision.started and exc.delivery_status == 'NOT_SENT':
+                    record('UNKNOWN', {'delivery_status': 'UNKNOWN', 'code': exc.code})
+                    self.store.halt('SINGLE yazım kanıtı ile gönderilmeme sonucu çelişiyor.')
+                    raise ExchangeError('SINGLE teslimatı uzlaştırılmalı.', delivery_status='UNKNOWN') from exc
+                temporary_read = not delivery_started and exc.delivery_status == 'READ_FAILED' and exc.retryable
                 if not reserved:
+                    if defer_budget and (temporary_read or isinstance(exc, (LocalRateLimit, RequestBudgetExpired))):
+                        raise ProtectionBudgetDeferred(exc) from exc
                     raise
                 rejected = not delivery_started or exc.delivery_status in ('NOT_SENT', 'REJECTED')
                 evidence = {'code': exc.code, 'delivery_status': exc.delivery_status if delivery_started else 'NOT_SENT'}
@@ -464,11 +478,13 @@ class V2Runner:
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
                     raise
-                temporary_read = not delivery_started and exc.delivery_status == 'READ_FAILED' and exc.retryable
-                if defer_budget and not entry and (temporary_read or isinstance(exc, (LocalRateLimit, PreDispatchBudgetExpired))
+                temporary_connect = delivery_started and exc.delivery_status == 'NOT_SENT' and exc.retryable
+                if defer_budget and not entry and (temporary_read or temporary_connect or isinstance(exc, (LocalRateLimit, PreDispatchBudgetExpired))
                         or not delivery_started and isinstance(exc, RequestBudgetExpired)):
                     if isinstance(exc, LocalRateLimit):
                         reason = LocalRateLimit.reason
+                    elif temporary_connect:
+                        reason = 'PROTECTION_CONNECTION_NOT_SENT'
                     elif isinstance(exc, RequestBudgetExpired):
                         reason = 'REQUEST_BUDGET_PRE_DISPATCH'
                     else:
@@ -882,6 +898,8 @@ class V2Runner:
                                             observe_listing=False))
         algos = dict(algos) | native
         algo_orders = self.x.get('/fapi/v1/openAlgoOrders')
+        if not isinstance(algo_orders, list) or any(not isinstance(row, dict) for row in algo_orders):
+            raise ValueError('SINGLE açık koşullu emir listesi doğrulanamadı.')
         proposals = [*declared_protections(s), *native_proposals]
         evidence_journal.inspect_listing((p for p in proposals if p['params']['clientAlgoId'] not in algos),
                                          algo_orders)
@@ -1033,6 +1051,9 @@ class V2Runner:
             # A proven GET-only transient failure is retried through the
             # worker's read-only barrier, without poisoning other sessions.
             from agentrader.bot.uncertainty import uncertain_financial
+            from agentrader.shared.error_records import capture_exception
+            capture_exception(exc.__cause__ if isinstance(exc, ProtectionBudgetDeferred) and exc.__cause__ else exc,
+                              'MONITOR_FAILED')
             after = getattr(self.x, 'mutation_sequence', None)
             if isinstance(exc, (MarketDataDeferred, LocalRateLimit)) and not uncertain_financial(self.store):
                 state = 'MONITOR_BUDGET_DEFERRED' if isinstance(exc, LocalRateLimit) else exc.reason
@@ -2049,12 +2070,15 @@ class V2Runner:
                         permission = (verified_recovery_request(self.store, 'POST', proposal['path'], params)
                                       if restoring else nullcontext())
                         with permission:
+                            absent = absent_exits + absent_protections
                             if not absence_verified or proposal != prior:
-                                self._require_absent(s, proposal, symbol_scoped=not restoring)
+                                if not restoring and params['type'] == 'TAKE_PROFIT_MARKET':
+                                    absent.append(proposal)
+                                else:
+                                    self._require_absent(s, proposal, symbol_scoped=not restoring)
                             self._post(s, proposal, deadline=recovery_deadline, recovery_amount=amount,
                                        protection_evidence=algos, normal_evidence=normal_evidence,
-                                       absent=absent_exits + absent_protections, defer_budget=True,
-                                       initial_protection=not restoring)
+                                       absent=absent, defer_budget=True, initial_protection=not restoring)
                     else:
                         # Reuse this turn's ownership evidence. _post rechecks the
                         # orders (including a newly verified SL) and current position.

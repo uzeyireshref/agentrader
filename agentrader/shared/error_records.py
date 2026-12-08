@@ -274,6 +274,18 @@ class ErrorAttempt:
         elif isinstance(exc, ExchangeError):
             delivery = exc.delivery_status
             self.exchange(exc.code, exc.http_status, delivery)
+            from .exchange import allowed_requests
+            route = getattr(exc, 'request_route', None)
+            if isinstance(route, tuple) and route in allowed_requests():
+                request = dict(method=route[0], route=route[1], retryable=exc.retryable is True)
+                phase = getattr(exc, 'request_phase', None)
+                if phase in ('budget','local_quota','request','authority','connect','dns','tls','connect_or_headers','body','decode','broker'):
+                    request['phase'] = phase
+                for key in ('request_attempt', 'elapsed_ms', 'budget_ms'):
+                    value = getattr(exc, key, None)
+                    if type(value) is int and value >= 0:
+                        request[key] = value
+                self.record['broker_request'] = request
             outcome = _domain_outcomes.get(delivery, 'external_error') if type(delivery) is str else 'external_error'
             if isinstance(exc, LocalRateLimit):
                 self.failure(LocalRateLimit.reason, category='local_rate_limit', outcome=outcome)
