@@ -331,16 +331,17 @@ class BotInbox:
             db.executemany('DELETE FROM app_bot_jobs WHERE job_id=?',ids)
         return len(ids)
 
-    def claim(self):
+    def claim(self, *, defer_background_reads=False):
         with closing(connect(self.settings.application_database)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             while True:
                 row = db.execute("""
                     SELECT j.*, EXISTS(SELECT 1 FROM app_bot_job_timing t WHERE t.job_id=j.job_id) AS has_timing
                     FROM app_bot_jobs j WHERE j.owner=? AND j.state='PENDING'
+                      AND (NOT ? OR j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN'))
                     ORDER BY CASE WHEN j.action IN ('SNAPSHOT','ANALYZE_PLAN') THEN 1 ELSE 0 END,
                              j.created_at,j.job_id LIMIT 1
-                """, (self.settings.owner,)).fetchone()
+                """, (self.settings.owner, defer_background_reads)).fetchone()
                 if row is None:
                     return None
                 jid, now = row['job_id'], self.clock()

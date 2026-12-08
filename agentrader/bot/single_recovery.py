@@ -8,7 +8,7 @@ from agentrader.shared.errors import ExchangeError
 
 
 class ProtectionBudgetDeferred(ExchangeError):
-    """A saved SINGLE protection intent was stopped before REST dispatch."""
+    """A temporary request limit stopped a saved protection before dispatch."""
 
     def __init__(self, error):
         super().__init__(str(error), delivery_status='NOT_SENT')
@@ -381,18 +381,28 @@ def refresh_active_protections(exchange, store, session_id, proposals, evidence)
         corroborate_protection(current, listing, params, prior, conflict=conflicts.get(cid))
 
 
-def refresh_normal_views(exchange, evidence):
+def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()):
     from agentrader.bot.v2_preflight import read_many
 
+    if symbol is not None and any(prior['symbol'] != symbol for prior in evidence.values()):
+        raise ValueError('SINGLE normal emir kanıtı hedef sembolle uyuşmuyor.')
     requests = tuple(('/fapi/v1/order', {'symbol': prior['symbol'], 'origClientOrderId': cid})
                      for cid, prior in evidence.items())
-    *details, opened = read_many(exchange, requests + (('/fapi/v1/openOrders', None),))
+    listing = ('/fapi/v1/openOrders', {'symbol': symbol} if symbol else None)
+    observations = read_many(exchange, (*additional_reads, *requests, listing))
+    details = observations[len(additional_reads):-1]
+    opened = observations[-1]
+    if not isinstance(opened, list) or (symbol is not None and any(
+            not isinstance(row, dict) or row.get('symbol') != symbol or row.get('clientOrderId') not in evidence
+            for row in opened)):
+        raise ValueError('SINGLE açık emir listesi hedef sembolün sahipliğiyle uyuşmuyor.')
     current = {}
     for (cid, prior), actual in zip(evidence.items(), details):
         if _financial_fields(actual, False) != _financial_fields(prior, False):
             raise ValueError('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
         current[cid] = actual
     verify_normal_views(current, opened)
+    return opened, observations[:len(additional_reads)]
 
 
 def intent_for(store, proposal, *, observe_conflict=False):
@@ -467,7 +477,7 @@ def require_absent_after_sync_reject(store, exchange, proposal, *, journal=None)
     raise ValueError('Reddedilen SINGLE stop kimliği borsada görünüyor.')
 
 
-def require_absent(store, exchange, proposal, *, journal=None):
+def require_absent(store, exchange, proposal, *, journal=None, symbol_scoped=False):
     """Check both order views and retain any contradiction across restarts."""
     params = proposal['params']
     algo = 'clientAlgoId' in params
@@ -485,7 +495,10 @@ def require_absent(store, exchange, proposal, *, journal=None):
             raise
         open_path = '/fapi/v1/openAlgoOrders' if algo else '/fapi/v1/openOrders'
         detail = None
-        opened = exchange.get(open_path)
+        opened = exchange.get(open_path, {'symbol': params['symbol']}) if symbol_scoped else exchange.get(open_path)
+        if symbol_scoped and (not isinstance(opened, list) or any(
+                not isinstance(order, dict) or order.get('symbol') != params['symbol'] for order in opened)):
+            raise ValueError('SINGLE yokluk kontrolünün açık emir listesi geçersiz.')
         bound = journal.order(cid).get('algo_id') if journal is not None else None
         if not any(order.get(field) == cid or (bound is not None and order.get('symbol') == params['symbol']
                    and str(order.get('algoId')) == str(bound)) for order in opened):

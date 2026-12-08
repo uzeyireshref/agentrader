@@ -12,7 +12,7 @@ import time
 from contextlib import contextmanager, nullcontext
 
 from agentrader.shared.exchange import ExchangeError
-from agentrader.shared.errors import MarketDataDeferred
+from agentrader.shared.errors import LocalRateLimit, MarketDataDeferred
 from agentrader.bot.cancellation_schema import V2_CANCELLATIONS_DDL
 from agentrader.bot.strategy_market import EntryPriceDeferred, StrategyMark, record_mark
 from agentrader.bot.order_journal import OrderJournal
@@ -226,12 +226,12 @@ class V2Runner:
     def _protection_journal(self, session):
         return SingleProtectionEvidence(self.store, session)
 
-    def _require_absent(self, session, proposal):
+    def _require_absent(self, session, proposal, *, symbol_scoped=False):
         journal = None
         if session.get('engine') == 'v2' and proposal['path'] == '/fapi/v1/algoOrder':
             journal = self._protection_journal(session)
         with mutation_lock(self.store.path):
-            require_absent(self.store, self.x, proposal, journal=journal)
+            require_absent(self.store, self.x, proposal, journal=journal, symbol_scoped=symbol_scoped)
 
     def _review_protection(self, session, proposal, detail):
         def listing():
@@ -286,7 +286,7 @@ class V2Runner:
 
     def _post(self, session, proposal, *, entry=False, deadline=None, recovery_amount=None, absent=(), exit_check=None,
               protection_evidence=None, normal_evidence=None, defer_budget=False, market_guard=None,
-              sl_recovery_check=None, owned_amount=None):
+              sl_recovery_check=None, owned_amount=None, initial_protection=False):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         from agentrader.shared.transport import PreDispatchBudgetExpired, RequestBudgetExpired
 
@@ -354,13 +354,27 @@ class V2Runner:
                         prepare_single(current['plan'], snapshot, self.limits)
                         require_guardian(self.store.path,self.service.owner,self.x,self.limits)
                 send_args = (self.x, [proposal], session['plan']['position_mode'], self.limits.max_age_seconds)
-                market_mark = (validate_before_send(*send_args, market_guard=market_guard) if market_guard is not None
-                               else validate_before_send(*send_args))
+                if initial_protection:
+                    retired = [row['proposal'] for row in session.get('restore_retired_protections', ())]
+                    prior_algos = [prior for prior in (*absent, *retired) if prior['path'] == path
+                                   and definitely_unsent(intent_for(self.store, prior))]
+                    if prior_algos:
+                        absent = [prior for prior in absent if prior not in prior_algos]
+                    journal = self._protection_journal(session)
+                    market_mark = validate_before_send(
+                        *send_args, normal_evidence=normal_evidence,
+                        market_guard=lambda mark: self._strategy_mark(session, mark),
+                        check_open_algos=lambda opened: journal.inspect_listing(prior_algos, opened))
+                elif market_guard is not None:
+                    market_mark = validate_before_send(*send_args, market_guard=market_guard)
+                else:
+                    market_mark = validate_before_send(*send_args)
                 self._scope(session,entry=entry)
                 if entry:
                     self.book.mark_submitted(session['id'])
                 if normal_evidence is not None:
-                    refresh_normal_views(self.x, normal_evidence)
+                    if not initial_protection:
+                        refresh_normal_views(self.x, normal_evidence)
                     if session.get('engine') == 'v2':
                         self._refresh_managed_protections(session, protection_evidence)
                     else:
@@ -370,7 +384,7 @@ class V2Runner:
                         if attempt['state'] == 'NOT_SENT' or self._stop_repair_not_sent(attempt):
                             self._require_absent(session, attempt['proposal'])
                     for prior in absent:
-                        self._require_absent(session, prior)
+                        self._require_absent(session, prior, symbol_scoped=initial_protection)
                     self._check_recovery_position(session, recovery_amount)
                     if exit_check is not None:
                         entry_order, stop = exit_check
@@ -436,9 +450,10 @@ class V2Runner:
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
                     raise
-                if defer_budget and not entry and (isinstance(exc, PreDispatchBudgetExpired)
+                if defer_budget and not entry and (isinstance(exc, (LocalRateLimit, PreDispatchBudgetExpired))
                         or not delivery_started and isinstance(exc, RequestBudgetExpired)):
-                    record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
+                    reason = LocalRateLimit.reason if isinstance(exc, LocalRateLimit) else 'REQUEST_BUDGET_PRE_DISPATCH'
+                    record('REJECTED', evidence | {'reason': reason})
                     raise ProtectionBudgetDeferred(exc) from exc
                 record('REJECTED' if rejected else 'UNKNOWN', evidence)
                 if not (recovery_amount is not None and not delivery_started
@@ -829,7 +844,8 @@ class V2Runner:
                     session_id=s['id'], executed=True)
 
     def _owned(self, s, entry, algos, *, verified_trades=None, exit_orders=None, recovering=False,
-               normal_evidence=None, native_listing=None, native_failures=None):
+               normal_evidence=None, native_listing=None, native_failures=None,
+               initial_protection=False):
         observed=time.time()
         from agentrader.bot.native_trailing import session_proposals,read as read_native
         native={}
@@ -872,7 +888,14 @@ class V2Runner:
                 if verified_trades is not None and child['status'] not in NORMAL_TERMINAL:
                     raise ValueError('Trailing alt emir terminal değil; kapanış kanıtı oluşturulamaz.')
                 children.append(child)
-        mode_data,settings=read_many(self.x,(('/fapi/v1/positionSide/dual',None),('/fapi/v1/symbolConfig',{'symbol':s['symbol']})))
+        account_reads = (('/fapi/v1/positionSide/dual', None),
+                         ('/fapi/v1/symbolConfig', {'symbol': s['symbol']}))
+        position_reads = (('/fapi/v3/positionRisk', None), ('/fapi/v1/openOrders', None))
+        multi = len(self.store.sessions()) > 1
+        if initial_protection and not multi:
+            mode_data, settings, positions, open_normal = read_many(self.x, account_reads + position_reads)
+        else:
+            mode_data, settings = read_many(self.x, account_reads)
         mode = mode_data['dualSidePosition']
         if mode != (s['plan']['position_mode'] == 'hedge'):
             raise ValueError('V2 hesap modu değişti.')
@@ -902,11 +925,10 @@ class V2Runner:
         trades, checkpoint = checked_session_trades(self,s,normal_orders + children)
         expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
         ps = s['prepared']['entry']['params']['positionSide']
-        multi=len(self.store.sessions())>1
         if multi:
             positions = self.x.get('/fapi/v3/positionRisk')
-        else:
-            positions,open_normal=read_many(self.x,(('/fapi/v3/positionRisk',None),('/fapi/v1/openOrders',None)))
+        elif not initial_protection:
+            positions, open_normal = read_many(self.x, position_reads)
         if not multi and any(number(p['positionAmt']) and (p['symbol'] != s['symbol'] or p['positionSide'] != ps) for p in positions):
             raise ValueError('V2 oturumu dışında pozisyon var.')
         amount = sum((number(p['positionAmt']) for p in positions if p['symbol'] == s['symbol'] and p['positionSide'] == ps), number(0))
@@ -988,8 +1010,9 @@ class V2Runner:
             # worker's read-only barrier, without poisoning other sessions.
             from agentrader.bot.uncertainty import uncertain_financial
             after = getattr(self.x, 'mutation_sequence', None)
-            if isinstance(exc, MarketDataDeferred) and not uncertain_financial(self.store):
-                return {'state': exc.reason, 'session_id': sid, 'executed': False, 'automatic_resend': False}
+            if isinstance(exc, (MarketDataDeferred, LocalRateLimit)) and not uncertain_financial(self.store):
+                state = 'MONITOR_BUDGET_DEFERRED' if isinstance(exc, LocalRateLimit) else exc.reason
+                return {'state': state, 'session_id': sid, 'executed': False, 'automatic_resend': False}
             if isinstance(exc, ProtectionBudgetDeferred):
                 if execute and before is not None and after in (before, before + 1) and not uncertain_financial(self.store):
                     raise
@@ -1603,6 +1626,9 @@ class V2Runner:
         retired = [item['proposal'] for item in s.get('restore_retired_protections', [])]
         all_protections = s['protections'] + retired + [t['proposal'] for t in transitions]
         restore_protections = s['protections'] + retired
+        initial_protection = (execute and not restoring and not transitions
+                              and s['status'] in ('OPENING', 'PROTECTION_REQUIRED')
+                              and not (s['exits'] or s.get('sl_repair')))
         absent_protections = []
         failed_sl = None
         from agentrader.bot.native_trailing import session_proposals,read as read_native
@@ -1619,15 +1645,21 @@ class V2Runner:
                 continue
             if proposal in restore_protections:
                 if definitely_unsent(saved):
-                    self._require_absent(s, proposal)
-                    absent_protections.append(proposal)
+                    if restoring or proposal not in retired:
+                        self._require_absent(s, proposal, symbol_scoped=not restoring)
+                        absent_protections.append(proposal)
+                    # Retired no-send identities remain checked in the fresh account
+                    # listing by _owned and the scoped listing at first dispatch.
                     continue
                 if saved is None and self._protection_journal(s).order(cid):
                     if restoring:
                         raise RestoreReviewRequired()
                     return self._sl_watch(s, delivery='UNKNOWN')
-                if saved is None and (restoring or proposal in retired or s.get('restore_protection_ids')):
-                    self._require_absent(s, proposal)
+                replaced = s.get('restore_protection_ids', {})
+                replacement = any(proposal is base and str(index) in replaced
+                                  for index, base in enumerate(s['protections']))
+                if saved is None and (restoring or proposal in retired or replacement):
+                    self._require_absent(s, proposal, symbol_scoped=not restoring)
                     absent_protections.append(proposal)
             if saved:
                 before = json.loads(saved['response'] or 'null') or {}
@@ -1663,7 +1695,12 @@ class V2Runner:
                 params = proposal['params']
                 result = algos[cid]
                 if params['type'] != 'TRAILING_STOP_MARKET':
-                    result = algos[cid] = self._review_protection(s, proposal, result)
+                    if initial_protection and saved['state'] in ALGO_ACTIVE:
+                        # _owned corroborates this detail with its account listing.
+                        result = self._protection_journal(s).observe(proposal, result, None)
+                    else:
+                        result = self._review_protection(s, proposal, result)
+                    algos[cid] = result
                 if (base_sl and restoring and result.get('algoStatus') not in ALGO_ACTIVE
                         and (rejected or s['status'] == 'CRITICAL_UNPROTECTED' or s.get('sl_repair'))):
                     self._sl_watch(s)
@@ -1713,7 +1750,7 @@ class V2Runner:
         native_failures = [] if not execute and not restoring else None
         amount = self._owned(s, entry, algos, exit_orders=exit_orders, recovering=restoring,
                              normal_evidence=observed_orders, native_listing=native_listing,
-                             native_failures=native_failures)
+                             native_failures=native_failures, initial_protection=initial_protection)
 
         def closing_status(current, info=None, *, failure=None):
             from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
@@ -1966,7 +2003,7 @@ class V2Runner:
                     if recovering_protection:
                         recovery_deadline = MutationDeadline(time.time() + self.limits.max_age_seconds)
                         absence_verified = proposal in absent_protections
-                        if not restoring and index == 0 and absence_verified:
+                        if not restoring and absence_verified:
                             # Use the ownership views from this turn; _post refreshes
                             # order evidence and rechecks the amount before submission.
                             if self.store.unresolved_account_command() or any(
@@ -1986,16 +2023,18 @@ class V2Runner:
                         permission = (verified_recovery_request(self.store, 'POST', proposal['path'], params)
                                       if restoring else nullcontext())
                         with permission:
-                            self._require_absent(s, proposal)
+                            if not absence_verified or proposal != prior:
+                                self._require_absent(s, proposal, symbol_scoped=not restoring)
                             self._post(s, proposal, deadline=recovery_deadline, recovery_amount=amount,
                                        protection_evidence=algos, normal_evidence=normal_evidence,
-                                       absent=absent_exits + absent_protections, defer_budget=True)
+                                       absent=absent_exits + absent_protections, defer_budget=True,
+                                       initial_protection=not restoring)
                     else:
                         # Reuse this turn's ownership evidence. _post rechecks the
                         # orders (including a newly verified SL) and current position.
                         try:
                             self._post(s, proposal, normal_evidence=observed_orders, protection_evidence=algos,
-                                       defer_budget=True, owned_amount=amount)
+                                       defer_budget=True, owned_amount=amount, initial_protection=True)
                         except ProtectionBudgetDeferred:
                             from agentrader.bot.uncertainty import uncertain_financial
 

@@ -27,9 +27,9 @@ def main():
         setattr(broker, key, number(value) if key == 'amount' else value)
     at_send = False
 
-    def preflight(*args):
+    def preflight(*args, **kwargs):
         nonlocal at_send
-        validate_before_send(*args)
+        validate_before_send(*args, **kwargs)
         at_send = True
 
     if hasattr(broker, 'listed_algos'):

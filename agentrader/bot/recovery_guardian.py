@@ -325,7 +325,7 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
                 service.cancel(s['plan_ref']['plan_id'],s['plan_ref']['version'],owner)
             barrier=runner.manage(s['id'],execute=False)
             active=any(v['id']==s['id'] for v in store.sessions())
-            watch_only = barrier['state'] == 'CRITICAL_UNPROTECTED'
+            watch_only = barrier['state'] in ('CRITICAL_UNPROTECTED', 'MARKET_DATA_DEFERRED', 'MONITOR_BUDGET_DEFERRED')
             result=runner.manage(s['id'],execute=True) if execute and active and not watch_only else barrier
             store.runtime_health(s['id'],result,time.time())
             rows.append(dict(session_id=s['id'],state=result['state'],executed=execute and not watch_only))

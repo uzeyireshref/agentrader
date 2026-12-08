@@ -104,10 +104,10 @@ def worker_turn(database, broker, clock, phase, *, after_job=None, sleep=time.sl
 
 def seed(case, kind):
     if kind == 'target':
-        def temporarily_unavailable(exchange, proposals, *args):
+        def temporarily_unavailable(exchange, proposals, *args, **kwargs):
             if proposals[0]['params']['type'] == 'TAKE_PROFIT_MARKET':
                 raise ExchangeError('fixture read unavailable', delivery_status='READ_FAILED', retryable=True)
-            return validate_before_send(exchange, proposals, *args)
+            return validate_before_send(exchange, proposals, *args, **kwargs)
 
         case.authorize()
         with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=temporarily_unavailable):
@@ -199,6 +199,55 @@ def test_worker_finishes_first_stop_and_target_after_a_bounded_retry(position):
     assert [params['type'] for method, _, params in position.x.calls if method == 'POST'] == [
         'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
     assert position.store.halt_reason() is None
+
+
+def test_first_protection_resumes_after_local_quota_before_background_reads(position):
+    from agentrader.shared.errors import LocalRateLimit
+
+    position.authorize()
+    position.x.mutation_sequence = 0
+    send = position.x.request
+
+    def quota_at_stop(method, path, params):
+        position.x.mutation_sequence += 1
+        if params['type'] == 'STOP_MARKET':
+            raise LocalRateLimit('fixture quota', http_status=429, delivery_status='NOT_SENT')
+        return send(method, path, params)
+
+    with patch.object(position.x, 'request', side_effect=quota_at_stop):
+        opening = position.open()
+    assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
+    assert json.loads(latest_intent(position.store)['response'])['reason'] == LocalRateLimit.reason
+    assert position.store.halt_reason() is None
+    sid = opening['session_id']
+    target_id = position.store.active_session(sid)['protections'][1]['params']['clientAlgoId']
+    initialize_authority(position.path)
+    settings = WebSettings(application_database=position.path.parent/'app.db',
+                           execution_database=position.path, owner='local:test', token='x'*48, bot_enabled=True)
+    ApplicationService(settings).initialize()
+    inbox = BotInbox(settings)
+    background = inbox.accept(dict(request_id='background', action='SNAPSHOT', payload={'symbol': 'BTCUSDT'}))
+    original_get = position.x.get
+
+    def quota_on_read(path, params=None):
+        if path == '/fapi/v1/premiumIndex':
+            raise LocalRateLimit('fixture quota', http_status=429, delivery_status='NOT_SENT')
+        return original_get(path, params)
+
+    clock = [100.]
+    with patch.object(position.x, 'get', side_effect=quota_on_read):
+        worker_turn(position.path, position.x, clock, 'healthy')
+    assert health(position.store, sid) == 'MONITOR_BUDGET_DEFERRED'
+    assert inbox.row(background['job_id'])['state'] == 'PENDING'
+    assert position.store.halt_reason() is None
+    assert [p['type'] for _, _, p in position.x.calls] == ['MARKET']
+    clock[0] += 1
+    worker_turn(position.path, position.x, clock, 'healthy')
+    assert health(position.store, sid) == 'MANAGING'
+    assert inbox.row(background['job_id'])['state'] != 'PENDING'
+    assert [p['type'] for _, _, p in position.x.calls] == ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
+    assert position.x.calls[-1][2]['clientAlgoId'] == target_id
+    assert position.runner.book.state(sid) == 'COMMITTED'
 
 
 @pytest.mark.parametrize('kind,expected', [('stop','STOP_MARKET'),('target','TAKE_PROFIT_MARKET'),('exit','MARKET')])

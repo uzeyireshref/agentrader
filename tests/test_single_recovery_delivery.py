@@ -353,8 +353,8 @@ def test_position_change_during_preflight_prevents_dispatch(single, kind):
     case, sid, stop, target = single
     recovery_required(case, kind, stop, target)
 
-    def changed(exchange, proposals, *args):
-        validate_before_send(exchange, proposals, *args)
+    def changed(exchange, proposals, *args, **kwargs):
+        validate_before_send(exchange, proposals, *args, **kwargs)
         case.x.amount /= 2
 
     with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=changed):
@@ -369,8 +369,8 @@ def test_retreated_crossing_at_send_boundary_switches_to_stop_repair(single):
     recovery_required(case, 'exit', stop, target)
     expire(case.runner, sid)
 
-    def changed(exchange, proposals, *args):
-        validate_before_send(exchange, proposals, *args)
+    def changed(exchange, proposals, *args, **kwargs):
+        validate_before_send(exchange, proposals, *args, **kwargs)
         case.x.price = '80001'
 
     with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=changed):
@@ -387,10 +387,10 @@ def test_normal_management_retries_initial_target_preflight_read(fence_appears):
     case = singles.V2RunnerTests()
     case.setUp()
     try:
-        def preflight(exchange, proposals, *args):
+        def preflight(exchange, proposals, *args, **kwargs):
             if proposals[0]['params']['type'] == 'TAKE_PROFIT_MARKET':
                 raise ExchangeError('temporary', delivery_status='READ_FAILED', retryable=True)
-            return validate_before_send(exchange, proposals, *args)
+            return validate_before_send(exchange, proposals, *args, **kwargs)
 
         case.authorize()
         with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=preflight):
@@ -467,9 +467,9 @@ def test_active_target_evidence_required_to_replace_lost_stop(single, conflict):
     read = case.x.get
     at_send = False
 
-    def preflight(*args):
+    def preflight(*args, **kwargs):
         nonlocal at_send
-        validate_before_send(*args)
+        validate_before_send(*args, **kwargs)
         at_send = True
 
     def inconsistent(path, params=None):
@@ -655,9 +655,9 @@ def test_ordinary_stop_move_retries_after_last_read_conflict():
         read = case.x.get
         at_send = False
 
-        def preflight(*args):
+        def preflight(*args, **kwargs):
             nonlocal at_send
-            validate_before_send(*args)
+            validate_before_send(*args, **kwargs)
             at_send = True
 
         def views(path, params=None):

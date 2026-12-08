@@ -41,4 +41,4 @@ Yerel JSONL adayı ve kanıt paketi hazır. Sıradaki ayrı adımlar bağımsız
 
 ### VPS SINGLE MARKET takip kaydı — 8 Aralık 2026
 
-Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur incelendi. Mevcut SINGLE giriş ve koruma zincirindeki düzeltme onaylı lotu ve ikinci ön kontrol değerlerini kayıt altına alır. VPS release sağlık kontrolünden sonra ayrı Demo işlem testi sürer.
+Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur incelendi. Mevcut SINGLE giriş ve koruma zincirindeki düzeltme onaylı lotu ve ikinci ön kontrol değerlerini kayıt altına alır. bb71549 Demo testinde gerçekleşen giriş koruma kurulmadan kaldı ve güvenli kapatılıp uzlaştırıldı. Mevcut yürütme yolu yerelde sadeleştirildi. VPS giriş HALT'ı etkin. Adayın ayrı VPS ve Demo kabulü açık.

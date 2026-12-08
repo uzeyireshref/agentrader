@@ -55,11 +55,11 @@ SINGLE_CONFIRM_BUDGET = 24
 
 
 def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None,readiness=None,finalize=None,
-                     error_records=None):
+                     error_records=None, defer_background_reads=False):
     """Process one job. The long-running worker retains an unwritten completion."""
     completion = _next_bot_completion(inbox, execute=execute, factory=factory,
                                       checkpoint=checkpoint, admission=admission, readiness=readiness,
-                                      error_records=error_records)
+                                      error_records=error_records, defer_background_reads=defer_background_reads)
     if completion is None:
         return None
     return finalize(completion) if finalize is not None else completion.persist(inbox)
@@ -85,8 +85,9 @@ class BotJobCompletion:
         return result
 
 
-def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, readiness, error_records):
-    job = inbox.claim()
+def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, readiness, error_records,
+                         defer_background_reads):
+    job = inbox.claim(defer_background_reads=True) if defer_background_reads else inbox.claim()
     if job is None:
         return None
     attempt = None
@@ -454,8 +455,17 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if len(active) == 1 and engine.store.db.execute('SELECT 1 FROM control WHERE name=?',
                     ('bot_monitor_paused:'+active[0][0],)).fetchone():
                 paused_session = active[0][0]
+            protecting = engine.store.db.execute("""
+                SELECT 1 FROM managed_sessions AS s
+                JOIN intents AS i ON i.client_id=json_extract(s.body,'$.entry_id')
+                WHERE s.active=1 AND json_extract(s.body,'$.engine')='v2'
+                  AND json_extract(s.body,'$.status') IN ('OPENING','PROTECTION_REQUIRED','CRITICAL_UNPROTECTED')
+                  AND i.state IN ('FILLED','PARTIALLY_FILLED')
+                  AND NOT EXISTS (SELECT 1 FROM control WHERE name='bot_monitor_paused:'||s.session_id)
+                LIMIT 1
+            """).fetchone() is not None if active else False
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
-            return bool(active), paused_session, None if observed else READINESS_STORAGE_UNAVAILABLE
+            return bool(active), paused_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
         # Shared application state is advisory and must not delay protection
@@ -509,12 +519,13 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                             phase_factory, store_seconds = turn.enter_context(turn_engine_factory(settings, factory, execute))
                             active = False
                             paused_session = None
+                            protecting = False
                             worker_error = None
                             if execute:
                                 publish('MONITORING')
                                 started = time.monotonic()
                                 with phase_factory(settings) as engine:
-                                    active, paused_session, worker_error = observe(engine)
+                                    active, paused_session, protecting, worker_error = observe(engine)
                                 monitor_seconds = time.monotonic() - started
                                 # Keep the previous proof out of the API readiness
                                 # view even while safe jobs are allowed to run.
@@ -529,14 +540,15 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                     checkpoint=(lambda _: check_read_budget()) if execute else None,
                                     readiness=readiness if execute else None,
                                     admission=(lambda engine,job: admit_job(engine,job,active=active,paused_session=paused_session)) if execute else None,
-                                    finalize=finish_job, error_records=error_records)
+                                    finalize=finish_job, error_records=error_records,
+                                    defer_background_reads=protecting)
                         if execute and once and result is not None:
                             phase = 'MONITOR'
                             # A one-shot invocation has no next monitoring turn.
                             with request_budget(12):
                                 publish('MONITORING')
                                 with phase_factory(settings) as engine:
-                                    _, _, worker_error = observe(engine)
+                                    _, _, _, worker_error = observe(engine)
                         publish('IDLE')
                 except ExecutionBusy:
                     worker_error = 'EXECUTION_BUSY'
