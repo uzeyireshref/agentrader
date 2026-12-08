@@ -20,6 +20,7 @@ from agentrader.shared.errors import LocalRateLimit
 from agentrader.shared.restore_fence import REQUIRED, review_required
 from agentrader.shared.execution_owner import execution_owner
 from agentrader.shared.error_records import ErrorAttempt, use_attempt
+from agentrader.shared.mutation_deadline import command_deadline
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.operation_catalog import OPERATIONS
 
@@ -55,11 +56,12 @@ SINGLE_CONFIRM_BUDGET = 24
 
 
 def process_bot_once(inbox,*,execute=False,factory=engine_for,checkpoint=None,admission=None,readiness=None,finalize=None,
-                     error_records=None, defer_background_reads=False):
+                     error_records=None, defer_background_reads=False, queue_budget=None):
     """Process one job. The long-running worker retains an unwritten completion."""
     completion = _next_bot_completion(inbox, execute=execute, factory=factory,
                                       checkpoint=checkpoint, admission=admission, readiness=readiness,
-                                      error_records=error_records, defer_background_reads=defer_background_reads)
+                                      error_records=error_records, defer_background_reads=defer_background_reads,
+                                      queue_budget=queue_budget)
     if completion is None:
         return None
     return finalize(completion) if finalize is not None else completion.persist(inbox)
@@ -86,8 +88,9 @@ class BotJobCompletion:
 
 
 def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, readiness, error_records,
-                         defer_background_reads):
-    job = inbox.claim(defer_background_reads=True) if defer_background_reads else inbox.claim()
+                         defer_background_reads, queue_budget):
+    with request_budget(queue_budget):
+        job = inbox.claim(defer_background_reads=True) if defer_background_reads else inbox.claim()
     if job is None:
         return None
     attempt = None
@@ -108,7 +111,8 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
     possibly_mutating = False
     try:
         with factory(inbox.settings) as engine, no_store_wait(engine.store):
-            budget=admission(engine,job) if admission is not None else None
+            with request_budget(queue_budget):
+                budget=admission(engine,job) if admission is not None else None
             if job['action'] in ('SNAPSHOT','ANALYZE_PLAN'):
                 budget=min(12,budget) if budget is not None else 12
             previous = getattr(engine.commands, 'read_checkpoint', None)
@@ -421,22 +425,23 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     pending_completion = None
     worker_error = None
 
-    def admit_job(engine, job, *, active, paused_session):
+    def admit_job(engine, job, *, active, single_session):
         timer_budget = timer_job_admission(engine, timers, inbox, job)
-        if paused_session and not timers and job['action'] == 'CONFIRM':
+        if not timers and (not active or single_session) and job['action'] == 'CONFIRM':
             review = inbox.row(json.loads(job['payload'])['review_id'])
-            if review['action'] == 'PREVIEW_COMMAND' and review['state'] == 'SUCCEEDED':
-                request = json.loads(review['payload'])
-                if request['operation'] == 'CLOSE_POSITION' and request['parameters']['session_id'] == paused_session:
+            if review['state'] == 'SUCCEEDED':
+                if single_session and review['action'] == 'PREVIEW_COMMAND':
+                    reviewed = json.loads(review['result'])
+                    request = reviewed['data']['request']
+                    if request['operation'] == 'CLOSE_POSITION' and request['parameters']['session_id'] == single_session:
+                        # A reviewed close may need multiple broker reads and protection cancellations.
+                        seconds = command_deadline(reviewed, engine.clock).remaining()
+                        if seconds > 0:
+                            return seconds
+                if not active and review['action'] == 'PREVIEW_PLAN' and json.loads(review['payload'])['draft']['kind'] == 'SINGLE':
                     return SINGLE_CONFIRM_BUDGET
         if active or timers:
             return min(3, timer_budget) if timer_budget is not None else 3
-        if job['action'] == 'CONFIRM':
-            review = inbox.row(json.loads(job['payload'])['review_id'])
-            if (review['action'] == 'PREVIEW_PLAN' and review['state'] == 'SUCCEEDED'
-                    and json.loads(review['payload'])['draft']['kind'] == 'SINGLE'):
-                # SINGLE confirmation takes fresh broker snapshots at multiple entry boundaries.
-                return SINGLE_CONFIRM_BUDGET
         return idle_job_budget
 
     def observe(engine):
@@ -450,11 +455,10 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 completed=monitor(engine,timers)
             if engine.store.db.in_transaction:
                 engine.store.db.rollback()
-            active = engine.store.db.execute('SELECT session_id FROM managed_sessions WHERE active=1 LIMIT 2').fetchall()
-            paused_session = None
-            if len(active) == 1 and engine.store.db.execute('SELECT 1 FROM control WHERE name=?',
-                    ('bot_monitor_paused:'+active[0][0],)).fetchone():
-                paused_session = active[0][0]
+            active = engine.store.db.execute("""
+                SELECT session_id, json_extract(body,'$.engine') FROM managed_sessions WHERE active=1 LIMIT 2
+            """).fetchall()
+            single_session = active[0][0] if len(active) == 1 and active[0][1] == 'v2' else None
             protecting = engine.store.db.execute("""
                 SELECT 1 FROM managed_sessions AS s
                 JOIN intents AS i ON i.client_id=json_extract(s.body,'$.entry_id')
@@ -465,7 +469,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 LIMIT 1
             """).fetchone() is not None if active else False
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
-            return bool(active), paused_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
+            return bool(active), single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
         # Shared application state is advisory and must not delay protection
@@ -518,30 +522,30 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 raise BotError(REQUIRED)
                             phase_factory, store_seconds = turn.enter_context(turn_engine_factory(settings, factory, execute))
                             active = False
-                            paused_session = None
+                            single_session = None
                             protecting = False
                             worker_error = None
                             if execute:
                                 publish('MONITORING')
                                 started = time.monotonic()
                                 with phase_factory(settings) as engine:
-                                    active, paused_session, protecting, worker_error = observe(engine)
+                                    active, single_session, protecting, worker_error = observe(engine)
                                 monitor_seconds = time.monotonic() - started
                                 # Keep the previous proof out of the API readiness
                                 # view even while safe jobs are allowed to run.
                                 publish(error=worker_error)
                         phase = 'JOB'
-                        job_budget = (3 if timers or active and not paused_session else SINGLE_CONFIRM_BUDGET) if execute else None
+                        queue_budget = (3 if timers or active else SINGLE_CONFIRM_BUDGET) if execute else None
                         if not retrying_completion:
-                            with request_budget(job_budget):
+                            with request_budget(queue_budget):
                                 inbox.progress('JOB')
-                                result = process_bot_once(
-                                    inbox, execute=execute, factory=phase_factory,
-                                    checkpoint=(lambda _: check_read_budget()) if execute else None,
-                                    readiness=readiness if execute else None,
-                                    admission=(lambda engine,job: admit_job(engine,job,active=active,paused_session=paused_session)) if execute else None,
-                                    finalize=finish_job, error_records=error_records,
-                                    defer_background_reads=protecting)
+                            result = process_bot_once(
+                                inbox, execute=execute, factory=phase_factory,
+                                checkpoint=(lambda _: check_read_budget()) if execute else None,
+                                readiness=readiness if execute else None,
+                                admission=(lambda engine,job: admit_job(engine,job,active=active,single_session=single_session)) if execute else None,
+                                finalize=finish_job, error_records=error_records,
+                                defer_background_reads=protecting, queue_budget=queue_budget)
                         entry_submitted = (result is not None and
                                            (result.get('result') or {}).get('state') == 'ENTRY_SUBMITTED')
                         if execute and (entry_submitted or once and result is not None):

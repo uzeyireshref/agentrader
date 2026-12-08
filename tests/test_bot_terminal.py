@@ -423,6 +423,113 @@ class BotTerminalTests(unittest.TestCase):
             'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET',
         ])
 
+    def test_web_single_cycle_closes_within_review_even_when_broker_takes_over_24_seconds(self):
+        from fastapi.testclient import TestClient
+        from agentrader.api.app import create_app
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.bot import position_commands
+        from agentrader.shared.transport import RequestBudgetExpired, remaining_budget
+
+        draft, snap = self.plan_fixture()
+        draft['execution']['positionMode'] = snap['position_mode'] = 'hedge'
+        self.x.hedge = True
+        get, send, run_position = self.x.get, self.x.request, position_commands.run
+        in_close = close_sent = False
+        dispatch_time = None
+        before_dispatch, after_dispatch = iter((4, 5, 4, 4)), iter((6, 6, 5))
+        mono = time.monotonic()
+
+        def broker_get(path, params=None):
+            nonlocal mono
+            if in_close:
+                delay = next(after_dispatch if close_sent else before_dispatch, 0)
+                available = remaining_budget(15)
+                mono += min(delay, available)
+                if available <= delay:
+                    raise RequestBudgetExpired('GET')
+            if path == '/fapi/v1/accountConfig':
+                return {'canTrade': True}
+            result = get(path, params)
+            if path == '/fapi/v1/algoOrder' and result['algoStatus'] == 'NEW':
+                result['actualPrice'] = '0.000000'
+            elif path == '/fapi/v1/openAlgoOrders':
+                for order in result:
+                    order['actualQty'] = '0.0'
+            return result
+
+        def broker_send(method, path, params):
+            nonlocal close_sent, dispatch_time
+            result = send(method, path, params)
+            if in_close and method == 'POST' and path == '/fapi/v1/order':
+                close_sent = True
+                dispatch_time = mono
+            return result
+
+        def position_run(commands, body):
+            nonlocal in_close
+            in_close = True
+            try:
+                return run_position(commands, body)
+            finally:
+                in_close = False
+
+        def worker_turn():
+            with patch('time.monotonic', lambda: mono):
+                return run_bot_worker(self.settings, once=True, execute=True, factory=self.factory)
+
+        with (patch.object(self.x, 'get', side_effect=broker_get),
+              patch.object(self.x, 'request', side_effect=broker_send),
+              patch.object(position_commands, 'run', side_effect=position_run),
+              TestClient(create_app(self.settings), base_url='http://127.0.0.1') as client):
+            headers = {'Authorization': 'Bearer ' + self.settings.token}
+
+            def terminal_job(action, payload, request_id):
+                reply = client.post('/api/bot/jobs', headers=headers,
+                                    json=dict(action=action, payload=payload, request_id=request_id))
+                self.assertEqual(reply.status_code, 202, reply.text)
+                job_id = reply.json()['job_id']
+                self.assertEqual(worker_turn()['job_id'], job_id)
+                status = client.get('/api/bot/jobs/' + job_id, headers=headers)
+                self.assertEqual(status.status_code, 200, status.text)
+                row = status.json()
+                self.assertEqual(row['state'], 'SUCCEEDED', row)
+                return row
+
+            def confirm(review, request_id):
+                return terminal_job('CONFIRM', dict(review_id=review['job_id'],
+                    review_digest=review['result']['review_digest'], account_ref=review['result']['account_ref'],
+                    execute_demo=True), request_id)
+
+            opened = confirm(terminal_job('PREVIEW_PLAN', {'draft': draft}, 'open-preview'), 'open-confirm')
+            self.assertEqual(opened['result']['state'], 'ENTRY_SUBMITTED')
+            session_id = opened['result']['session_id']
+            active = self.store.active_session(session_id)
+            self.assertEqual(active['status'], 'PROTECTED')
+            worker_turn()
+            health = self.store.db.execute('SELECT value FROM control WHERE name=?',
+                                           ('runtime_health:' + session_id,)).fetchone()
+            self.assertEqual(json.loads(health[0])['state'], 'MANAGING')
+            params = dict(operation='CLOSE_POSITION', scope={'symbol': 'BTCUSDT'},
+                          parameters={'session_id': session_id})
+            close_review = terminal_job('PREVIEW_COMMAND', params, 'close-preview')
+            close_started = mono
+            result = confirm(close_review, 'close-confirm')
+
+        self.assertEqual(result['result']['state'], 'APPLIED', result)
+        self.assertEqual(result['result']['result']['phase'], 'FULL_FILL')
+        self.assertEqual(dispatch_time - close_started, 17)
+        self.assertEqual(mono - close_started, 34)
+        self.assertEqual(self.x.amount, 0)
+        self.assertEqual([(method, params['type']) for method, _, params in self.x.calls if method == 'POST'], [
+            ('POST', 'MARKET'), ('POST', 'STOP_MARKET'), ('POST', 'TAKE_PROFIT_MARKET'), ('POST', 'MARKET'),
+        ])
+        self.assertEqual({order['algoStatus'] for order in self.x.algos.values()}, {'CANCELED'})
+        self.assertIsNone(self.store.active_session(session_id))
+        self.assertEqual(self.store.db.execute('SELECT state FROM plan_versions WHERE session_id=?',
+                                               (session_id,)).fetchone()[0], 'CLOSED')
+        self.assertEqual(self.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                               (session_id,)).fetchone()[0], 'RELEASED')
+
     def test_idle_single_confirmation_can_finish_three_slow_snapshots(self):
         from agentrader.application.bot_worker import run_bot_worker
         from agentrader.shared.transport import remaining_budget, RequestBudgetExpired
