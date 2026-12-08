@@ -60,3 +60,11 @@ d0189f7 ile geçici TP okumasından sonra izleme otomatik devam etti. VPS’te T
 ## SINGLE web yaşam döngüsü — 9 Aralık 2026
 
 7ed35a7 için VPS Demo web giriş, ilk koruma, otomatik yönetim ve web kapanış doğrulaması tamamlandı. Kapanış sonrası broker ve rezerv uzlaştırması [doğrulama kaydında](VERIFICATION_STATUS.md#single-web-döngüsü-ve-kapanış-yükü--9-aralık-2026) yer alır.
+
+## Yönlü GRID Demo — 9 Aralık 2026
+
+3d45094 VPS’te etkin. Başlangıç, hücre kurulumu, koruma ve web kapanışı için dış kabul açık.
+
+3d45094 dış denemesi güvenli kapanışla sonuçlandı. On hücrenin birlikte otomatik kurulumu ve ilk web kapanışı sonrasında otomatik rezerv uzlaştırması açık.
+
+GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tekrar doğrular. Risk hesap okumaları sınırlı paralel yürür. Onaylı pozisyon kapanışı gönderilince belirsiz finansal komut yoksa STOPPING oturumu worker takibine geri döner. Hesap giriş HALT’ı korunur. İlgili 217 ağsız kontrol geçti.

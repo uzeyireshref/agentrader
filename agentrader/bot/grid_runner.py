@@ -286,7 +286,7 @@ class GridRunner(V2Runner):
             if len(ready)==5:break
         return ready
 
-    def _new_batch(self,s,actions,mark,info,results,algos):
+    def _new_batch(self,s,actions,mark,info,results,algos,*,ownership=None):
         import copy
         base=copy.deepcopy(s);start=time.time();opening=any(k=='OPEN'for k,_,_ in actions)
         deadline = None
@@ -301,15 +301,17 @@ class GridRunner(V2Runner):
         records=[{'proposal':self._proposal(s,k,i,q,mark,info,len(s['orders'])+n),'kind':k,'cell':i}
                  for n,(k,i,q)in enumerate(actions)]
         expected=digest(sorted((r['proposal']['params']for r in records),key=lambda p:p['newClientOrderId']))
-        s['orders'].extend(records);self._save(s)
         protection = {}
         exposed = False
 
         def authorize(params,phase):
             nonlocal protection, exposed
             self._scope(s)
-            if digest(params)!=expected or not 0<=time.time()-start<=self.limits.max_age_seconds:raise ValueError('Toplu grid kapsamı/görünümü değişti.')
-            current=self._results(base);protection=self._algos(base);amount=self._owned_grid(base,current,protection)
+            if digest(params)!=expected:raise ValueError('Toplu grid kapsamı değişti.')
+            if phase=='before_reserve' and ownership and 0<=time.time()-ownership[0]<=self.limits.max_age_seconds:
+                current,protection,amount=results,algos,ownership[1]
+            else:
+                current=self._results(base);protection=self._algos(base);amount=self._owned_grid(base,current,protection)
             exposed = bool(amount)
             if self._bad_grid_algos(s,protection):raise ValueError('Toplu grid koruması tüketilmiş.')
             cells = CellOrders(base['orders'], current)
@@ -322,7 +324,10 @@ class GridRunner(V2Runner):
             if reducing>abs(amount):raise ValueError('Toplu azaltma sahip olunan pozisyonu aşıyor.')
             if opening:
                 self._entry_scope(s, first_send)
-            if not 0<=time.time()-start<=self.limits.max_age_seconds:raise ValueError('Toplu grid son gönderim görünümü eskidi.')
+            if not 0<=time.time()-start<=self.limits.max_age_seconds:raise MarketDataDeferred()
+            if phase=='before_reserve':
+                s['orders'].extend(records)
+                self._save(s)
             return True
 
         def market_guard(data):
@@ -484,12 +489,14 @@ class GridRunner(V2Runner):
         return inventory
 
     def _refill_risk(self,s):
-        start=time.time();account=self.x.get('/fapi/v3/account');config=self.x.get('/fapi/v1/accountConfig')
+        start=time.time()
+        account,config,published=read_many(self.x, (
+            ('/fapi/v3/account', None), ('/fapi/v1/accountConfig', None),
+            ('/fapi/v1/leverageBracket', {'symbol':s['symbol']})))
         if config.get('canTrade')is not True:raise ValueError('Grid hesap işlem uygunluğu doğrulanamadı.')
         index=self.x.get('/fapi/v1/assetIndex',{'symbol':'USDTUSD'})if config['multiAssetsMargin']else None
         if index is not None:fresh(index,'USDTUSD',int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
         collateral=current_collateral(self.x,account,config,index)
-        published=self.x.get('/fapi/v1/leverageBracket',{'symbol':s['symbol']})
         published=[published] if isinstance(published,dict) else published
         selected=[r for r in published if r.get('symbol')==s['symbol']]
         if len(selected)!=1 or number(selected[0].get('notionalCoef',1))!=1:
@@ -617,6 +624,7 @@ class GridRunner(V2Runner):
     def _manage(self,sid,execute=False):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired
         s=self._session(sid);self.x.sync_time()
+        observed=time.time()
         results=self._results(s);algos=self._algos(s)
         from agentrader.shared.restore_fence import review_required
         if review_required(self.store.path, self.store.db):
@@ -686,7 +694,7 @@ class GridRunner(V2Runner):
                 ready=[action for action in ready if action[0]!='OPEN']
             if len(ready)>1:
                 try:
-                    return self._new_batch(s, ready, mark, info, results, algos)
+                    return self._new_batch(s, ready, mark, info, results, algos, ownership=(observed,amount))
                 except EntryPriceDeferred:
                     reducers = [action for action in ready if action[0] == 'REDUCE']
                     if s['phase'] != 'STOPPING' and reducers:

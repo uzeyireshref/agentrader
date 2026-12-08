@@ -285,3 +285,11 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 ## SINGLE koruma kimlikleri ve kapanış maliyeti — 9 Aralık 2026
 
 7ed35a7 ilk TP ön okumalarını kalıcı gönderim rezervasyonundan önce tamamlar. Kesin gönderilmemiş emekli kimlikler kapanışın iki sahiplik kontrolünde zaten alınan hesap listesiyle karşılaştırılır. Aktif kimlik, kalıcı çelişki, terminal alt emir ve son pozisyon miktarı kontrolleri korunur. Web kapanışı ve CLI aynı pozisyon komutunu kullanır. Geçici bağlantı hatası ancak ilk fiziksel yazımdan önce kanıtlandığında ertelenebilir.
+
+## Yönlü GRID Demo — 9 Aralık 2026
+
+7ed35a7 üzerinde nominal GRID onayı, SEED emri kaydedilmeden mark fiyatı yanıt gövdesinde 12 saniyelik süre bütçesini tüketti. Boş oturum mevcut salt okunur yönetim yoluyla kapandı. 3d45094 web onayında tekrarlanan ön okumayı kaldırır ve tohum sonrası yönetimi ayrı worker turunda yürütür. [Doğrulama](VERIFICATION_STATUS.md#yönlü-grid-demo--9-aralık-2026).
+
+3d45094 üzerinde Binance Demo giriş ve web kapanışı gerçekleşti. İki koşullu koruma etkinleşti. Beş azaltıcı hücre kuruldu, beş açıcı hücre toplu gönderim öncesi tazelik denetiminde ertelenemedi. Worker oturum incelemesi ve giriş HALT’ı oluşturdu. Web STOP_GRID ve ardından aynı oturum için ikinci web uzlaştırması sonunda Binance boş, oturum CLOSED ve rezerv RELEASED. Tam otomatik on hücreli döngünün dış kabulü açık. Yerel adayda rezerv öncesi taze sahiplik gözlemi kullanılıyor, son gönderim öncesi bağımsız okuma korunuyor. Kesin gönderimsiz eskime mevcut erteleme yoluna bağlandı. İlgili 215 regresyon ve yeni gecikme senaryosu geçti. Bu ek değişiklik VPS’te çalıştırılmadı.
+
+GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tekrar doğrular. Risk hesap okumaları sınırlı paralel yürür. Onaylı pozisyon kapanışı gönderilince belirsiz finansal komut yoksa STOPPING oturumu worker takibine geri döner. Hesap giriş HALT’ı korunur. İlgili 217 ağsız kontrol geçti.

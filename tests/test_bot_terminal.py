@@ -733,6 +733,28 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(fixture.runner.book.state(session['id']),'COMMITTED')
         self.assertEqual(self.x.calls,before)
 
+    def test_one_reviewed_close_finishes_previously_paused_grid(self):
+        from dataclasses import replace
+        from agentrader.application.bot_worker import monitor
+        from test_grid_runner import GridRunnerTests
+
+        fixture=GridRunnerTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        sid=fixture.start()
+        self.engine=BotEngine(replace(self.settings,owner=fixture.service.owner),fixture.x,fixture.store,fixture.runner.limits)
+        fixture.store.halt('operator entry halt')
+        with fixture.store.db:
+            fixture.store.db.execute('INSERT INTO control VALUES(?,?)', ('bot_monitor_paused:'+sid,'true'))
+        self.job('PREVIEW_CONTROL',{'session_id':sid,'kind':'STOP_GRID','close_position':True},'stop-grid')
+        self.consent(self.process(),'stop-grid-consent')
+        result=self.process(True)
+        self.assertEqual(result['result']['state'],'GRID_CLOSE_SUBMITTED')
+        monitor(self.engine,{})
+        self.assertFalse(fixture.store.active_session(sid))
+        self.assertEqual(fixture.runner.book.state(sid),'RELEASED')
+        self.assertTrue(fixture.store.halt_reason())
+
     def test_expired_stop_grid_review_cannot_persist_a_close_decision(self):
         from dataclasses import replace
         from test_grid_runner import GridRunnerTests

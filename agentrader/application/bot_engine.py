@@ -302,8 +302,17 @@ class BotEngine:
             return dict(state='MONITOR_RESUMED',session_id=s['id'],reconciled_state=baseline['state'],order_sent=False,entry_halt_cleared=cleared)
         if payload['kind']=='HALT_ENTRY':
             return self.plans.cancel(s['plan_ref']['plan_id'],s['plan_ref']['version'],self.settings.owner,deadline=deadline)
-        return runner_for(self.plans,self.x,self.limits,s).stop(s['id'],close_position=payload['close_position'],
-                                                               execute=True,deadline=deadline)
+        report = runner_for(self.plans,self.x,self.limits,s).stop(
+            s['id'],close_position=payload['close_position'],execute=True,deadline=deadline)
+        if s.get('engine')=='grid-v2' and payload['close_position'] and report['state']=='GRID_CLOSE_SUBMITTED':
+            # The reviewed close entered STOPPING. Hand terminal reconciliation
+            # back to the worker even if the earlier entry turn was paused.
+            from agentrader.bot.uncertainty import uncertain_financial
+            with transaction(self.store) as db:
+                current = self.store.active_session(s['id'])
+                if current and current['phase']=='STOPPING' and not uncertain_financial(self.store):
+                    db.execute('DELETE FROM control WHERE name=?', ('bot_monitor_paused:'+s['id'],))
+        return report
 
     def confirm(self,inbox,p,execute):
         from agentrader.shared.restore_fence import REQUIRED, review_required

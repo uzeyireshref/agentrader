@@ -502,6 +502,37 @@ class GridRunnerTests(unittest.TestCase):
             self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_RUNNING')
         self.assertEqual(len(self.x.calls),before)
 
+    def test_stale_batch_before_send_defers_then_refills_under_fresh_authority(self):
+        from agentrader.bot.batch_create import NativeBatchCreate
+        submit = NativeBatchCreate.submit
+
+        def delayed(batch, proposals, authorize, **options):
+            def guard(params, phase):
+                if phase == 'before_send':
+                    late = time.time() + self.runner.limits.max_age_seconds + 1
+                    with patch('agentrader.bot.grid_runner.time') as clock:
+                        clock.time.return_value = late
+                        return authorize(params, phase)
+                return authorize(params, phase)
+            return submit(batch, proposals, guard, **options)
+
+        self.authorize()
+        sid = self.runner.open(self.plan['plan_id'], 1, True, defer_seed_management=True)['session_id']
+        with patch.object(NativeBatchCreate, 'submit', delayed):
+            for _ in range(6):
+                state = self.runner.manage(sid, True)['state']
+                if state == 'MARKET_DATA_DEFERRED':
+                    break
+        self.assertEqual(state, 'MARKET_DATA_DEFERRED')
+        self.assertFalse(any(path == '/fapi/v1/batchOrders' for _,path,_ in self.x.calls))
+        self.assertFalse(self.store.halt_reason())
+        for _ in range(6):
+            state = self.runner.manage(sid, True)['state']
+            if state == 'GRID_RUNNING':
+                break
+        self.assertEqual(state, 'GRID_RUNNING')
+        self.assertEqual(sum(path == '/fapi/v1/batchOrders' for _,path,_ in self.x.calls), 1)
+
     def test_initial_grid_batch_keeps_open_risk_within_reserved_slots(self):
         sid=self.start();batches=[c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/batchOrders']
         self.assertEqual(len(batches),1)
