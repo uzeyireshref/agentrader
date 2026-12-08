@@ -52,3 +52,5 @@ Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur i
 Mevcut SINGLE Demo oturumunun işlem döngüsü AgentTrader CLI kapanışıyla tamamlandı. Binance sıfır pozisyon ve açık emir, yerel CLOSED ve RELEASED doğrulandı. Web üzerinden CLOSE_POSITION ilk denemede NOT_SENT döndürdü. [Kapanış kaydı](VERIFICATION_STATUS.md#single-demo-kapanış-testi--8-aralık-2026).
 
 Web kapanışındaki 3 saniyelik worker sınırı düzeltildi. Yalıtılmış yerel kabulde yeni SINGLE giriş, SL/TP, otomatik takip ve web kapanışı tamamlandı. 19d60b1 VPS’te etkin. Yetkili giriş HALT’ı kaldırıldıktan sonra yeni Demo döngüsü guardian’ın son gönderim kontrolünde durdu. Hesabın boşluğu doğrulandı. [Demo giriş denemesi](VERIFICATION_STATUS.md#single-demo-giriş-denemesi--9-aralık-2026).
+
+Guardian bekleme kontrolü ve durum geçişi kaydı 0b40d73 ile düzeltildi. VPS’te guardian ARMED kaldı ve web giriş, SL ile web kapanışı doğrulandı. TP ön okuma hatası otomatik takibi durdurdu. Pozisyon web üzerinden sonuçlandırıldı, hesap boş ve rezerv RELEASED. TP ve otomatik MANAGING kabulü açık. [Kilit ve Demo kabulü](VERIFICATION_STATUS.md#guardian-kilit-kabulü--9-aralık-2026).

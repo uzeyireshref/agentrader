@@ -28,6 +28,7 @@ Kullanıcı tarafından belirlenen ürün çerçevesi tek kullanıcı, tek hesap
 | Zorunlu koşum eksikse kabul açık kalır. Yerel regresyonlar, bağımsız kabul, kaynak sabitlemesi, Demo/VPS ve canlı kabul ayrı kanıt ister. | [Doğrulama](VERIFICATION_STATUS.md) · 5.5, 6.1 R.2, 6.2 R.8 |
 | Claim zamanı ve owner, sonucu aynı iş kaydına bağlar. Bekleyen sonucu yazmak işi yinelemez. NEEDS_REVIEW kesin başarı veya kesin broker reddi bildirmez. Domain UNKNOWN, NOT_SENT ve manuel HALT kendi kanıtına bağlı kalır. | [Sonuçlandırma](../agentrader/application/bot_worker.py) · [Kalıcılık](../agentrader/application/bot_inbox.py) · [6.4 teknik geçmişi](DEVELOPMENT_HISTORY.md#64-backend-mimarisi) |
 | Readiness proof kaybı eski proof’a yeni yetki vermez. Sağlıklı salt okunur iş ve izinli risk azaltma, kendi geçerli koşullarında ilerler. | [Readiness](../agentrader/application/worker_readiness.py) · [6.4 kabulü](VERIFICATION_STATUS.md#64-backend-kabulü-ve-643-kaynak-sabitlemesi) |
+| Guardian, beklerken fiziksel depo ve sahiplik kanıtını salt okunur doğrular. Aktif recovery ve fiziksel gönderim mevcut özel yürütme ve otorite kilitlerini gerektirir. | [Guardian](../agentrader/bot/recovery_guardian.py) · [Otorite](../agentrader/shared/execution_owner.py) |
 
 Revizyon, karşı örnek ve sonuçlar [teknik geçmişte](DEVELOPMENT_HISTORY.md).
 

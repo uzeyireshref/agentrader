@@ -219,3 +219,13 @@ Kullanıcı onayıyla VPS’te 19d60b1 etkinleştirildi. Yedek, boş Binance Dem
 Boş Binance Demo hesabı ve önceki oturumun CLOSED ve RELEASED sonuçları doğrulandı. Kullanıcı onayıyla mevcut recover komutu giriş HALT’ını kaldırdı. Web MARKET önizlemesi başarılı. Web onayı 22,528 saniyede BOT_EXCHANGE_UNAVAILABLE / NOT_SENT oldu. Yerel emir niyeti `INDEPENDENT_DEMO_GUARDIAN_REQUIRED` ile gönderim öncesi reddedildi. Binance özgün giriş kimliği için emir bulunamadığını doğruladı. Pozisyon, açık normal emir ve açık koşullu emir sayıları sıfır. Giriş denemesinin oturumu ve planı CLOSED, rezervi RELEASED.
 
 Yalıtılmış regresyonda fiziksel otorite kilidi tutulurken çalışan guardian `ARMED` durumundan `STANDBY_BLOCKED` durumuna geçti. Gönderim denetimi canlı denemeyle aynı NOT_SENT kodunu verdi. Kilit serbest kalınca lease yeniden `ARMED` oldu. VPS’te işlem anındaki lease geçişi saklanmadı. Canlı SL/TP, otomatik takip ve web kapanışının kabulü giriş engeli nedeniyle açık.
+
+## Guardian kilit kabulü — 9 Aralık 2026
+
+`0b40d73fba1de57195aee05f52711265d17c6a76` üzerinde yalıtılmış gerçek OS kilidi regresyonunda worker yürütme ve otorite kilitlerini tutarken guardian ARMED kaldı. İkinci gönderim broker çağrısından önce reddedildi. Geçersiz otorite mührü STANDBY_BLOCKED üretti. Geçerli mühürle ARMED durumu döndü ve worker kilidi bırakınca mevcut recovery yolu çalıştı. Guardian JSON servis günlüğü yalnız durum değişikliklerini kaydetti.
+
+Ağsız WSL regresyonu 426/426. Kanonik kaynak ve satır sonları, iki eş wheel, 238 RECORD üyesi, 36 replay ve çevrimdışı CLI/API doğrulandı. VPS’te boş Demo hesabı ve yedek doğrulanarak aynı depo ve şemayla 0b40d73 etkinleştirildi. Guardian günlüğünde STARTING ve ARMED gözlendi. Kanıt `.tmp/R/single-guardian-20261209/REPORT.md` altında.
+
+0b40d73 VPS kabulünde ilk giriş onayı broker ön okuması nedeniyle NOT_SENT oldu. Binance giriş kimliğini bulamadı ve hesap boş kaldı. Sağlıklı ön okumalar sonrasında yeni web onayı 17,489 saniyede ENTRY_SUBMITTED oldu. Binance girişi tam doldurdu ve SL’yi etkinleştirdi. TP ön okumasında READ_FAILED, yerel TP niyetinde NOT_SENT ve otomatik takipte SESSION_REVIEW_REQUIRED görüldü. Guardian ARMED kaldı.
+
+Mevcut web CLOSE_POSITION onayı 39,232 saniyede APPLIED / FULL_FILL oldu. Binance pozisyonun tam kapandığını, SL’nin tetiklenmeden EXPIRED olduğunu ve TP’nin brokerda bulunmadığını doğruladı. Açık pozisyon ve emir sayıları sıfır. Oturum ve plan CLOSED, risk rezervi RELEASED. Giriş HALT’ı etkin. Guardian kilidi, web girişi, SL ve web kapanışı kabulü geçti. TP ve otomatik MANAGING kabulü açık.
