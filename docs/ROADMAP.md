@@ -42,3 +42,5 @@ Yerel JSONL adayı ve kanıt paketi hazır. Sıradaki ayrı adımlar bağımsız
 ### VPS SINGLE MARKET takip kaydı — 8 Aralık 2026
 
 Son onay ve önceki plan girişleri VPS ve Binance Demo üzerinden salt okunur incelendi. Mevcut SINGLE giriş ve koruma zincirindeki düzeltme onaylı lotu ve ikinci ön kontrol değerlerini kayıt altına alır. bb71549 Demo testinde gerçekleşen giriş koruma kurulmadan kaldı ve güvenli kapatılıp uzlaştırıldı. Mevcut yürütme yolu yerelde sadeleştirildi. 4e43994 VPS'e dağıtıldı, temiz hesap doğrulamasıyla giriş HALT'ı kaldırıldı. Ayrı Demo SINGLE broker testi açık. Worker kilidi elde kaldığında guardian'ın müdahale edemediği olay bulgusu mevcut devir takibinde açık.
+
+4e43994 üzerindeki 06:14 Demo işlemi Binance'te gerçekleşti. Aktif SL doğrulandı, TP ve Agentrader koruma projeksiyonu tamamlanmadı. Yerel aday, onay bütçesini ilk koruma izleme fazından ayırır ve aynı broker kanıtının yeniden okunmasını azaltır. Bağımsız nihai kabul, yetkili VPS etkinleştirmesi ve yeni canlı giriş oluşturmadan mevcut stopla uyumluluk doğrulaması açık. [Olay ve ölçüm](VERIFICATION_STATUS.md#8-aralık-2026--single-yürütme-zinciri).

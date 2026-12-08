@@ -233,20 +233,29 @@ class V2Runner:
         with mutation_lock(self.store.path):
             require_absent(self.store, self.x, proposal, journal=journal, symbol_scoped=symbol_scoped)
 
-    def _review_protection(self, session, proposal, detail):
-        def listing():
+    def _review_protection(self, session, proposal, detail, listing=None):
+        def read_listing():
             return self.x.get('/fapi/v1/openAlgoOrders', {'symbol': session['symbol']})
 
         def child_check(parent):
             return conditional_child(self, parent, terminal=parent['algoStatus'] in ALGO_TERMINAL)
 
         verify_child = None if proposal['params']['type'] == 'TRAILING_STOP_MARKET' else child_check
-        return self._protection_journal(session).observe(proposal, detail, listing, child_check=verify_child)
+        return self._protection_journal(session).observe(
+            proposal, detail, read_listing if listing is None else listing, child_check=verify_child)
 
-    def _refresh_managed_protections(self, session, prior):
+    def _refresh_managed_protections(self, session, prior, opened=None):
+        from functools import cache
+
         proposals = list(declared_protections(session))
         from agentrader.bot.native_trailing import session_proposals
         proposals.extend(session_proposals(self.store, session, self.account_ref, self.service.owner))
+
+        @cache
+        def listing():
+            return (opened if opened is not None else
+                    self.x.get('/fapi/v1/openAlgoOrders', {'symbol': session['symbol']}))
+
         for proposal in proposals:
             cid = proposal['params']['clientAlgoId']
             if cid not in prior:
@@ -257,7 +266,7 @@ class V2Runner:
                 if exc.code != -2013:
                     raise
                 raw = None
-            checked = self._review_protection(session, proposal, raw)
+            checked = self._review_protection(session, proposal, raw, listing)
             if checked is None or checked.get('algoStatus') != prior[cid].get('algoStatus'):
                 raise SingleActionDenied('SINGLE koruma kanıtı son denetimde değişti.')
 
@@ -361,10 +370,16 @@ class V2Runner:
                     if prior_algos:
                         absent = [prior for prior in absent if prior not in prior_algos]
                     journal = self._protection_journal(session)
+
+                    def check_open_algos(opened):
+                        journal.inspect_listing(prior_algos, opened)
+                        if protection_evidence:
+                            self._refresh_managed_protections(session, protection_evidence, opened)
+
                     market_mark = validate_before_send(
                         *send_args, normal_evidence=normal_evidence,
                         market_guard=lambda mark: self._strategy_mark(session, mark),
-                        check_open_algos=lambda opened: journal.inspect_listing(prior_algos, opened))
+                        check_open_algos=check_open_algos)
                 elif market_guard is not None:
                     market_mark = validate_before_send(*send_args, market_guard=market_guard)
                 else:
@@ -372,9 +387,8 @@ class V2Runner:
                 self._scope(session,entry=entry)
                 if entry:
                     self.book.mark_submitted(session['id'])
-                if normal_evidence is not None:
-                    if not initial_protection:
-                        refresh_normal_views(self.x, normal_evidence)
+                if normal_evidence is not None and not initial_protection:
+                    refresh_normal_views(self.x, normal_evidence)
                     if session.get('engine') == 'v2':
                         self._refresh_managed_protections(session, protection_evidence)
                     else:
@@ -509,7 +523,8 @@ class V2Runner:
             if _on_state is not None:
                 _on_state(self.store.db, cid, 'ACKNOWLEDGED')
 
-    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None, _authorize=None):
+    def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None, _authorize=None,
+             defer_market_protection=False):
         if execute:
             from agentrader.shared.restore_fence import require_reviewed
             require_reviewed(self.store)
@@ -568,8 +583,12 @@ class V2Runner:
         try:
             self.journal.register(entry_id, sid, plan['symbol'], proposal['params']['side'], prepared['quantity'])
             with execution_authority(deadline, entry_deadline):
-                self._post(session, proposal, entry=True)
+                entry = self._post(session, proposal, entry=True)
             entry_sent = True
+            if (defer_market_protection and _authorize is not None and proposal['params']['type'] == 'MARKET'
+                    and entry.get('status') in ('NEW', 'PARTIALLY_FILLED', 'FILLED')):
+                # The worker protects the persisted session in its next monitor phase.
+                return {'state': 'ENTRY_SUBMITTED', 'session_id': sid, 'executed': True}
             return self.manage(sid, execute=True)
         except Exception as error:
             if entry_sent and isinstance(error, (ProtectionBudgetDeferred, RequestBudgetExpired)):
@@ -1695,8 +1714,10 @@ class V2Runner:
                 params = proposal['params']
                 result = algos[cid]
                 if params['type'] != 'TRAILING_STOP_MARKET':
-                    if initial_protection and saved['state'] in ALGO_ACTIVE:
-                        # _owned corroborates this detail with its account listing.
+                    if (not restoring and saved['state'] in ALGO_ACTIVE
+                            and result.get('algoStatus') in ALGO_ACTIVE and not pending_sl
+                            and proposal not in retired):
+                        # _owned pairs each active detail with the same account listing.
                         result = self._protection_journal(s).observe(proposal, result, None)
                     else:
                         result = self._review_protection(s, proposal, result)

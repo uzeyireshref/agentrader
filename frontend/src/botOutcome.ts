@@ -16,6 +16,7 @@ const outcomes: Record<string, string> = {
   EXPIRED: "Süresi doldu",
   CANCELED: "İptal edildi",
   MANAGING: "Pozisyon yönetiliyor",
+  ENTRY_SUBMITTED: "Giriş gönderildi · koruma doğrulanıyor",
   CLOSED: "Kapandı",
   AUTHORIZED: "Plan yetkilendirildi",
   PENDING_APPROVAL: "Plan onay bekliyor",

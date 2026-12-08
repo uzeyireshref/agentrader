@@ -401,6 +401,28 @@ class BotTerminalTests(unittest.TestCase):
         self.assertTrue(self.store.sessions());count=len(self.x.calls)
         self.consent(p,'other-tab');self.assertIsNone(self.process(True));self.assertEqual(len(self.x.calls),count)
 
+    def test_reviewed_market_confirmation_leaves_protection_to_the_monitor_turn(self):
+        from types import SimpleNamespace
+        from agentrader.application.bot_worker import monitor
+
+        draft, _ = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        self.consent(self.process())
+
+        readiness = SimpleNamespace(admit=lambda *args, **options: None)
+        confirmation = process_bot_once(self.inbox, execute=True, factory=self.factory, readiness=readiness)
+        self.assertEqual(confirmation['state'], 'SUCCEEDED', confirmation)
+        self.assertEqual(confirmation['result']['state'], 'ENTRY_SUBMITTED')
+        self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], ['MARKET'])
+        session_id = confirmation['result']['session_id']
+        session = self.store.active_session(session_id)
+        self.assertEqual(self.store.intent(session['entry_id'])['state'], 'FILLED')
+
+        self.assertTrue(monitor(self.engine, {}))
+        self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], [
+            'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET',
+        ])
+
     def test_idle_single_confirmation_can_finish_three_slow_snapshots(self):
         from agentrader.application.bot_worker import run_bot_worker
         from agentrader.shared.transport import remaining_budget, RequestBudgetExpired

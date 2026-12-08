@@ -148,6 +148,89 @@ def position():
         case.tearDown()
 
 
+def test_binance_close_all_echo_keeps_both_protections_and_one_listing(position, monkeypatch):
+    position.authorize()
+    get, request = position.x.get, position.x.request
+    reads = []
+
+    def broker_get(path, params=None):
+        reads.append((path, params))
+        result = get(path, params)
+        if path == '/fapi/v1/openAlgoOrders':
+            # The detail and open-list endpoints can elide a derived bit independently.
+            for row in result:
+                row.pop('reduceOnly', None)
+        return result
+
+    def broker_request(method, path, params):
+        response = request(method, path, params)
+        if method == 'POST' and params.get('closePosition') == 'true':
+            response.update(reduceOnly=True, quantity='0.0')
+            position.x.algos[params['clientAlgoId']].update(response)
+        return response
+
+    monkeypatch.setattr(position.x, 'get', broker_get)
+    monkeypatch.setattr(position.x, 'request', broker_request)
+    opening = position.open()
+    assert opening['state'] == 'MANAGING'
+    assert [p['type'] for method, _, p in position.x.calls if method == 'POST'] == [
+        'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET',
+    ]
+    reads.clear()
+    assert position.runner.manage(opening['session_id'], False)['state'] == 'MANAGING'
+    assert sum(path == '/fapi/v1/openAlgoOrders' for path, _ in reads) == 1
+
+
+@pytest.mark.parametrize('paired', [True, False])
+def test_old_close_all_echo_conflict_needs_bound_ack_and_matching_current_views(position, monkeypatch, paired):
+    from agentrader.bot import single_recovery
+
+    position.authorize()
+    request = position.x.request
+    bind = single_recovery._bind_protection
+
+    def broker_request(method, path, params):
+        response = request(method, path, params)
+        if method == 'POST' and params.get('closePosition') == 'true':
+            response.update(reduceOnly=True, quantity='0')
+            position.x.algos[params['clientAlgoId']].update(response)
+        return response
+
+    def old_bind(raw, params, previous):
+        if raw.get('reduceOnly') is True and 'reduceOnly' not in params:
+            raise ValueError('reduceOnly kayıtlı korumayla uyuşmuyor.')
+        return bind(raw, params, previous)
+
+    monkeypatch.setattr(position.x, 'request', broker_request)
+    with monkeypatch.context() as old:
+        old.setattr(single_recovery, '_bind_protection', old_bind)
+        opening = position.open()
+    assert opening['state'] == 'CRITICAL_UNPROTECTED'
+    sid = opening['session_id']
+    session = position.store.active_session(sid)
+    sl = session['protections'][0]['params']['clientAlgoId']
+    journal = position.runner._protection_journal(session)
+    assert journal.order(sl)['unresolved']
+    assert len(position.x.calls) == 2
+
+    if not paired:
+        get = position.x.get
+
+        def wrong_listing(path, params=None):
+            rows = get(path, params)
+            if path == '/fapi/v1/openAlgoOrders':
+                return [dict(row, triggerPrice='77000') for row in rows]
+            return rows
+
+        monkeypatch.setattr(position.x, 'get', wrong_listing)
+    result = position.runner.manage(sid, True)
+    assert result['state'] == ('MANAGING' if paired else 'CRITICAL_UNPROTECTED')
+    assert journal.order(sl)['unresolved'] is not paired
+    assert [params['type'] for method, _, params in position.x.calls if method == 'POST'] == (
+        ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'] if paired else ['MARKET', 'STOP_MARKET']
+    )
+
+
 def test_worker_finishes_first_stop_and_target_after_a_bounded_retry(position):
     from agentrader.shared.transport import RequestBudgetExpired
 

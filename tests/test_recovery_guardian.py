@@ -118,6 +118,15 @@ class GuardianRecoveryTests(unittest.TestCase):
         for _ in range(3):self.assertEqual(self.recover()['sessions'][0]['state'],'MANAGING')
         self.assertEqual(self.f.x.calls,before);self.assertEqual(len(self.f.x.algos),2)
 
+    def test_single_takeover_reconciles_open_protections_once(self):
+        self.opened()
+        before = copy.deepcopy(self.f.x.calls)
+        with patch.object(self.f.x, 'get', wraps=self.f.x.get) as read:
+            self.assertEqual(self.recover()['sessions'][0]['state'], 'MANAGING')
+        self.assertEqual(sum(call.args[0] == '/fapi/v1/order' for call in read.call_args_list), 1)
+        self.assertEqual(sum(call.args[0] == '/fapi/v1/openAlgoOrders' for call in read.call_args_list), 1)
+        self.assertEqual(self.f.x.calls, before)
+
     def test_fill_during_cancel_is_reconciled_and_protected(self):
         self.opened(pending=True)
         original=self.f.x.request

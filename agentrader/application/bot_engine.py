@@ -328,8 +328,9 @@ class BotEngine:
                     attempt.record['operation'] = operation
         deadline = command_deadline(r, self.clock)
         if deadline.remaining()<=0 or r['risk_limits']!=self.risk():raise BotError('REVIEW_EXPIRED_OR_RISK_CHANGED',409)
-        if getattr(self,'review_gate',None):
-            bound=self.review_gate(r)
+        review_gate = getattr(self, 'review_gate', None)
+        if review_gate is not None:
+            bound = review_gate(r)
             if bound is not None:
                 deadline.monotonic_until=min(deadline.monotonic_until,bound.monotonic_until)
                 deadline.expires_at=min(deadline.expires_at,bound.expires_at)
@@ -385,7 +386,8 @@ class BotEngine:
                                'quantity': data['preflight'].get('quantity')}, 'approved_preflight')
             try:
                 return runner.open(plan['plan_id'],plan['version'],execute=True,
-                                   expected_preflight=r['data']['fingerprint'],entry_deadline=deadline,_authorize=authorize)
+                                   expected_preflight=r['data']['fingerprint'],entry_deadline=deadline,_authorize=authorize,
+                                   defer_market_protection=review_gate is not None)
             except PreflightChanged:
                 raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
 

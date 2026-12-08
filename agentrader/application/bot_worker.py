@@ -542,9 +542,11 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                     admission=(lambda engine,job: admit_job(engine,job,active=active,paused_session=paused_session)) if execute else None,
                                     finalize=finish_job, error_records=error_records,
                                     defer_background_reads=protecting)
-                        if execute and once and result is not None:
+                        entry_submitted = (result is not None and
+                                           (result.get('result') or {}).get('state') == 'ENTRY_SUBMITTED')
+                        if execute and (entry_submitted or once and result is not None):
                             phase = 'MONITOR'
-                            # A one-shot invocation has no next monitoring turn.
+                            # Give a new MARKET fill the next monitor window without the idle sleep.
                             with request_budget(12):
                                 publish('MONITORING')
                                 with phase_factory(settings) as engine:

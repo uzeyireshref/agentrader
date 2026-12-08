@@ -26,6 +26,7 @@ _TEXT = frozenset('symbol side positionSide type origType algoType status algoSt
                   'workingType timeInForce priceMatch selfTradePreventionMode'.split())
 _FIELDS = _DECIMALS | _FLAGS | _IDS | _TEXT
 _ACTIVE_NORMAL = {'NEW', 'PARTIALLY_FILLED', 'PENDING_CANCEL'}
+_CLOSE_ALL_TYPES = {'STOP_MARKET', 'TAKE_PROFIT_MARKET'}
 _DECIMAL_TEXT = re.compile(r'-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?')
 
 
@@ -228,6 +229,11 @@ def bind_protection(raw, params, previous, *, source='DETAIL'):
         raise ProtectionEvidenceError(params, source, str(error), (source, raw_order(raw)), status=status) from error
 
 
+def close_all_reduce_only_echo(params):
+    return (params.get('type') in _CLOSE_ALL_TYPES and params.get('closePosition') in (True, 'true')
+            and 'reduceOnly' not in params and 'quantity' not in params)
+
+
 def _bind_protection(raw, params, previous):
     row = OrderEvidence(raw_order(raw), algo=True)
     close_all = params.get('closePosition') in (True, 'true')
@@ -236,9 +242,12 @@ def _bind_protection(raw, params, previous):
     for field in ('clientAlgoId', 'symbol', 'side', 'positionSide', 'type', 'algoType', 'workingType'):
         if row[field] != params[field]:
             raise ValueError(f'{field} kayıtlı korumayla uyuşmuyor.')
-    for flag, expected in (('closePosition', close_all), ('reduceOnly', params.get('reduceOnly') in (True, 'true'))):
-        if row.get(flag, False) != expected:
-            raise ValueError(f'{flag} kayıtlı korumayla uyuşmuyor.')
+    if row.get('closePosition', False) != close_all:
+        raise ValueError('closePosition kayıtlı korumayla uyuşmuyor.')
+    # Binance can echo reduceOnly=true for a close-all order without a reduceOnly input.
+    if not close_all_reduce_only_echo(params) and (
+            row.get('reduceOnly', False) != (params.get('reduceOnly') in (True, 'true'))):
+        raise ValueError('reduceOnly kayıtlı korumayla uyuşmuyor.')
     if close_all and _value('quantity', row.get('quantity', 0)) != 0:
         raise ValueError('Close-all miktarı sıfır olmalı.')
     if status == 'NEW' and row.get('actualOrderId', 0) != 0:
@@ -276,8 +285,9 @@ def corroborate_protection(detail, open_orders, params, previous, *, conflict=No
         for key in ('quantity','triggerPrice'):
             if key in params:
                 evidence[key] = row[key]
-        evidence.update(closePosition=row.get('closePosition',False), reduceOnly=row.get('reduceOnly',False),
-                        actualOrderId=row.get('actualOrderId',0))
+        evidence.update(closePosition=row.get('closePosition', False), actualOrderId=row.get('actualOrderId', 0))
+        if not close_all_reduce_only_echo(params):
+            evidence['reduceOnly'] = row.get('reduceOnly', False)
         return evidence
 
     cid=detail['clientAlgoId']
@@ -331,8 +341,12 @@ def _verify_views(details, open_orders, algo):
                 raise ValueError('SINGLE aynı borsa emri farklı istemci kimliğiyle listelendi.')
             continue  # Account ownership checks foreign and other-session orders.
         detail = details[cid]
-        if (cid in listed or detail.get(status) not in active
-                or _financial_fields(row, algo) != _financial_fields(detail, algo)):
+        listed_fields, detail_fields = _financial_fields(row, algo), _financial_fields(detail, algo)
+        if algo and all(fields.get('closePosition') is True and fields['type'] in _CLOSE_ALL_TYPES
+                        and fields.get('quantity', 0) == 0 for fields in (listed_fields, detail_fields)):
+            for fields in (listed_fields, detail_fields):
+                fields.pop('reduceOnly', None)
+        if cid in listed or detail.get(status) not in active or listed_fields != detail_fields:
             raise ValueError('SINGLE koruma için açık liste ve emir kanıtı çelişiyor.')
         listed.add(cid)
     if listed != {cid for cid, row in details.items() if row.get(status) in active}:

@@ -5,7 +5,7 @@ from decimal import Decimal
 from agentrader.bot.history import TERMINAL_ORDER_STATES
 from agentrader.bot.plans import canonical, transaction
 from agentrader.bot.single_recovery import (
-    ProtectionEvidenceError, bind_protection, broker_id, corroborate_protection,
+    ProtectionEvidenceError, bind_protection, broker_id, close_all_reduce_only_echo, corroborate_protection,
     definitely_unsent, protection_conflicts, raw_order,
 )
 from agentrader.shared.errors import ExchangeError
@@ -214,6 +214,26 @@ class SingleProtectionEvidence:
                     unordered=bool(prior.get('broker_observed') and not floor),
                     ever_active=False, detail_ms=None, list_ms=None)
 
+    def _obsolete_close_all_conflict(self, prior, detail, views, params, previous):
+        failure = prior.get('failure') or {}
+        if (not close_all_reduce_only_echo(params) or prior['delivery'] != 'ACKNOWLEDGED'
+                or prior['verified'] is not None or prior['last'] or prior['ever_active']
+                or prior.get('pending_detail') or prior.get('child_pending')
+                or failure.get('evidence_reason') != 'reduceOnly kayıtlı korumayla uyuşmuyor.'
+                or len(views) != 1 or not _valid_stamp(prior['floor'])):
+            return False
+        intent = self.store.intent(params['clientAlgoId'])
+        if intent is None or intent['state'] != ACTIVE or not intent['response']:
+            return False
+        acknowledged = json.loads(intent['response'])
+        if not all(isinstance(row, dict) and row.get('reduceOnly') in (True, 'true') and row.get('algoStatus') == ACTIVE
+                   and _stamp(row) == prior['floor'] for row in (acknowledged, detail, views[0])):
+            return False
+        # Only the never-verified close-all acknowledgement can recover at this
+        # timestamp. The two current views must still pass full corroboration.
+        bind_protection(acknowledged, params, previous, source='JOURNAL')
+        return True
+
     def _record(self, proposal, detail, opened, *, expected_absent=False, child_check=None, source='DETAIL'):
         params = proposal['params']
         cid = params['clientAlgoId']
@@ -350,8 +370,11 @@ class SingleProtectionEvidence:
             if prior['unresolved'] and (bound is None or status == ACTIVE and len(views) != 1):
                 raise ProtectionEvidenceError(params, 'DETAIL', 'Özgün koruma çelişkisi sürüyor.',
                                               ('DETAIL', detail), temporal=True)
+            obsolete_conflict = prior['unresolved'] and self._obsolete_close_all_conflict(
+                prior, detail, views, params, previous)
             conflict = (dict(algo_id=bound, symbol=params['symbol'], position_side=params['positionSide'],
-                             type=params['type'], update_time_ms=prior['floor']) if prior['unresolved'] else None)
+                             type=params['type'], update_time_ms=prior['floor'])
+                        if prior['unresolved'] and not obsolete_conflict else None)
             corroborate_protection(actual, views, params, previous, conflict=conflict)
             if any(not isinstance(row, dict) for row in opened):
                 raise ProtectionEvidenceError(params, 'OPEN_LIST', 'Açık koruma listesi eksik veya geçersiz.',
@@ -371,7 +394,7 @@ class SingleProtectionEvidence:
                 raise ProtectionEvidenceError(params, stale_source, 'Koruma görünümü kayıtlı kanıttan eski.',
                                               *stale_views, temporal=True)
             transition_floor = max(previous_time or 0, list_time or 0, prior['floor'])
-            if transition_floor and status != prior['last'].get('algoStatus') and any(
+            if not obsolete_conflict and transition_floor and status != prior['last'].get('algoStatus') and any(
                     (_stamp(row) or 0) <= transition_floor for row in [detail, *views]):
                 raise ProtectionEvidenceError(params, 'DETAIL_AND_OPEN_LIST', 'Koruma geçişinin sırası doğrulanamadı.',
                                               ('DETAIL', detail), temporal=True)

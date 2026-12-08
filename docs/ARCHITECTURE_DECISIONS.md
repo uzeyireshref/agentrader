@@ -38,3 +38,7 @@ F3 runner sınırları KEEP. S2 G02 PASS / KEEP ve U2 G04 PASS / KEEP. S2.C1 bo�
 ## Salt okunur demo CI dağıtımı
 
 main push'ta tam izole yerel kabul ve iki wheel eşliği sonrası OIDC/IAP ile paket aktarılır. Yerel onaylı root aracı manifesti, commit'i, migration eşliğini ve finansal/iş kuyruğu engellerini doğrular. Geçiş öncesi yedek ve kontrollü servis duruşu uygulanır. Aktivasyon sağlıksızsa servisler durur; eski finansal DB otomatik geri yüklenmez. Root aracının değişimi otomatik uygulama dağıtımından ayrıdır. İlk gerçek zincir 47151001547 PASS; bu karar finansal veya canlı broker kabulünü genişletmez. [Uygulama](../deploy/github/server_deploy.py).
+
+## SINGLE MARKET onayı ve ilk koruma izleme fazı
+
+Worker broker tarafından kabul edilen onaylı MARKET girişini özgün oturum ve intent üzerinden tamamlar. Koruma izleme fazı onay işinden ayrı HTTP süre sınırıyla aynı oturumu uzlaştırır. Fiziksel sahip ve son gönderim denetimleri geçerliliğini korur. Binance close-all SL/TP yanıtında `reduceOnly` türetilmiş bir alandır. Emir kapsamı, sıfır miktar, zaman ve iki görünüm kanıtı korunur. Fiziksel sahipliği almış guardian olağan SINGLE için tek yönetim turunda aynı kontrol zincirini kullanır. [VPS gözlemi ve kabul sınırı](VERIFICATION_STATUS.md#8-aralık-2026--single-yürütme-zinciri).
