@@ -1,5 +1,5 @@
 """Host-local authority for the single financial execution store."""
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 from hashlib import sha256
 import json
 import os
@@ -78,17 +78,23 @@ def pinned_descriptor(db, *, check_config=True):
 
 
 @contextmanager
-def execution_owner(database=None):
+def execution_owner(database=None, *, read_only=False):
     """The OS-user anchor is authoritative, independent of runtime configuration."""
     anchor = authority_anchor()
-    with deployment_lock(database), execution_lock(anchor / 'domain.lock'):
+    # Observers validate the same binding without acquiring the writer's authority.
+    lock = nullcontext() if read_only else execution_lock(anchor / 'domain.lock')
+    with deployment_lock(database), lock:
         ledger = anchor / 'domain.sqlite3'
         if not ledger.is_file():
             raise ExecutionAuthorityDenied('EXECUTION_AUTHORITY_INITIALIZATION_REQUIRED')
         with ExitStack() as stack:
             try:
-                db = stack.enter_context(closing(open_existing(ledger)))
-                db.execute('PRAGMA synchronous=FULL')
+                if read_only:
+                    db = stack.enter_context(closing(sqlite3.connect(ledger.as_uri() + '?mode=ro', uri=True, timeout=.25)))
+                    db.execute('BEGIN')
+                else:
+                    db = stack.enter_context(closing(open_existing(ledger)))
+                    db.execute('PRAGMA synchronous=FULL')
                 grant, descriptor = pinned_descriptor(db)
                 if read_seal(anchor) != {'active': grant}:
                     raise ExecutionAuthorityDenied('EXECUTION_AUTHORITY_FRESHNESS_MISMATCH')
@@ -101,7 +107,7 @@ def execution_owner(database=None):
                     require_owner(db, database)
             except (sqlite3.Error, OSError) as exc:
                 raise ExecutionAuthorityDenied('EXECUTION_AUTHORITY_RECORD_INACCESSIBLE') from exc
-            yield db
+            yield None if read_only else db
 
 
 def read_seal(anchor):

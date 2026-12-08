@@ -14,14 +14,14 @@ def install(anchor, *, auto_enroll):
     original = owner.execution_owner
 
     @contextmanager
-    def provisioned(database=None):
-        if database is not None and not (Path(anchor) / 'domain.sqlite3').exists():
+    def provisioned(database=None, *, read_only=False):
+        if not read_only and database is not None and not (Path(anchor) / 'domain.sqlite3').exists():
             path = Path(database)
             path.parent.mkdir(parents=True, exist_ok=True)
             with closing(sqlite3.connect(path)):
                 pass
             owner.initialize_authority(path)
-        with original(database) as db:
+        with original(database, read_only=read_only) as db:
             yield db
 
     owner.execution_owner = provisioned

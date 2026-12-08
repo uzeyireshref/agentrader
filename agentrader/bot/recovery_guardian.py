@@ -358,7 +358,7 @@ def pause_entries(store, reason):
 
 def standby_ready(database, owner, exchange):
     if isinstance(exchange, DemoExchange):
-        with execution_owner(database):
+        with execution_owner(database, read_only=True):
             pass
     with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=0)) as db:
         db.execute('BEGIN')
@@ -387,7 +387,10 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
                    process_token=process_token(os.getpid()),
                    database=str(database),runtime_lock=str(Path(runtime_lock).resolve()),account_ref=identity,
                    risk_profile_hash=profile_hash(limits),execute_demo=execute)
+        published_state = None
+
         def pulse(state):
+            nonlocal published_state
             body={**lease,'state':state,'observed_at':clock()};tmp=Path(str(lease_path)+'.'+lease['instance']+'.tmp')
             body['signature']=lease_signature(body,exchange)
             try:
@@ -396,7 +399,14 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
                 replace_lease(tmp,lease_path)
             finally:
                 if tmp.exists():tmp.unlink()
-        turn=0;last='STARTING' if execute else 'OBSERVING'
+            if state != published_state:
+                previous = published_state
+                published_state = state
+                if emit:
+                    emit(dict(event='guardian_state_transition', previous_state=previous, state=state,
+                              observed_at=body['observed_at']))
+
+        turn=0
         try:
             if lease['process_token'] is None:raise ValueError('RECOVERY_PROCESS_IDENTITY_UNAVAILABLE')
             pulse('STARTING')
@@ -404,7 +414,6 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
             if exchange.get('/fapi/v1/accountConfig').get('canTrade') is not True:
                 raise ValueError('DEMO_RECOVERY_ACCOUNT_NOT_READY')
             while iterations==0 or turn<iterations:
-                pulse(last)
                 try:
                     with request_budget(12),execution_lock(runtime_lock):
                         if execute and isinstance(exchange, DemoExchange):
@@ -417,8 +426,7 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
                             store.db.execute('PRAGMA busy_timeout=0')
                             result=recover_once(store,owner,exchange,limits,execute=execute)
                         finally:store.close()
-                        last=('ARMED' if execute else 'OBSERVING') if result['state']=='IDLE' else result['state']
-                        pulse(last)
+                        pulse(('ARMED' if execute else 'OBSERVING') if result['state']=='IDLE' else result['state'])
                         if emit:emit(result)
                 except ExecutionBusy:
                     if execute:
@@ -426,10 +434,9 @@ def run_guardian(database,owner,exchange_factory,limits,*,execute=False,interval
                             ready = standby_ready(database, owner, exchange)
                         except (ValueError, OSError, sqlite3.Error, KeyError, TypeError):
                             ready = False
-                        state = 'ARMED' if ready else 'STANDBY_BLOCKED'
-                        if state != last:
-                            last = state
-                            pulse(last)
+                        pulse('ARMED' if ready else 'STANDBY_BLOCKED')
+                    else:
+                        pulse('OBSERVING')
                 turn+=1
                 if iterations and turn>=iterations:break
                 sleep(interval)

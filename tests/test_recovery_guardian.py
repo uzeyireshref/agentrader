@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing
 from unittest.mock import Mock, patch
 
 import test_v2_runner as fixtures
@@ -229,6 +231,63 @@ class GuardianRecoveryTests(unittest.TestCase):
 
 
 class GuardianStartupTests(unittest.TestCase):
+    def test_standby_remains_armed_while_worker_owns_dispatch(self):
+        from agentrader.shared.exchange import DemoExchange
+        from agentrader.shared.execution_owner import execution_owner
+        from agentrader.shared.locking import execution_lock
+        from agentrader.shared.state import StateStore
+
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as worker, ThreadPoolExecutor(1) as contender:
+            database = Path(folder) / 'execution.db'
+            anchor = Path(os.environ['AGENTRADER_TEST_ANCHOR'])
+            with closing(StateStore(database)):
+                pass
+            x = DemoExchange(Config('fixture-key', 'fixture-secret'), database=database)
+            x.sync_time = Mock()
+            x.get = Mock(return_value={'canTrade': True})
+            x._request = Mock(side_effect=AssertionError('no broker dispatch expected'))
+            runtime_lock = execution_lock_path(database)
+            worker.enter_context(execution_lock(runtime_lock))
+            worker.enter_context(execution_owner(database))
+            limits = RiskLimits()
+            records = []
+            turns = []
+            seal = anchor / 'initialized'
+            original_seal = seal.read_bytes()
+
+            def wait(_):
+                state = status(database)['state']
+                turns.append(state)
+                if len(turns) in (1, 2, 4):
+                    self.assertEqual(state, 'ARMED')
+                    require_guardian(database, 'owner', x, limits, pid=lambda: os.getpid() + 1)
+                if len(turns) == 1:
+                    pending = contender.submit(x.request, 'POST', '/fapi/v1/order', {})
+                    with self.assertRaises(ExecutionBusy):
+                        pending.result(timeout=5)
+                if len(turns) == 2:
+                    seal.write_bytes(b'{}')
+                if len(turns) == 3:
+                    self.assertEqual(state, 'STANDBY_BLOCKED')
+                    with self.assertRaisesRegex(ValueError, 'GUARDIAN_REQUIRED'):
+                        require_guardian(database, 'owner', x, limits, pid=lambda: os.getpid() + 1)
+                    seal.write_bytes(original_seal)
+                if len(turns) == 4:
+                    worker.close()
+
+            with patch('agentrader.bot.recovery_guardian.recover_once', wraps=recover_once) as recovery:
+                run_guardian(database, 'owner', lambda: x, limits, execute=True, iterations=5,
+                             sleep=wait, emit=records.append)
+            recovery.assert_called_once()
+            x._request.assert_not_called()
+            self.assertEqual(turns, ['ARMED', 'ARMED', 'STANDBY_BLOCKED', 'ARMED'])
+            self.assertEqual([(r['previous_state'], r['state']) for r in records
+                              if r.get('event') == 'guardian_state_transition'], [
+                (None, 'STARTING'), ('STARTING', 'ARMED'), ('ARMED', 'STANDBY_BLOCKED'),
+                ('STANDBY_BLOCKED', 'ARMED'), ('ARMED', 'RECOVERING'), ('RECOVERING', 'ARMED'),
+                ('ARMED', 'STOPPED'),
+            ])
+
     def test_failed_account_probe_never_arms_or_initializes_execution_store(self):
         with tempfile.TemporaryDirectory() as folder:
             db=Path(folder)/'execution.db';x=Mock(config=Config('key','secret'));x.get.return_value={'canTrade':False}
