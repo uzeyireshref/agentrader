@@ -281,3 +281,7 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 ### SINGLE koruma ön okuması
 
 0b40d73 Demo olayında SL kabul edildikten sonra TP ön okuması geçici olarak başarısız oldu. TP kesin NOT_SENT kaydı taşımasına rağmen genel hata dalı giriş HALT’ı yazdı. Worker aynı turdaki başarılı SL yazımı nedeniyle genel GET yeniden denemesini uygulamadı ve otomatik takip durakladı. d0189f7 kesin gönderim öncesi geçici hataları mevcut koruma ertelemesine bağlar. Sonraki tur taze broker verisiyle sahipliği ve eski kimliği uzlaştırır. Belirsiz yazımlar mevcut güvenlik engellerine tabidir. [Koruma kabulü](VERIFICATION_STATUS.md#single-koruma-ön-okuması--9-aralık-2026).
+
+## SINGLE koruma kimlikleri ve kapanış maliyeti — 9 Aralık 2026
+
+7ed35a7 ilk TP ön okumalarını kalıcı gönderim rezervasyonundan önce tamamlar. Kesin gönderilmemiş emekli kimlikler kapanışın iki sahiplik kontrolünde zaten alınan hesap listesiyle karşılaştırılır. Aktif kimlik, kalıcı çelişki, terminal alt emir ve son pozisyon miktarı kontrolleri korunur. Web kapanışı ve CLI aynı pozisyon komutunu kullanır. Geçici bağlantı hatası ancak ilk fiziksel yazımdan önce kanıtlandığında ertelenebilir.

@@ -239,3 +239,9 @@ Yalıtılmış worker karşı örneğinde özgün stop etkinleştikten sonra bir
 Canlı web girişi 17,525 saniyede ENTRY_SUBMITTED oldu. Binance özgün stopu doğruladı. Worker dördü geçici ön okuma hatası, on üçü gönderim bütçesi ertelemesi olan kesin NOT_SENT TP kayıtlarından sonra otomatik turları sürdürdü. Son TP denemesi retryable=false / NOT_SENT ile inceleme durumunu ve HALT’ı tetikledi. TP ve MANAGING gerçekleşmedi.
 
 Web kapanışı 50,880 saniyede PRECONDITION_FAILED / NOT_SENT oldu. Binance ve yerel journal, kapanış gönderimi olmadığını ve stopun etkin kaldığını doğruladı. Aynı revizyonda mevcut güvenli CLI yolu yaklaşık 91 saniyede APPLIED / FULL_FILL oldu. Binance stopu tetiklenmeden EXPIRED, TP yok ve hesap boş olarak doğruladı. Oturum ve plan CLOSED, risk rezervi RELEASED. HALT etkin. Tam web döngüsü kabulü açık. Kanıt `.tmp/R/single-tp-read-20261209/REPORT.md` altında.
+
+## SINGLE web döngüsü ve kapanış yükü — 9 Aralık 2026
+
+7ed35a7 için ağsız backend kontrolleri 674/674, frontend 590/590, replay 36/36 geçti. İki eş wheel ve 238 RECORD üyesi doğrulandı. 18 kesin gönderilmemiş TP kimliğiyle üçer eş koşuda tam kapanış 115 → 47 GET, GET istek ağırlığı 1.995 → 523 oldu. Her GET için 5 ms sentetik gecikmede medyan süre 0,693 → 0,318 saniye oldu. Her koşu APPLIED ve RELEASED ile tamamlandı.
+
+VPS Demo kabulünde web girişi, brokerda etkin SL/TP, iki ayrı MANAGING turu ve web kapanışı doğrulandı. Giriş onayı 14,87 saniye, kapanış onayı 40,15 saniye sürdü. Borsa kapanışın tam dolduğunu ve iki korumanın alt emir oluşturmadan EXPIRED olduğunu gösterdi. Hesap boş, oturum ve plan CLOSED, rezerv RELEASED. İşlem sırasında ara yama veya manuel kurtarma gerekmedi. Önceki d0189f7 web döngüsü başarısızlığı bu revizyonda kapandı. Yerel karşılaştırma kanıtı `.tmp/R/single-close-evidence-20261209/` altında.

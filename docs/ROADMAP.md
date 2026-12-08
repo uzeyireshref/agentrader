@@ -56,3 +56,7 @@ Web kapanışındaki 3 saniyelik worker sınırı düzeltildi. Yalıtılmış ye
 Guardian bekleme kontrolü ve durum geçişi kaydı 0b40d73 ile düzeltildi. VPS’te guardian ARMED kaldı ve web giriş, SL ile web kapanışı doğrulandı. TP ön okuma hatası otomatik takibi durdurdu. Pozisyon web üzerinden sonuçlandırıldı, hesap boş ve rezerv RELEASED. TP ve otomatik MANAGING kabulü açık. [Kilit ve Demo kabulü](VERIFICATION_STATUS.md#guardian-kilit-kabulü--9-aralık-2026).
 
 d0189f7 ile geçici TP okumasından sonra izleme otomatik devam etti. VPS’te TP gönderim bütçesi ve son gönderilmeme olayı tam koruma kabulünü engelledi. Web kapanışı NOT_SENT oldu. Aynı revizyonda güvenli CLI kapanışı, Binance hesabının boşluğu ve yerel CLOSED / RELEASED doğrulandı. [Koruma ve Demo kabulü](VERIFICATION_STATUS.md#single-koruma-ön-okuması--9-aralık-2026).
+
+## SINGLE web yaşam döngüsü — 9 Aralık 2026
+
+7ed35a7 için VPS Demo web giriş, ilk koruma, otomatik yönetim ve web kapanış doğrulaması tamamlandı. Kapanış sonrası broker ve rezerv uzlaştırması [doğrulama kaydında](VERIFICATION_STATUS.md#single-web-döngüsü-ve-kapanış-yükü--9-aralık-2026) yer alır.
