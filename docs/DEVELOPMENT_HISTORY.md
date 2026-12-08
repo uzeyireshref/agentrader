@@ -267,3 +267,7 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 ### Mevcut SINGLE Demo oturumunun kapanışı
 
 69235b5 üzerinde AgentTrader web terminali CLOSE_POSITION önizlemesini ve onay işini tamamladı. Komut PRECONDITION_FAILED / NOT_SENT, gönderim ve iptal kaydı sıfır. Aynı korumalı pozisyon belgelenmiş AgentTrader commands CLI yoluyla bir tam MARKET dolumuyla kapatıldı. Binance iki özgün close-all koşullu emri tetiklemeden EXPIRED durumuna geçirdi. Yerel oturum ve plan CLOSED, rezerv RELEASED. [Kapanış doğrulaması](VERIFICATION_STATUS.md#single-demo-kapanış-testi--8-aralık-2026).
+
+### SINGLE web kapanış süresi
+
+69235b5 üzerindeki web işi 3,314 saniyede gönderim öncesi sonlandı. Aynı kapanış işleyicisini çağıran CLI 34,486 saniyede tamamlandı. İç içe REST süreleri en kısa sınırı uyguladığı için aktif oturumun 3 saniyelik worker bütçesi kapanış ön kontrolünü kesti. Düzeltme, kuyruk erişim süresini broker işinden ayırır. Timer bulunmadığında tek aktif SINGLE için hazırlanmış web kapanışı mevcut onayın kalan süresini kullanır. Oturum, risk, tek kullanımlık onay ve fiziksel gönderim denetimleri mevcut komut yolunda uygulanır. [Yerel kabul](VERIFICATION_STATUS.md#single-web-kapanışı-yerel-kabulü--8-aralık-2026).
