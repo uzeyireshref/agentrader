@@ -160,6 +160,9 @@ def test_binance_close_all_echo_keeps_both_protections_and_one_listing(position,
             # The detail and open-list endpoints can elide a derived bit independently.
             for row in result:
                 row.pop('reduceOnly', None)
+                row['actualQty'] = '0.0'
+        if path == '/fapi/v1/algoOrder':
+            result['actualPrice'] = '0.000000'
         return result
 
     def broker_request(method, path, params):

@@ -1,6 +1,8 @@
 import pytest
 
-from agentrader.bot.single_recovery import verify_normal_views, verify_protection_views
+from agentrader.bot.single_recovery import (
+    refresh_normal_views, refresh_protection_views, verify_normal_views, verify_protection_views,
+)
 
 
 NORMAL = dict(clientOrderId='child', orderId=8, symbol='BTCUSDT', type='LIMIT', side='SELL',
@@ -70,8 +72,61 @@ def test_equivalent_evidence_and_one_sided_absence():
 def test_untriggered_child_has_no_fill_value():
     detail = ALGO | dict(actualOrderId='', actualPrice='')
     verify(detail, detail | dict(actualOrderId=0, actualPrice=None))
+    verify(detail, detail | dict(actualPrice='0'))
     with pytest.raises(ValueError):
-        verify(detail, detail | dict(actualPrice='0'))
+        verify(detail, detail | dict(actualPrice='0.01'))
+
+
+def test_normal_no_fill_summaries_and_inactive_options_do_not_change_order():
+    detail = NORMAL | dict(status='NEW', executedQty='0', avgPrice='0.00', cumQuote='0')
+    listed = NORMAL | dict(status='NEW', executedQty='0.00', closePosition=False,
+                           priceProtect=False, priceMatch='NONE')
+    verify(detail, listed)
+    with pytest.raises(ValueError):
+        verify(detail, listed | dict(executedQty='1'))
+    with pytest.raises(ValueError):
+        verify(NORMAL | dict(avgPrice='10'), NORMAL)
+
+
+def test_conditionals_agree_across_endpoint_field_sets():
+    detail = ALGO | dict(closePosition=True, quantity='0', actualPrice='0.0000', actualOrderId='')
+    listed = ALGO | dict(closePosition='true', actualQty='0', triggerTime=0,
+                         slTriggerPrice='0', tpTriggerPrice='0')
+    del listed['quantity'], listed['reduceOnly']
+    verify(detail, listed)
+    for fields in (dict(actualQty='1'), dict(actualOrderId=9), dict(triggerTime=17),
+                   dict(tpTriggerPrice='12'), dict(priceProtect=True), dict(quantity='4')):
+        with pytest.raises(ValueError):
+            verify(detail, listed | fields)
+
+
+def test_final_refresh_uses_same_evidence_comparison():
+    normal = NORMAL | dict(status='NEW', executedQty='0', avgPrice='0.0')
+    stop = ALGO | dict(actualPrice='0.0')
+
+    class Exchange:
+        def get(self, path, params=None):
+            return {
+                '/fapi/v1/order': NORMAL | dict(status='NEW', executedQty='0', cumQuote='0'),
+                '/fapi/v1/openOrders': [NORMAL | dict(status='NEW', executedQty='0')],
+                '/fapi/v1/algoOrder': ALGO | dict(actualQty='0'),
+                '/fapi/v1/openAlgoOrders': [ALGO | dict(actualOrderId='')],
+            }[path]
+
+    refresh_normal_views(Exchange(), {'child': normal})
+    refresh_protection_views(Exchange(), {'stop': stop})
+
+
+def test_final_refresh_keeps_triggered_child_and_reported_fill():
+    prior = ALGO | dict(algoStatus='FINISHED', actualOrderId=9, actualQty='1', actualPrice='10')
+
+    class Exchange:
+        def get(self, path, params=None):
+            assert path == '/fapi/v1/algoOrder'
+            return {key: value for key, value in prior.items() if key != 'actualQty'}
+
+    with pytest.raises(ValueError, match='kanıtı gönderim öncesinde değişti'):
+        refresh_protection_views(Exchange(), {'stop': prior})
 
 
 def test_terminal_order_relisted_with_other_client_id():

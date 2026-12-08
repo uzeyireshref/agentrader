@@ -18,8 +18,11 @@ class IncompleteOrderEvidence(ValueError):
     """A broker view lacks fields required for a financial decision."""
 
 
-_DECIMALS = frozenset('price triggerPrice stopPrice quantity origQty executedQty actualQty remainingQty '
-                      'cumQty cumQuote cumBase baseQty quoteQty avgPrice actualPrice activatePrice callbackRate icebergQty'.split())
+_FILL_TOTALS = frozenset('cumQty cumQuote cumBase baseQty quoteQty avgPrice'.split())
+_ALGO_CHILD_FIELDS = {'actualOrderId', 'triggerTime', 'actualPrice', 'actualQty'}
+_ATTACHED_PRICES = {'slPrice', 'slTriggerPrice', 'tpPrice', 'tpTriggerPrice'}
+_DECIMALS = (frozenset('price triggerPrice stopPrice quantity origQty executedQty actualQty remainingQty '
+                       'actualPrice activatePrice callbackRate icebergQty'.split()) | _FILL_TOTALS | _ATTACHED_PRICES)
 _FLAGS = {'reduceOnly', 'closePosition', 'priceProtect'}
 _IDS = {'algoId', 'orderId', 'actualOrderId', 'goodTillDate', 'triggerTime'}
 _TEXT = frozenset('symbol side positionSide type origType algoType status algoStatus clientAlgoId clientOrderId '
@@ -126,6 +129,38 @@ class OrderEvidence(dict):
 
 def raw_order(row):
     return row.raw if isinstance(row, OrderEvidence) else row
+
+
+def _comparison_fields(row, algo, *, bound_options=()):
+    fields = _financial_fields(raw_order(row), algo)
+    # Compare order terms and evidence. Omitted inactive fields and their venue
+    # sentinels have the same meaning, but observed effects retain their values.
+    inactive = {'closePosition': False, 'priceProtect': False, 'priceMatch': 'NONE', 'icebergQty': 0}
+    if fields.get('timeInForce') != 'GTD':
+        inactive['goodTillDate'] = 0
+    if algo:
+        inactive.update(dict.fromkeys(_ATTACHED_PRICES, 0))
+        kind = fields['type']
+        if kind in _CLOSE_ALL_TYPES and fields.get('closePosition') is True and fields.get('quantity', 0) == 0:
+            fields.pop('reduceOnly', None)
+            inactive['quantity'] = 0
+        if fields['algoStatus'] == 'NEW':
+            if any(fields.get(key) for key in _ALGO_CHILD_FIELDS):
+                raise ValueError('NEW koşullu emir tetiklenme veya gerçekleşme kanıtı taşıyor.')
+            for key in _ALGO_CHILD_FIELDS:
+                fields.pop(key, None)
+        if kind.endswith('_MARKET'):
+            inactive['price'] = 0
+    else:
+        if fields['executedQty'] == 0:
+            inactive.update(dict.fromkeys(_FILL_TOTALS, 0))
+        if fields['type'] == 'MARKET':
+            inactive['price'] = 0
+        if fields.get('origType', fields['type']) in ('MARKET', 'LIMIT'):
+            inactive['stopPrice'] = 0
+    for key in bound_options:
+        fields.pop(key, None)
+    return {key: value for key, value in fields.items() if key not in inactive or value != inactive[key]}
 
 
 class ProtectionEvidenceError(ValueError):
@@ -278,18 +313,9 @@ def _bind_protection(raw, params, previous):
 
 
 def corroborate_protection(detail, open_orders, params, previous, *, conflict=None):
-    """Use the shared identity and list barrier with comparable protection fields."""
-    def comparable(row):
-        fields = ('algoId','clientAlgoId','symbol','side','positionSide','type','algoType','algoStatus','workingType')
-        evidence = {key: row[key] for key in fields}
-        for key in ('quantity','triggerPrice'):
-            if key in params:
-                evidence[key] = row[key]
-        evidence.update(closePosition=row.get('closePosition', False), actualOrderId=row.get('actualOrderId', 0))
-        if not close_all_reduce_only_echo(params):
-            evidence['reduceOnly'] = row.get('reduceOnly', False)
-        return evidence
-
+    """Bind each matching view to the same intent before comparing the views."""
+    trailing = (params.keys() & {'activatePrice', 'callbackRate'}
+                if params['type'] == 'TRAILING_STOP_MARKET' else ())
     cid=detail['clientAlgoId']
     matching=[]
     views = [('DETAIL', detail)]
@@ -302,17 +328,15 @@ def corroborate_protection(detail, open_orders, params, previous, *, conflict=No
                 listed=bind_protection(raw,params,previous,source='OPEN_LIST')
             except ProtectionEvidenceError as error:
                 raise ProtectionEvidenceError(params, 'OPEN_LIST', str(error), *views, status=error.status) from error
-            if params['type']=='TRAILING_STOP_MARKET' and any(
-                    field in params and field not in detail and field not in listed
-                    for field in ('activatePrice','callbackRate')):
+            if any(field not in detail and field not in listed for field in trailing):
                 raise ProtectionEvidenceError(params, 'DETAIL_AND_OPEN_LIST',
                     'Trailing aktivasyon veya callback kanıtı eksik.', *views, status='MISSING')
-            matching.append(comparable(listed))
+            matching.append(listed)
     if detail['algoStatus'] == 'NEW' and not matching:
         raise ProtectionEvidenceError(params, 'OPEN_LIST', 'Etkin emir açık listede bulunamadı.',
                                       *views, status='MISSING')
     try:
-        verify_protection_views({cid:comparable(detail)},matching)
+        _verify_views({cid: detail}, matching, True, bound_options=trailing)
     except ValueError as error:
         raise ProtectionEvidenceError(params, 'DETAIL_AND_OPEN_LIST', str(error), *views) from error
     if (conflict is not None and conflict['algo_id'] == detail['algoId']
@@ -326,7 +350,7 @@ def corroborate_protection(detail, open_orders, params, previous, *, conflict=No
                     *views, temporal=True)
 
 
-def _verify_views(details, open_orders, algo):
+def _verify_views(details, open_orders, algo, *, bound_options=()):
     client, status = ('clientAlgoId', 'algoStatus') if algo else ('clientOrderId', 'status')
     broker = 'algoId' if algo else 'orderId'
     identities = {(r.get('symbol'), _value(broker, r[broker])) for r in details.values() if broker in r}
@@ -341,12 +365,9 @@ def _verify_views(details, open_orders, algo):
                 raise ValueError('SINGLE aynı borsa emri farklı istemci kimliğiyle listelendi.')
             continue  # Account ownership checks foreign and other-session orders.
         detail = details[cid]
-        listed_fields, detail_fields = _financial_fields(row, algo), _financial_fields(detail, algo)
-        if algo and all(fields.get('closePosition') is True and fields['type'] in _CLOSE_ALL_TYPES
-                        and fields.get('quantity', 0) == 0 for fields in (listed_fields, detail_fields)):
-            for fields in (listed_fields, detail_fields):
-                fields.pop('reduceOnly', None)
-        if cid in listed or detail.get(status) not in active or listed_fields != detail_fields:
+        if (cid in listed or detail.get(status) not in active
+                or _comparison_fields(row, algo, bound_options=bound_options)
+                != _comparison_fields(detail, algo, bound_options=bound_options)):
             raise ValueError('SINGLE koruma için açık liste ve emir kanıtı çelişiyor.')
         listed.add(cid)
     if listed != {cid for cid, row in details.items() if row.get(status) in active}:
@@ -367,7 +388,7 @@ def refresh_protection_views(exchange, evidence):
         if prior.get('orderType', prior.get('type')) not in ('STOP_MARKET', 'TAKE_PROFIT_MARKET'):
             continue
         actual = exchange.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
-        if _financial_fields(actual, True) != _financial_fields(prior, True):
+        if _comparison_fields(actual, True) != _comparison_fields(prior, True):
             raise ValueError('SINGLE koruma kanıtı gönderim öncesinde değişti.')
         current[cid] = actual
     verify_protection_views(current, exchange.get('/fapi/v1/openAlgoOrders'))
@@ -412,7 +433,7 @@ def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()
         raise ValueError('SINGLE açık emir listesi hedef sembolün sahipliğiyle uyuşmuyor.')
     current = {}
     for (cid, prior), actual in zip(evidence.items(), details):
-        if _financial_fields(actual, False) != _financial_fields(prior, False):
+        if _comparison_fields(actual, False) != _comparison_fields(prior, False):
             raise ValueError('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
         current[cid] = actual
     verify_normal_views(current, opened)
