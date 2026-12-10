@@ -101,11 +101,15 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0],0)
     def setUp(self):
         self.enterContext(stable_wall_clock())
-        self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
-        self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'state.db'
+        self.store=StateStore(self.path);self.addCleanup(self.store.close)
+        self.service=PlanService(self.store,'local:test')
         self.x=NeutralExchange();self.limits=neutral_limits();self.plan=neutral_plan()
         self.runner=NeutralGridRunner(self.service,self.x,self.limits)
-    def tearDown(self):self.store.close();self.temp.cleanup()
+    def tearDown(self):
+        # Shared pytest fixtures call tearDown directly, outside TestCase.run.
+        self.doCleanups()
     def snapshot(self):return collect_flat_snapshot(self.x,self.plan['symbol'],self.limits)
     def authorize(self):
         created=self.service.create(self.plan,'local:test')

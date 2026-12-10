@@ -102,11 +102,15 @@ class MultiExchange:
 class MultiSessionTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(stable_wall_clock())
-        self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
-        self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test');self.x=MultiExchange()
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.path=Path(self.temp.name)/'state.db'
+        self.store=StateStore(self.path);self.addCleanup(self.store.close)
+        self.service=PlanService(self.store,'local:test');self.x=MultiExchange()
         self.limits=replace(RiskLimits(),max_positions=2,max_notional=Decimal('150'))
         self.runner=V2Runner(self.service,self.x,self.limits)
-    def tearDown(self):self.store.close();self.temp.cleanup()
+    def tearDown(self):
+        # Shared pytest fixtures call tearDown directly, outside TestCase.run.
+        self.doCleanups()
     def plan(self,symbol,grid=False):
         p=plan_v2();p.update(plan_id=symbol.lower(),symbol=symbol)
         p['entry'].update(condition='IMMEDIATE',trigger_price=None)
