@@ -87,7 +87,8 @@ export default function BotConnected({
     [review, setReview] = useState<{
       job: BotJob;
       value: BotReviewResult;
-    opener?: HTMLElement | null;
+      opener?: HTMLElement | null;
+      automaticReference?: boolean;
     } | null>(null),
     [now, setNow] = useState(Date.now());
   const [confirmationAttempt,setConfirmationAttempt] = useState<{reviewId:string;jobId?:string}|null>(null);
@@ -1132,7 +1133,8 @@ export default function BotConnected({
                       if (mode === "SAVE_PLAN") {
                         setSnapshot(null);
                         setTab("Kayıtlar");
-                      } else setReview({ job: j, value: j.result, opener: j.opener });
+                      } else setReview({ job: j, value: j.result, opener: j.opener,
+                        automaticReference: draft.kind === 'SINGLE' && draft.orderType === 'MARKET' && !draft.entry });
                     },
                   );
                 }}
@@ -1169,12 +1171,14 @@ export default function BotConnected({
           canExecute={reviewCanExecute}
           returnFocus={review.opener}
           fallbackFocus={surface}
-          onRepreview={review.value.kind === "PLAN" && newRiskPreview && jobsReady && !sourceChanged ? () => {
+          onRepreview={review.value.kind === "PLAN" && newRiskPreview && jobsReady && !sourceChanged &&
+              (!review.automaticReference || (marketPrice && review.value.payload.draft.symbol === draft.symbol)) ? () => {
             const previous = review.value;
             if (previous.kind !== "PLAN") return;
             task<BotReviewResult>(previous.payload.authorize_only ? "PREVIEW_PLAN_AUTHORIZATION" : "PREVIEW_PLAN",
-              {draft: draftForServer(previous.payload.draft)},
-              (j) => {setConfirmationAttempt(null);setReview({job:j,value:j.result,opener:review.opener});});
+              {draft: draftForServer(review.automaticReference && marketPrice
+                ? {...previous.payload.draft, entry:marketPrice} : previous.payload.draft)},
+              (j) => {setConfirmationAttempt(null);setReview({job:j,value:j.result,opener:review.opener,automaticReference:review.automaticReference});});
           } : undefined}
           onClose={() => setReview(null)}
           onConfirm={() => {
