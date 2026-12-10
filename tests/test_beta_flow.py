@@ -85,7 +85,7 @@ class BetaFlowTests(unittest.TestCase):
         self.assertIsNone(self.process(True))
         self.assertEqual(len(entry_calls()),1)
         value = self.client.get('/api/bot/jobs/'+job['job_id']).json()
-        self.assertEqual(value['state'],'FAILED')
+        self.assertEqual(value['state'],'NEEDS_REVIEW')
         self.assertEqual(value['result']['diagnostic']['delivery_status'],'UNKNOWN')
 
     def test_authenticated_preview_and_consent_cannot_enable_readonly_worker(self):

@@ -86,6 +86,11 @@ def test_original_480_single_inputs_against_independent_exact_reference(group):
         amount = F(decimal_text(previous_cost*step*F(rng.randint(101,999),10)))
         if index % 12 != group:
             continue
+        # Keep the original 480 budgets. Market lots must also cover the
+        # permitted movement from the approved reference to the next mark.
+        if not limit:
+            high *= 1 + F(drift,10000)
+            low *= 1 - F(drift,10000)
         adverse = high if sign==1 else low
         fee_at_stop = RATE*adverse + RATE*stop
         adverse_loss = sign*(adverse-stop)
@@ -111,27 +116,32 @@ def test_original_480_single_inputs_against_independent_exact_reference(group):
     assert checked == 40
 
 
-def test_original_short_stop_fee_and_minimum_notional():
+@pytest.mark.parametrize('limit', ['80000', None], ids=['fixed-limit','reviewed-market'])
+def test_original_short_stop_fee_and_minimum_notional(limit):
     snap=inputs('80000','.1','.0001',min_notional='50')
-    plan=make_single(snap,'SHORT','86000','78000','MAX_LOSS','4.3176112')
+    plan=make_single(snap,'SHORT','86000','78000','MAX_LOSS','4.3176112',limit=limit)
     with pytest.raises(PreflightRejection) as exc:
         prepare_single(plan,snap,RiskLimits(),now=NOW)
     assert exc.value.reason=='MIN_NOTIONAL_REJECTED'
-    expected=F('.0007')*(86000-79992+RATE*79992+RATE*86000)
+    adverse=F(79992) if limit else F(79992)*F('0.9999')
+    expected=F('.0007')*(86000-adverse+RATE*adverse+RATE*86000)
     plan['sizing']['amount']=decimal_text(expected)
     result=prepare_single(plan,snap,RiskLimits(),now=NOW)
     assert F(result['quantity']) == F('.0007')
-    assert F(result['risk']['risk_with_fee_reserve']) == expected == F('4.3217944')
+    assert F(result['risk']['risk_with_fee_reserve']) == expected
+    if limit:
+        assert expected == F('4.3217944')
     assert F(indicative(plan,snap)['stop_risk']) == expected
 
 
-def test_budget_immediately_below_one_lot_cannot_round_up():
+@pytest.mark.parametrize('limit,threshold',[('100','100.01'),(None,'100.020001')])
+def test_budget_immediately_below_one_lot_cannot_round_up(limit,threshold):
     snap=inputs(step='1')
-    plan=make_single(snap,amount='100.009999999999999999999999999')
+    plan=make_single(snap,amount=decimal_text(F(threshold)-F(1,10**27)),limit=limit)
     with pytest.raises(PreflightRejection) as exc:
         prepare_single(plan,snap,LIMITS,now=NOW)
     assert exc.value.reason=='BUDGET_TOO_SMALL'
-    plan['sizing']['amount']='100.01'
+    plan['sizing']['amount']=threshold
     assert F(prepare_single(plan,snap,LIMITS,now=NOW)['quantity']) == 1
 
 
@@ -160,11 +170,14 @@ def test_isolated_liquidation_crosses_at_the_maintenance_notional(direction, nom
     assert F(actual)==exposure/q
 
 
-def test_original_isolated_short_stop_and_margin_reduction_are_rejected():
+@pytest.mark.parametrize('limit', ['100', None], ids=['fixed-limit','reviewed-market'])
+def test_original_isolated_short_stop_and_margin_reduction_are_rejected(limit):
     snap=inputs(leverage=5,margin='ISOLATED')
     snap['brackets']=ladder()
-    plan=make_single(snap,'SHORT','119','80',amount='100.01')
-    expected=(F('99.99')+F('99.99')/5+F('2.525'))/(1+F('.03'))
+    plan=make_single(snap,'SHORT','119','80',amount='100.01',limit=limit)
+    adverse=F('99.99') if limit else F('99.99')*F('0.9999')
+    qty=F(1) if limit else F('.99')
+    expected=(adverse+adverse/5+F('2.525')/qty)/(1+F('.03'))
     assert expected < 119 and expected > 118
     with pytest.raises(PreflightRejection) as exc:
         prepare_single(plan,snap,LIMITS,now=NOW)

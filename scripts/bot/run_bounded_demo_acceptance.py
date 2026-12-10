@@ -88,14 +88,18 @@ def make_plan(snapshot, direction, condition, run_id):
     entry=snap(mark*(1-Decimal('.003')*sign),direction=='SHORT') if condition=='LIMIT' else mark
     q=(max(number(f['LOT_SIZE']['minQty']),number(f.get('MARKET_LOT_SIZE',f['LOT_SIZE'])['minQty']),
            number(f['MIN_NOTIONAL']['notional'])/entry)/step).to_integral_value(rounding=ROUND_CEILING)*step
-    # Include 1% sizing headroom so the engine's drift/fee reserve still buys the minimum lot.
-    budget=(q*max(entry,mark)*Decimal('1.01')).quantize(Decimal('.01'),rounding=ROUND_CEILING)
+    from agentrader.bot.stop_costs import single_prices
+    drift_bps=Decimal('50')
+    _, ceiling=single_prices(direction,entry,mark,drift_bps,reference=None if condition=='LIMIT' else entry)
+    budget=(q*ceiling).quantize(Decimal('.01'),rounding=ROUND_CEILING)
+    if budget > Decimal('60'):
+        raise ValueError('Minimum lot Demo kabul bütçesini aşıyor.')
     now=time.time(); stamp=lambda n:datetime.fromtimestamp(n,timezone.utc).isoformat()
     return dict(schema_version=2,plan_id=f'accept-{run_id}-{direction}-{condition}',version=1,
         environment='demo',exchange='binance',product='USD-M',symbol=info['symbol'],
         position_mode=snapshot['position_mode'],direction=direction,mode='A',created_at=stamp(now-1),expires_at=stamp(now+120),
         execution=dict(strategy='SINGLE',leverage=int(snapshot['settings']['leverage']),margin_mode=snapshot['settings']['marginType']),
-        entry=dict(condition=condition,reference_price=str(entry),trigger_price=str(entry) if condition=='LIMIT' else None,max_drift_bps='50'),
+        entry=dict(condition=condition,reference_price=str(entry),trigger_price=str(entry) if condition=='LIMIT' else None,max_drift_bps=str(drift_bps)),
         sizing=dict(kind='NOTIONAL',amount=str(budget),currency='USDT'),
         stop=str(snap(entry*(1-Decimal('.005')*sign),direction=='SHORT')),
         targets=[dict(price=str(snap(mark*(1+Decimal('.005')*sign),direction=='LONG')),fraction='1')],
