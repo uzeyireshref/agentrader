@@ -1,5 +1,9 @@
 # Proje bağlamı
 
+## Yeni işlem bileti
+
+Bilet sözleşmeye ait güncel Mark'ı, mevcut hesap ayarlarını ve seçilen plan ayarlarını gösterir. Market önizlemesi boş referansı güncel Mark'tan doldurur. SINGLE planı Stop Loss ve Take Profit tercihlerini ayrı taşır. İzole marjinde koşulları karşılayan stopsuz SINGLE ayrı izleme durumuna sahiptir. Yönlü ve nötr gridin koruma gereklilikleri kendi yürütme sözleşmelerinden gelir.
+
 AgentTrader kişisel grafik, planlama ve kontrollü işlem terminalidir. Ürün kapsamı tek kullanıcı, tek Binance hesabı ve hedefte tek Linux VPS’tir. Mevcut yürütme kapsamı Binance USD‑M Demo’dur. Borsa ürün araştırmaları ve katalogdaki operasyonlar kendi başlarına destek veya yürütme yetkisi vermez. Güncel kabul ve dış koşullar [doğrulama kaydında](VERIFICATION_STATUS.md).
 
 ## Bileşenler ve durum sahipliği

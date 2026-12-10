@@ -1,5 +1,11 @@
 # Mimari kararlar ve mühendislik invariantları
 
+## İşlem bileti için veri ve koruma sözleşmesi
+
+- Oturum izleme sağlığı backend'in mevcut `monitor_health` değerlendirmesinden beslenir. Hesap önbelleğinin yaşı, worker heartbeat'i ve operasyon projeksiyonu kendi anlamlarını korur.
+- SINGLE işçi kapsamı yalnız planın seçtiği SL ve TP önerilerini içerir. Stop olmadan risk değerlendirmesi izole teminat ve masraf rezervini temel alır. İlk ön kontrol ve gönderim öncesi hesap kanıtı otomatik teminat eklemenin kapalı olduğunu doğrular.
+- Stopsuz oturum `MANAGING_WITHOUT_STOP` olarak görünür. Seçili hedefler kendi broker ve alt emir kanıtına tabidir. Korunmuş eş oturum gerektiren giriş/artırma politikası ayrı uygulanır.
+
 Kullanıcı tarafından belirlenen ürün çerçevesi tek kullanıcı, tek hesap ve hedefte tek VPS’tir. Aşağıdaki uygulama kararları kaynak ve kabul kayıtlarından belgelendi. Bunlar geçmişte her biri ayrı bir resmî karar metniyle onaylanmış sayılmaz.
 
 | Kimlik ve bağlam | Uygulanan yaklaşım ve gerekçe | Alternatif, sınır ve korunacak özellik |

@@ -1,5 +1,7 @@
 # Doğrulama durumu
 
+**10 Aralık 2026 · İşlem bileti.** Etkin Demo VPS `f69becd1` üzerinde yerel operasyon sağlığı dokuz tanınmayan algo kaydı nedeniyle inceleme istiyor. Çalışan worker güncel ve ilerliyor. Salt okunur aday projeksiyonu aynı kayıtları terminal `FINISHED` olarak sınıflandırıyor. Son başarılı snapshot ölçümde yaklaşık bir saat eskiydi. İşlem bileti kaynağı `4bd8901`. Geniş backend çalıştırması 665 PASS ve yayımlanmış tabanda aynı şekilde üretilen dört GRID FAIL verdi. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#işlem-bileti-ve-izleme-durumu--10-aralık-2026). VPS üzerindeki yeni UI ve gerçek Demo emir döngüsü için kabul açık.
+
 Finansal yürütme yetkisi kapalıdır. Resmî yerel yayın `LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING` durumundadır. Yerel bağımsız kabul, kilitli çalışma ortamı ve sentetik deneylerle ilgili karardır. Linux VPS, Binance Demo ve ayrı gerçek Binance kabulü izleyen kapılardır.
 
 ## Sabit zincir ve kabul kökeni

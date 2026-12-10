@@ -1,5 +1,7 @@
 # Yol haritası
 
+**10 Aralık 2026 · İşlem bileti.** Veri ve izleme güncelliği, isteğe bağlı SINGLE korumaları ve form sıralaması yayımlanmış Demo geçmişi üzerinden ayrı teslim adayı olarak doğrulanır. Etkin VPS sürümünde sağlık farkı salt okunur karşılaştırıldı. Yeni adayın canlı etkinleştirilmesi ve gerçek finansal yaşam döngüsü ayrı kabul kapsamıdır.
+
 | Aşama | Çıktı |
 | --- | --- |
 | 1–3 | Genel denetim, bağımsız bulgu doğrulaması ve kök neden çalışması. Tarihsel kanıt ayrıntıları teknik geçmişte. |
