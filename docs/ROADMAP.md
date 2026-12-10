@@ -1,5 +1,9 @@
 # Yol haritası
 
+## Yeni işlem ekranı ve dış kabul · 11 Aralık 2026
+
+İki sütunlu biletin arşiv kabulü ve 11 worker regresyonunun kök neden doğrulaması tamamlandı. Aday arayüzü oturumlu VPS API ile denendi. Sunucudan sunulan adayın tarayıcı kabulü ve önceki sınırlar içinde Binance Demo dolum, hedef ve kapanış kanıtı bekleniyor. GitHub main yayını birleşik kabulden sonra yapılacak.
+
 ## İşlem bileti · 11 Aralık 2026
 
 Kaynak, paket, Demo VPS ve oturumlu tarayıcı kabulü tamamlandı. Demo emrinin dolumu, seçilen korumanın borsada oluşması ve pozisyonun kapanışı ayrı finansal kabul kapsamındadır. Ek tmpfs deneyindeki worker farkı standart kabul ortamı dışındaki açık takiptir. [Doğrulama durumu](VERIFICATION_STATUS.md)

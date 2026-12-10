@@ -1,5 +1,9 @@
 # Doğrulama durumu
 
+## İki sütunlu bilet ve worker saat izolasyonu · 11 Aralık 2026
+
+`d14e346` kanonik arşivinde kilitli, ağdan izole WSL koşumu 2.674 backend, 593 frontend, 26 dağıtım testi ve 36 replay ile geçti. Release verifier 739 kaynak doğruladı. Ayrı dizinlerde oluşturulan wheel dosyaları bayt eşit. Oturumlu Edge'de yerelden sunulan aday arayüzü gerçek VPS API ile altı görünümde sınandı. Demo ön kontrolü ayrı onaya ulaştı. Sunucudan sunulan adayın görsel kabulü, Demo emir döngüsü ve yayın açık.
+
 ## İşlem bileti · 11 Aralık 2026
 
 Etkin Demo VPS çalışma kaynağı `26d69fc7672190172ed171825a46786adef56763`, kurulan wheel SHA-256 `54808abd0c571fc0767c5e9966c80ba0a9364533e4631a90c339c7ebb9c5831b`. Kanonik kabulde 2.672 backend, 593 frontend, 26 dağıtım testi ve 36 replay geçti. Ek tmpfs koşumunda 11 worker testi başarısız oldu. Aynı arşivde standart geçici dosya sistemiyle worker modülü 18/18 geçti. Oturumlu Chrome’da otomatik sözleşme fiyatı, hesap ve plan ayarları, bağımsız koruma seçimi ve VPS ön kontrolü doğrulandı. Demo emir yaşam döngüsü açık.
