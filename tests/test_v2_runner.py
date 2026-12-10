@@ -590,6 +590,16 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid,True)['state'],'ENTRY_PENDING')
         self.assertEqual(len(self.x.calls),1)
 
+    def test_halt_cancels_only_pending_single_entry(self):
+        from agentrader.bot.halted_entries import cancel_halted_entries
+        self.limit_plan()
+        sid=self.open()['session_id']
+        self.store.halt('halt')
+        s=self.store.active_session(sid)
+        cancel_halted_entries(self.runner,s)
+        self.assertEqual(self.x.orders[s['entry_id']]['status'],'CANCELED')
+        self.assertEqual(self.store.halt_reason(),'halt')
+
     def test_limit_expiry_cancels_without_opening_position(self):
         self.limit_plan();sid=self.open()['session_id']
         with self.store.db:

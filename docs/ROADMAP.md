@@ -1,5 +1,9 @@
 # Yol haritası
 
+10 Aralık 2026. GRID onay hatasının kalıcı oturumla bağlanması ve dolumsuz SEED sonrası incelenen kilidin kaldırılması için yerel kabul yapıldı. Bağımsız VPS üzerinde tek GRID biletinin doğal dolum, koruma ve kapanış ölçümleri ayrıca kaydedilir.
+
+NEUTRAL Demo kabulünde aynı oturumdaki açıcı dolumu, koruma kurulumu, hücre azaltma ve yenileme ile terminal uzlaştırma izleniyor. Kota ve geçici worker hazırlık süresi olayları ayrıca kaydediliyor.
+
 | Aşama | Çıktı |
 | --- | --- |
 | 1–3 | Genel denetim, bağımsız bulgu doğrulaması ve kök neden çalışması. Tarihsel kanıt ayrıntıları teknik geçmişte. |
@@ -70,5 +74,3 @@ d0189f7 ile geçici TP okumasından sonra izleme otomatik devam etti. VPS’te T
 GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tekrar doğrular. Risk hesap okumaları sınırlı paralel yürür. Onaylı pozisyon kapanışı gönderilince belirsiz finansal komut yoksa STOPPING oturumu worker takibine geri döner. Hesap giriş HALT’ı korunur. İlgili 217 ağsız kontrol geçti.
 
 26a0232 Demo girişinde iki koruma etkinleşti. Worker koşullu detay GET -2013 ile durdu. Tek STOP_GRID web onayı ve otomatik worker uzlaştırmasıyla CLOSED ve RELEASED doğrulandı. Yeni aday, kayıtlı borsa kimliği bulunan koşullu emri istemci kimliği sorgusunda -2013 alırsa aynı detay endpoint’inde algoId ile okur ve iki kimliği eşleştirir.
-
-f5623d3 ile yönlü GRID Demo kabulü tamamlandı. Binance üzerinde on hücre, iki etkin koruma, tek web kapanış onayı ve worker tarafından otomatik CLOSED/RELEASED doğrulandı. Nihai hesapta açık emir, pozisyon ve belirsiz niyet kalmadı.

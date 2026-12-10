@@ -4,7 +4,7 @@ Supports bounded SINGLE market/limit entries, staged targets and break-even stop
 Every POST identity is reserved before delivery. Lost responses are queried only.
 Caller holds execution_lock. Nothing in this module enables live trading.
 """
-from agentrader.bot.history import (PendingTradeHistory, TERMINAL_ORDER_STATES, checked_session_trades, conditional_child, native_child_identity_pending,
+from agentrader.bot.history import (PendingTradeHistory, TERMINAL_ORDER_STATES, checked_trades_after_protections, conditional_child, native_child_identity_pending,
                                    record_closed_trade_proof, save_trade_checkpoints)
 import hashlib
 import json
@@ -234,15 +234,49 @@ class V2Runner:
             require_absent(self.store, self.x, proposal, journal=journal, symbol_scoped=symbol_scoped, opened=opened)
 
     def _review_protection(self, session, proposal, detail, listing=None):
+        from agentrader.bot.history import account_trades, verify_order_trades
+        from agentrader.bot.single_recovery import bind_protection
+
         def read_listing():
             return self.x.get('/fapi/v1/openAlgoOrders', {'symbol': session['symbol']})
 
+        child_observation = {}
         def child_check(parent):
-            return conditional_child(self, parent, terminal=parent['algoStatus'] in ALGO_TERMINAL)
+            if 'child' not in child_observation:
+                child_observation['child'] = conditional_child(self, parent, terminal=parent['algoStatus'] in ALGO_TERMINAL)
+            return child_observation['child']
+
+        def terminal_check(parent):
+            symbol = session['symbol']
+            stamp = parent['updateTime']
+            trigger = parent.get('triggerTime')
+            if not (type(trigger) is int and session['started_ms'] <= trigger <= stamp
+                    and number(parent.get('quantity')) == number(parent.get('actualQty')) > 0):
+                raise ValueError('Terminal gerçekleşme miktarı veya zaman aralığı uyuşmuyor.')
+            history = self.x.get('/fapi/v1/allAlgoOrders', dict(symbol=symbol, startTime=session['started_ms'],
+                                                               endTime=stamp, limit=100))
+            rows = [r for r in history if str(r.get('algoId')) == str(parent['algoId'])]
+            if len(rows) != 1:
+                raise ValueError('Terminal geçmişte özgün koruma bulunamadı.')
+            order = bind_protection(rows[0], proposal['params'], parent)
+            fields = ('algoId','clientAlgoId','symbol','side','positionSide','type','algoStatus','closePosition',
+                      'triggerTime','updateTime','actualOrderId','quantity','actualPrice','actualQty','triggerPrice')
+            if any(parent[k] != order[k] for k in fields):
+                raise ValueError('Terminal geçmiş ve ayrıntı uyuşmuyor.')
+            child = child_check(parent)
+            if (child['status'] != 'FILLED' or number(child['avgPrice']) != number(parent['actualPrice'])
+                    or not trigger <= child['updateTime'] <= stamp):
+                raise ValueError('Terminal alt emir fiyatı veya zamanı uyuşmuyor.')
+            trades = [t for t in account_trades(self.x, symbol, trigger, stamp)
+                      if str(t['orderId']) == str(child['orderId'])]
+            verify_order_trades([child], trades)
+            return dict(algo_id=parent['algoId'], order_id=child['orderId'], stamp=stamp,
+                        fills=[t['id'] for t in trades], history_digest=digest(rows[0]))
 
         verify_child = None if proposal['params']['type'] == 'TRAILING_STOP_MARKET' else child_check
         return self._protection_journal(session).observe(
-            proposal, detail, read_listing if listing is None else listing, child_check=verify_child)
+            proposal, detail, read_listing if listing is None else listing, child_check=verify_child,
+            terminal_check=terminal_check if verify_child else None)
 
     def _refresh_managed_protections(self, session, prior, opened=None):
         from functools import cache
@@ -449,7 +483,10 @@ class V2Runner:
                             and exc.delivery_status == 'NOT_SENT')
                 state = ('UNKNOWN' if (decision is not None or recovery_amount is not None)
                          and delivery_started and not not_sent else 'REJECTED')
-                record(state, {'delivery_status': 'NOT_SENT'} if not_sent else None)
+                evidence = {'delivery_status': 'NOT_SENT'} if not_sent else None
+                if market_guard is not None and not delivery_started and isinstance(exc, EntryPriceDeferred):
+                    evidence['reason'] = exc.reason
+                record(state, evidence)
                 raise
             except ExchangeError as exc:
                 from agentrader.shared.error_records import capture_exception
@@ -476,6 +513,10 @@ class V2Runner:
                     record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
                     raise
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
+                    record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
+                    raise
+                if (session.get('engine') == 'grid-v2' and not delivery_started
+                        and cid == session['entry_id'] and exc.delivery_status == 'READ_FAILED'):
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
                     raise
                 temporary_connect = delivery_started and exc.delivery_status == 'NOT_SENT' and exc.retryable
@@ -914,6 +955,23 @@ class V2Runner:
         for proposal in proposals:
             cid = proposal['params']['clientAlgoId']
             if cid in algos:
+                detail = algos[cid]
+                if (cid not in native and detail.get('algoStatus') == 'NEW'
+                        and type(detail.get('updateTime')) is int
+                        and not any(row.get('clientAlgoId') == cid or row.get('algoId') == detail.get('algoId')
+                                    for row in algo_orders)):
+                    # The open list is sampled after the detail. Only a newer,
+                    # bound terminal observation can explain disappearance.
+                    try:
+                        fresh_detail = self.x.get(proposal['path'], {'clientAlgoId': cid})
+                    except ExchangeError:
+                        fresh_detail = None
+                    if (isinstance(fresh_detail, dict) and fresh_detail.get('algoStatus') in ALGO_TERMINAL
+                            and fresh_detail.get('algoId') == detail.get('algoId')
+                            and type(fresh_detail.get('updateTime')) is int
+                            and fresh_detail['updateTime'] > detail['updateTime']):
+                        evidence_journal.observe(proposal, fresh_detail, algo_orders, child_check=check_child)
+                        raise MarketDataDeferred()
                 check = None if cid in native else check_child
                 try:
                     evidence_journal.observe(proposal, algos[cid], algo_orders, child_check=check)
@@ -964,7 +1022,7 @@ class V2Runner:
         normal_details = conditional_orders | {order['clientOrderId']: order for order in normal_orders}
         if normal_evidence is not None:
             normal_evidence.update(normal_details)
-        trades, checkpoint = checked_session_trades(self,s,normal_orders + children)
+        trades, checkpoint = checked_trades_after_protections(self,s,normal_orders + children,algos)
         expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
         ps = s['prepared']['entry']['params']['positionSide']
         if multi:
@@ -974,6 +1032,26 @@ class V2Runner:
         if not multi and any(number(p['positionAmt']) and (p['symbol'] != s['symbol'] or p['positionSide'] != ps) for p in positions):
             raise ValueError('V2 oturumu dışında pozisyon var.')
         amount = sum((number(p['positionAmt']) for p in positions if p['symbol'] == s['symbol'] and p['positionSide'] == ps), number(0))
+        if amount == 0 and expected != 0 and abs(expected) <= number(entry['executedQty']) + increase_filled:
+            # A native close can fill between the trade-history and position reads.
+            # Defer only when one newly observed owned child accounts for the entire difference.
+            for proposal in s['protections']:
+                params = proposal['params']
+                cid = params['clientAlgoId']
+                prior = algos.get(cid)
+                if not prior or prior.get('algoStatus') != 'NEW' or not prior.get('algoId'):
+                    continue
+                fresh = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                if fresh.get('algoStatus') != 'FINISHED' or not fresh.get('actualOrderId'):
+                    continue
+                if str(fresh['actualOrderId']) in known:
+                    continue
+                parent = self._review_protection(s, proposal, fresh)
+                child = conditional_child(self, parent, terminal=True)
+                if (child['status'] == 'FILLED' and child['positionSide'] == ps
+                        and child['side'] == ('SELL' if expected > 0 else 'BUY')
+                        and number(child['executedQty']) == abs(expected)):
+                    raise MarketDataDeferred()
         if amount != expected or abs(amount) > number(entry['executedQty'])+increase_filled:
             raise ValueError('V2 pozisyon miktarı sahip olunan gerçekleşmelerle uyuşmuyor.')
         direction = 1 if s['plan']['direction'] == 'LONG' else -1
@@ -1562,7 +1640,7 @@ class V2Runner:
             actual = self._read_order(proposal['path'], {'clientAlgoId':params['clientAlgoId']})
         return self._finish_quantity_transition(s, current, previous_proposal, previous, actual, algos, owned)
 
-    def _manage(self, sid, execute=False):
+    def _manage(self, sid, execute=False, *, protection_only=False):
         from agentrader.shared.restore_fence import RestoreReviewRequired, review_required, verified_recovery_request
         from agentrader.shared.mutation_deadline import MutationDeadline
         from agentrader.shared.transport import RequestBudgetExpired
@@ -1921,7 +1999,15 @@ class V2Runner:
             record_closed_trade_proof(s,verified_trades)
             s.update(status='CLOSED', active=False)
             if s['prepared'].get('exposures'):
-                self.book.close_session(s,flat_verified=True,orders_terminal=True)
+                with transaction(self.store) as db:
+                    for proposal in all_protections:
+                        cid = proposal['params']['clientAlgoId']
+                        actual = algos.get(cid)
+                        if actual is not None and actual['algoStatus'] in ALGO_TERMINAL:
+                            intent = intent_for(self.store, proposal)
+                            if intent and intent['state'] == 'NEW':
+                                self.store.update(cid, actual['algoStatus'], raw_order(actual), transaction=db)
+                    self.book.close_session(s,flat_verified=True,orders_terminal=True,_db=db)
             else:self._save(s)
             state = self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])['state']
             return {'state': state, 'executed': execute, 'session_id': sid}
@@ -2095,7 +2181,19 @@ class V2Runner:
                                     'executed': True, 'automatic_resend': False}
                     # A successful HTTP POST is not proof of an active protection.
                     try:
-                        observed = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                        try:
+                            observed = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                        except ExchangeError as exc:
+                            if (exc.code != -2013 or exc.http_status != 400
+                                    or exc.delivery_status != 'READ_FAILED'):
+                                raise
+                            order = self._protection_journal(s).order(cid)
+                            if (order.get('delivery') != 'ACKNOWLEDGED' or not order.get('algo_id')
+                                    or order.get('ever_active') or order.get('unresolved')):
+                                raise
+                            # The exchange acknowledged this identity before its first
+                            # detail became visible. Only repeat the read, once.
+                            observed = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
                         result = self._review_protection(s, proposal, observed)
                     except RequestBudgetExpired:
                         # The POST outcome is saved. The next turn queries this identity.
@@ -2113,7 +2211,7 @@ class V2Runner:
             return self._sl_watch(s, amount=amount)
         s['status'] = 'PROTECTED'
         self._save(s)
-        if restoring:
+        if restoring or protection_only:
             return {'state': 'MANAGING', 'status': 'protected', 'executed': execute, 'session_id': sid,
                     'quantity': str(abs(amount)), 'protections_verified': len(s['protections'])}
         if (s['plan']['entry'].get('order_options') is not None and entry['status'] in NORMAL_TERMINAL and

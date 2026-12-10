@@ -42,7 +42,7 @@ class GridExchange(ExecutionExchange):
             self.calls.append((method,path,dict(params)))
             return [self.request('DELETE','/fapi/v1/order',{'symbol':params['symbol'],'origClientOrderId':c})
                     for c in json.loads(params['origClientOrderIdList'])]
-        if method=='DELETE'and path=='/fapi/v1/order'and params['origClientOrderId']==self.late_fill:
+        if method=='DELETE'and path=='/fapi/v1/order'and self.late_fill and params.get('origClientOrderId')==self.late_fill:
             self.fill(self.late_fill);self.late_fill=None
         result=super().request(method,path,params)
         if method=='POST'and path=='/fapi/v1/order':
@@ -153,6 +153,45 @@ class GridRunnerTests(unittest.TestCase):
         for _ in range(6):
             if self.runner.manage(sid,True)['state']=='GRID_RUNNING':break
         return sid
+
+    def test_cell_fill_between_history_and_position(self):
+        sid=self.start()
+        cid=next(cid for cid,o in self.x.orders.items() if o['status']=='NEW' and o['side']=='BUY')
+        read=self.x.get
+        advanced=False
+        def get(path, params=None):
+            nonlocal advanced
+            result=read(path,params)
+            if path=='/fapi/v1/userTrades' and not advanced:
+                advanced=True
+                self.x.fill(cid)
+            return result
+        self.x.get=get
+        writes=list(self.x.calls)
+        report=self.runner.manage(sid,False)
+        self.assertEqual(report['state'],'MARKET_DATA_DEFERRED')
+        self.assertEqual(self.x.calls,writes)
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertNotEqual(self.runner.manage(sid,False)['state'],'MARKET_DATA_DEFERRED')
+
+    def test_halt_keeps_unproven_or_uncertain_delivery_untouched(self):
+        from agentrader.bot.halted_entries import cancel_halted_entries
+        sid=self.start()
+        s=self.store.active_session(sid)
+        cid=self.cell(0,'OPEN')
+        self.store.halt('halt')
+        writes=list(self.x.calls)
+        intent=self.store.intent(cid)
+        ack=json.loads(intent['response'])
+        self.store.update(cid,'UNKNOWN',ack)
+        cancel_halted_entries(self.runner,s)
+        self.assertEqual(self.x.calls,writes)
+        self.store.update(cid,'NEW',ack | {'orderId':ack['orderId']+100000})
+        with self.assertRaises((ValueError,ExchangeError)):
+            cancel_halted_entries(self.runner,s)
+        self.assertEqual(self.x.orders[cid]['status'],'NEW')
+        self.assertTrue(self.store.halt_reason())
 
     def cell(self,index,kind):
         return [r['proposal']['params']['newClientOrderId']for r in self.store.sessions()[0]['orders']
@@ -431,8 +470,14 @@ class GridRunnerTests(unittest.TestCase):
 
     def test_native_stop_fill_closes_grid_without_another_market_exit(self):
         sid=self.start();self.native_stop('.0009','FINISHED')
+        protections = self.store.active_session(sid)['protections']
         before=len([c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['type']=='MARKET'])
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        for proposal in protections:
+            cid = proposal['params']['clientAlgoId']
+            intent = self.store.intent(cid)
+            if intent:
+                self.assertEqual(intent['state'], self.x.algos[cid]['algoStatus'])
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['type']=='MARKET']),before)
 
     def test_native_stop_conflicting_fills_cannot_certify_grid_closure(self):

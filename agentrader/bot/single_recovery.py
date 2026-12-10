@@ -71,6 +71,11 @@ def _financial_fields(row, algo):
         if (algo and key in ('actualPrice', 'actualQty') and value in (None, '')
                 and row.get('actualOrderId') in (None, '', 0, '0') and row.get('algoStatus') == 'NEW'):
             fields[key] = None  # Explicitly pending; no fill amount inferred.
+        elif (algo and key == 'actualQty' and value is None and row.get('algoStatus') == 'EXPIRED'
+              and row.get('actualOrderId') in ('', '0', 0) and 'actualOrderId' in row
+              and _value('triggerTime', row.get('triggerTime')) == 0
+              and _value('actualPrice', row.get('actualPrice')) == 0):
+            fields[key] = None  # Binance returns null quantity for an untriggered expired sibling.
         else:
             fields[key] = _value(key, value)
     quantity = 'quantity' if algo else 'origQty'
@@ -283,8 +288,14 @@ def _bind_protection(raw, params, previous):
     if not close_all_reduce_only_echo(params) and (
             row.get('reduceOnly', False) != (params.get('reduceOnly') in (True, 'true'))):
         raise ValueError('reduceOnly kayıtlı korumayla uyuşmuyor.')
-    if close_all and _value('quantity', row.get('quantity', 0)) != 0:
-        raise ValueError('Close-all miktarı sıfır olmalı.')
+    if close_all and (quantity := _value('quantity', row.get('quantity', 0))) != 0:
+        # Binance echoes the filled child quantity on a finished close-position order.
+        if not (status == 'FINISHED' and kind in _CLOSE_ALL_TYPES and 'quantity' not in params
+                and row.get('actualOrderId') and row.get('triggerTime')
+                and row.get('actualQty') is not None and quantity == _value('actualQty', row['actualQty'])):
+            if status == 'FINISHED':
+                raise ValueError('Terminal close-all miktarı geçerli tetik ve gerçekleşmeyle uyuşmuyor.')
+            raise ValueError('Close-all miktarı sıfır olmalı.')
     if status == 'NEW' and row.get('actualOrderId', 0) != 0:
         raise ValueError('NEW koşullu emir alt emir kimliği taşıyor.')
     if status not in {'NEW','TRIGGERING','TRIGGERED','CANCELED','EXPIRED','REJECTED','FINISHED'}:

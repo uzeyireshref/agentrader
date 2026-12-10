@@ -1,5 +1,7 @@
 # AgentTrader teknik gelişim geçmişi
 
+9 Aralık 2026 Demo adayında GRID ve NEUTRAL izleme turunun yinelenen saat sorgusu kaldırıldı. NEUTRAL kapanışında üç sembol kontrolü sembol parametresiyle yapılıyor. Hesap genelinde sahiplik doğrulaması sürüyor. `8a23d0d` üzerinde ilk veya sonraki açıcı hazırlık ve yetki süreleri aynı hata olarak işlenince otomatik boşaltma görüldü. Yeni aday, gönderim sınırında gerçek giriş yetkisini ve worker hazırlığını ayrı denetliyor.
+
 Bu tarihçe 6.4.3 sabit üretim revizyonuna kadar ürünün değişimlerini ve kapanış kararlarını izler. [Güncel kabul](VERIFICATION_STATUS.md), [mimari](PROJECT_CONTEXT.md) ve [invariantlar](ARCHITECTURE_DECISIONS.md) ayrı kanonik belgelerdir. Tarihli belgeler ve yerel `.tmp` kayıtları bağlamlarında okunur. Yerel kanıt yolları yeni klonda mevcut olmayabilir. Özgün önce/sonra ağacı eksik olduğunda doğrulanabilir birleşik kaynak, deney ve güncel davranış kaydedildi.
 
 ## İlk ürün, grafik ve terminal
@@ -295,5 +297,6 @@ VPS incelemesi, caa057d sürümünün son SINGLE MARKET işini aynı worker sür
 GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tekrar doğrular. Risk hesap okumaları sınırlı paralel yürür. Onaylı pozisyon kapanışı gönderilince belirsiz finansal komut yoksa STOPPING oturumu worker takibine geri döner. Hesap giriş HALT’ı korunur. İlgili 217 ağsız kontrol geçti.
 
 26a0232 Demo girişinde iki koruma etkinleşti. Worker koşullu detay GET -2013 ile durdu. Tek STOP_GRID web onayı ve otomatik worker uzlaştırmasıyla CLOSED ve RELEASED doğrulandı. Yeni aday, kayıtlı borsa kimliği bulunan koşullu emri istemci kimliği sorgusunda -2013 alırsa aynı detay endpoint’inde algoId ile okur ve iki kimliği eşleştirir.
+# 10 Aralık 2026 · Oturum açıldıktan sonra başarısız GRID onayı
 
-f5623d3 ile yönlü GRID Demo kabulü tamamlandı. Binance üzerinde on hücre, iki etkin koruma, tek web kapanış onayı ve worker tarafından otomatik CLOSED/RELEASED doğrulandı. Nihai hesapta açık emir, pozisyon ve belirsiz niyet kalmadı.
+277a8a10 üzerinde son SEED kontrolündeki GET bütçe hatasından sonra başarısız iş, oluşturulmuş oturumu göstermedi. Normal GRID izleyicisi sıfır dolum görünümünü kalıcı ret kanıtının üzerine yazdı. Worker artık tüketilmiş onayın plan sürümü, digest ve giriş eylemiyle eşleşen oturumu hata sonucuna ekler. GRID hücre projeksiyonu özgün reddi korur. REVIEW_ENTRY_HALT tek SEED için özgün teslimi, rezervi ve broker hesabını yeniden denetler. Eski biçimde son claim, özgün kimliğin yokluğu ve oturumdan itibaren boş normal emir ve dolum geçmişi aranır. [Kabul raporu](../.tmp/R/grid-claim-recovery/REPORT.md)

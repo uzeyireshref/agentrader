@@ -6,7 +6,7 @@ No prefix-based adoption, no mutation, and no same-symbol position splitting.
 import json
 import time
 
-from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_session_trades, conditional_child,
+from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_trades_after_protections, conditional_child,
                                    save_trade_checkpoints)
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest
@@ -18,6 +18,36 @@ from agentrader.bot.single_recovery import (OrderEvidence, ProtectionEvidenceErr
 from agentrader.shared.errors import ExchangeError
 
 
+def _normal_reduce_only_matches(params, reply):
+    expected = str(params.get('reduceOnly', False)).lower()
+    reported = str(reply.get('reduceOnly', False)).lower()
+    if expected == reported:
+        return True
+    return ('reduceOnly' not in params and reported == 'true' and
+            (params['positionSide'], params['side']) in (('LONG', 'SELL'), ('SHORT', 'BUY')))
+
+
+def _remaining_open_fees(trades, position_side):
+    quantity = fees = number(0)
+    opening_side = 'BUY' if position_side == 'LONG' else 'SELL'
+    for trade in sorted((t for t in trades if t['positionSide'] == position_side), key=lambda t: t['id']):
+        filled = number(trade['qty'])
+        if trade['side'] == opening_side:
+            quantity += filled
+            if trade.get('commissionAsset') == 'USDT':
+                fees += max(number(0), number(trade.get('commission', 0)))
+        else:
+            if not 0 < filled <= quantity:
+                raise ValueError('Neutral azaltma doğrulanmış taraf miktarını aşıyor.')
+            fees = fees * (quantity - filled) / quantity
+            quantity -= filled
+    return fees
+
+
+class PositionQuantityMismatch(ValueError):
+    """An owned leg differs from its independently sampled position."""
+
+
 class AccountOwnership:
     def __init__(self,runner,exclude_session=None,session_views=None):
         self.runner=runner
@@ -26,7 +56,7 @@ class AccountOwnership:
         self.session_views=session_views or {}
 
     def verify(self,*,positions=None,normal=None,algos=None,account_positions=None,verified_trades=None,
-               closing_session=None, operator_orders=()):
+               closing_session=None, operator_orders=(), neutral_evidence=None):
         observed_trades={}
         checkpoints=[]
         terminal_intents=[]
@@ -34,9 +64,10 @@ class AccountOwnership:
         from agentrader.bot.v2_runner import V2Runner
         from agentrader.bot.grid_runner import GridRunner
         from agentrader.bot.neutral_runner import NeutralGridRunner
+        from agentrader.bot.v2_preflight import read_many
         sessions=[s for s in self.store.sessions() if s['id']!=self.exclude_session]
         symbols=set();normal_ids=set();algo_clients=set();broker_ids=set();expected={}
-        proofs=[];normal_map={};algo_map={};child_ids=set();isolated={}
+        proofs=[];normal_map={};algo_map={};child_ids=set();isolated={};opening_fees={}
         single_symbols = {s['symbol'] for s in sessions if s['engine'] == 'v2'}
         from agentrader.bot.native_trailing import read as read_native, session_proposals
 
@@ -71,8 +102,9 @@ class AccountOwnership:
             if s['id'] in self.session_views:
                 s=self.session_views[s['id']]
                 peer._scope(s)
-            mode=self.x.get('/fapi/v1/positionSide/dual').get('dualSidePosition')
-            settings=self.x.get('/fapi/v1/symbolConfig',{'symbol':s['symbol']})
+            mode_row, settings = read_many(self.x, (('/fapi/v1/positionSide/dual', None),
+                                                    ('/fapi/v1/symbolConfig', {'symbol':s['symbol']})))
+            mode = mode_row.get('dualSidePosition')
             setting=[r for r in settings if r['symbol']==s['symbol']]
             if (mode!=(s['plan']['position_mode']=='hedge') or len(setting)!=1 or
                     int(setting[0]['leverage'])!=s['plan']['execution']['leverage'] or
@@ -96,6 +128,9 @@ class AccountOwnership:
             own_orders={};own_algos={};own_brokers=set();broker_sides={};children=[]
             closing = s['id'] == closing_session
             external = bool(operator_orders and closing)
+            known_orders, known_algos = {}, {}
+            if s['engine'] == 'neutral-v2' and not external and neutral_evidence and s['id'] == neutral_evidence[0]:
+                _, known_orders, known_algos = neutral_evidence
             single_exits = {}
             if s['engine'] == 'v2':
                 observed, _ = peer._exit_orders(s)
@@ -118,6 +153,8 @@ class AccountOwnership:
                 effective=effective_params(self.store,cid)
                 if cid in single_exits:
                     actual = single_exits[cid]
+                elif cid in known_orders:
+                    actual = known_orders[cid]
                 elif s['engine'] in ('grid-v2','neutral-v2') and saved['state']=='FILLED' and saved.get('response'):
                     actual=json.loads(saved['response'])
                     if actual.get('status')!='FILLED' or number(actual.get('executedQty',0))!=number(effective['quantity']):
@@ -130,7 +167,7 @@ class AccountOwnership:
                         actual.get('clientOrderId')!=cid or
                         type(actual.get('orderId'))is not int or actual['orderId']<0 or
                         number(actual['origQty'])!=number(effective['quantity']) or
-                        str(actual.get('reduceOnly',False)).lower()!=str(effective.get('reduceOnly',False)).lower() or
+                        not _normal_reduce_only_matches(effective, actual) or
                         (effective['type']=='LIMIT' and ('price' in effective and number(actual.get('price',0))!=number(effective['price']) or
                                                         actual.get('timeInForce')!=effective['timeInForce']))):
                     raise ValueError('Eş oturum normal emir kimliği/miktarı uyuşmuyor.')
@@ -178,7 +215,8 @@ class AccountOwnership:
                     if s['engine'] != 'v2':
                         continue
                 try:
-                    actual = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                    actual = (known_algos[cid] if cid in known_algos else
+                              self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}))
                 except ExchangeError as error:
                     if journal is not None and error.code == -2013:
                         journal.observe(proposal, None, read_algos)
@@ -236,7 +274,7 @@ class AccountOwnership:
                 bid=str(child['orderId'])
                 own_brokers.add(bid);child_ids.add((s['symbol'],bid));broker_sides[bid]=child['positionSide']
             additional = list(operator_orders) if external else []
-            trades, checkpoint=checked_session_trades(peer,s,[*own_orders.values(), *children, *additional])
+            trades, checkpoint = checked_trades_after_protections(peer, s, [*own_orders.values(), *children, *additional], own_algos, closing=closing)
             if external:
                 from agentrader.bot.restore_close import verify_operator_fills
                 external_ids = {order['orderId'] for order in additional}
@@ -266,6 +304,8 @@ class AccountOwnership:
                 expected[s['symbol'],ps]=amount
                 if s['plan']['execution']['margin_mode']=='ISOLATED':
                     isolated[s['symbol'],ps]=s['plan']['execution']['leverage']
+                    if amount and neutral_evidence is not None and s['id']==neutral_evidence[0] and s['engine']=='neutral-v2':
+                        opening_fees[s['symbol'],ps] = _remaining_open_fees(trades, ps)
                 protected=False
                 for proposal in (() if journal is not None else s['protections'] + [t['proposal'] for t in s.get('stop_transitions', [])]):
                     p=proposal['params'];a=own_algos.get(p['clientAlgoId'])
@@ -283,20 +323,25 @@ class AccountOwnership:
             normal_map.update({(s['symbol'],cid):o for cid,o in own_orders.items()})
             algo_map.update({(s['symbol'],cid):a for cid,a in own_algos.items()})
             broker_ids.update((s['symbol'],bid) for bid in own_brokers)
+        if neutral_evidence is not None and positions is None and normal is None and algos is None:
+            positions, normal, algos = read_many(self.x, (('/fapi/v3/positionRisk', None),
+                                                         ('/fapi/v1/openOrders', None), ('/fapi/v1/openAlgoOrders', None)))
         positions=self.x.get('/fapi/v3/positionRisk') if positions is None else positions
         actual={}
         for p in positions:
             key=(p['symbol'],p['positionSide']);q=number(p['positionAmt'])
             if key in actual:raise ValueError('Tekrarlanan hesap pozisyon kaydı.')
             actual[key]=q
+            if key in expected and q != expected[key]:
+                raise PositionQuantityMismatch('Owned position quantity differs from fill history.')
             if q and key in isolated:
                 entry=number(p.get('entryPrice',0));wallet=number(p.get('isolatedWallet',0))
-                if entry<=0 or wallet<abs(q)*entry/isolated[key]:
+                if entry<=0 or wallet<=0 or wallet+opening_fees.get(key,0)<abs(q)*entry/isolated[key]:
                     raise ValueError('Eş izole pozisyonun gerçek cüzdanı başlangıç teminatını karşılamıyor.')
-            if q and (key not in expected or q!=expected[key]):
+            if q and key not in expected:
                 raise ValueError('Hesapta yabancı veya eşleşmeyen pozisyon var.')
         if any(actual.get(key,number(0))!=q for key,q in expected.items()):
-            raise ValueError('Sahip olunan oturum pozisyonu borsada uyuşmuyor.')
+            raise PositionQuantityMismatch('Sahip olunan oturum pozisyonu borsada uyuşmuyor.')
         if account_positions is not None:
             account_map={}
             for p in account_positions:

@@ -234,7 +234,8 @@ class SingleProtectionEvidence:
         bind_protection(acknowledged, params, previous, source='JOURNAL')
         return True
 
-    def _record(self, proposal, detail, opened, *, expected_absent=False, child_check=None, source='DETAIL'):
+    def _record(self, proposal, detail, opened, *, expected_absent=False, child_check=None, source='DETAIL',
+                terminal_check=None):
         params = proposal['params']
         cid = params['clientAlgoId']
         revision, before = self.read()
@@ -370,7 +371,21 @@ class SingleProtectionEvidence:
             if prior['unresolved'] and (bound is None or status == ACTIVE and len(views) != 1):
                 raise ProtectionEvidenceError(params, 'DETAIL', 'Özgün koruma çelişkisi sürüyor.',
                                               ('DETAIL', detail), temporal=True)
-            obsolete_conflict = prior['unresolved'] and self._obsolete_close_all_conflict(
+            terminal_proof = None
+            failure = prior.get('failure') or {}
+            observations = failure.get('broker_observations', [])
+            if (terminal_check and prior['unresolved'] and prior['ever_active'] and prior['verified'] == ACTIVE
+                    and source == 'DETAIL' and not views and status == 'FINISHED' and stamp == prior['floor']
+                    and actual['algoId'] == bound and close_all_reduce_only_echo(params)
+                    and failure.get('evidence_reason') == 'Close-all miktarı sıfır olmalı.'
+                    and len(observations) == 1 and observations[0] == dict(source='DETAIL', algo_id=bound,
+                        state='FINISHED', scope_matches=True, broker_update_time_ms=stamp)):
+                try:
+                    terminal_proof = terminal_check(actual)
+                except (KeyError, ValueError, TypeError, ArithmeticError) as exc:
+                    raise ProtectionEvidenceError(params, source, 'Terminal koruma bağımsız kanıtla doğrulanamadı.',
+                                                  (source, detail), temporal=True) from exc
+            obsolete_conflict = bool(terminal_proof) or prior['unresolved'] and self._obsolete_close_all_conflict(
                 prior, detail, views, params, previous)
             conflict = (dict(algo_id=bound, symbol=params['symbol'], position_side=params['positionSide'],
                              type=params['type'], update_time_ms=prior['floor'])
@@ -379,7 +394,7 @@ class SingleProtectionEvidence:
             if any(not isinstance(row, dict) for row in opened):
                 raise ProtectionEvidenceError(params, 'OPEN_LIST', 'Açık koruma listesi eksik veya geçersiz.',
                                               (source, detail), temporal=True)
-            if prior['unresolved'] and status != ACTIVE and (
+            if prior['unresolved'] and not terminal_proof and status != ACTIVE and (
                     status not in TERMINAL or views or (_stamp(detail) or 0) <= prior['floor']
             ):
                 raise ProtectionEvidenceError(params, 'DETAIL', 'Çelişkili terminal koruma inceleme gerektiriyor.',
@@ -477,11 +492,20 @@ class SingleProtectionEvidence:
                 ),
                 detail_ms=_stamp(detail), list_ms=_stamp(views[0]) if views else prior.get('list_ms'),
             )
+            if terminal_proof:
+                after['orders'][cid]['terminal_reconciliation'] = dict(proof=terminal_proof, failure=failure)
             if child_error or (not flat and state != ACTIVE and params['type'] == 'STOP_MARKET'
                                and prior['verified'] != state):
                 after.update(status='CRITICAL_UNPROTECTED', coverage=None)
         with transaction(self.store) as db:
             self._publish(db, revision, before, after)
+            if not error and terminal_proof and not child_error:
+                halt = db.execute("SELECT rowid FROM control WHERE name='halt' AND value=?",
+                                  ('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.',)).fetchone()
+                sessions = db.execute('SELECT session_id FROM managed_sessions WHERE active=1').fetchall()
+                if halt and len(sessions) == 1 and sessions[0][0] == self.session['id']:
+                    db.execute('INSERT OR IGNORE INTO control(name,value) VALUES(?,?)',
+                               ('terminal_recovery_halt:'+self.session['id'], str(halt[0])))
             if error:
                 intent = self.store.intent(cid)
                 if intent is not None and intent['state'] in ('REJECTED', 'SUBMITTING', 'UNKNOWN'):
@@ -502,7 +526,7 @@ class SingleProtectionEvidence:
             raise child_error
         return actual
 
-    def observe(self, proposal, detail, opened, *, expected_absent=False, child_check=None):
+    def observe(self, proposal, detail, opened, *, expected_absent=False, child_check=None, terminal_check=None):
         with mutation_lock(self.store.path):
             detail = raw_order(detail)
             if callable(opened):
@@ -526,7 +550,7 @@ class SingleProtectionEvidence:
                 others = (p for p in declared_protections(self.session) if p['params']['clientAlgoId'] != cid)
                 self._inspect_listing(others, opened, check_absence=False)
             return self._record(proposal, detail, opened, expected_absent=expected_absent,
-                                child_check=child_check)
+                                child_check=child_check, terminal_check=terminal_check)
 
     def inspect_listing(self, proposals, opened):
         with mutation_lock(self.store.path):

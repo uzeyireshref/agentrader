@@ -30,6 +30,9 @@ from agentrader.bot.v2_preflight import collect_flat_snapshot, collateral_usdt,c
 from agentrader.bot.v2_runner import V2Runner, NORMAL_TERMINAL, ALGO_ACTIVE, ALGO_TERMINAL
 
 
+GRID_OPEN_HALT = 'Grid başlangıcı uzlaştırılmalı; aynı giriş tekrar gönderilmez.'
+
+
 class GridRunner(V2Runner):
     def __init__(self, service, exchange, limits):
         super().__init__(service, exchange, limits)
@@ -51,6 +54,10 @@ class GridRunner(V2Runner):
         self.book.assert_binding(s['id'],self.service.owner,row['digest'],c['exposures'])
         from agentrader.bot.grid_native_stop import validate_transitions
         validate_transitions(self,s)
+        self._check_grid_proposals(s)
+        return row
+
+    def _check_grid_proposals(self,s):
         if s['protections']:
             if len(s['protections'])!=2:raise ValueError('Grid koruma paketi eksik.')
             for i,(kind,price)in enumerate((('STOP_MARKET',s['plan']['stop']),('TAKE_PROFIT_MARKET',s['plan']['targets'][0]['price']))):
@@ -60,7 +67,6 @@ class GridRunner(V2Runner):
                           'algoType':'CONDITIONAL','clientAlgoId':self._id(s,['grid-protection',i])}
                 if s['protections'][i]['path']!='/fapi/v1/algoOrder'or s['protections'][i]['params']!=expected:
                     raise ValueError('Grid koruma seviyeleri onaylanan planla uyuşmuyor.')
-        return row
 
     def _session(self, sid):
         rows=[s for s in self.store.sessions() if s['id']==sid and s.get('engine')=='grid-v2']
@@ -168,7 +174,8 @@ class GridRunner(V2Runner):
                 return self.manage(sid,execute=True)
         except Exception:
             self.service.outcome(plan_id,version,'NEEDS_REVIEW')
-            self.store.halt('Grid başlangıcı uzlaştırılmalı; aynı giriş tekrar gönderilmez.')
+            with self.store.db as db:
+                db.execute("INSERT OR IGNORE INTO control VALUES ('halt',?)", (GRID_OPEN_HALT + ' ' + sid,))
             raise
 
     def _retire_unsent_seed(self, s):
@@ -401,7 +408,10 @@ class GridRunner(V2Runner):
             self.journal.register(cid,s['id'],s['symbol'],p['side'],p['quantity'])
             self.journal.observe(cid,digest(value),status=normalized,cumulative_filled=value['executedQty'],
                                  observed_ms=int(value.get('updateTime',s['started_ms'])))
-            if saved:self.store.update(cid,status,value)
+            # A synthetic zero-fill view is for cell accounting. Keep the original
+            # rejection and dispatch evidence (including broker conflicts) intact.
+            if saved and saved['state'] != 'REJECTED':
+                self.store.update(cid,status,value)
             result[cid]=value
         return result
 
@@ -421,11 +431,14 @@ class GridRunner(V2Runner):
                 if any(a.get(k)!=p['params'][k] for k in ('clientAlgoId','symbol','side','positionSide')):
                     raise ValueError('Grid koşullu emir kimliği uyuşmuyor.')
                 params=p['params']
+                if number(a.get('quantity',0))!=0:
+                    from agentrader.bot.single_recovery import bind_protection
+                    bind_protection(a,params,previous)
                 if (a.get('orderType',a.get('type'))!=params['type'] or
                         a.get('workingType')!=params['workingType'] or
                         number(a.get('triggerPrice',0))!=number(params['triggerPrice']) or
                         str(a.get('closePosition',False)).lower()!='true' or
-                        number(a.get('quantity',0))!=0 or str(a.get('reduceOnly',False)).lower() not in
+                        str(a.get('reduceOnly',False)).lower() not in
                         (('false','true') if close_all_reduce_only_echo(params) else ('false',))):
                     raise ValueError('Grid koşullu emir koruma alanları uyuşmuyor.')
                 if previous.get('algoId') is not None and previous['algoId']!=a.get('algoId'):
@@ -463,7 +476,26 @@ class GridRunner(V2Runner):
         amount=sum((number(p['positionAmt']) for p in positions if p['symbol']==s['symbol']and p['positionSide']==ps),number(0))
         sign=1 if s['plan']['direction']=='LONG' else -1
         capacity=sum(number(c['quantity'])for c in s['compiled']['slots'])
-        if amount!=total(trades)or amount*sign<0 or abs(amount)>capacity:raise ValueError('Grid pozisyon/envanter sınırı uyuşmuyor.')
+        if amount*sign<0 or abs(amount)>capacity:
+            raise ValueError('Grid pozisyon/envanter sınırı uyuşmuyor.')
+        if amount!=total(trades):
+            # A cell may fill after the history snapshot. Stage fresh, identity-bound
+            # details and history, without advancing the cursor or trading this turn.
+            refreshed=[]
+            for old in normal_orders:
+                if old['status'] not in ('NEW','PARTIALLY_FILLED'):
+                    refreshed.append(old)
+                    continue
+                fresh=self.x.get('/fapi/v1/order',{'symbol':s['symbol'],'orderId':old['orderId']})
+                if (any(fresh.get(k)!=old[k] for k in ('symbol','orderId','clientOrderId','side','positionSide','type'))
+                        or number(fresh['origQty'])!=number(old['origQty'])
+                        or not number(old['executedQty'])<=number(fresh['executedQty'])<=number(old['origQty'])):
+                    raise ValueError('Grid hücre dolumu özgün emirle uyuşmuyor.')
+                refreshed.append(fresh)
+            reread,_=checked_session_trades(self,s,refreshed+children)
+            if total(reread)==amount and len(reread)>len(trades):
+                raise MarketDataDeferred()
+            raise ValueError('Grid pozisyon/envanter sınırı uyuşmuyor.')
         if multi:
             from agentrader.bot.account_ownership import AccountOwnership
             AccountOwnership(self,session_views={s['id']:s}).verify(positions=positions)
@@ -598,11 +630,21 @@ class GridRunner(V2Runner):
                     raise ValueError('Grid koşullu iptali terminal değil.')
         own_open=[o for o in self.x.get('/fapi/v1/openOrders')+self.x.get('/fapi/v1/openAlgoOrders') if o['symbol']==s['symbol']]
         verified_trades=[]
-        if own_open or self._owned_grid(s,self._results(s),self._algos(s),verified_trades=verified_trades):
+        if own_open:
+            raise ValueError('Grid temizliği henüz boş hesapla doğrulanmadı.')
+        final_algos = self._algos(s)
+        if (any(a['algoStatus'] not in ALGO_TERMINAL for a in final_algos.values())
+                or self._owned_grid(s,self._results(s),final_algos,verified_trades=verified_trades)):
             raise ValueError('Grid temizliği henüz boş hesapla doğrulanmadı.')
         record_closed_trade_proof(s,verified_trades)
         s.update(active=False,status='CLOSED',phase='CLOSED')
-        self.book.close_session(s,flat_verified=True,orders_terminal=True)
+        from agentrader.bot.plans import transaction
+        from agentrader.bot.single_recovery import raw_order
+        with transaction(self.store) as db:
+            for cid, algo in final_algos.items():
+                if algo.get('algoId'):
+                    self.store.update(cid, algo['algoStatus'], raw_order(algo), transaction=db)
+            self.book.close_session(s,flat_verified=True,orders_terminal=True,_db=db)
         self.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])
         return {'state':'CLOSED','session_id':s['id'],'executed':execute,'reason':s.get('stop_reason')}
 

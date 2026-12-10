@@ -8,6 +8,12 @@ class IncompleteHistory(ValueError):
     pass
 
 
+class UnboundTradeOrder(IncompleteHistory):
+    def __init__(self, order_ids):
+        super().__init__('Gerçekleşme geçmişi yabancı emir içeriyor.')
+        self.order_ids = order_ids
+
+
 class TradeHistoryCoverage(IncompleteHistory):
     """A local coverage boundary prevented ownership verification."""
     def __init__(self, message, code, start_ms, end_ms):
@@ -80,7 +86,7 @@ def _exclude_closed_trades(runner, session, trades, known_orders):
     return [t for t in trades if str(t['id']) not in previous]
 
 
-def verify_order_trades(orders, trades):
+def verify_order_trades(orders, trades, *, exchange=None):
     """Reconcile each broker order independently, including conditional children."""
     by_id = {}
     for order in orders:
@@ -93,13 +99,29 @@ def verify_order_trades(orders, trades):
         order_id = str(trade['orderId'])
         order = by_id.get(order_id)
         if order is None:
-            raise IncompleteHistory('Gerçekleşme geçmişi yabancı emir içeriyor.')
+            raise UnboundTradeOrder({str(t['orderId']) for t in trades} - by_id.keys())
         if (trade['side'] != order['side']
                 or trade.get('positionSide') != order['positionSide']):
             raise IncompleteHistory('Emir gerçekleşme tarafı uyuşmuyor.')
         totals[order_id] += Decimal(str(trade['qty']))
     try:
         expected = {key: Decimal(str(order['executedQty'])) for key, order in by_id.items()}
+        for key, qty in expected.items():
+            old = by_id[key]
+            if (exchange is None or not qty.is_finite() or qty < 0 or totals[key] <= qty
+                    or old.get('status') not in ('NEW', 'PARTIALLY_FILLED')
+                    or not old.get('clientOrderId') or not old.get('symbol')
+                    or totals[key] > Decimal(str(old.get('origQty', 0)))):
+                continue
+            fresh = exchange.get('/fapi/v1/order', {'symbol': old['symbol'], 'orderId': old['orderId']})
+            identity = ('symbol', 'orderId', 'clientOrderId', 'side', 'positionSide', 'type')
+            if (isinstance(fresh, dict) and all(fresh.get(k) == old[k] for k in identity)
+                    and fresh.get('status') in ('PARTIALLY_FILLED', 'FILLED', 'CANCELED', 'EXPIRED')
+                    and Decimal(str(fresh.get('origQty', 0))) == Decimal(str(old['origQty']))
+                    and Decimal(str(fresh.get('executedQty', 0))) == totals[key]):
+                # Restart the complete observation. Callers still hold the older order snapshot.
+                from agentrader.shared.errors import MarketDataDeferred
+                raise MarketDataDeferred()
         if any(not qty.is_finite() or qty < 0 or totals[key] > qty for key, qty in expected.items()):
             raise IncompleteHistory('Emir gerçekleşme miktarı uyuşmuyor.')
         if any(totals[key] < qty for key, qty in expected.items()):
@@ -164,6 +186,11 @@ def conditional_child(runner, algo, *, terminal=False):
         valid = False
     if not valid:
         raise IncompleteHistory('Koşullu alt emir gerçekleşme miktarı geçersiz.')
+    if (str(algo.get('closePosition',False)).lower() == 'true'
+            and status == 'FINISHED' and (echo := Decimal(str(algo.get('quantity', 0)))) > 0
+            and (order['status'] != 'FILLED' or not echo == original == filled
+                 or Decimal(str(algo.get('actualQty', 'NaN'))) != filled)):
+        raise IncompleteHistory('Close-all parent miktarı tamamlanan alt emirle uyuşmuyor.')
     if (terminal or status == 'FINISHED') and order['status'] not in TERMINAL_ORDER_STATES:
         raise IncompleteHistory('Koşullu alt emir terminal değil; kapanış kanıtı oluşturulamaz.')
     return order
@@ -306,15 +333,39 @@ def checked_session_trades(runner, session, orders):
     known_orders = {str(order['orderId']) for order in orders}
     trades, checkpoint = session_trades(runner, session, known_orders=known_orders)
     try:
-        verify_order_trades(orders, trades)
+        verify_order_trades(orders, trades, exchange=runner.x)
     except PendingTradeHistory:
         if not checkpoint or checkpoint[1] is None:
             raise
         # A previously sampled order can lag another order. Once its higher
         # executedQty is visible, make one bounded overlapping read.
         trades, checkpoint = session_trades(runner, session, known_orders=known_orders, recheck=True)
-        verify_order_trades(orders, trades)
+        verify_order_trades(orders, trades, exchange=runner.x)
     return trades, checkpoint
+
+
+def checked_trades_after_protections(runner, session, orders, protections, *, closing=False):
+    """Discard the snapshot if newly triggered owned children explain every unbound ID."""
+    from agentrader.shared.errors import MarketDataDeferred
+
+    try:
+        return checked_session_trades(runner, session, orders)
+    except UnboundTradeOrder as exc:
+        missing = set(exc.order_ids)
+        for cid, previous in protections.items():
+            if previous.get('algoStatus') != 'NEW' or not previous.get('algoId'):
+                continue
+            fresh = runner.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+            if (fresh.get('clientAlgoId') == cid and str(fresh.get('algoId')) == str(previous['algoId'])
+                    and fresh.get('symbol') == session['symbol']
+                    and fresh.get('algoStatus') in ('TRIGGERING', 'TRIGGERED', 'FINISHED')
+                    and str(fresh.get('actualOrderId')) in missing):
+                child = conditional_child(runner, fresh, terminal=closing)
+                if child is not None:
+                    missing.discard(str(child['orderId']))
+        if missing:
+            raise
+        raise MarketDataDeferred() from exc
 
 
 def save_trade_checkpoints(db, checkpoints):

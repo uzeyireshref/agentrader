@@ -3,6 +3,7 @@ import json
 import tempfile
 import time
 import unittest
+from helpers.clock import stable_wall_clock
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
@@ -72,7 +73,11 @@ class MultiExchange:
             if path.endswith('/algoOrder'):
                 order = self.algos[params['clientAlgoId']]
                 order.update(algoStatus='CANCELED', updateTime=order['updateTime'] + 1)
-            else:self.orders[params['origClientOrderId']]['status']='CANCELED'
+            else:
+                cid=params.get('origClientOrderId')
+                if cid is None:
+                    cid=self.get('/fapi/v1/order',params)['clientOrderId']
+                self.orders[cid]['status']='CANCELED'
             return {}
         if path.endswith('/algoOrder'):
             self.algos[params['clientAlgoId']]=params|{'algoStatus':'NEW','orderType':params['type'],'algoId':len(self.algos)+1,'updateTime':1}
@@ -96,6 +101,7 @@ class MultiExchange:
 
 class MultiSessionTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test');self.x=MultiExchange()
         self.limits=replace(RiskLimits(),max_positions=2,max_notional=Decimal('150'))

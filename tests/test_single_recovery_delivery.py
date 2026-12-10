@@ -276,6 +276,22 @@ def test_temporary_preflight_read_failure_is_unsent(single, kind):
     assert len(case.x.calls) == 1
 
 
+def test_owned_target_fill_with_untriggered_expired_stop(single):
+    case, sid, stop, target = single
+    params = dict(symbol='BTCUSDT', side='SELL', type='MARKET', quantity=str(case.x.amount),
+                  positionSide='BOTH', reduceOnly='true', newClientOrderId='target-child')
+    child = case.x.request('POST', '/fapi/v1/order', params)
+    case.x.algos[target].update(algoStatus='FINISHED', actualOrderId=str(child['orderId']),
+                                updateTime=case.x.algos[target]['updateTime'] + 1)
+    case.x.algos[stop].update(algoStatus='EXPIRED', actualQty=None, actualOrderId='',
+                              triggerTime=0, actualPrice='0.000000',
+                              updateTime=case.x.algos[stop]['updateTime'] + 1)
+    case.x.calls.clear()
+    assert case.runner.manage(sid, True)['state'] == 'CLOSED'
+    assert case.runner.book.state(sid) == 'RELEASED'
+    assert case.x.calls == []
+
+
 def test_confirmed_flatness_can_release_after_an_unsent_exit(single):
     case, sid, stop, target = single
     recovery_required(case, 'exit', stop, target)

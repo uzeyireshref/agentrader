@@ -1,4 +1,5 @@
 import pytest
+from test_r2_01_sl_rejection import case
 
 from agentrader.bot.single_recovery import (
     refresh_normal_views, refresh_protection_views, verify_normal_views, verify_protection_views,
@@ -11,6 +12,160 @@ NORMAL = dict(clientOrderId='child', orderId=8, symbol='BTCUSDT', type='LIMIT', 
 ALGO = dict(clientAlgoId='stop', algoId=2, symbol='BTCUSDT', orderType='STOP_MARKET',
             algoType='CONDITIONAL', algoStatus='NEW', side='SELL', positionSide='BOTH',
             quantity='4', triggerPrice='10', reduceOnly=True, workingType='MARK_PRICE')
+
+
+def test_expired_untriggered_sibling_with_null_quantity():
+    from agentrader.bot.single_recovery import bind_protection
+
+    params = dict(ALGO, type='STOP_MARKET')
+    raw = dict(ALGO, algoStatus='EXPIRED', actualOrderId='', actualQty=None,
+               actualPrice='0.000000', triggerTime=0)
+    bound = bind_protection(raw, params, ALGO)
+    assert bound['actualQty'] is None
+    verify_protection_views({'stop': bound}, [])
+    with pytest.raises(ValueError):
+        verify_protection_views({'stop': bound}, [raw])
+    for change in (dict(actualOrderId='9'), dict(triggerTime=1), dict(actualPrice='1'),
+                   dict(algoStatus='FINISHED')):
+        with pytest.raises(ValueError):
+            bind_protection(raw | change, params, ALGO)
+
+
+def test_finished_close_all_binds_echo_to_filled_child():
+    from types import SimpleNamespace
+    from agentrader.bot.history import conditional_child, IncompleteHistory
+    from agentrader.bot.single_recovery import bind_protection
+
+    params = dict(ALGO, closePosition=True, type='STOP_MARKET')
+    del params['quantity'], params['reduceOnly']
+    raw = dict(params, quantity='0.0021', algoStatus='FINISHED', actualOrderId='9',
+               triggerTime=99, actualQty='0.0021', actualPrice='100')
+    parent = bind_protection(raw, params, {})
+    child = dict(orderId=9, clientOrderId='c', symbol='BTCUSDT', status='FILLED', type='MARKET',
+                 side='SELL', positionSide='BOTH', executedQty='0.0021', origQty='0.0021')
+    runner = SimpleNamespace(store=SimpleNamespace(intent=lambda cid: None),
+                             x=SimpleNamespace(get=lambda path, query: child))
+    assert conditional_child(runner, parent, terminal=True)['orderId'] == 9
+    for change in (dict(actualOrderId=''), dict(actualQty='0.002'), dict(triggerTime=0),
+                   dict(algoStatus='NEW')):
+        with pytest.raises(ValueError):
+            bind_protection(raw | change, params, {})
+    child.update(executedQty='0.002',origQty='0.002')
+    with pytest.raises(IncompleteHistory):
+        conditional_child(runner, parent, terminal=True)
+
+
+@pytest.mark.parametrize('misses,code', [(1, -2013), (2, -2013), (1, -2014)])
+def test_acknowledged_target_detail_visibility(case, monkeypatch, misses, code):
+    from agentrader.shared.errors import ExchangeError
+
+    case.authorize()
+    original = case.x.get
+    misses_seen = []
+
+    def get(path, params=None):
+        detail = original(path, params)
+        if (path == '/fapi/v1/algoOrder' and detail['orderType'] == 'TAKE_PROFIT_MARKET'
+                and len(misses_seen) < misses):
+            misses_seen.append(params['clientAlgoId'])
+            raise ExchangeError('synthetic read', code, 400, delivery_status='READ_FAILED')
+        return detail
+
+    monkeypatch.setattr(case.x, 'get', get)
+    if misses == 1 and code == -2013:
+        sid = case.open()['session_id']
+        assert case.store.active_session(sid)['status'] == 'PROTECTED'
+        assert case.store.halt_reason() is None
+    else:
+        with pytest.raises(ExchangeError):
+            case.open()
+        assert case.store.halt_reason()
+        sid = case.store.sessions()[0]['id']
+    posts = [params['clientAlgoId'] for method, path, params in case.x.calls
+             if method == 'POST' and path.endswith('/algoOrder') and params['type'] == 'TAKE_PROFIT_MARKET']
+    assert len(posts) == 1 and misses_seen == posts * misses
+    assert case.runner.book.state(sid) == 'COMMITTED'
+
+
+@pytest.mark.parametrize('visible_in_history', [False, True])
+def test_target_fills_between_owned_trades_and_position(case, monkeypatch, visible_in_history):
+    case.authorize()
+    sid = case.open()['session_id']
+    session = case.store.active_session(sid)
+    case.runner.manage(sid, False)
+    target = case.x.algos[session['protections'][1]['params']['clientAlgoId']]
+    stop = case.x.algos[session['protections'][0]['params']['clientAlgoId']]
+    original = case.x.get
+    triggered = False
+    def get(path, params=None):
+        nonlocal triggered
+        if path == '/fapi/v1/userTrades' and not triggered:
+            before = original(path,params)
+            qty = str(case.x.amount)
+            child = case.x.request('POST','/fapi/v1/order',dict(symbol='BTCUSDT',type='MARKET',side='SELL',
+                quantity=qty,positionSide=target['positionSide'],reduceOnly='true',newClientOrderId='native-child'))
+            target.update(algoStatus='FINISHED',actualOrderId=child['orderId'],updateTime=200)
+            stop.update(algoStatus='EXPIRED',actualOrderId='',updateTime=201)
+            triggered = True
+            return original(path, params) if visible_in_history else before
+        return original(path,params)
+    monkeypatch.setattr(case.x,'get',get)
+    result=case.runner.manage(sid,False)
+    assert triggered and result['state']=='MARKET_DATA_DEFERRED'
+    assert case.store.halt_reason() is None and case.runner.book.state(sid)=='COMMITTED'
+    assert case.runner.manage(sid,False)['state']=='CLOSED'
+    assert case.runner.book.state(sid)=='RELEASED'
+
+
+@pytest.mark.parametrize('fault', ['none', 'missing_fill', 'wrong_history'])
+def test_historical_terminal_conflict_requires_independent_proof(case, monkeypatch, fault):
+    from agentrader.bot.single_recovery import ProtectionEvidenceError
+
+    case.authorize()
+    sid = case.open()['session_id']
+    session = case.store.active_session(sid)
+    proposal = session['protections'][1]
+    cid = proposal['params']['clientAlgoId']
+    case.runner.manage(sid, False)
+    parent = case.x.algos[cid]
+    stamp = session['started_ms'] + 3000
+    qty = str(case.x.amount)
+    child = case.x.request('POST','/fapi/v1/order',dict(symbol='BTCUSDT', type='MARKET', side='SELL',
+        quantity=qty, positionSide=parent['positionSide'], reduceOnly='true', newClientOrderId='target-child'))
+    case.x.orders['target-child']['updateTime'] = stamp
+    parent.update(algoStatus='FINISHED', actualOrderId=child['orderId'], quantity=qty,
+                  actualQty=qty, actualPrice=child['avgPrice'], triggerTime=stamp-1, updateTime=stamp)
+    journal = case.runner._protection_journal(session)
+    from agentrader.bot import single_evidence
+    original = single_evidence.bind_protection
+    def legacy_binder(raw, params, previous, *, source='DETAIL'):
+        if raw.get('algoStatus')=='FINISHED' and raw.get('quantity')==qty:
+            raise ProtectionEvidenceError(params, source, 'Close-all miktarı sıfır olmalı.',(source,raw))
+        return original(raw, params, previous, source=source)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(single_evidence,'bind_protection',legacy_binder)
+        with pytest.raises(ProtectionEvidenceError):
+            journal.observe(proposal, parent, [])
+    assert journal.order(cid)['unresolved']
+    read = case.x.get
+    def query(path, params=None):
+        if path == '/fapi/v1/allAlgoOrders':
+            return [parent if fault != 'wrong_history' else parent | dict(actualOrderId=999)]
+        if path == '/fapi/v1/userTrades':
+            return [] if fault == 'missing_fill' else [dict(id=77, symbol='BTCUSDT', time=stamp,
+                qty=qty, side='SELL', positionSide=parent['positionSide'],orderId=child['orderId'])]
+        return read(path,params)
+    monkeypatch.setattr(case.x,'get',query)
+    case.x.calls.clear()
+    if fault == 'none':
+        case.runner._review_protection(session,proposal,parent,[])
+        assert journal.order(cid)['terminal_reconciliation']['proof']['fills'] == [77]
+        assert not journal.order(cid)['unresolved']
+    else:
+        with pytest.raises(ValueError):
+            case.runner._review_protection(session,proposal,parent,[])
+        assert journal.order(cid)['unresolved']
+    assert case.x.calls == [] and case.runner.book.state(sid) == 'COMMITTED'
 
 
 def verify(row, listed):
@@ -145,3 +300,66 @@ def test_invalid_evidence_even_when_views_agree(key, value):
     row = ALGO | {key: value}
     with pytest.raises(ValueError):
         verify(row, row.copy())
+
+
+@pytest.mark.parametrize('filled_index', [0, 1])
+def test_native_exit_between_detail_and_open_list(case, monkeypatch, filled_index):
+    case.authorize()
+    sid = case.open()['session_id']
+    session = case.store.active_session(sid)
+    case.runner.manage(sid, False)
+    cids = [p['params']['clientAlgoId'] for p in session['protections']]
+    filled, sibling = cids[filled_index], cids[1-filled_index]
+    original = case.x.get
+    triggered = False
+
+    def get(path, params=None):
+        nonlocal triggered
+        if path == '/fapi/v1/openAlgoOrders' and not params and not triggered:
+            parent = case.x.algos[filled]
+            child = case.x.request('POST', '/fapi/v1/order', dict(symbol='BTCUSDT', type='MARKET',
+                side='SELL', quantity=str(case.x.amount), positionSide=parent['positionSide'],
+                reduceOnly='true', newClientOrderId='native-child'))
+            parent.update(algoStatus='FINISHED', actualOrderId=child['orderId'], updateTime=200)
+            case.x.algos[sibling].update(algoStatus='EXPIRED', actualOrderId='', updateTime=201)
+            triggered = True
+        return original(path, params)
+
+    monkeypatch.setattr(case.x, 'get', get)
+    assert case.runner.manage(sid, False)['state'] == 'MARKET_DATA_DEFERRED'
+    assert triggered and case.store.halt_reason() is None
+    assert case.runner.book.state(sid) == 'COMMITTED'
+    assert case.runner.manage(sid, False)['state'] == 'CLOSED'
+    assert case.runner.book.state(sid) == 'RELEASED'
+    assert [case.store.intent(cid)['state'] for cid in (filled, sibling)] == ['FINISHED', 'EXPIRED']
+
+
+@pytest.mark.parametrize('bad', ['still_new', 'same_time', 'wrong_id'])
+def test_missing_open_protection_without_bound_transition(case, monkeypatch, bad):
+    case.authorize()
+    sid = case.open()['session_id']
+    session = case.store.active_session(sid)
+    case.runner.manage(sid, False)
+    cid = session['protections'][0]['params']['clientAlgoId']
+    original = case.x.get
+    missed = False
+
+    def get(path, params=None):
+        nonlocal missed
+        result = original(path, params)
+        if path == '/fapi/v1/openAlgoOrders' and not params:
+            missed = True
+            return [row for row in result if row['clientAlgoId'] != cid]
+        if missed and path == '/fapi/v1/algoOrder' and params['clientAlgoId'] == cid:
+            if bad == 'same_time':
+                return result | dict(algoStatus='EXPIRED')
+            if bad == 'wrong_id':
+                return result | dict(algoStatus='EXPIRED', algoId=9999, updateTime=201)
+        return result
+
+    monkeypatch.setattr(case.x, 'get', get)
+    before = list(case.x.calls)
+    result = case.runner.manage(sid, False)
+    assert result['state'] == 'CRITICAL_UNPROTECTED'
+    assert case.store.halt_reason() and case.runner.book.state(sid) == 'COMMITTED'
+    assert case.x.calls == before

@@ -272,6 +272,8 @@ class ErrorAttempt:
             if getattr(exc, 'settings_source', None) == 'BINANCE_USDM_SYMBOL_CONFIG':
                 self.record['observation_source'] = 'BINANCE_USDM_SYMBOL_CONFIG'
         elif isinstance(exc, ExchangeError):
+            if exc.code == -2013:
+                self.exception(exc, frames=True)
             delivery = exc.delivery_status
             self.exchange(exc.code, exc.http_status, delivery)
             from .exchange import allowed_requests

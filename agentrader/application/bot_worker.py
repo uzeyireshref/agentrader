@@ -108,7 +108,13 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
                 attempt.record['operation'] = operation
         except Exception:
             error_records.drop('CAPTURE_FAILED')
-    completion = partial(BotJobCompletion, job['job_id'], job['updated_at'], attempt=attempt)
+    claimed_session = None
+
+    def completion(*, result=None, error=None, needs_review=False):
+        if error and claimed_session:
+            result = dict(result or {}, **claimed_session)
+            needs_review = True
+        return BotJobCompletion(job['job_id'], job['updated_at'], result, error, needs_review, attempt)
     possibly_mutating = False
     try:
         with factory(inbox.settings) as engine, no_store_wait(engine.store):
@@ -129,7 +135,20 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
                     check_read_budget()
                     possibly_mutating = job['action'] == 'RECONCILE' or (execute and job['action'] == 'CONFIRM')
                     with use_attempt(attempt):
-                        result=engine.perform(inbox,job,execute)
+                        engine.confirmed_plan = None
+                        try:
+                            result=engine.perform(inbox,job,execute)
+                        except Exception:
+                            if engine.confirmed_plan:
+                                bound = engine.store.db.execute("""
+                                    SELECT s.session_id, json_extract(s.body,'$.status') AS session_status
+                                    FROM plan_versions p JOIN managed_sessions s ON s.session_id=p.session_id
+                                    WHERE p.plan_id=? AND p.version=? AND p.digest=?
+                                      AND json_extract(s.body,'$.entry_id')=p.action_id
+                                """, engine.confirmed_plan).fetchone()
+                                if bound:
+                                    claimed_session = dict(bound)
+                            raise
             finally:
                 engine.commands.read_checkpoint = previous
                 engine.review_gate=previous_gate
@@ -246,12 +265,24 @@ def no_store_wait(store):
 
 
 def monitor(engine,timers,*,error_records=None):
-    grid = not timers and any(s.get('engine')=='grid-v2' for s in engine.store.sessions())
-    with request_budget(45 if grid else 12), no_store_wait(engine.store):
-        return _monitor_sessions(engine, timers, error_records)
+    sessions=engine.store.sessions()
+    grid = any(s.get('engine') in ('grid-v2','neutral-v2') for s in sessions)
+    terminal_recovery = (not timers and len(sessions)==1 and sessions[0].get('engine')=='v2'
+                         and engine.store.db.execute("SELECT 1 FROM control WHERE name=?",
+                             ('terminal_recovery_halt:'+sessions[0]['id'],)).fetchone() is not None)
+    terminal_read = False
+    if not timers and len(sessions) == 1 and sessions[0].get('engine') == 'v2':
+        from agentrader.bot.single_evidence import read_session_evidence
+        evidence = read_session_evidence(engine.store.db, sessions[0]['id'])
+        terminal_read = bool(evidence and any(
+            row.get('verified') == 'FINISHED' and row.get('child_id')
+            and not row.get('child_pending') and not row.get('unresolved')
+            for row in evidence[1]['orders'].values()))
+    with request_budget(45 if not timers and (grid or terminal_recovery or terminal_read) else 12), no_store_wait(engine.store):
+        return _monitor_sessions(engine, timers, error_records, terminal_read=terminal_read)
 
 
-def _monitor_sessions(engine,timers,error_records):
+def _monitor_sessions(engine,timers,error_records, *, terminal_read=False):
     from agentrader.bot.account_runtime import runner_for
     from agentrader.bot.history import PendingTradeHistory, TradeHistoryCoverage
     from agentrader.shared.runtime import monitor_session
@@ -275,7 +306,8 @@ def _monitor_sessions(engine,timers,error_records):
         pause_key, retry_key = 'bot_monitor_paused:'+sid, 'bot_monitor_retry:'+sid
         flags = dict(engine.store.db.execute('SELECT name,value FROM control WHERE name IN (?,?)',
                                              (pause_key, retry_key)).fetchall())
-        if pause_key in flags:
+        halted = bool(engine.store.halt_reason())
+        if pause_key in flags and not halted:
             continue
         retrying = retry_key in flags
         attempts = 0
@@ -298,16 +330,26 @@ def _monitor_sessions(engine,timers,error_records):
                         deadlines.append((timer['last_attempt_ms']+body['heartbeat_ms'])/1000-time.time())
                 budget=max(0,min(deadlines))
             with request_budget(budget), use_attempt(attempt):
-                # SINGLE refreshes time inside its own reconciliation turn.
-                if session.get('engine') != 'v2':
+                # The three v2 runners synchronize inside their reconciliation turn.
+                if session.get('engine') not in ('v2', 'grid-v2', 'neutral-v2'):
                     engine.x.sync_time()
                 engine.owned_session(sid)
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
-                baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retrying else None
+                if halted and pause_key in flags and session.get('engine') in ('v2','grid-v2','neutral-v2'):
+                    from agentrader.bot.halted_entries import manage_halted_risk
+                    risk = manage_halted_risk(runner,session)
+                    if risk:
+                        engine.store.runtime_health(sid,dict(risk, service_stopped=True),time.time())
+                if pause_key in flags:
+                    continue
+                baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retrying or terminal_read else None
                 if baseline and (baseline['state'] in ('CLOSED', 'MARKET_DATA_DEFERRED') or baseline.get('service_stopped')):
                     report = baseline
                 else:
-                    report = next(monitor_session(runner, sid, execute=True, iterations=1))
+                    recovering = engine.store.db.execute('SELECT 1 FROM control WHERE name=?',
+                                                         ('terminal_recovery_halt:'+sid,)).fetchone()
+                    with request_budget(12 if terminal_read and not recovering else None):
+                        report = next(monitor_session(runner, sid, execute=not recovering, iterations=1))
             if report['state'] == 'MONITOR_BUDGET_DEFERRED':
                 from agentrader.shared.mutation_deadline import suspend_monitor_entries
                 suspend_monitor_entries()
@@ -335,6 +377,14 @@ def _monitor_sessions(engine,timers,error_records):
                 tick_timers(engine,timers)
                 continue
             uncertain = uncertain_financial(engine.store)
+            from agentrader.shared.errors import LocalRateLimit
+            if (session.get('engine') == 'neutral-v2' and session.get('phase') == 'STOPPING'
+                    and isinstance(exc, LocalRateLimit) and exc.delivery_status == 'NOT_SENT'
+                    and mutation_before is not None and mutation_before == engine.x.mutation_sequence
+                    and not uncertain):
+                engine.store.runtime_health(sid,dict(state='MONITOR_BUDGET_DEFERRED',service_stopped=False),time.time())
+                tick_timers(engine,timers)
+                continue
             if ((isinstance(exc,RequestBudgetExpired) or remaining_budget(12)<=0 and isinstance(exc,ExchangeError)) and mutation_before is not None
                     and mutation_before==getattr(engine.x,'mutation_sequence',None) and not uncertain):
                 engine.store.runtime_health(sid,dict(state='MONITOR_TIMER_DEFERRED' if timers and remaining_budget(12)>0 else 'MONITOR_BUDGET_DEFERRED',service_stopped=False),time.time())
@@ -448,12 +498,15 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         seconds = command_deadline(reviewed, engine.clock).remaining()
                         if seconds > 0:
                             return seconds
-                if not active and review['action'] == 'PREVIEW_PLAN' and json.loads(review['payload'])['draft']['kind'] in ('SINGLE','GRID'):
+                if not active and review['action'] == 'PREVIEW_PLAN' and json.loads(review['payload'])['draft']['kind'] in ('SINGLE','GRID','NEUTRAL'):
                     return SINGLE_CONFIRM_BUDGET
         if not timers and active and job['action']=='CONFIRM':
             review = inbox.row(json.loads(job['payload'])['review_id'])
             if review['state']=='SUCCEEDED' and review['action']=='PREVIEW_CONTROL':
                 reviewed = json.loads(review['result'])
+                if (reviewed['payload']['kind']=='RESUME_MONITOR' and single_session
+                        and reviewed['payload']['session_id']==single_session):
+                    return min(45, max(0, command_deadline(reviewed, engine.clock).remaining()))
                 if reviewed['payload']['kind']=='STOP_GRID' and reviewed['payload']['close_position']:
                     return max(0, command_deadline(reviewed, engine.clock).remaining())
         if active or timers:
@@ -563,7 +616,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 finalize=finish_job, error_records=error_records,
                                 defer_background_reads=protecting, queue_budget=queue_budget)
                         entry_submitted = (result is not None and
-                                           (result.get('result') or {}).get('state') == 'ENTRY_SUBMITTED')
+                                           (result.get('result') or {}).get('state') in ('ENTRY_SUBMITTED','NEUTRAL_OPENING'))
                         if execute and (entry_submitted or once and result is not None):
                             phase = 'MONITOR'
                             # Give a new MARKET fill the next monitor window without the idle sleep.

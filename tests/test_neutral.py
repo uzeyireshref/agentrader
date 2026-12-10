@@ -8,7 +8,9 @@ import unittest
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
+from helpers.clock import stable_wall_clock
 
 from agentrader.bot.account_ownership import AccountOwnership
 from agentrader.shared.exchange import ExchangeError
@@ -69,7 +71,7 @@ class NeutralExchange(MultiExchange):
         if delta:self.trades.append(dict(symbol=key[0],positionSide=key[1],id=1+sum(t['symbol']==key[0] for t in self.trades),
             orderId=o['orderId'],time=int(time.time()*1000),side=o['side'],qty=str(delta)))
     def request(self,method,path,params):
-        if method=='DELETE' and path.endswith('/order') and params['origClientOrderId']==self.late_fill:
+        if method=='DELETE' and path.endswith('/order') and self.late_fill and params.get('origClientOrderId')==self.late_fill:
             self.fill(self.late_fill);self.late_fill=None
         reply=super().request(method,path,params)
         if method=='POST' and path.endswith('/algoOrder') and self.algo_lost:
@@ -98,6 +100,7 @@ class NeutralTests(unittest.TestCase):
         self.assertFalse(self.x.calls);self.assertFalse(self.store.sessions())
         self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0],0)
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
         self.x=NeutralExchange();self.limits=neutral_limits();self.plan=neutral_plan()
@@ -116,6 +119,17 @@ class NeutralTests(unittest.TestCase):
     def order(self,cell,kind='OPEN'):
         s=self.store.sessions()[0]
         return [r['proposal']['params']['newClientOrderId'] for r in s['orders'] if r['cell']==cell and r['kind']==kind][-1]
+
+    def test_halt_cancels_resting_openers_on_both_legs(self):
+        from agentrader.bot.halted_entries import cancel_halted_entries
+        sid=self.start()
+        s=self.store.active_session(sid)
+        opening=[self.x.orders[r['proposal']['params']['newClientOrderId']] for r in s['orders'] if r['kind']=='OPEN']
+        self.assertEqual({o['positionSide'] for o in opening},{'SHORT','LONG'})
+        self.store.halt('halt')
+        cancel_halted_entries(self.runner,s)
+        self.assertTrue(all(o['status']=='CANCELED' for o in opening))
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
 
     def until_order(self,sid,cell,kind='REDUCE'):
         for _ in range(8):
@@ -167,6 +181,171 @@ class NeutralTests(unittest.TestCase):
         self.assertTrue(all(o['side']==('BUY' if o['positionSide']=='LONG' else 'SELL') for o in self.x.orders.values()))
         self.assertTrue(all(o['selfTradePreventionMode']=='EXPIRE_BOTH' for o in self.x.orders.values()))
         self.assertTrue(all(q==0 for q in self.x.legs.values()))
+
+    def test_open_evaluates_risk_once_and_keeps_final_ownership_check(self):
+        self.authorize()
+        clock = [time.time()]
+
+        def slow_risk(session):
+            clock[0] += 8
+
+        with patch('agentrader.bot.neutral_runner.time', SimpleNamespace(time=lambda: clock[0])), \
+                patch.object(self.runner, '_risk', side_effect=slow_risk) as risk, \
+                patch.object(self.runner, '_owned', wraps=self.runner._owned) as ownership:
+            result = self.runner.open(self.plan['plan_id'], 1, True)
+
+        self.assertEqual(result['state'], 'NEUTRAL_ORDER_SUBMITTED')
+        self.assertEqual(risk.call_count, 1)
+        self.assertEqual(ownership.call_count, 3)
+        self.assertEqual(len([call for call in self.x.calls if call[0] == 'POST']), 1)
+
+    def test_worker_claim_waits_for_monitor_and_honours_revocation(self):
+        self.authorize()
+        report = self.runner.open(self.plan['plan_id'], 1, True, defer_management=True)
+        self.assertEqual(report['state'], 'NEUTRAL_OPENING')
+        self.assertFalse(self.x.calls)
+        self.store.halt('manual halt after claim')
+        self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'CLOSED')
+        self.assertFalse(self.x.calls)
+
+    def test_reviewed_claim_uses_one_snapshot_and_checks_digest_before_consent(self):
+        from agentrader.bot.preflight_identity import PreflightChanged, preflight_fingerprint
+        from agentrader.shared.mutation_deadline import MutationDeadline
+        created = self.service.create(self.plan, 'local:test')
+        def authorize():
+            self.service.authorize(self.plan['plan_id'], 1, created['authorization_token'], 'approve', 'local:test')
+
+        options = dict(entry_deadline=MutationDeadline(time.time()+30), _authorize=authorize, defer_management=True)
+        fingerprint = preflight_fingerprint(compile_neutral(self.plan, self.snapshot(), self.limits))
+        with self.assertRaises(PreflightChanged):
+            self.runner.open(self.plan['plan_id'], 1, True, expected_preflight='0'*64, **options)
+        self.assertEqual(self.service.show(self.plan['plan_id'], 1)['state'], 'PENDING_APPROVAL')
+        self.assertFalse(self.store.sessions())
+        with patch.object(self.runner, '_snapshot', wraps=self.runner._snapshot) as snapshot:
+            result = self.runner.open(self.plan['plan_id'], 1, True, expected_preflight=fingerprint, **options)
+        self.assertEqual(snapshot.call_count, 1)
+        self.assertEqual(result['state'], 'NEUTRAL_OPENING')
+        self.assertFalse(self.x.orders)
+
+    def test_isolated_wallet_only_credits_verified_open_fees_on_remaining_inventory(self):
+        from agentrader.bot.account_ownership import _remaining_open_fees
+        def trade(i, side, qty, fee, asset='USDT'):
+            return dict(id=i, positionSide='LONG', side=side, qty=qty, commission=fee, commissionAsset=asset)
+        rows = [trade(1,'BUY','2','0.02'), trade(2,'SELL','1','0.03')]
+        self.assertEqual(_remaining_open_fees(rows,'LONG'), Decimal('0.01'))
+        self.assertEqual(_remaining_open_fees(rows,'SHORT'), 0)
+        rows += [trade(3,'SELL','1','0.03'), trade(4,'BUY','1','2','BNB'), trade(5,'BUY','1','-0.02')]
+        self.assertEqual(_remaining_open_fees(rows,'LONG'), 0)
+
+    def test_fill_during_position_read_rechecks_wallet_with_matching_trade_fees(self):
+        from agentrader.shared.errors import MarketDataDeferred
+        self.plan['execution'].update(margin_mode='ISOLATED', leverage=10)
+        original = self.x.get
+
+        def isolated_get(path, params=None):
+            rows = original(path, params)
+            if path.endswith('/symbolConfig'):
+                for row in rows:
+                    row.update(marginType='ISOLATED', leverage=10)
+            return rows
+
+        self.x.get = isolated_get
+        self.start()
+        session = self.store.sessions()[0]
+        orders, algos = self.runner._results(session), self.runner._algos(session)
+        cid = self.order(0)
+        leverage = session['plan']['execution']['leverage']
+        get = self.x.get
+        fee = Decimal('0.01')
+        debit = fee
+
+        def broker_read(path, params=None):
+            if path.endswith('/positionRisk') and self.x.orders[cid]['status'] == 'NEW':
+                self.x.fill(cid)
+                self.x.trades[-1].update(commission=str(fee), commissionAsset='USDT')
+            rows = get(path, params)
+            if path.endswith('/positionRisk'):
+                for row in rows:
+                    qty = abs(Decimal(row['positionAmt']))
+                    if qty:
+                        row['isolatedWallet'] = str(qty * Decimal(row['entryPrice']) / leverage - debit)
+            return rows
+
+        with patch.object(self.x, 'get', side_effect=broker_read):
+            with self.assertRaises(MarketDataDeferred):
+                self.runner._owned(session, orders, algos)
+            fresh = self.runner._results(session)
+            self.assertGreater(self.runner._owned(session, fresh, algos)['LONG'], 0)
+            debit += Decimal('0.01')
+            with self.assertRaisesRegex(ValueError, 'gerçek cüzdanı'):
+                self.runner._owned(session, fresh, algos)
+
+    def test_first_approval_expires_during_final_market_guard(self):
+        from agentrader.shared.mutation_deadline import MutationDeadline
+        self.authorize()
+        sid = self.runner.open(self.plan['plan_id'], 1, True, defer_management=True)['session_id']
+        original = self.runner._entry_mark
+
+        def expire_at_final_mark(session, params, mark):
+            with patch.object(self.runner, '_opening_deadline', return_value=MutationDeadline(time.time()-1)):
+                return original(session, params, mark)
+
+        with patch.object(self.runner, '_entry_mark', side_effect=expire_at_final_mark):
+            result = self.runner.manage(sid, True)
+        self.assertEqual(result['state'], 'NEUTRAL_DRAINING')
+        evidence = json.loads(self.store.intent(self.order(0))['response'])
+        self.assertEqual(evidence['reason'], 'AUTHORITY_EXPIRED')
+        self.assertEqual(evidence['pre_dispatch_check'], 'FINAL_MARK_AND_FILTERS')
+        self.assertEqual(evidence['delivery_status'], 'NOT_SENT')
+        self.assertFalse(self.x.orders)
+
+    def test_worker_claim_first_monitor_submits_one_open(self):
+        self.authorize()
+        report = self.runner.open(self.plan['plan_id'], 1, True, defer_management=True)
+        self.assertFalse(self.x.calls)
+        self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'NEUTRAL_ORDER_SUBMITTED')
+        self.assertEqual(len(self.x.orders), 1)
+
+    def test_monitor_readiness_expires_with_valid_plan(self):
+        from agentrader.shared.mutation_deadline import MutationDeadline, monitor_entry_window
+        self.authorize()
+        sid = self.runner.open(self.plan['plan_id'], 1, True, defer_management=True)['session_id']
+        window = MutationDeadline.from_duration(30)
+        original = self.runner._entry_mark
+
+        def expire_readiness(*args):
+            mark = original(*args)
+            window.monotonic_until = 0
+            return mark
+
+        with monitor_entry_window(window), patch.object(self.runner, '_entry_mark', side_effect=expire_readiness):
+            result = self.runner.manage(sid, True)
+        self.assertEqual(result['state'], 'MARKET_DATA_DEFERRED')
+        self.assertFalse(self.x.orders)
+        self.assertEqual(self.store.sessions()[0]['phase'], 'ACTIVE')
+        with monitor_entry_window(MutationDeadline.from_duration(30)):
+            self.assertEqual(self.runner.manage(sid, True)['state'], 'NEUTRAL_ORDER_SUBMITTED')
+        self.assertEqual(len(self.x.orders), 1)
+
+    def test_changed_final_ownership_prevents_open_submission(self):
+        self.authorize()
+        real_owned = self.runner._owned
+
+        def ownership(session, results=None, algos=None, **kwargs):
+            proof = real_owned(session, results, algos, **kwargs)
+            if self.store.intents() and self.store.sessions()[0]['phase'] == 'ACTIVE':
+                return proof | {'LONG': Decimal('0.001')}
+            return proof
+
+        with patch.object(self.runner, '_owned', side_effect=ownership):
+            report = self.runner.open(self.plan['plan_id'], 1, True)
+
+        self.assertEqual(report['state'], 'CLOSED')
+        self.assertFalse(self.x.calls)
+        rejected, = [row for row in self.store.intents() if row['state'] == 'REJECTED']
+        evidence = json.loads(rejected['response'])
+        self.assertEqual(evidence['delivery_status'], 'NOT_SENT')
+        self.assertEqual(evidence['pre_dispatch_check'], 'OWNERSHIP_AND_INVENTORY')
 
     def test_long_fill_gets_native_protection_then_profit_order_and_refill(self):
         sid=self.start();original=self.order(0);self.x.fill(original)
@@ -232,6 +411,30 @@ class NeutralTests(unittest.TestCase):
             if self.runner.manage(sid,True)['state']=='CLOSED':break
         self.assertEqual(self.store.sessions(),[])
         self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
+    def test_native_fill_between_parent_and_trade_reads_restarts_proof(self):
+        sid = self.start()
+        self.x.fill(self.order(0))
+        self.runner.manage(sid, True)
+        original = self.x.get
+        fired = False
+
+        def observe(path, params=None):
+            nonlocal fired
+            if path.endswith('/userTrades') and not fired:
+                fired = True
+                self.x.fire('LONG')
+            return original(path, params)
+
+        before = list(self.x.calls)
+        with patch.object(self.x, 'get', side_effect=observe):
+            outcome = self.runner.manage(sid, True)
+        self.assertTrue(fired)
+        self.assertEqual(outcome['state'], 'MARKET_DATA_DEFERRED')
+        self.assertEqual(self.x.calls, before)
+        self.assertFalse(self.store.halt_reason())
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.close_until_flat(sid)
 
     def close_until_flat(self,sid):
         for _ in range(12):

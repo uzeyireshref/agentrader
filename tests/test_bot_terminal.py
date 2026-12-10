@@ -566,6 +566,117 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(snapshots, 2)
         self.assertTrue(self.store.sessions())
 
+    def test_terminal_child_monitor_budget_requires_single_session_without_timer(self):
+        from agentrader.application.bot_worker import monitor
+        from agentrader.shared.transport import remaining_budget
+
+        draft, _ = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        self.consent(self.process())
+        self.process(True)
+        def sample(engine, timers, records, *, terminal_read):
+            return terminal_read, remaining_budget(60)
+        with patch('agentrader.application.bot_worker._monitor_sessions', side_effect=sample):
+            self.assertFalse(monitor(self.engine,{})[0])
+            order = dict(verified='FINISHED', child_id=7, child_pending=False, unresolved=False)
+            with patch('agentrader.bot.single_evidence.read_session_evidence',
+                       return_value=(4,dict(orders={'stop':order}))):
+                enabled, budget = monitor(self.engine,{})
+                self.assertTrue(enabled)
+                self.assertGreater(budget, 40)
+                enabled, budget = monitor(self.engine,{'timer'})
+                self.assertFalse(enabled)
+                self.assertLessEqual(budget, 12)
+                order['child_pending'] = True
+                self.assertFalse(monitor(self.engine,{})[0])
+
+    def test_terminal_single_web_reconciliation_without_pause(self):
+        from agentrader.bot.v2_runner import V2Runner
+        draft, _ = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        self.consent(self.process())
+        sid = self.process(True)['result']['session_id']
+        session = self.store.active_session(sid)
+        runner = V2Runner(self.engine.plans, self.x, self.engine.limits)
+        runner.manage(sid, True)
+        stop, target = [self.x.algos[p['params']['clientAlgoId']] for p in session['protections']]
+        acks = {r['clientAlgoId']: json.loads(self.store.intent(r['clientAlgoId'])['response'])
+                for r in (stop,target)}
+        child = self.x.request('POST', '/fapi/v1/order', dict(symbol='BTCUSDT', type='MARKET',
+            side='SELL', quantity=str(self.x.amount), positionSide=stop['positionSide'],
+            reduceOnly='true', newClientOrderId='native-child'))
+        stop.update(algoStatus='FINISHED', actualOrderId=child['orderId'], updateTime=200)
+        target.update(algoStatus='EXPIRED', actualOrderId='', updateTime=201)
+        self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
+        before = list(self.x.calls)
+        self.job('PREVIEW_CONTROL', dict(session_id=sid, kind='RESUME_MONITOR', close_position=False), 'closed-review')
+        self.consent(self.process(), 'closed-consent')
+        job = self.process(True)
+        self.assertEqual(job['state'], 'SUCCEEDED', job.get('error_code'))
+        self.assertEqual(job['result']['state'], 'SESSION_CLOSED')
+        self.assertFalse(job['result']['entry_halt_cleared'])
+        self.assertIsNotNone(self.store.halt_reason())
+        self.assertEqual(self.x.calls, before)
+        self.assertEqual(runner.book.state(sid), 'RELEASED')
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM control WHERE name=?',
+                                               ('terminal_recovery_halt:'+sid,)).fetchone())
+
+        # Pre-fix sessions kept both original broker acknowledgements after closing.
+        for cid, ack in acks.items():
+            self.store.update(cid, 'NEW', ack)
+        control = dict(session_id=sid, kind='RESUME_MONITOR', close_position=False)
+        self.job('PREVIEW_CONTROL', control, 'legacy-stale')
+        stale = self.process()
+        self.consent(stale, 'legacy-stale-confirm')
+        self.store.update(target['clientAlgoId'], 'EXPIRED', target)
+        failed = self.process(True)
+        self.assertEqual(failed['error_code'], 'REVIEW_SCOPE_CHANGED')
+        self.assertEqual(self.store.intent(stop['clientAlgoId'])['state'], 'NEW')
+        self.store.update(target['clientAlgoId'], 'NEW', acks[target['clientAlgoId']])
+        self.job('PREVIEW_CONTROL', control, 'legacy-preview')
+        review = self.process()
+        self.assertEqual(review['state'], 'SUCCEEDED', review)
+        self.consent(review, 'legacy-confirm')
+        result = self.process(True)
+        self.assertEqual(result['state'], 'SUCCEEDED', result)
+        self.assertEqual(result['result']['state'], 'SINGLE_DELIVERIES_RECONCILED')
+        self.assertFalse(result['result']['entry_halt_cleared'])
+        self.assertTrue(self.store.halt_reason())
+        self.assertEqual(self.x.calls, before)
+        for row in (stop, target):
+            self.assertEqual(self.store.intent(row['clientAlgoId'])['state'], row['algoStatus'])
+        self.job('PREVIEW_CONTROL', control, 'legacy-repeat')
+        self.assertEqual(self.process()['error_code'], 'SESSION_NOT_ACTIVE')
+
+    def test_terminal_recovery_halt_needs_matching_generation_and_confirmed_flat_account(self):
+        draft,_=self.plan_fixture()
+        self.job('PREVIEW_PLAN',{'draft':draft})
+        self.consent(self.process())
+        sid=self.process(True)['result']['session_id']
+        session=self.store.active_session(sid)
+        session.update(active=False,status='CLOSED')
+        self.store.save_session(session)
+        db=self.store.db
+        halt='V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.'
+        self.store.halt(halt)
+        with db:
+            db.execute("UPDATE risk_reservations SET state='RELEASED' WHERE reservation_id=?",(sid,))
+            db.execute("UPDATE intents SET state='FILLED'")
+            db.execute("INSERT INTO control SELECT ?,CAST(rowid AS TEXT) FROM control WHERE name='halt'",
+                       ('terminal_recovery_halt:'+sid,))
+        control=dict(session_id=sid,kind='RESUME_MONITOR',close_position=False)
+        self.job('PREVIEW_CONTROL',control,'terminal-control')
+        review=self.process()
+        self.assertEqual(review['result']['data']['state'],'CLOSED')
+        self.assertEqual(self.store.halt_reason(),halt)
+        self.consent(review,'terminal-confirm')
+        with patch('agentrader.bot.v2_preflight.read_many',return_value=([],[],[])):
+            result=self.process(True)
+        self.assertTrue(result['result']['entry_halt_cleared'],result.get('error_code'))
+        self.assertIsNone(self.store.halt_reason())
+        self.job('PREVIEW_CONTROL',control,'terminal-repeat')
+        self.assertEqual(self.process()['error_code'],'SESSION_NOT_ACTIVE')
+
     def test_control_review_expiring_during_session_validation_cannot_revoke_entry(self):
         draft,_=self.plan_fixture()
         self.job('PREVIEW_PLAN',{'draft':draft})
@@ -733,6 +844,76 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(fixture.runner.book.state(session['id']),'COMMITTED')
         self.assertEqual(self.x.calls,before)
 
+    def test_grid_seed_read_failure_reports_claim_and_reviews_unsent_halt(self):
+        from agentrader.application.bot_worker import monitor
+        from agentrader.bot.grid_runner import GRID_OPEN_HALT
+        from agentrader.shared.transport import RequestBudgetExpired
+        from test_grid_runner import GridExchange
+        from test_grid_plan import limits
+
+        draft, snap = self.plan_fixture()
+        draft.update(kind='GRID', entry='75725', stop='74000', target='80000',
+                     grid=dict(lower='73000', upper='78000', intervals='4',
+                               spacing='ARITHMETIC', budget='300', sizing='NOTIONAL'))
+        snap['mark']['markPrice'] = draft['entry']
+        self.x = GridExchange()
+        self.engine = BotEngine(self.settings, self.x, self.store, limits())
+        with patch('agentrader.bot.grid_runner.collect_flat_snapshot', return_value=snap):
+            self.job('PREVIEW_PLAN', {'draft':draft})
+            preview = self.process()
+            self.assertEqual(preview['state'], 'SUCCEEDED', preview)
+            self.consent(preview)
+            with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=RequestBudgetExpired('GET')):
+                job = self.process(True)
+            session, = self.store.sessions()
+            sid = session['id']
+            self.assertEqual(job['state'], 'NEEDS_REVIEW', job)
+            self.assertEqual(job['result']['session_id'], sid)
+            self.assertEqual(job['result']['diagnostic']['delivery_status'], 'READ_FAILED')
+            self.assertEqual(json.loads(self.store.intent(session['entry_id'])['response'])['delivery_status'], 'NOT_SENT')
+            self.assertEqual(self.store.halt_reason(), GRID_OPEN_HALT + ' ' + sid)
+            monitor(self.engine,{})
+        self.assertFalse(self.store.active_session(sid))
+        control = dict(session_id=sid, kind='REVIEW_ENTRY_HALT', close_position=False)
+        cid = session['entry_id']
+        original = json.loads(self.store.intent(cid)['response'])
+        for state, evidence in [('UNKNOWN', original), ('REJECTED', {'status':'REJECTED','executedQty':'0'}),
+                                ('REJECTED', original | {'broker_observed':True})]:
+            with self.subTest(state=state, evidence=evidence):
+                self.store.update(cid, state, evidence)
+                self.job('PREVIEW_CONTROL', control, 'negative-' + str(len(evidence)) + state)
+                self.assertNotEqual(self.process()['state'], 'SUCCEEDED')
+                self.assertEqual(self.store.halt_reason(), GRID_OPEN_HALT + ' ' + sid)
+        self.store.update(cid, 'REJECTED', original)
+        self.job('PREVIEW_CONTROL', control, 'scoped-review')
+        scoped = self.process()
+        self.assertEqual(scoped['state'], 'SUCCEEDED', scoped)
+        self.store.halt(GRID_OPEN_HALT)
+        self.consent(scoped, 'stale-scoped')
+        self.assertNotEqual(self.process(True)['state'], 'SUCCEEDED')
+        params = session['orders'][0]['proposal']['params']
+        self.store.update(cid, 'REJECTED', params | dict(clientOrderId=cid, origQty=params['quantity'],
+                                                         executedQty='0', status='REJECTED'))
+        get = self.x.get
+        orders = [{'clientOrderId':cid}]
+        def history(path, params=None):
+            if path == '/fapi/v1/allOrders':
+                return list(orders)
+            return get(path, params)
+        with patch.object(self.x, 'get', side_effect=history):
+            self.job('PREVIEW_CONTROL', control, 'legacy-visible')
+            self.assertNotEqual(self.process()['state'], 'SUCCEEDED')
+            orders.clear()
+            self.job('PREVIEW_CONTROL', control, 'legacy-review')
+            legacy = self.process()
+            self.assertEqual(legacy['state'], 'SUCCEEDED', legacy)
+            self.assertEqual(legacy['result']['data']['recovery']['deliveries'][cid],
+                             'LEGACY_REJECTED_NO_BROKER_ACTIVITY')
+            self.consent(legacy, 'legacy-consent')
+            self.assertEqual(self.process(True)['result']['state'], 'ENTRY_HALT_CLEARED')
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.x.calls, [])
+
     def test_one_reviewed_close_finishes_previously_paused_grid(self):
         from dataclasses import replace
         from agentrader.application.bot_worker import monitor
@@ -742,6 +923,8 @@ class BotTerminalTests(unittest.TestCase):
         fixture.setUp()
         self.addCleanup(fixture.tearDown)
         sid=fixture.start()
+        cids=[p['params']['clientAlgoId'] for p in fixture.store.active_session(sid)['protections']]
+        acks={cid:dict(fixture.store.intent(cid)) for cid in cids if fixture.store.intent(cid)}
         self.engine=BotEngine(replace(self.settings,owner=fixture.service.owner),fixture.x,fixture.store,fixture.runner.limits)
         fixture.store.halt('operator entry halt')
         with fixture.store.db:
@@ -754,6 +937,67 @@ class BotTerminalTests(unittest.TestCase):
         self.assertFalse(fixture.store.active_session(sid))
         self.assertEqual(fixture.runner.book.state(sid),'RELEASED')
         self.assertTrue(fixture.store.halt_reason())
+        for cid,ack in acks.items():
+            fixture.store.update(cid,'NEW',json.loads(ack['response']))
+        control=dict(session_id=sid,kind='RESUME_MONITOR',close_position=False)
+        self.job('PREVIEW_CONTROL',control,'grid-terminal')
+        review=self.process()
+        self.assertEqual(set(review['result']['data']['deliveries']),set(acks))
+        self.assertTrue(all(fixture.store.intent(cid)['state']=='NEW' for cid in acks))
+        writes=list(fixture.x.calls)
+        self.consent(review,'grid-terminal-consent')
+        completed=self.process(True)
+        self.assertEqual(completed['result'].get('state'),'GRID_DELIVERIES_RECONCILED',completed.get('error_code'))
+        self.assertTrue(fixture.store.halt_reason())
+        self.assertEqual(writes,fixture.x.calls)
+        self.assertTrue(all(fixture.store.intent(cid)['state'] in ('EXPIRED','CANCELED') for cid in acks))
+
+        recovery=dict(session_id=sid,kind='REVIEW_ENTRY_HALT',close_position=False)
+        self.job('PREVIEW_CONTROL',recovery,'operator-halt')
+        self.assertNotEqual(self.process()['state'],'SUCCEEDED')
+        reason='V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.'
+        fixture.store.halt(reason)
+        self.job('PREVIEW_CONTROL',recovery,'closed-grid-halt')
+        review=self.process()
+        self.assertEqual(review['state'],'SUCCEEDED',review.get('error_code'))
+        fixture.store.halt(reason)
+        self.consent(review,'stale-halt-consent')
+        self.assertNotEqual(self.process(True)['state'],'SUCCEEDED')
+        self.assertEqual(fixture.store.halt_reason(),reason)
+        self.job('PREVIEW_CONTROL',recovery,'new-halt')
+        self.consent(self.process(),'new-halt-consent')
+        completed=self.process(True)
+        self.assertEqual(completed['result']['state'],'ENTRY_HALT_CLEARED')
+        self.assertIsNone(fixture.store.halt_reason())
+        self.assertEqual(writes,fixture.x.calls)
+
+    def test_halted_paused_grid_withdraws_only_owned_openers(self):
+        from dataclasses import replace
+        from agentrader.application.bot_worker import monitor
+        from test_grid_runner import GridRunnerTests
+
+        fixture=GridRunnerTests()
+        fixture.setUp()
+        self.addCleanup(fixture.tearDown)
+        sid=fixture.start()
+        engine=BotEngine(replace(self.settings,owner=fixture.service.owner),fixture.x,fixture.store,fixture.runner.limits)
+        s=fixture.store.active_session(sid)
+        ids={r['proposal']['params']['newClientOrderId'] for r in s['orders'] if r['kind']=='OPEN'}
+        self.assertTrue(ids)
+        fixture.store.halt('test halt')
+        with fixture.store.db:
+            fixture.store.db.execute('INSERT INTO control VALUES(?,?)',('bot_monitor_paused:'+sid,'true'))
+        before=len(fixture.x.calls)
+        monitor(engine,{})
+        writes=fixture.x.calls[before:]
+        self.assertEqual(len(writes),len(ids))
+        self.assertEqual({p['orderId'] for m,path,p in writes if m=='DELETE' and path=='/fapi/v1/order'},
+                         {fixture.x.orders[c]['orderId'] for c in ids})
+        for cid in ids:self.assertEqual(fixture.x.orders[cid]['status'],'CANCELED')
+        monitor(engine,{})
+        self.assertEqual(fixture.x.calls[before:],writes)
+        self.assertEqual(fixture.store.halt_reason(),'test halt')
+        self.assertEqual(fixture.runner.book.state(sid),'COMMITTED')
 
     def test_expired_stop_grid_review_cannot_persist_a_close_decision(self):
         from dataclasses import replace
@@ -1054,6 +1298,24 @@ class TerminalPlanCompilerTests(unittest.TestCase):
     def test_budget_and_target_shares_remain_decimal(self):
         d=self.draft();d['targets']=[dict(price='94000',percent='33.3'),dict(price='95000',percent='66.7')]
         p=make_plan(d,'id',time.time());self.assertEqual(p['sizing'],dict(kind='NOTIONAL',amount='100',currency='USDT'));self.assertEqual(p['targets'][0]['fraction'],'0.333')
+
+    def test_reviewed_entry_window(self):
+        from datetime import datetime
+        for kind in ('SINGLE', 'GRID', 'NEUTRAL'):
+            draft = self.draft() | {'kind': kind}
+            if kind != 'SINGLE':
+                draft['grid'] = dict(lower='89000', upper='91000', upperStop='92000',
+                                     intervals='4', spacing='ARITHMETIC', sizing='NOTIONAL',
+                                     budget='220', longPercent='50')
+            for selection, seconds in (({}, 300), ({'entryWindowMinutes': 5}, 300),
+                                       ({'entryWindowMinutes': 60}, 3600)):
+                with self.subTest(kind=kind, selection=selection):
+                    plan = make_plan(draft | selection, 'fixed', 2000000000)
+                    elapsed = datetime.fromisoformat(plan['expires_at']) - datetime.fromisoformat(plan['created_at'])
+                    self.assertEqual(elapsed.total_seconds(), seconds)
+            for invalid in (0, 6, 61, True, '60', 60.0, None):
+                with self.assertRaisesRegex(BotError, 'INVALID_ENTRY_WINDOW'):
+                    make_plan(draft | {'entryWindowMinutes': invalid}, 'fixed', 2000000000)
 
     def test_created_time_never_rounds_into_the_future_on_an_unchanged_clock(self):
         from datetime import datetime

@@ -8,7 +8,7 @@ import sys
 import time
 from uuid import UUID
 
-from .errors import ExchangeError
+from .errors import ExchangeError, MarketDataDeferred
 
 
 _sending = ContextVar('mutation_deadline', default=())
@@ -33,10 +33,20 @@ def suspend_monitor_entries():
 
 def limit_monitor_entry(deadline):
     limits = _monitor_entry.get()
-    if limits:
-        remaining = limits[0].remaining() if limits[0] is not None else 0
-        deadline.monotonic_until = min(deadline.monotonic_until,time.monotonic()+remaining)
-    return deadline
+    return _MonitorEntryDeadline(deadline, limits[0]) if limits else deadline
+
+
+class _MonitorEntryDeadline:
+    def __init__(self, authority, readiness):
+        self.authority = authority
+        self.readiness = readiness
+
+    def check(self):
+        self.authority.check()
+        if self.readiness is None or self.readiness.remaining() <= 0 or not monitor_entry_allowed():
+            error = MarketDataDeferred()
+            error.code = 'WORKER_READINESS_EXPIRED'
+            raise error
 
 
 @lru_cache(maxsize=1)
