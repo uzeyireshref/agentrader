@@ -174,7 +174,9 @@ test('an unexpired review remains confirmable after the separate account snapsho
   t.mock.timers.enable({apis:['Date','setInterval'],now:stamp});
   await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
   await act(async()=>button('Hesabı yenile').click());await act(async()=>button('Yeni işlem').click());await act(async()=>button('Hesapta ön kontrol yap').click());
+  const snapshotsBefore = writes.filter(action => action === 'SNAPSHOT').length;
   await act(async()=>{t.mock.timers.tick(20000);});
+  assert.ok(writes.filter(action => action === 'SNAPSHOT').length > snapshotsBefore);
   await act(async()=>(host.querySelector('dialog input[type=checkbox]') as HTMLInputElement).click());
   assert.equal(button('Demo hesabında uygula').disabled,false);
   await act(async()=>{t.mock.timers.tick(41000);});
