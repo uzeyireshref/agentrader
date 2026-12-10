@@ -1,5 +1,15 @@
 # AgentTrader teknik gelişim geçmişi
 
+## İşlem bileti ve izleme durumu · 10 Aralık 2026
+
+Kaynak revizyonu `4bd8901adc6f262df67491458b2f0db7a1ce1495`, yayımlanmış Demo tabanı `5a64cbf69fe1acad2df0fb73bcabc0e909b2018e`. Geniş çalıştırmada 665 backend testi geçti. Dört GRID bant assertion’ı, değiştirilmemiş tabanın kanonik arşivinde aynı girdiler ve sonuçlarla tekrarlandı. Bu bağımsız GRID açığı inceleme dalının VPS’e dağıtımı öncesinde ele alınmalı. Kaynak arşivi üzerindeki paket, frontend ve ek işlem senaryoları ayrıca doğrulanır.
+
+Sözleşme, Mark ve veri güncelliği biletin üstüne alındı. Worker canlılığı, son başarılı oturum izleme kaydı ve yerel operasyon sağlığı ayrı kaynaklardan okunur. Ekrandaki oturum uyarısı, en son hesap önbelleği yerine `/api/bot/status` üzerindeki anlık SQLite projeksiyonunu kullanır. Operasyon özetinde algo günlüklerine özgü terminal `FINISHED` ve `RESOLVED_FLAT` durumları tanınır. VPS karşılaştırmasında etkin sürüm dokuz tanınmayan kayıt bildirdi. Aday aynı kayıtlarda dokuz terminal `FINISHED` ve `NO_LOCAL_BLOCKER_OBSERVED` üretti.
+
+Güncel hesap önbelleği yeniden kullanılır. Eski veya eksik kayıt aynı worker üzerinden yeni salt okunur bir snapshot talebi doğurur. Market planı elle yazılmış referans yoksa önizleme anındaki taze Mark değerini kullanır. Limit fiyatı ve grid merkezi taslakta ayrı kalır. Hesap ayarlarının taslağa aktarılması açık kullanıcı eylemidir.
+
+SINGLE planı için etkin Stop Loss ve Take Profit bağımsız saklanır. Stop yoksa `stop: null`, hedef yoksa `targets: []` kullanılır. Stop olmadan yalnız izole marjin ve kapalı otomatik teminat ekleme ile nominal veya teminat boyutlandırması desteklenir. İlgili işçi risk sınırları izole başlangıç teminatı ve masraf rezervini değerlendirir. Take Profit kapalıysa hedef emri kurulmaz. Yerel takip stopu ilk stopu güncellediği için başlangıç stopunu gerektirir. GRID ve NEUTRAL'ın strateji gereklilikleri sürer. Sahiplik, ayrı onay, son gönderim kontrolü ve terminal uzlaştırma uygulanır.
+
 9 Aralık 2026 Demo adayında GRID ve NEUTRAL izleme turunun yinelenen saat sorgusu kaldırıldı. NEUTRAL kapanışında üç sembol kontrolü sembol parametresiyle yapılıyor. Hesap genelinde sahiplik doğrulaması sürüyor. `8a23d0d` üzerinde ilk veya sonraki açıcı hazırlık ve yetki süreleri aynı hata olarak işlenince otomatik boşaltma görüldü. Yeni aday, gönderim sınırında gerçek giriş yetkisini ve worker hazırlığını ayrı denetliyor.
 
 Bu tarihçe 6.4.3 sabit üretim revizyonuna kadar ürünün değişimlerini ve kapanış kararlarını izler. [Güncel kabul](VERIFICATION_STATUS.md), [mimari](PROJECT_CONTEXT.md) ve [invariantlar](ARCHITECTURE_DECISIONS.md) ayrı kanonik belgelerdir. Tarihli belgeler ve yerel `.tmp` kayıtları bağlamlarında okunur. Yerel kanıt yolları yeni klonda mevcut olmayabilir. Özgün önce/sonra ağacı eksik olduğunda doğrulanabilir birleşik kaynak, deney ve güncel davranış kaydedildi.
