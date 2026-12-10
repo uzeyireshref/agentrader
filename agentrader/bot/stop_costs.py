@@ -29,10 +29,21 @@ def stop_unit_costs(entry, stop, valuation, fee=FEE_RATE):
     return gross, stop_fees, reserve
 
 
+def single_unit_risk(entry, stop, valuation, leverage, fee=FEE_RATE):
+    if stop is not None:
+        return stop_unit_costs(entry, stop, valuation, fee)
+    fees = 2 * valuation * fee
+    return valuation / leverage, fees, fees
+
+
 def budget_unit_cost(kind, entry, stop, valuation, leverage, *, refill_envelope=False):
-    gross, stop_fees, reserve = map(Fraction, stop_unit_costs(entry, stop, valuation))
     if kind == 'NOTIONAL':
         return Fraction(valuation)
+    if stop is None:
+        if kind != 'MARGIN':
+            raise ValueError('Azami kayıp hesabı için stop gerekli.')
+        return Fraction(valuation) / leverage + 2 * Fraction(valuation) * Fraction(FEE_RATE)
+    gross, stop_fees, reserve = map(Fraction, stop_unit_costs(entry, stop, valuation))
     if kind == 'MARGIN':
         return Fraction(valuation) / leverage + reserve
     return gross + (reserve if refill_envelope else stop_fees)

@@ -43,6 +43,31 @@ class SnapshotExchange:
 
 
 class V2PreflightTests(unittest.TestCase):
+    def test_stopless_single_requires_isolated_margin_and_verified_auto_add_off(self):
+        from agentrader.bot.preflight_errors import PreflightRejection
+        plan = plan_v2()
+        plan.update(stop=None, targets=[])
+        snap = snapshot()
+        with self.assertRaisesRegex(ValueError, 'Cross'):
+            prepare_single(plan, snap, RiskLimits(), now=1001)
+        plan['execution']['margin_mode'] = 'ISOLATED'
+        snap['settings']['marginType'] = 'ISOLATED'
+        for bad in (None, True, 'true', 0):
+            snap['settings']['isAutoAddMargin'] = bad
+            with self.assertRaises(PreflightRejection) as exc:
+                prepare_single(plan, snap, RiskLimits(), now=1001)
+            self.assertEqual(exc.exception.reason, 'ISOLATED_AUTO_MARGIN_UNVERIFIED')
+        snap['settings']['isAutoAddMargin'] = 'false'
+        ready = prepare_single(plan, snap, RiskLimits(), now=1001)
+        self.assertEqual(ready['protections'], [])
+        self.assertEqual(ready['targets'], [])
+        self.assertFalse(ready['execution_authorized'])
+        self.assertGreater(Decimal(ready['risk']['risk_with_fee_reserve']),
+                           Decimal(ready['risk']['initial_margin']))
+        plan['sizing']['kind'] = 'MAX_LOSS'
+        with self.assertRaisesRegex(ValueError, 'Azami kayıp'):
+            prepare_single(plan, snap, RiskLimits(), now=1001)
+
     def test_occupied_target_has_specific_rejection_before_ownership(self):
         from unittest.mock import Mock
         from agentrader.bot.preflight_errors import PreflightRejection

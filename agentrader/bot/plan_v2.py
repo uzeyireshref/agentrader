@@ -59,11 +59,15 @@ def validate_v2(plan):
     if plan['sizing']['kind'] not in ('NOTIONAL','MARGIN','MAX_LOSS') or plan['sizing']['currency']!='USDT':
         raise ValueError('Bütçe türü açık ve USDT olmalı.')
     positive(plan['sizing']['amount'],'Bütçe')
-    stop=positive(plan['stop'],'Stop')
+    single = execution['strategy'] == 'SINGLE'
+    stop = None if single and plan['stop'] is None else positive(plan['stop'], 'Stop')
+    if stop is None and (plan['sizing']['kind'] == 'MAX_LOSS' or execution['margin_mode'] != 'ISOLATED'):
+        raise ValueError('Azami kayıp hesabı ve Cross marjin için stop gerekli.')
     direction=1 if plan['direction']=='LONG' else -1
-    if direction*(ref-stop)<=0: raise ValueError('Stop yönle uyumsuz.')
+    if stop is not None and direction*(ref-stop)<=0: raise ValueError('Stop yönle uyumsuz.')
     targets=plan['targets']
-    if not isinstance(targets,list) or not 1<=len(targets)<=8: raise ValueError('1–8 hedef gerekli.')
+    if not isinstance(targets,list) or not (0 if single else 1)<=len(targets)<=8:
+        raise ValueError('Hedef sayısı stratejiyle uyuşmuyor.')
     previous=ref;total=Decimal(0)
     for target in targets:
         exact_fields(target,'price fraction','Hedef')
@@ -71,10 +75,11 @@ def validate_v2(plan):
         total+=positive(target['fraction'],'Hedef payı')
         if direction*(price-previous)<=0: raise ValueError('Hedef sırası yönle uyumsuz.')
         previous=price
-    if total!=1: raise ValueError('Hedef payları toplamı 1 olmalı.')
+    if targets and total!=1: raise ValueError('Hedef payları toplamı 1 olmalı.')
     if entry['trigger_price'] is not None:
         trigger=positive(entry['trigger_price'],'Tetik')
-        if direction*(trigger-stop)<=0 or direction*(Decimal(targets[0]['price'])-trigger)<=0:
+        if (stop is not None and direction*(trigger-stop)<=0 or
+                targets and direction*(Decimal(targets[0]['price'])-trigger)<=0):
             raise ValueError('Tetik fiyatı stop ve ilk hedef aralığında olmalı.')
     management=plan['management']
     if not isinstance(management,dict):
@@ -92,13 +97,15 @@ def validate_v2(plan):
         step=positive(trailing['min_step_bps'],'Takip güncelleme aralığı')
         if not 1<=distance<=5000 or not 1<=step<=distance:
             raise ValueError('Takip mesafesi 1–5000 bps, güncelleme aralığı 1–mesafe arasında olmalı.')
-        if direction*(activation-ref)<0 or direction*(Decimal(targets[-1]['price'])-activation)<=0:
+        if stop is None:
+            raise ValueError('Takip eden stop için başlangıç stopu gerekli.')
+        if direction*(activation-ref)<0 or targets and direction*(Decimal(targets[-1]['price'])-activation)<=0:
             raise ValueError('Takip etkinleşmesi referans ile son hedef arasında olmalı.')
     for key in ('allow_scale_in','allow_reverse','allow_reentry'):
         if type(management[key]) is not bool: raise ValueError('Yönetim izni boolean olmalı.')
     if management['allow_reverse']: raise ValueError('Otomatik yön çevirme desteklenmiyor.')
     be=management['break_even_after_target']
-    if be is not None and (type(be) is not int or not 1<=be<len(targets)):
+    if be is not None and (stop is None or type(be) is not int or not 1<=be<len(targets)):
         raise ValueError('Girişe stop hedefi geçersiz.')
     if type(plan['max_runs']) is not int or plan['max_runs']!=1:
         raise ValueError('Plan ilk etkinleştirmede tek başlangıç girişine yetkilidir.')
@@ -117,3 +124,10 @@ def validate_v2(plan):
         if not isinstance(plan[field],str) or not 1<=len(plan[field])<=2000:
             raise ValueError('Plan gerekçesi ve analiz kaynağı gerekli.')
     return plan
+
+
+def single_protection_levels(plan):
+    if plan['stop'] is not None:
+        yield 'STOP_MARKET', plan['stop']
+    if plan['targets']:
+        yield 'TAKE_PROFIT_MARKET', plan['targets'][-1]['price']

@@ -297,7 +297,7 @@ test('a pending account refresh leaves fresh controls usable and an invalid resu
   } finally { await ctx.cleanup(); }
 });
 
-test('account polling reuses the inbox view and only explicit refresh requests another broker snapshot', async t=>{
+test('account polling refreshes an expired view and allows an explicit read', async t=>{
   let jobs = 0;
   let cacheReads = 0;
   const ctx = await mount('Yönetim', async (url, init) => {
@@ -319,9 +319,9 @@ test('account polling reuses the inbox view and only explicit refresh requests a
     await act(async()=>ctx.root.render(terminal));
     for (let i=0; i<12; i++) await act(async()=>t.mock.timers.tick(5000));
     assert.ok(cacheReads >= 4 && cacheReads <= 5);
-    assert.equal(jobs, 1);
+    assert.equal(jobs, cacheReads);
     await act(async()=>button(ctx.host,'Hesabı yenile').click());
-    assert.equal(jobs, 2);
+    assert.equal(jobs, cacheReads+1);
   } finally { await ctx.cleanup(); t.mock.timers.reset(); }
 });
 
@@ -504,4 +504,35 @@ test('timed-out snapshot finalization cannot release a newer session snapshot', 
     assert.equal(disabled(button(ctx.host, 'Hesabı yenile')), false);
     assert.match(ctx.host.textContent!, /315,25/);
   } finally { await ctx.cleanup(); t.mock.timers.reset(); }
+});
+
+test('opening a ticket and switching contracts loads the matching mark and account settings', async () => {
+  const reads:string[]=[];
+  const ctx=await mount('Yeni işlem',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json({...healthy,monitors:[]});
+    if(String(url).startsWith('/api/bot/snapshot')){
+      const symbol=new URL(String(url),'https://terminal.test').searchParams.get('symbol')!;
+      reads.push(symbol);
+      const observed_at=Date.now()/1000;
+      const mark={symbol,price:symbol==='BTCUSDT'?'90000':'3000',observed_at,time:Date.now()};
+      const settings={leverage:symbol==='BTCUSDT'?3:5,margin:'ISOLATED',positionMode:'hedge'};
+      return Response.json({snapshot:{...snapshot(),symbol,observed_at,mark,settings,sessions:[]}});
+    }
+    assert.equal(init?.body,undefined);
+    return Response.json({jobs:[]});
+  });
+  const render=(symbol:string,entry:string)=>ctx.root.render(<BotConnected draft={{...initialBotDraft,symbol,entry}}
+    onDraft={()=>assert.fail('reading a mark must not change the draft')} onChart={()=>{}} symbols={['BTCUSDT','ETHUSDT']}/>);
+  try {
+    await act(async()=>render('BTCUSDT','90010'));
+    assert.match(ctx.host.textContent!,/Mark 90000 USDT · Güncel/);
+    assert.equal(ctx.host.querySelector<HTMLInputElement>('input[name=entry]')?.value,'90010');
+    await act(async()=>render('ETHUSDT','3010'));
+    assert.ok(reads.includes('ETHUSDT'));
+    assert.match(ctx.host.textContent!,/Mark 3000 USDT · Güncel/);
+    assert.match(ctx.host.textContent!,/Hesapta 5×/);
+    assert.doesNotMatch(ctx.host.textContent!,/Mark 90000 USDT/);
+    assert.equal(ctx.host.querySelector<HTMLInputElement>('input[name=entry]')?.value,'3010');
+  } finally { await ctx.cleanup(); }
 });

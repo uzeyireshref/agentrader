@@ -1,4 +1,4 @@
-import {validateBotDraft,type BotDraft} from './botPrototype';
+import {usesStop,usesTargets,validateBotDraft,type BotDraft} from './botPrototype';
 import {onTick} from './exactGeometry';
 import {orderPriceAllowed,orderPriceFilter,type OrderPriceFilter} from './botReferencePrice';
 
@@ -6,8 +6,10 @@ export function draftValidation(d: BotDraft, priceRule?: string | OrderPriceFilt
  const {fields, message} = validateBotDraft(d);
  const filter = typeof priceRule === 'object' ? orderPriceFilter(priceRule) : null;
  if (d.kind === 'SINGLE' && (filter || typeof priceRule === 'string')) {
-  const prices: [string, string][] = [['stop', d.stop], ['target', d.target]];
-  for (const [i, target] of (d.targets ?? []).entries()) {
+  const prices: [string, string][] = [];
+  if (usesStop(d)) prices.push(['stop',d.stop]);
+  if (usesTargets(d)) prices.push(['target',d.target]);
+  for (const [i, target] of (usesTargets(d)?d.targets??[]:[]).entries()) {
    if (i !== 0 || target.price !== d.target) prices.push([`targets.${i}.price`, target.price]);
   }
   if (d.orderType !== 'MARKET' && !d.options?.priceMatch) prices.push(['entry', d.entry]);

@@ -216,14 +216,18 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
         raise ValueError('Plan ve görünüm sembolü uyuşmuyor.')
     price = number(mark['markPrice'])
     direction = 1 if plan['direction'] == 'LONG' else -1
-    stop = number(plan['stop'])
+    stop = number(plan['stop']) if plan['stop'] is not None else None
+    if stop is None and (auto_add := settings.get('isAutoAddMargin')) is not False and auto_add != 'false':
+        raise PreflightRejection('ISOLATED_AUTO_MARGIN_UNVERIFIED',
+                                 'Stop olmadan izole marjinde otomatik teminat ekleme kapalı olmalı.')
     condition = plan['entry']['condition']
     trigger = number(plan['entry']['trigger_price']) if plan['entry']['trigger_price'] is not None else None
     if condition == 'MARK_AT_OR_BELOW' and price > trigger or condition == 'MARK_AT_OR_ABOVE' and price < trigger:
         return {'state': 'WAITING_CONDITION', 'execution_authorized': False}
     entry = trigger if condition == 'LIMIT' else price
     for value in (price, entry):
-        if direction*(value-stop) <= 0 or direction*(number(plan['targets'][0]['price'])-value) <= 0:
+        if (stop is not None and direction*(value-stop) <= 0 or
+                plan['targets'] and direction*(number(plan['targets'][0]['price'])-value) <= 0):
             raise PreflightRejection('PRICE_OUTSIDE_PROTECTION','Fiyat stop ve hedef aralığı dışında.')
         if abs(value-number(plan['entry']['reference_price']))/number(plan['entry']['reference_price'])*10000 > number(plan['entry']['max_drift_bps']):
             raise PreflightRejection('PRICE_DRIFT_EXCEEDED','Fiyat onaylı tolerans dışında.')
@@ -267,10 +271,11 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
     from agentrader.bot.entry_options import apply_options
     order=apply_options(order,plan['entry'])
     proposal = validate_order(order, info, plan['position_mode'], 'OPEN', price, snapshot['now_ms'])
-    targets = split_targets(str(quantity), plan['targets'], {'market': market_lot, 'lot': lot})
+    targets = split_targets(str(quantity), plan['targets'], {'market': market_lot, 'lot': lot}) if plan['targets'] else []
     exit_side = 'SELL' if direction == 1 else 'BUY'
     protections = []
-    for kind_, value in (('STOP_MARKET', plan['stop']), ('TAKE_PROFIT_MARKET', plan['targets'][-1]['price'])):
+    from agentrader.bot.plan_v2 import single_protection_levels
+    for kind_, value in single_protection_levels(plan):
         params = {'symbol': plan['symbol'], 'side': exit_side, 'positionSide': ps,
                   'type': kind_, 'closePosition': 'true', 'triggerPrice': value,
                   'workingType': 'MARK_PRICE'}

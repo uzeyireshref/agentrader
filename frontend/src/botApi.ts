@@ -20,6 +20,7 @@ export type BotStatus = {
   worker: string;
   execution_enabled: boolean;
   protection_enabled?: boolean;
+  monitors?: {session_id:string;symbol:string;monitor_paused:boolean;monitor:{health:'FRESH'|'STALE'|'STOPPED'|'NOT_OBSERVED';state?:string;last_success_at?:number|null}}[] | null;
   readiness?: {state:string;reasons:string[];progressing:boolean;live:boolean};
   error_code: string | null;
   environment: string;
@@ -119,6 +120,8 @@ export type CommandResult = {
 };
 export type BotSnapshot = {
   finished_at?:number;
+  symbol?:string;
+  settings?: BotAccountSettings|null;
   mark?: {symbol:string;price:string;time:number;observed_at:number}|null;
   account_ref: string;
   observed_at: number;
@@ -137,7 +140,7 @@ export type BotSnapshot = {
   entry_halted: boolean;
 };
 export type BotAccountSettings={leverage:number;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge'};
-export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string;notional_ceiling?:string;risk_notional_limit?:string|null;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
+export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string|null;isolated_risk?:string|null;notional_ceiling?:string;risk_notional_limit?:string|null;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
 type ReviewBase = {
   account_ref: string;
   expires_at: number;
@@ -217,6 +220,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   ACCOUNT_NOT_FLAT:'Bu giriş için hesapta açık pozisyon veya emir bulunmamalı. Hesap ve Emirler sekmelerini inceleyin; mevcut işlemler otomatik kapatılmaz.',
   TARGET_SYMBOL_OCCUPIED:'Bu sembolde mevcut pozisyon, açık emir veya bot oturumu var. Yeni bağımsız giriş açılamaz. Hesap ve Emirler sekmelerinde mevcut işlemi inceleyin.',
   SESSION_PROTECTION_UNVERIFIED:'Mevcut bir oturumun stop koruması doğrulanamadı. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.',
+  ISOLATED_AUTO_MARGIN_UNVERIFIED:'Stop Loss kapalıysa izole marjinde otomatik teminat eklemenin kapalı olduğu doğrulanmalı.',
   SNAPSHOT_STALE:'Hesap verisi ön kontrol sırasında eskidi. Hesabı yenileyip yeniden önizleyin.',
   COLLATERAL_INSUFFICIENT:'Doğrulanmış kullanılabilir USDT teminatı, işlem ve masraf rezervini karşılamıyor. Bütçeyi ve açık işlemlerin teminatını inceleyin.',
   BUDGET_TOO_SMALL:'Bütçe, sözleşmenin miktar adımına uygun pozitif miktar üretmiyor. Bütçeyi ve sözleşme limitlerini inceleyin.',

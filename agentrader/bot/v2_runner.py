@@ -129,15 +129,18 @@ class V2Runner:
         expected=apply_options(expected,plan['entry'])
         if params != expected or number(params['quantity']) <= 0:
             raise ValueError('V2 kayıtlı giriş kapsamı uyuşmuyor.')
-        if len(session['protections']) != 2:
+        from agentrader.bot.plan_v2 import single_protection_levels
+        levels = list(single_protection_levels(plan))
+        if len(session['protections']) != len(levels):
             raise ValueError('V2 koruma paketi eksik.')
         restore_ids = session.get('restore_protection_ids', {})
         if (not isinstance(restore_ids, dict) or not set(restore_ids) <= {'0', '1'}
                 or any(not isinstance(nonce, str) or len(nonce) != 32
                        or any(c not in '0123456789abcdef' for c in nonce) for nonce in restore_ids.values())):
             raise ValueError('RESTORE_PROTECTION_ID_INVALID')
-        for index, (kind, trigger) in enumerate((('STOP_MARKET', plan['stop']),
-                                                ('TAKE_PROFIT_MARKET', plan['targets'][-1]['price']))):
+        if set(restore_ids) - {str(index) for index in range(len(levels))}:
+            raise ValueError('RESTORE_PROTECTION_ID_INVALID')
+        for index, (kind, trigger) in enumerate(levels):
             nonce = restore_ids.get(str(index))
             role = ['restore-protection', index, nonce] if nonce else 'protection-'+str(index)
             expected = {'symbol': plan['symbol'], 'side': 'SELL' if side == 'BUY' else 'BUY',
@@ -145,7 +148,7 @@ class V2Runner:
                         'triggerPrice': str(number(trigger)), 'workingType': 'MARK_PRICE',
                         'algoType': 'CONDITIONAL', 'clientAlgoId': self._id(session, role)}
             proposal = session['protections'][index]
-            if index == 0 and (repair := session.get('sl_repair')) is not None:
+            if kind == 'STOP_MARKET' and (repair := session.get('sl_repair')) is not None:
                 original_cid = self._id(session, 'protection-0')
                 original = dict(proposal, params=dict(expected, clientAlgoId=original_cid))
                 if repair != original:
@@ -157,20 +160,24 @@ class V2Runner:
         retired_ids = set()
         for retired in session.get('restore_retired_protections', []):
             index, nonce, proposal = retired['index'], retired['nonce'], retired['proposal']
-            if type(index) is not int or index not in (0, 1):
+            if type(index) is not int or not 0 <= index < len(levels):
                 raise ValueError('RESTORE_PROTECTION_HISTORY_INVALID')
             current = session['protections'][index]
             role = ['restore-protection', index, nonce] if nonce else 'protection-'+str(index)
-            if index == 0 and nonce is None and session.get('sl_repair') is not None:
+            if current['params']['type'] == 'STOP_MARKET' and nonce is None and session.get('sl_repair') is not None:
                 role = ['sl-repair', self._id(session, 'protection-0')]
             cid = self._id(session, role)
             if (proposal != dict(current, params=dict(current['params'], clientAlgoId=cid)) or
                     cid in retired_ids or cid == current['params']['clientAlgoId']):
                 raise ValueError('RESTORE_PROTECTION_HISTORY_INVALID')
             retired_ids.add(cid)
-        previous=session['protections'][0]['params']['clientAlgoId']
-        previous_trigger=number(plan['stop']);previous_quantity=number(session['prepared']['quantity'])
         transitions=session.get('stop_transitions',[])
+        if plan['stop'] is None and (transitions or session.get('sl_repair')):
+            raise ValueError('SINGLE stop kaydı planla uyuşmuyor.')
+        if transitions:
+            previous = session['protections'][0]['params']['clientAlgoId']
+            previous_trigger = number(plan['stop'])
+            previous_quantity = number(session['prepared']['quantity'])
         for index,transition in enumerate(transitions):
             reason=transition.get('reason','break-even')
             if (reason not in ('break-even','trailing') or
@@ -502,7 +509,7 @@ class V2Runner:
                     raise
                 rejected = not delivery_started or exc.delivery_status in ('NOT_SENT', 'REJECTED')
                 evidence = {'code': exc.code, 'delivery_status': exc.delivery_status if delivery_started else 'NOT_SENT'}
-                if not entry and session.get('engine') == 'v2' and proposal in session.get('protections', ())[:1]:
+                if not entry and session.get('engine') == 'v2' and proposal['params']['type'] == 'STOP_MARKET' and proposal in session.get('protections', ()):
                     broker_evidence = evidence | {'http_status': exc.http_status}
                     if confirmed_sl_rejection(proposal, broker_evidence) is not None:
                         evidence = broker_evidence | {'broker_rejected_sync': True}
@@ -826,7 +833,8 @@ class V2Runner:
     def _exit_crossed(self, session, entry, stop, price):
         plan = session['plan']
         sign = 1 if plan['direction'] == 'LONG' else -1
-        if sign*(price-number(stop)) <= 0 or sign*(price-number(plan['targets'][-1]['price'])) >= 0:
+        if (stop is not None and sign*(price-number(stop)) <= 0 or
+                plan['targets'] and sign*(price-number(plan['targets'][-1]['price'])) >= 0):
             return True
         return ('priceMatch' in session['prepared']['entry']['params']
                 and (not price_in_scope(plan, entry['price']) or not price_in_scope(plan, entry.get('avgPrice', 0))))
@@ -1103,6 +1111,8 @@ class V2Runner:
             return False
         if session['status'] == 'CRITICAL_UNPROTECTED' or any(p.get('sl_recovery') for p in session.get('exits', ())):
             return True
+        if session['plan']['stop'] is None:
+            return False
         proposal = session['protections'][0]
         intent = intent_for(self.store, proposal, observe_conflict=True)
         return (session.get('sl_repair') is not None and intent is None
@@ -1156,6 +1166,7 @@ class V2Runner:
                               and (not exc.retryable or before is not None and before != after))
             core_failure = (isinstance(exc, ProtectionEvidenceError) and session
                             and session.get('engine') == 'v2'
+                            and session['plan']['stop'] is not None
                             and session['protections'][0]['params']['clientAlgoId'] == exc.client_id
                             and not any(view['state'] in ('TRIGGERING', 'TRIGGERED')
                                         for view in exc.observations))
@@ -1701,8 +1712,10 @@ class V2Runner:
                 observed_mark = self._read_strategy_mark(s)
                 mark, price = observed_mark.data, observed_mark.price
                 sign = 1 if s['plan']['direction'] == 'LONG' else -1
-                in_range = (sign*(price-number(s['plan']['stop'])) > 0
-                            and sign*(number(s['plan']['targets'][-1]['price'])-price) > 0)
+                stop = s['plan']['stop']
+                targets = s['plan']['targets']
+                in_range = ((stop is None or sign*(price-number(stop)) > 0)
+                            and (not targets or sign*(number(targets[-1]['price'])-price) > 0))
                 params=s['prepared']['entry']['params']
                 if 'priceMatch' in params:in_range=in_range and price_in_scope(s['plan'],entry['price'])
                 if params.get('timeInForce')=='GTD':
@@ -1760,7 +1773,7 @@ class V2Runner:
             cid = proposal['params']['clientAlgoId']
             if cid in unsent_repairs:
                 continue
-            base_sl = proposal is s['protections'][0]
+            base_sl = proposal['params']['type'] == 'STOP_MARKET' and proposal in s['protections']
             observe_sl = base_sl and not restoring
             saved = intent_for(self.store, proposal, observe_conflict=True)
             if base_sl and s.get('sl_repair') and (saved is None or definitely_unsent(saved)):
@@ -2174,7 +2187,7 @@ class V2Runner:
                         except ProtectionBudgetDeferred:
                             from agentrader.bot.uncertainty import uncertain_financial
 
-                            if index == 0 or uncertain_financial(self.store):
+                            if proposal['params']['type']=='STOP_MARKET' or uncertain_financial(self.store):
                                 raise
                             # SL is verified and this TP definitely did not dispatch.
                             return {'state': 'MONITOR_BUDGET_DEFERRED', 'session_id': sid,
@@ -2207,12 +2220,17 @@ class V2Runner:
             self._verify_close_protection(proposal, result)
         if missing:
             return {'state': 'PROTECTION_REQUIRED', 'missing': missing, 'executed': False, 'session_id': sid}
-        if self._protection_journal(s).classify(amount, algos) != 'PROTECTED':
+        status = self._protection_journal(s).classify(amount, algos)
+        expected = 'PROTECTED' if s['plan']['stop'] is not None else 'MANAGING_WITHOUT_STOP'
+        if status != expected:
+            if s['plan']['stop'] is None:
+                raise ValueError('SINGLE koruma veya alt emir teslimatı uzlaştırılmalı.')
             return self._sl_watch(s, amount=amount)
-        s['status'] = 'PROTECTED'
+        s['status'] = status
+        label = 'protected' if status == 'PROTECTED' else 'without_stop'
         self._save(s)
         if restoring or protection_only:
-            return {'state': 'MANAGING', 'status': 'protected', 'executed': execute, 'session_id': sid,
+            return {'state': 'MANAGING', 'status': label, 'executed': execute, 'session_id': sid,
                     'quantity': str(abs(amount)), 'protections_verified': len(s['protections'])}
         if (s['plan']['entry'].get('order_options') is not None and entry['status'] in NORMAL_TERMINAL and
                 s['prepared'].get('exposures')):
@@ -2232,5 +2250,5 @@ class V2Runner:
         stage = self._staged_target(s, entry, amount, mark, algos, execute)
         if stage is not None:
             return stage
-        return {'state': 'MANAGING', 'status': 'protected', 'executed': execute, 'session_id': sid,
+        return {'state': 'MANAGING', 'status': label, 'executed': execute, 'session_id': sid,
                 'quantity': str(abs(amount)), 'protections_verified': len(s['protections'])}

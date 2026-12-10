@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useVisiblePolling} from './useVisiblePolling';
 import {runBotJob,draftForServer,preflightDiagnosticMessage,type BotAnalytics,type BotAccountSettings} from './botApi';
-import {draftError,type BotDraft} from './botPrototype';
+import {draftError,usesStop,usesTargets,type BotDraft} from './botPrototype';
 
 function constraintLabel(code:string):string{
  const labels:Record<string,string>={
@@ -44,9 +44,14 @@ export default function BotPlanAnalytics({draft,active,enabled,owner,signal,read
   ?{leverage:data.account_leverage!,margin:data.account_margin as BotAccountSettings['margin'],positionMode:data.account_position_mode as BotAccountSettings['positionMode']}:null;
  const format=(v:string|undefined|null)=>v==null||!Number.isFinite(Number(v))?'—':new Intl.NumberFormat('tr-TR',{maximumFractionDigits:8,...(Number(v)!==0&&Math.abs(Number(v))<1e-8?{notation:'scientific' as const}:{})}).format(Number(v));
  const show=(v:string|undefined|null)=>available&&enabled?format(v):'—';
- const facts:[string,string|null|undefined][]=[[fresh?'Mark fiyatı · USDT':'Son hesaptaki Mark · USDT',data?.mark_price],['Seçilen bütçe · USDT',data?.requested_budget],['Planın hesaplanan nominali · USDT',data?.notional_ceiling],['Sunucunun nominal risk tavanı · USDT',data?.risk_notional_limit],['Başlangıç teminatı · USDT',data?.initial_margin],['İki yön masraf rezervi · USDT',data?.fee_reserve],['Stop risk rezervi · USDT',data?.stop_risk]];
+ const facts:[string,string|null|undefined][]=[[fresh?'Mark fiyatı · USDT':'Son hesaptaki Mark · USDT',data?.mark_price],['Seçilen bütçe · USDT',data?.requested_budget],['Planın hesaplanan nominali · USDT',data?.notional_ceiling],['Sunucunun nominal risk tavanı · USDT',data?.risk_notional_limit],['Başlangıç teminatı · USDT',data?.initial_margin],['İki yön masraf rezervi · USDT',data?.fee_reserve],usesStop(draft)?['Stop risk rezervi · USDT',data?.stop_risk]:['İzole teminat ve masraf riski · USDT',data?.isolated_risk]];
  if(data?.theoretical&&!data.estimate_unavailable)facts.push(['Teorik miktar · baz varlık',data.theoretical_quantity],['Lot adımına göre miktar',data.rounded_quantity]);
- if(draft.kind==='SINGLE')facts.push(['Plan miktarı · baz varlık',data?.quantity],['Hedeflerde brüt kâr · USDT',data?.target_gross],['Hedef kârı − rezerv · USDT',data?.target_after_fee_reserve],['Brüt fiyat getirisi · %',data?.target_return_percent],['Rezerv sonrası ROE · %',data?.target_roe_percent],['Stop sonucu − rezerv · USDT',data?.stop_after_fee_reserve],['Getiri / risk',data?.reward_risk]);
+ if(draft.kind==='SINGLE'){
+  facts.push(['Plan miktarı · baz varlık',data?.quantity]);
+  if(usesTargets(draft)) facts.push(['Hedeflerde brüt kâr · USDT',data?.target_gross],['Hedef kârı − rezerv · USDT',data?.target_after_fee_reserve],['Brüt fiyat getirisi · %',data?.target_return_percent],['Rezerv sonrası ROE · %',data?.target_roe_percent]);
+  if(usesStop(draft)) facts.push(['Stop sonucu − rezerv · USDT',data?.stop_after_fee_reserve]);
+  if(usesStop(draft)&&usesTargets(draft)) facts.push(['Getiri / risk',data?.reward_risk]);
+ }
  return <section className="bot-plan-analytics" data-fresh={fresh&&enabled} aria-label="Canlı plan hesaplaması"><header><h3>Canlı hesaplama</h3><small>{pending?'Güncelleniyor…':data?.estimate_unavailable&&enabled?'Sayısal tahmin üretilemedi':fresh&&enabled?'Taslak senaryosu hesaplandı':available&&enabled?'Son hesap · güncel değil':'Güncel hesaplama bekleniyor'}</small></header>
  {!valid?<p>Fiyat, bütçe ve risk alanlarını doldurun. Hesaplama otomatik başlayacak.</p>:!enabled?<p>Hesap bağlantısı hazır olduğunda hesaplama güncellenecek.</p>:data?.state==='WAITING_CONDITION'?<p>Başlatma koşulu henüz sağlanmadı; miktar ve risk sonucu hazır değil.</p>:<>
  {error?.key===key&&<p role="status" className="bot-field-error">{error.text}</p>}

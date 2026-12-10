@@ -49,11 +49,15 @@ def execution_status(database, owner, clock=time.time):
                     item = {'session_id': row['session_id'], 'symbol': body.get('symbol'),
                             'engine': body.get('engine', 'legacy'), 'state': projected_status(db, body)}
                     h = db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:' + row['session_id'],)).fetchone() if 'control' in tables else None
+                    item['monitor_paused'] = db.execute(
+                        'SELECT 1 FROM control WHERE name=?', ('bot_monitor_paused:' + row['session_id'],)
+                    ).fetchone() is not None
                     if h:
                         health = json.loads(h[0])
-                        from agentrader.shared.monitor_health import monitor_health
+                        from agentrader.shared.monitor_health import SUCCESS_STATES, monitor_health
                         item['monitor'] = {'health': monitor_health(health,clock()),
-                                           'observed_at': health['observed_at']}
+                                           'observed_at': health['observed_at'], 'state': health['state'],
+                                           'last_success_at': health.get('last_success_at', health['observed_at'] if health['state'] in SUCCESS_STATES else None)}
                         diagnostic = health.get('diagnostic')
                         if owner_row and isinstance(diagnostic, dict) and diagnostic.get('category')=='TRADE_HISTORY_COVERAGE':
                             affected = diagnostic.get('affected_session_id')
