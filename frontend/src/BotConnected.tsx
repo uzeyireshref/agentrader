@@ -21,9 +21,9 @@ import {
 } from "./botApi";
 import { parseBotSnapshot, parseCachedBotSnapshot, validSnapshotCommand } from "./botSnapshot";
 import { commandOutcome, jobOutcome } from "./botOutcome";
-import {isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue,monitorIsStale} from "./botConnection";
+import {isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue} from "./botConnection";
 import type {OrderPriceFilter} from "./botReferencePrice";
-import { updateBotDraft, defaultExecution, type BotDraft } from "./botPrototype";
+import type { BotDraft } from "./botPrototype";
 function pairIntentHeaders() {
   const intent = crypto.randomUUID().replaceAll('-', '');
   document.cookie = 'agentrader_pair_intent=' + intent + '; Path=/; SameSite=Strict; Max-Age=43260' + (location.protocol === 'https:' ? '; Secure' : '');
@@ -138,6 +138,7 @@ export default function BotConnected({
   const analyticsReading = useRef(false);
   const nextAccountRead = useRef(0);
   const accountSerial = useRef(0);
+  const ticketOpen = compact || tab === "Yeni işlem";
   useEffect(() => {
     accountSerial.current++;
     nextAccountRead.current=0;
@@ -287,8 +288,7 @@ export default function BotConnected({
         document.visibilityState === "hidden") return;
     accountReading.current = true;
     const generation = ++accountSerial.current;
-    const loadFromBroker = force || nextAccountRead.current === 0;
-    nextAccountRead.current = Date.now() + 15000;
+    nextAccountRead.current = Date.now() + 10000;
     if (force) setRefreshing(true);
     try {
       const current = () => currentWork(work) && generation === accountSerial.current;
@@ -313,13 +313,13 @@ export default function BotConnected({
           setSnapshotIssue(null);
           setNow(Date.now());
         }
-        if (age >= 0) return;
+        if (age >= 0 && age < 10) return;
       }
-      if (!loadFromBroker || gate.current) return;
+      if (gate.current) return;
       setRefreshing(true);
       const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner, force);
       if (!current()) return;
-      if (job.state !== 'SUCCEEDED') throw Error('Hesap görünümü henüz doğrulanamadı. Hesabı yenileyin.');
+      if (job.state !== 'SUCCEEDED') throw Error('Hesap verisi alınamadı. Otomatik yenileme tekrar deneyecek.');
       const verified = parseBotSnapshot(job.result,draft.symbol);
       setSnapshot(verified);
       setSnapshotIssue(null);
@@ -409,6 +409,12 @@ export default function BotConnected({
   const snapshotAge=snapshot?now/1000-snapshot.observed_at:Infinity;
   const stale = !snapshot || snapshotAge<0 || snapshotAge>15;
   const workerReady = session?.authenticated === true && workerCanRead(status);
+  useEffect(() => {
+    if (ticketOpen && workerReady && (stale || snapshot?.symbol !== undefined && snapshot.symbol !== draft.symbol)
+        && !review && !analyticsReading.current) void refreshAccount();
+  }, [ticketOpen, draft.symbol, workerReady]);
+  const markAge = snapshot?.mark?.symbol === draft.symbol ? now/1000 - snapshot.mark.observed_at : Infinity;
+  const marketPrice = markAge >= 0 && markAge <= 15 ? snapshot?.mark?.price : undefined;
   const entryAvailable = !snapshotIssue && !snapshot?.entry_halted;
   const newRiskPreview = workerReady && entryAvailable && workerCanPreviewNewRisk(status);
   const canProtect = workerReady && workerCanExecute(status,true);
@@ -517,8 +523,20 @@ export default function BotConnected({
       </header>
       {session?.authenticated&&status?.queue&&status.queue.pending+status.queue.running>0&&<p className="bot-queue-status" role="status">Kuyrukta {status.queue.pending} talep · İşleniyor {status.queue.running}{(status.queue.oldest_pending_age_seconds??0)>30&&<> · En eski talep {status.queue.oldest_pending_age_seconds} saniyedir bekliyor</>}</p>}
       {status?.worker==='FRESH'&&status.progress&&now/1000-status.progress.updated_at>30&&<p role="alert" className="bot-live-notice">Worker bağlantısı canlı; {status.progress.phase==='MONITORING'?'oturum uzlaştırması':'mevcut iş'} {Math.floor(now/1000-status.progress.updated_at)} saniyedir tamamlanmadı. Talep yeniden gönderilmedi.</p>}
-      {snapshot?.sessions.some(s=>s.monitor_paused)&&<p role="alert" className="bot-live-notice">Bir bot oturumunun otomatik takibi duraklatılmış. Worker bağlantısının hazır olması bu oturumun izlendiği anlamına gelmez. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.<button onClick={()=>setTab("Hesap")}>Oturumu incele</button></p>}
-      {snapshot?.sessions.some(s=>!s.monitor_paused&&monitorIsStale(s.runtime_health,now))&&<p role="alert" className="bot-live-notice">Oturumun başarılı izleme kaydı güncel değil. Worker bağlantısı tek başına korumaların yeniden doğrulandığını göstermez.<button onClick={()=>setTab('Hesap')}>İzleme zamanını incele</button></p>}
+      {status?.monitors?.filter(row => row.monitor_paused || row.monitor.health !== 'FRESH').map(row => (
+        <p key={row.session_id} role="alert" className="bot-live-notice">
+          {row.symbol} · {row.monitor_paused ? 'Otomatik takip duraklatılmış.'
+            : row.monitor.health === 'STOPPED' ? 'Otomatik takip durmuş.'
+            : row.monitor.health === 'NOT_OBSERVED' ? 'Başarılı izleme kaydı henüz oluşmadı.'
+            : 'Son izleme turu güncel veya başarılı değil.'}
+          {row.monitor.last_success_at ? ' Son başarılı izleme ' +
+            new Date(row.monitor.last_success_at * 1000).toLocaleTimeString('tr-TR') + '.' : ''}
+          {' '}Yeni giriş onayı için güncel izleme gerekiyor.{' '}
+          {['MONITOR_BUDGET_DEFERRED','MONITOR_TIMER_DEFERRED'].includes(row.monitor.state??'')
+            ? 'Worker sonraki turda yeniden deneyecek.' : 'Hesap bölümünde oturumu ve korumaları inceleyin.'}
+          <button onClick={() => setTab('Hesap')}>Oturumu incele</button>
+        </p>
+      ))}
       {snapshotIssue && <p role="alert" className="bot-live-notice">{snapshotIssue}</p>}
       {(error || sessionIssue) && (
         <p ref={noticeRef} tabIndex={-1} role="alert" className="bot-live-notice">
@@ -675,7 +693,7 @@ export default function BotConnected({
                     : refreshing
                       ? "Güncel hesap verileri alınıyor…"
                     : snapshotIssue
-                    ? "Hesap görünümü kullanılamıyor. Hesabı yenileyin."
+                    ? "Hesap görünümü bekleniyor. Bağlantı hazır olduğunda otomatik yenilenecek."
                     : !snapshot
                     ? "Hesap görünümü otomatik alınıyor."
                     : stale
@@ -747,8 +765,7 @@ export default function BotConnected({
                   </div>
                   {!snapshot && (
                     <p>
-                      Worker hazır olduğunda “Hesabı yenile” ile gerçek hesap
-                      verisini alın.
+                      Worker hazır olduğunda gerçek hesap verisi otomatik yenilenir.
                     </p>
                   )}
                   {snapshot &&
@@ -773,7 +790,7 @@ export default function BotConnected({
                   {snapshot?.sessions.map((s) => (
                     <article className="bot-live-session" key={s.session_id}>
                       <strong>
-                        {s.symbol} · {s.engine} · {s.state}
+                        {s.symbol} · {s.engine} · {s.state==='MANAGING_WITHOUT_STOP'?'İzleniyor · Stop Loss kapalı':s.state}
                       </strong>
                       <details className="bot-technical">
                         <summary>Oturum kimliği</summary>
@@ -1099,13 +1116,15 @@ export default function BotConnected({
                 symbols={symbols}
                 priceFilter={priceFilter}
                 pending={busy}
-                marketPrice={snapshot?.mark?.symbol===draft.symbol&&now/1000-snapshot.mark.observed_at<=15?snapshot.mark.price:undefined}
+                marketPrice={marketPrice}
+                accountSettings={!stale&&snapshot?.symbol===draft.symbol ? snapshot.settings : undefined}
+                marketPending={refreshing}
                 canSave={workerReady && !busy}
                 canPreview={!busy && newRiskPreview && jobsReady && !queued && !sourceChanged}
-                onPreview={(mode) => {
+                onPreview={(mode, effectiveDraft) => {
                   task<BotReviewResult>(
                     mode ?? "PREVIEW_PLAN",
-                    { draft: draftForServer(draft) },
+                    { draft: draftForServer(effectiveDraft) },
                     (j) => {
                       if (mode === "SAVE_PLAN") {
                         setSnapshot(null);
@@ -1114,7 +1133,7 @@ export default function BotConnected({
                     },
                   );
                 }}
-              >{analyticsWork && <BotPlanAnalytics key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} onApplyAccountSettings={settings=>onDraft(updateBotDraft(draft,{execution:{...(draft.execution??defaultExecution),leverage:String(settings.leverage),margin:settings.margin,positionMode:settings.positionMode}}))} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
+              >{analyticsWork && <BotPlanAnalytics key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={{...draft,entry:draft.entry||(draft.orderType==='MARKET'?marketPrice??'':'')}} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
             )}
           </div>
           {sourceChanged && (

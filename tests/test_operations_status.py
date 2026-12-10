@@ -46,6 +46,27 @@ class OperationStatusTests(unittest.TestCase):
         p=self.root/'absent.db';r=operation_status(p,'local:test',governor_database=self.gov)
         self.assertFalse(p.exists());self.assertEqual(r['health'],'NOT_OBSERVED');self.assertEqual(r['trading_readiness'],'UNPROVEN')
 
+    def test_terminal_algo_states_and_committed_reservation_are_scoped(self):
+        from agentrader.bot.reservations import ReservationBook
+        ReservationBook(self.store, self.service.account_ref)
+        for state in ('FINISHED', 'RESOLVED_FLAT'):
+            self.store.reserve(state, '/fapi/v1/algoOrder', {})
+            self.store.update(state, state)
+        with self.store.db as db:
+            db.execute("INSERT INTO risk_reservations VALUES(?,?,?,?,?)",
+                       ('r', self.service.account_ref, '{}', 'digest', 'COMMITTED'))
+        result = self.report()
+        self.assertEqual(result['intents'], {'FINISHED':1, 'RESOLVED_FLAT':1})
+        self.assertEqual(result['reservations'], {'COMMITTED':1})
+        self.assertEqual(result['held_reservations'], 1)
+        self.assertEqual(result['health'], 'NO_LOCAL_BLOCKER_OBSERVED')
+        for state in ('FINISHED', 'RESOLVED_FLAT', 'COMMITTED'):
+            cid = 'normal-' + state
+            self.store.reserve(cid, '/fapi/v1/order', {})
+            self.store.update(cid, state)
+        self.assertEqual(self.report()['unrecognized_state_records'], 3)
+        self.assertEqual(self.report()['health'], 'ATTENTION_REQUIRED')
+
     def test_readonly_snapshot_hash_and_credentials_never_loaded(self):
         self.store.reserve('owned','/fapi/v1/order',dict(secret='secret-canary'));self.store.halt('secret-canary')
         self.store.db.execute('PRAGMA wal_checkpoint(FULL)');before=hashlib.sha256(self.path.read_bytes()).hexdigest()

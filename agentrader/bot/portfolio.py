@@ -10,7 +10,7 @@ from fractions import Fraction
 
 from agentrader.bot.brackets import validate_brackets
 from agentrader.bot.risk import RiskLimits, exceeds, number
-from agentrader.bot.stop_costs import stop_unit_costs
+from agentrader.bot.stop_costs import single_unit_risk
 
 
 @dataclass(frozen=True)
@@ -19,7 +19,7 @@ class Exposure:
     direction: str
     quantity: str
     entry: str
-    stop: str
+    stop: str | None
     leverage: int
     margin_mode: str
     maintenance_ratio: str
@@ -93,13 +93,16 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
             raise ValueError('Desteklenmeyen yön veya teminat modu.')
         if type(leg.leverage) is not int or leg.leverage<1:
             raise ValueError('Kaldıraç geçersiz.')
-        q,e,s,r,d,extra=map(number,(leg.quantity,leg.entry,leg.stop,leg.maintenance_ratio,
+        q,e,r,d,extra=map(number,(leg.quantity,leg.entry,leg.maintenance_ratio,
                                    leg.maintenance_deduction,leg.extra_isolated_margin))
-        if min(q,e,s)<=0 or not 0<=r<1 or d<0 or extra<0:
+        s = number(leg.stop) if leg.stop is not None else None
+        if s is None and leg.margin_mode != 'ISOLATED':
+            raise ValueError('Stop olmadan izole marjin gerekli.')
+        if min(q,e)<=0 or (s is not None and s<=0) or not 0<=r<1 or d<0 or extra<0:
             raise ValueError('Maruziyet geçersiz.')
         valuation=number(leg.notional_price)if leg.notional_price is not None else e
         if valuation<e or valuation<=0:raise ValueError('Nominal değerleme fiyatı girişin altında olamaz.')
-        if (leg.direction=='LONG' and s>=e) or (leg.direction=='SHORT' and s<=e):
+        if s is not None and ((leg.direction=='LONG' and s>=e) or (leg.direction=='SHORT' and s<=e)):
             raise ValueError('Stop yönle uyumsuz.')
         key=(leg.symbol,leg.direction)
         profile=(leg.leverage,leg.margin_mode,r,d,leg.maintenance_brackets)
@@ -108,12 +111,16 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
                                     'valuation':Decimal(0),'stops':[],'extra':Decimal(0)})
         if group['profile']!=profile:
             raise ValueError('Aynı pozisyonda çelişen kaldıraç/teminat/basamak bilgisi.')
-        gross, stop_fees, reserve = stop_unit_costs(e, s, valuation, fee)
+        gross, stop_fees, reserve = single_unit_risk(e, s, valuation, leg.leverage, fee)
+        if s is None:
+            group['loss']+=extra
+        else:
+            group['stops'].append(s)
         group['qty']+=q;group['cost']+=q*e;group['loss']+=q*gross
         group['stop_fees']+=q*stop_fees
         group['fees']+=q*reserve
         group['valuation']+=q*valuation
-        group['stops'].append(s);group['extra']+=extra
+        group['extra']+=extra
     total=sum(g['valuation'] for g in groups.values())
     loss=sum(g['loss'] for g in groups.values())
     margin=sum(g['valuation']/g['profile'][0]+g['extra'] for g in groups.values())
@@ -142,8 +149,8 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
         else:
             liq=liquidation_price(direction,g['qty'],g['cost']/g['qty'],allocation,mmr,deduction)
         # Require every authorized stop to precede liquidation, conservatively.
-        safe=(min(g['stops'])>liq*(1+buffer/10000) if direction=='LONG'
-              else max(g['stops'])<liq*(1-buffer/10000))
+        safe=not g['stops'] or (min(g['stops'])>liq*(1+buffer/10000) if direction=='LONG'
+                               else max(g['stops'])<liq*(1-buffer/10000))
         if not safe: raise PreflightRejection('LIQUIDATION_BUFFER','Stop likidasyondan önce güvenli tamponla çalışmıyor.')
         results.append({'symbol':symbol,'direction':direction,'notional':str(g['valuation']),
                         'estimated_liquidation':str(liq),'margin_mode':mode})

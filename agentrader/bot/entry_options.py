@@ -42,6 +42,6 @@ def apply_options(order,entry):
 def price_in_scope(plan,price):
     value=number(price);ref=number(plan['entry']['reference_price'])
     sign=1 if plan['direction']=='LONG' else -1
-    return (value>0 and sign*(value-number(plan['stop']))>0 and
-            sign*(number(plan['targets'][0]['price'])-value)>0 and
+    return (value>0 and (plan['stop'] is None or sign*(value-number(plan['stop']))>0) and
+            (not plan['targets'] or sign*(number(plan['targets'][0]['price'])-value)>0) and
             abs(value-ref)/ref*10000<=number(plan['entry']['max_drift_bps']))

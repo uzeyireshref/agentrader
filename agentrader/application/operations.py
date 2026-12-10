@@ -18,8 +18,11 @@ PENDING={'SUBMITTING','UNKNOWN','READ_FAILED','ACKNOWLEDGED'}
 def _counts(db,tables,table,where='',params=()):
     if table not in tables:return {}
     result={}
-    for state,count in db.execute(f'SELECT state,COUNT(*) FROM {table} {where} GROUP BY state',params):
-        label=state if state in STATES else 'UNRECOGNIZED'
+    scope = 'path' if table == 'intents' else 'NULL'
+    for state,path,count in db.execute(f'SELECT state,{scope},COUNT(*) FROM {table} {where} GROUP BY 1,2',params):
+        recognized = (state in STATES or table == 'risk_reservations' and state == 'COMMITTED'
+                      or path == '/fapi/v1/algoOrder' and state in ('FINISHED', 'RESOLVED_FLAT'))
+        label=state if recognized else 'UNRECOGNIZED'
         result[label]=result.get(label,0)+count
     return result
 
@@ -194,7 +197,7 @@ def operation_status(database,owner,*,governor_database=Path('data/request-gover
                         sum(amendments.get(s,0)+settings.get(s,0)+margin.get(s,0) for s in PENDING)+pending_stream+
                         sum(timers.get(s,0) for s in ('SUBMITTING','UNKNOWN','DISABLE_FAILED','REFRESH_FAILED'))+
                         sum(cancellations.get(s,0) for s in ('SUBMITTING','UNKNOWN')))
-            unrecognized=sum(c.get('UNRECOGNIZED',0) for c in (commands,intents,amendments,settings,margin,timers,reservations,ws))
+            unrecognized=sum(c.get('UNRECOGNIZED',0) for c in (commands,intents,amendments,settings,margin,timers,reservations,ws,cancellations))
             result.update(storage='AVAILABLE',scope='OWNER_EXECUTION_JOURNAL',entry_halted=halted,commands=commands,intents=intents,
                 amendments=amendments,account_settings=settings,isolated_margin=margin,timers=timers,
                 cancellation_journal=cancellations,

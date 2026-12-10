@@ -96,6 +96,19 @@ def submission_reason(store, session, proposal, *, k3=False):
            or order.get('verified') and not timed_observation(order)
            for order in proof['orders'].values()):
         raise SingleActionDenied('SINGLE kapsamındaki broker çelişkisi çözülmedi.')
+    if session['plan'].get('stop', '') is None:
+        if k3:
+            raise SingleActionDenied('K-3 için planın özgün stopu gerekli.')
+        restoring = review_required(store.path, store.db)
+        if proposal in session['protections'] and proposal['params']['type'] == 'TAKE_PROFIT_MARKET':
+            cid = proposal['params']['clientAlgoId']
+            if cid not in proof['orders']:
+                return 'restore' if restoring else 'initial'
+            if restoring and proof['orders'][cid].get('ever_active'):
+                return 'restore'
+        if proposal in session['exits']:
+            return 'restore' if restoring else 'initial'
+        raise SingleActionDenied('SINGLE önerisi stopsuz plan kapsamıyla uyuşmuyor.')
     base = session['protections'][0]
     cid = base['params']['clientAlgoId']
     base_intent = store.intent(cid)

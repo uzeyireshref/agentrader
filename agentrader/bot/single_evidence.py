@@ -61,9 +61,8 @@ def _scope(session):
 def _role(session, proposal):
     if proposal == session.get('sl_repair'):
         return 'original-sl'
-    for index, member in enumerate(session['protections']):
-        if member == proposal:
-            return 'sl' if index == 0 else 'tp'
+    if proposal in session['protections']:
+        return 'sl' if proposal['params']['type'] == 'STOP_MARKET' else 'tp'
     if any(row['proposal'] == proposal for row in session.get('stop_transitions', ())):
         return 'quantity-sl'
     if any(row['proposal'] == proposal for row in session.get('restore_retired_protections', ())):
@@ -648,8 +647,11 @@ class SingleProtectionEvidence:
                     eligible.append(cid)
                 unresolved = any(row['unresolved'] and row['params']['type'] == 'STOP_MARKET'
                                  for row in orders.values())
+                intentionally_without_stop = ('stop' in self.session['plan'] and self.session['plan']['stop'] is None
+                                              and not pending_child and not any(row['unresolved'] for row in orders.values()))
                 after.update(
-                    status='PROTECTED' if eligible and not unresolved and not pending_child else 'CRITICAL_UNPROTECTED',
+                    status=('PROTECTED' if eligible and not unresolved and not pending_child
+                            else 'MANAGING_WITHOUT_STOP' if intentionally_without_stop else 'CRITICAL_UNPROTECTED'),
                     coverage=dict(amount=str(amount), cids=eligible) if eligible and not unresolved and not pending_child else None,
                 )
             self._publish(db, revision, before, after)

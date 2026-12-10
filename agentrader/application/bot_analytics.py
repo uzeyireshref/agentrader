@@ -72,7 +72,7 @@ def indicative(plan,snapshot):
     from agentrader.bot.brackets import select_bracket
     from agentrader.bot.lot_rules import order_lots, round_price
     from agentrader.bot.portfolio import isolated_liquidation_price, liquidation_price
-    from agentrader.bot.stop_costs import budget_unit_cost, single_prices, stop_unit_costs
+    from agentrader.bot.stop_costs import budget_unit_cost, single_prices, single_unit_risk
     mark=number(snapshot['mark']['markPrice']);amount=number(plan['sizing']['amount']);lev=plan['execution']['leverage']
     result=dict(symbol=plan['symbol'],observed_at=snapshot['observed_at'],calculated_at=snapshot['finished_at'],mark_time=snapshot['mark']['time'],mark_local_time=snapshot['mark']['time']-(snapshot.get('now_ms',int(snapshot.get('finished_at',snapshot['observed_at'])*1000))-int(snapshot.get('finished_at',snapshot['observed_at'])*1000)),mark_price=str(mark),
                 strategy=plan['execution']['strategy'],margin_mode=plan['execution']['margin_mode'],liquidation=[],theoretical=True,scenario_warnings=[])
@@ -82,7 +82,7 @@ def indicative(plan,snapshot):
     if plan['entry'].get('order_options',{}).get('price_match'):
         result.update(estimate_unavailable=True,pnl_unavailable='PRICE_MATCH_ENTRY_UNKNOWN')
         return result
-    sign=1 if plan['direction']=='LONG' else -1;stop=number(plan['stop']);kind=plan['sizing']['kind']
+    sign=1 if plan['direction']=='LONG' else -1;stop=number(plan['stop']) if plan['stop'] is not None else None;kind=plan['sizing']['kind']
     grid=plan['execution']['strategy']=='GRID'
     entry=number(plan['entry']['trigger_price']) if plan['entry']['condition']=='LIMIT' else mark
     count=plan['grid']['intervals'] if grid else 1
@@ -93,7 +93,7 @@ def indicative(plan,snapshot):
         reference = number(plan['entry']['reference_price']) if plan['entry']['condition'] != 'LIMIT' else None
         risk_entry, valuation = single_prices(plan['direction'], entry, mark,
                                               number(plan['entry']['max_drift_bps']), reference=reference)
-    loss_unit,stop_fee,fee_reserve=stop_unit_costs(risk_entry,stop,valuation)
+    loss_unit,stop_fee,fee_reserve=single_unit_risk(risk_entry,stop,valuation,lev)
     raw_ratio=Fraction(amount)/budget_unit_cost(kind,risk_entry,stop,valuation,lev,refill_envelope=grid)/count
     raw=Decimal(raw_ratio.numerator)/Decimal(raw_ratio.denominator)
     filters={f['filterType']:f for f in snapshot['symbol_info']['filters']}
@@ -115,7 +115,8 @@ def indicative(plan,snapshot):
         result['scenario_warnings'].append('GRID_BUDGET_TOO_SMALL' if grid else 'BUDGET_TOO_SMALL')
     qty=(rounded if rounded>0 else raw)*count
     ceiling=qty*valuation;margin=ceiling/lev;fees=qty*fee_reserve
-    result.update(theoretical_quantity=str(qty),rounded_quantity=str(rounded*count),notional_ceiling=str(ceiling),initial_margin=str(margin),fee_reserve=str(fees),stop_risk=str(qty*(loss_unit+stop_fee)))
+    result.update(theoretical_quantity=str(qty),rounded_quantity=str(rounded*count),notional_ceiling=str(ceiling),initial_margin=str(margin),fee_reserve=str(fees),stop_risk=str(qty*(loss_unit+stop_fee)) if stop is not None else None,
+                  isolated_risk=str(qty*(loss_unit+stop_fee)) if stop is None else None)
     try:
         tier=select_bracket(snapshot['brackets'],ceiling,lev)
         isolated=plan['execution']['margin_mode']=='ISOLATED'
@@ -124,12 +125,11 @@ def indicative(plan,snapshot):
             liq=(isolated_liquidation_price(plan['direction'],qty,qty*risk_entry,allocation,snapshot['brackets'])
                  if isolated else liquidation_price(plan['direction'],qty,risk_entry,allocation,tier['maintMarginRatio']))
             result['liquidation']=[dict(direction=plan['direction'],estimated_liquidation=str(liq))]
-            if liq>0 and (stop<=liq*Decimal('1.0025') if sign==1 else stop>=liq*Decimal('.9975')):result['scenario_warnings'].append('LIQUIDATION_BUFFER')
+            if stop is not None and liq>0 and (stop<=liq*Decimal('1.0025') if sign==1 else stop>=liq*Decimal('.9975')):result['scenario_warnings'].append('LIQUIDATION_BUFFER')
     except (ValueError,KeyError,TypeError):result['scenario_warnings'].append('LIQUIDATION_UNAVAILABLE')
     if not grid:
-        gross=sum((sign*qty*number(t['fraction'])*(number(t['price'])-entry) for t in plan['targets']),number(0));stop_result=sign*qty*(stop-entry)-qty*stop_fee
-        result.update(target_gross=str(gross),target_after_fee_reserve=str(gross-fees),stop_after_fee_reserve=str(stop_result),target_return_percent=str(gross/(qty*entry)*100),
-                      target_roe_percent=str((gross-fees)/margin*100),reward_risk=str((gross-fees)/abs(stop_result)) if stop_result else None)
+        single_outcomes(plan, result, entry, qty, mark, margin, fees, qty*stop_fee,
+                        ((qty*number(t['fraction']), number(t['price'])) for t in plan['targets']))
     return result
 
 
@@ -157,7 +157,8 @@ def summarize(plan, snapshot, compiled):
     if compiled['state']!='READY':return result
     risk=compiled['risk']
     result.update(initial_margin=risk['initial_margin'],fee_reserve=risk['fee_reserve'],
-                  stop_risk=risk['risk_with_fee_reserve'],notional_ceiling=compiled['notional_ceiling'],
+                  stop_risk=risk['risk_with_fee_reserve'] if plan.get('stop', '') is not None else None,
+                  isolated_risk=risk['risk_with_fee_reserve'] if plan.get('stop', '') is None else None,notional_ceiling=compiled['notional_ceiling'],
                   liquidation=risk['positions'],margin_mode=plan['execution']['margin_mode'],
                   collateral=snapshot['collateral'],strategy=plan['execution']['strategy'])
     if plan['execution']['strategy']!='SINGLE':return result
@@ -168,15 +169,21 @@ def summarize(plan, snapshot, compiled):
     if plan['entry'].get('order_options',{}).get('price_match'):
         result['pnl_unavailable']='PRICE_MATCH_ENTRY_UNKNOWN'
         return result
-    sign=1 if plan['direction']=='LONG' else -1
-    gross=sum((sign*number(t['quantity'])*(number(t['price'])-entry) for t in compiled['targets']),number(0))
-    stop=sign*qty*(number(plan['stop'])-entry)
     fees=number(risk['fee_reserve']);margin=number(risk['initial_margin'])
-    stop_fees=number(risk.get('stop_fee',risk['fee_reserve']))
-    result.update(quantity=str(qty),entry_price=str(entry),pnl_at_mark=str(sign*qty*(mark-entry)),
-                  target_gross=str(gross),target_after_fee_reserve=str(gross-fees),
-                  stop_after_fee_reserve=str(stop-stop_fees),
-                  target_return_percent=str(gross/(qty*entry)*100) if qty*entry>0 else None,
-                  target_roe_percent=str((gross-fees)/margin*100) if margin>0 else None,
-                  reward_risk=str((gross-fees)/abs(stop-stop_fees)) if stop-stop_fees else None)
+    single_outcomes(plan, result, entry, qty, mark, margin, fees, number(risk.get('stop_fee', risk['fee_reserve'])),
+                    ((number(t['quantity']), number(t['price'])) for t in compiled['targets']))
     return result
+
+
+def single_outcomes(plan, result, entry, qty, mark, margin, fees, stop_fees, targets):
+    sign = 1 if plan['direction'] == 'LONG' else -1
+    stop_result = (sign*qty*(number(plan['stop'])-entry)-stop_fees if plan['stop'] is not None else None)
+    result.update(entry_price=str(entry), pnl_at_mark=str(sign*qty*(mark-entry)),
+                  stop_after_fee_reserve=str(stop_result) if stop_result is not None else None)
+    targets = list(targets)
+    if targets:
+        gross = sum(sign*q*(price-entry) for q, price in targets)
+        result.update(target_gross=str(gross), target_after_fee_reserve=str(gross-fees),
+                      target_return_percent=str(gross/(qty*entry)*100) if qty*entry else None,
+                      target_roe_percent=str((gross-fees)/margin*100) if margin else None,
+                      reward_risk=str((gross-fees)/abs(stop_result)) if stop_result else None)

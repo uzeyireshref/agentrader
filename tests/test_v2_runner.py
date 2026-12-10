@@ -25,6 +25,7 @@ class ExecutionExchange:
         self.short, self.hedge = short, hedge
         self.orders, self.algos, self.trades, self.calls = {}, {}, [], []
         self.last_algo_id = 0
+        self.symbol_settings = snapshot()['settings']
         self.amount, self.price = number(0), '80000'
         self.timeout = False
         self.partial = False
@@ -48,7 +49,7 @@ class ExecutionExchange:
         if path == '/fapi/v1/positionSide/dual':
             return {'dualSidePosition':self.hedge}
         if path == '/fapi/v1/symbolConfig':
-            return [snapshot()['settings']]
+            return [copy.deepcopy(self.symbol_settings)]
         if path == '/fapi/v1/userTrades':
             position_side = ('SHORT' if self.short else 'LONG') if self.hedge else 'BOTH'
             return [dict({'positionSide':position_side}, **row, symbol=params['symbol'], id=i+1, time=params['endTime'])
@@ -160,6 +161,45 @@ class V2RunnerTests(unittest.TestCase):
 
     def open(self, execute=True):
         return self.runner.open(self.plan['plan_id'],1,execute)
+
+    def test_single_can_manage_selected_protections_across_restart(self):
+        from agentrader.bot.single_evidence import projected_status
+
+        # TP-only: no fabricated stop, including after rebuilding the runner.
+        self.plan['stop'] = None
+        self.plan['execution']['margin_mode'] = 'ISOLATED'
+        self.snap['settings'].update(marginType='ISOLATED', isAutoAddMargin='false')
+        self.x.symbol_settings = self.snap['settings']
+        self.authorize()
+        sid = self.open()['session_id']
+        self.assertEqual([order['type'] for order in self.x.algos.values()], ['TAKE_PROFIT_MARKET'])
+        session = self.store.active_session(sid)
+        self.assertEqual(projected_status(self.store.db, session), 'MANAGING_WITHOUT_STOP')
+        self.assertIsNone(self.store.halt_reason())
+        restarted = V2Runner(self.service, self.x, self.runner.limits)
+        sends = list(self.x.calls)
+        self.assertEqual(restarted.manage(sid, True)['status'], 'without_stop')
+        self.assertEqual(self.x.calls, sends)
+
+    def test_single_can_manage_without_any_protection(self):
+        self.plan.update(stop=None, targets=[])
+        self.plan['execution']['margin_mode'] = 'ISOLATED'
+        self.snap['settings'].update(marginType='ISOLATED', isAutoAddMargin=False)
+        self.x.symbol_settings = self.snap['settings']
+        self.authorize()
+        report = self.open()
+        self.assertEqual(report['status'], 'without_stop')
+        self.assertEqual(report['protections_verified'], 0)
+        self.assertEqual([params['type'] for method, path, params in self.x.calls if method == 'POST'], ['MARKET'])
+        self.assertEqual(self.runner.manage(report['session_id'], True)['status'], 'without_stop')
+
+    def test_single_stop_and_trailing_do_not_require_take_profit(self):
+        self.plan['targets'] = []
+        self.plan['management']['trailing'] = dict(activation_price='80800', distance_bps='100', min_step_bps='25')
+        self.authorize()
+        report = self.open()
+        self.assertEqual(report['status'], 'protected')
+        self.assertEqual([order['type'] for order in self.x.algos.values()], ['STOP_MARKET'])
 
     def test_restored_owned_position_gets_fresh_close_position_protection(self):
         from agentrader.shared.restore_fence import MARKER, check_dispatch

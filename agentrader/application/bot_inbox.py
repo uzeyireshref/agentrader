@@ -79,6 +79,9 @@ class BotInbox:
                          and not execution.get('restore_required') and execution.get('storage')=='AVAILABLE'),
                     readiness=dict(state='READY' if ready else 'NOT_READY',
                     live=fresh,progressing=advancing,reasons=list(dict.fromkeys(reasons)),observed_at=proof.get('observed_at')),
+                    monitors=[{key: item[key] for key in ('session_id', 'symbol', 'monitor', 'monitor_paused') if key in item}
+                              for item in execution.get('active_sessions', [])]
+                             if execution.get('storage')=='AVAILABLE' else None,
                     error_code=row['error_code'] if row else None,
                     progress=dict(progress) if progress else None,
                     queue=dict(pending=queue['pending'] or 0,running=queue['running'] or 0,

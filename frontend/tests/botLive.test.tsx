@@ -99,7 +99,7 @@ test('chart trade panel keeps its draft when opening the full terminal and hides
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;let opened=0;
  globalThis.fetch=async(input,init)=>new Response(JSON.stringify(String(input)==='/api/session'?{enabled:true,authenticated:true,session_owner:'terminal-fixture'}:String(input)==='/api/bot/status'?{enabled:true,worker:'FRESH',execution_enabled:false}:init?.body?{job_id:'job-read',state:'SUCCEEDED',result:{observed_at:Date.now()/1000,account:{},positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],account_ref:'a'.repeat(64)}}:{jobs:[]}),{status:200});
  const draft={...initialBotDraft,entry:'65432.10'};
- try{await act(async()=>root.render(<BotConnected compact draft={draft} onDraft={()=>{}} onChart={()=>{}} onTerminal={()=>opened++}/>));assert.ok(host.querySelector('.bot-live-nav')?.hasAttribute('hidden'));assert.ok(host.querySelector('.bot-content')?.hasAttribute('hidden'));assert.equal((host.querySelector('input[value="65432.10"]') as HTMLInputElement)?.value,draft.entry);const button=[...host.querySelectorAll('button')].find(b=>b.textContent==='Tam terminal')!;assert.ok(button);await act(async()=>button.click());assert.equal(opened,1);assert.equal((host.querySelector('input[value="65432.10"]') as HTMLInputElement)?.value,draft.entry);assert.match(host.textContent!,/Strateji ve sözleşme/);assert.match(host.textContent!,/Giriş ve risk/);}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
+ try{await act(async()=>root.render(<BotConnected compact draft={draft} onDraft={()=>{}} onChart={()=>{}} onTerminal={()=>opened++}/>));assert.ok(host.querySelector('.bot-live-nav')?.hasAttribute('hidden'));assert.ok(host.querySelector('.bot-content')?.hasAttribute('hidden'));assert.equal((host.querySelector('input[value="65432.10"]') as HTMLInputElement)?.value,draft.entry);const button=[...host.querySelectorAll('button')].find(b=>b.textContent==='Tam terminal')!;assert.ok(button);await act(async()=>button.click());assert.equal(opened,1);assert.equal((host.querySelector('input[value="65432.10"]') as HTMLInputElement)?.value,draft.entry);assert.ok(host.querySelector('[aria-label="Sözleşme ve referans"]'));assert.ok(host.querySelector('[aria-label="Emir ve korumalar"]'));}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
 test('connected workflow reads the account, previews and submits only after explicit consent',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;const writes:any[]=[];
@@ -183,7 +183,7 @@ test('an unexpired review remains confirmable after the separate account snapsho
  }finally{t.mock.timers.reset();await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
 
-test('visible account refreshes reuse the stored view after the first broker read',async(t)=>{
+test('visible account refreshes replace stale data and stop while hidden',async(t)=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;
  const descriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');const actions:string[]=[];let requests=0;
  let cached:unknown=null;
@@ -196,12 +196,12 @@ test('visible account refreshes reuse the stored view after the first broker rea
  const render=(active:boolean)=>root.render(<BotConnected active={active} draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>);
  try{t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});await act(async()=>render(false));assert.equal(requests,0);
   await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT']);assert.match(host.textContent!,/100/);
-  await act(async()=>{t.mock.timers.tick(15000);});assert.deepEqual(actions,['SNAPSHOT']);
+  await act(async()=>{t.mock.timers.tick(15000);});assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT']);
   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
-  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,1);
+  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
   await act(async()=>render(false));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
-  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,1);
-  await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT']);
+  await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
+  await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT','SNAPSHOT']);
   const section=[...host.querySelectorAll('button')].find(b=>b.textContent==='Yönetim')!;await act(async()=>section.click());assert.equal(new URLSearchParams(window.location.search).get('section'),'Yönetim');assert.equal(new URLSearchParams(window.location.search).get('view'),'bot');
  }finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;t.mock.timers.reset();if(descriptor)Object.defineProperty(document,'visibilityState',descriptor);else Reflect.deleteProperty(document,'visibilityState');}
 });
@@ -241,17 +241,18 @@ test('a paused session remains visible while creating a new plan even with a fre
  globalThis.fetch=async(input,init)=>{
   const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
-  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:true};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false,monitors:[{session_id:'session-paused',symbol:'BTCUSDT',monitor_paused:true,monitor:{health:'STALE'}}]};
+  else if(url.startsWith('/api/bot/snapshot'))data={snapshot};
   else if(init?.body){const b=JSON.parse(String(init.body));actions.push(b.action);data={job_id:'job-read',state:'SUCCEEDED',result:snapshot};}
   else data={jobs:[]};return new Response(JSON.stringify(data));
  };
  try{
   await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
   await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Yeni işlem')!.click());
-  assert.match(host.textContent!,/Worker bağlantısının hazır olması bu oturumun izlendiği anlamına gelmez/);
+  assert.match(host.textContent!,/Otomatik takip duraklatılmış/);
   await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Oturumu incele')!.click());
   assert.equal(new URLSearchParams(window.location.search).get('section'),'Hesap');
-  assert.deepEqual(actions,['SNAPSHOT']);
+  assert.deepEqual(actions,[]);
  }finally{await act(async()=>root.unmount());globalThis.fetch=original;host.remove();}
 });
 
@@ -331,13 +332,13 @@ test('stale monitor progress is visible and command details load without reconci
  globalThis.fetch=async(input,init)=>{
   const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
-  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:true,progress:{phase:'MONITORING',updated_at:Date.now()/1000-40}};
+  else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false,monitors:[{session_id:'s',symbol:'BTCUSDT',monitor_paused:false,monitor:{health:'STALE',last_success_at:Date.now()/1000-95}}],progress:{phase:'MONITORING',updated_at:Date.now()/1000-40}};
   else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={job_id:'job-detail',action:body.action,state:'SUCCEEDED',result:body.action==='COMMAND_DETAIL'?{...command,result_loaded:true,result:{proof:'loaded-locally'}}:snapshot};}
   else data={jobs:[]};return new Response(JSON.stringify(data));
  };
  try{
   await act(async()=>root.render(<BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>));
-  assert.match(host.textContent!,/başarılı izleme kaydı güncel değil/);assert.match(host.textContent!,/Worker bağlantısı canlı/);
+  assert.match(host.textContent!,/Son izleme turu güncel veya başarılı değil/);assert.match(host.textContent!,/Worker bağlantısı canlı/);
   await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Kayıtlı ayrıntıyı yükle')!.click());
   assert.match(host.textContent!,/loaded-locally/);assert.deepEqual(actions,['SNAPSHOT','COMMAND_DETAIL']);
  }finally{await act(async()=>root.unmount());globalThis.fetch=original;host.remove();}

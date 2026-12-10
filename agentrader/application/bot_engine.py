@@ -31,7 +31,10 @@ def verified_store(path):
 
 def make_plan(draft,identity,now):
     from agentrader.bot.plan_v2 import validate_v2
-    if not isinstance(draft,dict) or set(draft)-set('symbol side kind entry stop target amount grid options execution orderType sizing targets breakEven response trailing source'.split()):raise BotError('INVALID_TERMINAL_DRAFT')
+    if not isinstance(draft,dict) or set(draft)-set('symbol side kind entry stop target amount grid options entryWindowMinutes execution orderType sizing targets breakEven response trailing source stopEnabled targetEnabled'.split()):raise BotError('INVALID_TERMINAL_DRAFT')
+    entry_minutes = draft.get('entryWindowMinutes', 5)
+    if type(entry_minutes) is not int or entry_minutes not in (5, 60):
+        raise BotError('INVALID_ENTRY_WINDOW')
     kind = draft.get('kind')
     if not isinstance(kind, str):
         raise BotError('INVALID_PLAN_KIND')
@@ -62,13 +65,19 @@ def make_plan(draft,identity,now):
     g=draft.get('grid') or {}
     if not single and not isinstance(g, dict):
         raise BotError('INVALID_GRID_INTERVALS')
-    if single and (draft_targets := draft.get('targets')):
+    if any(type(draft[key]) is not bool for key in ('stopEnabled','targetEnabled') if key in draft):
+        raise BotError('INVALID_TERMINAL_DRAFT')
+    stop_enabled = not single or draft.get('stopEnabled', True)
+    target_enabled = not single or draft.get('targetEnabled', True)
+    if single and target_enabled and (draft_targets := draft.get('targets')):
         if not isinstance(draft_targets, list) or any(not isinstance(target, dict) for target in draft_targets):
             raise BotError('INVALID_TERMINAL_DRAFT')
-    targets=[] if neutral else [{'price':t['price'],'fraction':str(number(t['percent'])/100)} for t in (draft.get('targets') or [dict(price=draft['target'],percent='100')])] if single else [dict(price=draft['target'],fraction='1')]
-    if draft.get('breakEven') and (not isinstance(draft['breakEven'],str) or not re.fullmatch('[0-9]+',draft['breakEven'])):raise BotError('INVALID_BREAK_EVEN')
+    targets=[] if neutral or not target_enabled else [{'price':t['price'],'fraction':str(number(t['percent'])/100)} for t in (draft.get('targets') or [dict(price=draft['target'],percent='100')])] if single else [dict(price=draft['target'],fraction='1')]
+    break_even = draft.get('breakEven') if single and target_enabled else None
+    if break_even and (not isinstance(break_even,str) or not re.fullmatch('[0-9]+',break_even)):
+        raise BotError('INVALID_BREAK_EVEN')
     if not single and (not isinstance(g.get('intervals'),str) or not re.fullmatch('[0-9]+',g['intervals'])):raise BotError('INVALID_GRID_INTERVALS')
-    management=dict(break_even_after_target=int(draft['breakEven']) if single and draft.get('breakEven') else None,
+    management=dict(break_even_after_target=int(break_even) if break_even else None,
                     allow_scale_in=not single,allow_reverse=False,allow_reentry=not single)
     if draft.get('trailing'):
         t = draft['trailing']
@@ -82,9 +91,9 @@ def make_plan(draft,identity,now):
     def stamp(t):return datetime.fromtimestamp(int(t),timezone.utc).isoformat()
     plan=dict(schema_version=2,plan_id='web-'+checksum(identity)[:28],version=1,environment='demo',exchange='binance',product='USD-M',
               symbol=draft['symbol'],position_mode=e['positionMode'],direction='NEUTRAL' if neutral else {'Long':'LONG','Short':'SHORT'}[draft['side']],
-              mode='A',created_at=stamp(now),expires_at=stamp(now+300),entry=entry,
+              mode='A',created_at=stamp(now),expires_at=stamp(now+entry_minutes*60),entry=entry,
               sizing=dict(kind=draft.get('sizing','NOTIONAL') if single else g['sizing'],amount=draft['amount'] if single else g['budget'],currency='USDT'),
-              stop=dict(lower=draft['stop'],upper=g['upperStop']) if neutral else draft['stop'],targets=targets,management=management,max_runs=1,
+              stop=dict(lower=draft['stop'],upper=g['upperStop']) if neutral else draft['stop'] if stop_enabled else None,targets=targets,management=management,max_runs=1,
               analysis_ref='web-terminal:'+checksum(identity)[:28],rationale='Authenticated manual terminal plan',
               execution=dict(strategy=strategy,leverage=int(e['leverage']),margin_mode=e['margin']))
     if not single:
@@ -147,11 +156,27 @@ class BotEngine:
         try:
             from agentrader.bot.v2_preflight import fresh
             from agentrader.shared.exchange import ExchangeError
-            quote=self.read('MARK_PRICE',symbol)
-            fresh(quote,symbol,int(self.clock()*1000)+getattr(self.x,'offset_ms',0),15)
-            if number(quote['markPrice'])<=0:raise ValueError('Invalid mark')
-            mark=dict(symbol=symbol,price=quote['markPrice'],time=quote['time'],observed_at=self.clock())
+            quote = self.read('MARK_PRICE', symbol)
+            observed = self.clock()
+            offset = getattr(self.x, 'offset_ms', 0)
+            fresh(quote, symbol, int(observed*1000)+offset, 15)
+            if number(quote['markPrice']) <= 0:
+                raise ValueError('Invalid mark')
+            mark = dict(symbol=symbol, price=quote['markPrice'], time=quote['time'],
+                        observed_at=min(observed, (quote['time']-offset)/1000))
         except (ValueError,KeyError,TypeError,ExchangeError):pass
+        settings = None
+        try:
+            configs, mode = read_many(self.x, (
+                ('/fapi/v1/symbolConfig', {'symbol': symbol}), ('/fapi/v1/positionSide/dual', None)))
+            selected = [row for row in configs if row['symbol'] == symbol]
+            if (len(selected) == 1 and type(selected[0]['leverage']) is int and selected[0]['leverage'] > 0
+                    and selected[0]['marginType'] in ('ISOLATED', 'CROSSED')
+                    and type(mode['dualSidePosition']) is bool):
+                settings = dict(leverage=selected[0]['leverage'], margin=selected[0]['marginType'],
+                                positionMode='hedge' if mode['dualSidePosition'] else 'one-way')
+        except (ValueError, KeyError, TypeError, ExchangeError):
+            pass
         if not 0<=self.clock()-started<=15:raise BotError('ACCOUNT_SNAPSHOT_STALE')
         from agentrader.bot.single_evidence import projected_status
         sessions=[]
@@ -165,7 +190,7 @@ class BotEngine:
             sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=projected_status(self.store.db,s),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
         plans=self.plans.recent()
         return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,finished_at=self.clock(),atomic_snapshot=False,symbol=symbol,
-                    account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,
+                    account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,settings=settings,
                     commands=self.commands.list(summary=True)['commands'],entry_halted=bool(self.store.halt_reason()),risk_limits=self.risk())
 
     def review(self,kind,payload,data,job_id):

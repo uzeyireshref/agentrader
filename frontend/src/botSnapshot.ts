@@ -101,6 +101,9 @@ export function parseBotSnapshot(value: unknown, symbol: string): BotSnapshot {
     list(value.plans, row => record(row) && identity(row.state) && identity(row.digest) &&
       optional(row.approval_until,finite) && plan(row.plan)) &&
     list(value.commands,validSnapshotCommand) &&
+    optional(value.settings, settings => record(settings) && integer(settings.leverage) &&
+      Number(settings.leverage) > 0 && ['ISOLATED','CROSSED'].includes(String(settings.margin)) &&
+      ['one-way','hedge'].includes(String(settings.positionMode))) &&
     optional(value.mark, mark => record(mark) && mark.symbol === symbol && decimal(mark.price) &&
       decimalRational(mark.price).n > 0n && finite(mark.time) && finite(mark.observed_at));
   if (!valid) throw Error('Hesap görünümü doğrulanamadı. Hesabı yenileyin.');

@@ -5,7 +5,20 @@ export const priceMatches=['OPPONENT','OPPONENT_5','OPPONENT_10','OPPONENT_20','
 export type LimitOptions={tif:'GTC'|'IOC'|'FOK'|'GTX'|'GTD';stp:''|'EXPIRE_MAKER'|'EXPIRE_TAKER'|'EXPIRE_BOTH';expires:string;priceMatch?:typeof priceMatches[number]|''};
 export type ExecutionDraft={leverage:string;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge';condition:'IMMEDIATE'|'MARK_AT_OR_BELOW'|'MARK_AT_OR_ABOVE';trigger:string;driftBps:string};
 export const defaultExecution:ExecutionDraft={leverage:'3',margin:'ISOLATED',positionMode:'hedge',condition:'IMMEDIATE',trigger:'90000',driftBps:'50'};
-export type BotDraft={symbol:string;side:'Long'|'Short';kind:'SINGLE'|'GRID'|'NEUTRAL';entry:string;stop:string;target:string;amount:string;grid?:GridDraft;options?:LimitOptions;execution?:ExecutionDraft;orderType?:'LIMIT'|'MARKET';sizing?:'NOTIONAL'|'MARGIN'|'MAX_LOSS';targets?:{price:string;percent:string}[];breakEven?:string;response?:'ACK'|'RESULT';trailing?:{activation:string;distance:string;step:string;nativeStop:boolean};source?:{drawingId:string;revision:number;workspace:string}};
+export type BotDraft={entryWindowMinutes?:5|60;symbol:string;side:'Long'|'Short';kind:'SINGLE'|'GRID'|'NEUTRAL';entry:string;stop:string;target:string;stopEnabled?:boolean;targetEnabled?:boolean;amount:string;grid?:GridDraft;options?:LimitOptions;execution?:ExecutionDraft;orderType?:'LIMIT'|'MARKET';sizing?:'NOTIONAL'|'MARGIN'|'MAX_LOSS';targets?:{price:string;percent:string}[];breakEven?:string;response?:'ACK'|'RESULT';trailing?:{activation:string;distance:string;step:string;nativeStop:boolean};source?:{drawingId:string;revision:number;workspace:string}};
+export function requiresInitialStop(draft:BotDraft) {
+ return draft.kind!=='SINGLE'||draft.sizing==='MAX_LOSS'||(draft.execution??defaultExecution).margin==='CROSSED'
+  || Boolean(draft.trailing)||Boolean(draft.breakEven);
+}
+
+export function usesStop(draft:BotDraft) {
+ return requiresInitialStop(draft)||draft.stopEnabled!==false;
+}
+
+export function usesTargets(draft:BotDraft) {
+ return draft.kind==='GRID'||(draft.kind==='SINGLE'&&draft.targetEnabled!==false);
+}
+
 export const defaultGrid:GridDraft={lower:'89000',upper:'91000',intervals:'10',spacing:'ARITHMETIC',budget:'100',sizing:'MARGIN',upperStop:'92000',longPercent:'50'};
 export const initialBotDraft:BotDraft={symbol:'BTCUSDT',side:'Long',kind:'SINGLE',entry:'90000',stop:'88000',target:'94000',amount:'100'};
 function positiveDraftDecimal(value: unknown): value is string {
@@ -33,20 +46,20 @@ function draftFields(d: BotDraft): Record<string, string> {
  };
 
  positive('entry', d.entry);
- positive('stop', d.stop);
- if (d.kind !== 'NEUTRAL') positive('target', d.target);
+ if (usesStop(d)) positive('stop', d.stop);
+ if (usesTargets(d)) positive('target', d.target);
 
  const sign = d.side === 'Long' ? 1n : -1n;
- if (d.kind !== 'NEUTRAL' && !errors.entry && !errors.stop && sign * compareDraftDecimal(d.stop, d.entry) >= 0n) {
+ if (d.kind !== 'NEUTRAL' && usesStop(d) && !errors.entry && !errors.stop && sign * compareDraftDecimal(d.stop, d.entry) >= 0n) {
   const reference = d.kind === 'SINGLE' ? 'girişin' : 'referansın';
   errors.stop = d.side === 'Long' ? `Long stop fiyatı ${reference} altında olmalı.` : `Short stop fiyatı ${reference} üstünde olmalı.`;
  }
  if (d.kind === 'SINGLE') {
   positive('amount', d.amount);
-  for (const [index, target] of (d.targets ?? []).entries()) {
+  for (const [index, target] of (usesTargets(d)?d.targets??[]:[]).entries()) {
    if (index !== 0 || target.price !== d.target) positive(`targets.${index}.price`, target.price);
   }
-  if (!errors.entry && !errors.target && sign * compareDraftDecimal(d.target, d.entry) <= 0n)
+  if (usesTargets(d) && !errors.entry && !errors.target && sign * compareDraftDecimal(d.target, d.entry) <= 0n)
    errors.target = d.side === 'Long' ? 'Long hedef fiyatı girişin üstünde olmalı.' : 'Short hedef fiyatı girişin altında olmalı.';
  } else {
   const g = d.grid;
@@ -106,7 +119,7 @@ function draftOptionsError(d:BotDraft){
  if(d.kind==='NEUTRAL')return 'NEUTRAL takip stopu desteklenmiyor.';
  if(planDecimalError(t.distance)||planDecimalError(t.step)||compareDraftDecimal(t.distance,'1')<0n||compareDraftDecimal(t.distance,'5000')>0n||compareDraftDecimal(t.step,'1')<0n||compareDraftDecimal(t.step,t.distance)>0n)return 'Takip mesafesi 1–5000 bps, güncelleme 1–mesafe arasında olmalı.';
  const sign=d.side==='Long'?1n:-1n,last=d.kind==='SINGLE'&&d.targets?.length?d.targets.at(-1)!.price:d.target;
- if(sign*compareDraftDecimal(t.activation,d.entry)<0n||sign*compareDraftDecimal(last,t.activation)<=0n)return 'Takip aktivasyonu referans ile son hedef arasında olmalı.';
+ if(sign*compareDraftDecimal(t.activation,d.entry)<0n||(usesTargets(d)&&sign*compareDraftDecimal(last,t.activation)<=0n))return 'Takip aktivasyonu referans ile son hedef arasında olmalı.';
  if(t.nativeStop&&d.kind!=='GRID')return 'Borsada stop yenileme yalnız yönlü GRID içindir.';
  }
  if(d.kind!=='SINGLE'){
@@ -120,6 +133,7 @@ function draftOptionsError(d:BotDraft){
  if(o?.priceMatch&&!priceMatches.includes(o.priceMatch))return 'priceMatch seçimi desteklenmiyor.';
  if(o?.stp&& !['GTC','IOC','GTD'].includes(o.tif))return 'STP yalnız GTC, IOC ve GTD ile kullanılabilir.';
  if(o?.tif==='GTD'&&(!o.expires||!Number.isFinite(Date.parse(o.expires))||Date.parse(o.expires)<=Date.now()+600000))return 'GTD için en az 10 dakika ileride bir son geçerlilik zamanı seçin.';
+ if (!usesTargets(d)) return '';
  const targets=d.targets??[{price:d.target,percent:'100'}];
  if(targets.length<1||targets.length>8)return '1–8 hedef girin.';
  let total=rational(0n),previous=d.entry;
@@ -137,7 +151,7 @@ function draftOptionsError(d:BotDraft){
 
 export function updateBotDraft(draft:BotDraft,patch:Partial<BotDraft>):BotDraft{
  const next={...draft,...patch};
- if(['entry','stop','target','targets','symbol','side','kind'].some(k=>k in patch))next.source=undefined;
+ if(['entry','stop','target','targets','symbol','side','kind','stopEnabled','targetEnabled'].some(k=>k in patch))next.source=undefined;
  if(patch.targets&&next.breakEven&&Number(next.breakEven)>=patch.targets.length)next.breakEven='';
  if(patch.target&&!patch.targets&&next.targets)next.targets=next.targets.map((t,i)=>i===0?{...t,price:patch.target!}:t);
  if(patch.kind){next.execution={...(draft.execution??defaultExecution),positionMode:patch.kind==='NEUTRAL'?'hedge':(draft.execution??defaultExecution).positionMode,condition:patch.kind==='SINGLE'?'IMMEDIATE':(draft.execution??defaultExecution).condition};}
@@ -161,10 +175,15 @@ function validateExecution(d:BotDraft){
  if(e.condition!=='IMMEDIATE'){
   const t=e.trigger,stop=d.stop;
   const upper=d.kind==='NEUTRAL'?d.grid?.upperStop:d.kind==='SINGLE'?(d.targets?.[0]?.price??d.target):d.target;
-  if(upper===undefined)return 'Tetik fiyatının sınırlarını doldurun.';
+  if(usesTargets(d)&&upper===undefined)return 'Tetik fiyatının sınırlarını doldurun.';
   if(d.kind==='NEUTRAL'){
-   if(!(compareDraftDecimal(stop,t)<0n&&compareDraftDecimal(t,upper)<0n))return 'NEUTRAL tetik fiyatı iki global stop arasında olmalı.';
-  }else if(d.side==='Long'?!(compareDraftDecimal(stop,t)<0n&&compareDraftDecimal(t,upper)<0n):!(compareDraftDecimal(upper,t)<0n&&compareDraftDecimal(t,stop)<0n))return 'Tetik fiyatı stop ve ilk hedef arasında olmalı.';
+   if(!(compareDraftDecimal(stop,t)<0n&&upper!==undefined&&compareDraftDecimal(t,upper)<0n))return 'NEUTRAL tetik fiyatı iki global stop arasında olmalı.';
+  }else {
+   const sign=d.side==='Long'?1n:-1n;
+   if ((usesStop(d)&&sign*compareDraftDecimal(t,stop)<=0n)||
+       (usesTargets(d)&&upper!==undefined&&sign*compareDraftDecimal(upper,t)<=0n))
+    return 'Tetik fiyatı etkin stop ve ilk hedef sınırlarına uymalı.';
+  }
  }
  return '';
 }

@@ -393,6 +393,32 @@ class BotTerminalTests(unittest.TestCase):
         analytics_mock=patch('agentrader.application.bot_analytics.collect_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(snap));analytics_mock.start();self.addCleanup(analytics_mock.stop)
         return dict(symbol='BTCUSDT',kind='SINGLE',side='Long',entry='80000',stop='78000',target='84000',amount='80',orderType='MARKET',execution=dict(leverage='20',margin='CROSSED',positionMode='one-way',condition='IMMEDIATE',trigger='80000',driftBps='50')),snap
 
+    def test_optional_web_protections_survive_preview_and_worker_monitoring(self):
+        from types import SimpleNamespace
+        from agentrader.application.bot_worker import monitor
+
+        draft, snap = self.plan_fixture()
+        draft.update(stopEnabled=False, targetEnabled=False, stop='unused', target='unused')
+        draft['execution']['margin'] = 'ISOLATED'
+        snap['settings'].update(marginType='ISOLATED', isAutoAddMargin=False)
+        self.x.symbol_settings = snap['settings']
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        preview = self.process()
+        self.assertEqual(preview['state'], 'SUCCEEDED', preview)
+        self.assertEqual(self.x.calls, [])
+        self.assertIsNone(preview['result']['data']['plan']['stop'])
+        self.assertEqual(preview['result']['data']['plan']['targets'], [])
+        self.assertEqual(preview['result']['data']['preflight']['protections'], [])
+
+        self.consent(preview)
+        readiness = SimpleNamespace(admit=lambda *args, **options: None)
+        confirmed = process_bot_once(self.inbox, execute=True, factory=self.factory, readiness=readiness)
+        self.assertEqual(confirmed['state'], 'SUCCEEDED', confirmed)
+        self.assertTrue(monitor(self.engine, {}))
+        sid = confirmed['result']['session_id']
+        self.assertEqual(self.store.active_session(sid)['status'], 'MANAGING_WITHOUT_STOP')
+        self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], ['MARKET'])
+
     def test_plan_preview_consent_opens_existing_runner_once(self):
         draft,_=self.plan_fixture();self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
         self.assertEqual(p['state'],'SUCCEEDED',p);self.assertEqual(self.x.calls,[])

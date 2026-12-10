@@ -29,11 +29,34 @@ test('invalid advanced fields open their disclosure and receive focus before any
  const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
  Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,HTMLDetailsElement:dom.window.HTMLDetailsElement,IS_REACT_ACT_ENVIRONMENT:true,requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0)});
  const {createRoot}=await import('react-dom/client');const host=document.getElementById('root')!,root=createRoot(host);let submitted=0;
- const draft={...initialBotDraft,execution:{leverage:'0',margin:'CROSSED' as const,positionMode:'one-way' as const,condition:'IMMEDIATE' as const,trigger:'',driftBps:'50'}};
+ const draft={...initialBotDraft,execution:{leverage:'3',margin:'CROSSED' as const,positionMode:'one-way' as const,condition:'IMMEDIATE' as const,trigger:'',driftBps:'200'}};
  try{
   await act(async()=>root.render(<BotPlanForm draft={draft} priceTick="0.10" onDraft={()=>{}} onPreview={()=>submitted++}/>));
   await act(async()=>{host.querySelector('form')!.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await new Promise(r=>setTimeout(r,15));});
-  assert.equal(submitted,0);assert.equal(document.activeElement?.getAttribute('name'),'execution.leverage');
+  assert.equal(submitted,0);assert.equal(document.activeElement?.getAttribute('name'),'execution.driftBps');
   assert.equal((document.activeElement!.closest('details') as HTMLDetailsElement).open,true);
+ }finally{await act(async()=>root.unmount());dom.window.close();}
+});
+
+
+test('Market uses the latest mark without changing an explicitly entered reference',async()=>{
+ const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,HTMLDetailsElement:dom.window.HTMLDetailsElement,IS_REACT_ACT_ENVIRONMENT:true,requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0)});
+ const {createRoot}=await import('react-dom/client');
+ const host=document.getElementById('root')!,root=createRoot(host);
+ const submitted:string[]=[];
+ const draft={...initialBotDraft,orderType:'MARKET' as const,entry:'',stop:'invalid',target:'invalid',stopEnabled:false,targetEnabled:false};
+ const render=(entry:string, marketPrice:string)=>root.render(<BotPlanForm draft={{...draft,entry}} marketPrice={marketPrice}
+   onDraft={()=>assert.fail('market updates must not edit the draft')} onPreview={(_, effective)=>submitted.push(effective.entry)}/>);
+ const submit=()=>host.querySelector('form')!.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+ try{
+  await act(async()=>render('','90050.01'));
+  assert.equal(host.querySelector('input[name=stop]'),null);
+  assert.equal(host.querySelector('input[name=target]'),null);
+  assert.match(host.textContent!,/Stop Loss kapalı · Take Profit kapalı/);
+  await act(async()=>submit());
+  await act(async()=>render('90020.02','90150.03'));
+  await act(async()=>submit());
+  assert.deepEqual(submitted,['90050.01','90020.02']);
  }finally{await act(async()=>root.unmount());dom.window.close();}
 });
