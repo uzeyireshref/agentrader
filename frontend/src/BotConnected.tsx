@@ -141,6 +141,8 @@ export default function BotConnected({
   const ticketOpen = compact || tab === "Yeni işlem";
   useEffect(() => {
     accountSerial.current++;
+    accountReading.current = false;
+    setRefreshing(false);
     nextAccountRead.current=0;
     setSnapshot(null);
     setSnapshotIssue(null);
@@ -332,7 +334,7 @@ export default function BotConnected({
         setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
       }
     } finally {
-      if (currentWork(work)) {
+      if (currentWork(work) && generation === accountSerial.current) {
         accountReading.current = false;
         setRefreshing(false);
       }

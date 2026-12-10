@@ -247,7 +247,11 @@ test('fine tick at an ordinary price keeps the exact terminal draft through prev
   const ctx=await mount('Yeni işlem',async (url,init)=>{
     if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(readOnly);
-    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),sessions:[]}});
+    if(String(url).startsWith('/api/bot/snapshot')){
+      const observed_at=Date.now()/1000;
+      const mark={symbol:'BTCUSDT',price:'100',observed_at,time:Date.now()};
+      return Response.json({snapshot:{...snapshot(),symbol:'BTCUSDT',mark,observed_at,sessions:[]}});
+    }
     if(init?.body){
       const jobInput=JSON.parse(String(init.body));
       assert.equal(jobInput.action,'PREVIEW_PLAN');
