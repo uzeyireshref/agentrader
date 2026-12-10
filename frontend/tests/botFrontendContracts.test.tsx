@@ -540,3 +540,31 @@ test('opening a ticket and switching contracts loads the matching mark and accou
     assert.equal(ctx.host.querySelector<HTMLInputElement>('input[name=entry]')?.value,'3010');
   } finally { await ctx.cleanup(); }
 });
+test('a late BTC response cannot delay or replace a newly selected ETH quote', async () => {
+  let releaseBtc!: (value:Response)=>void;
+  const quote=(symbol:string,price:string)=>{
+    const observed_at=Date.now()/1000;
+    return Response.json({snapshot:{...snapshot(),symbol,observed_at,sessions:[],
+      mark:{symbol,price,observed_at,time:Date.now()}}});
+  };
+  const ctx=await mount('Yeni işlem',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json(healthy);
+    if(String(url).endsWith('symbol=BTCUSDT'))return new Promise<Response>(resolve=>{releaseBtc=resolve;});
+    if(String(url).endsWith('symbol=ETHUSDT'))return quote('ETHUSDT','3000');
+    assert.equal(init?.body,undefined);
+    return Response.json({jobs:[]});
+  });
+  const render=(symbol:string)=>ctx.root.render(<BotConnected draft={{...initialBotDraft,symbol,entry:'3010'}}
+    onDraft={()=>assert.fail('quote updated the manual limit')} onChart={()=>{}}/>);
+  try {
+    await act(async()=>render('BTCUSDT'));
+    assert.ok(releaseBtc);
+    await act(async()=>render('ETHUSDT'));
+    assert.match(ctx.host.textContent!,/Mark 3000 USDT/);
+    await act(async()=>releaseBtc(quote('BTCUSDT','90000')));
+    assert.match(ctx.host.textContent!,/Mark 3000 USDT/);
+    assert.doesNotMatch(ctx.host.textContent!,/Mark 90000 USDT/);
+    assert.equal(ctx.host.querySelector<HTMLInputElement>('input[name=entry]')?.value,'3010');
+  } finally {await ctx.cleanup();}
+});
