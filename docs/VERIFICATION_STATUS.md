@@ -1,5 +1,9 @@
 # Doğrulama durumu
 
+## İşlem bileti · 11 Aralık 2026
+
+Etkin Demo VPS çalışma kaynağı `26d69fc7672190172ed171825a46786adef56763`, kurulan wheel SHA-256 `54808abd0c571fc0767c5e9966c80ba0a9364533e4631a90c339c7ebb9c5831b`. Kanonik kabulde 2.672 backend, 593 frontend, 26 dağıtım testi ve 36 replay geçti. Ek tmpfs koşumunda 11 worker testi başarısız oldu. Aynı arşivde standart geçici dosya sistemiyle worker modülü 18/18 geçti. Oturumlu Chrome’da otomatik sözleşme fiyatı, hesap ve plan ayarları, bağımsız koruma seçimi ve VPS ön kontrolü doğrulandı. Demo emir yaşam döngüsü açık.
+
 **10 Aralık 2026 · İşlem bileti.** Etkin Demo VPS `f69becd1` üzerinde yerel operasyon sağlığı dokuz tanınmayan algo kaydı nedeniyle inceleme istiyor. Çalışan worker güncel ve ilerliyor. Salt okunur aday projeksiyonu aynı kayıtları terminal `FINISHED` olarak sınıflandırıyor. Son başarılı snapshot ölçümde yaklaşık bir saat eskiydi. İşlem bileti kaynağı `4bd8901`. Geniş backend çalıştırması 665 PASS ve yayımlanmış tabanda aynı şekilde üretilen dört GRID FAIL verdi. [Teknik geçmiş](DEVELOPMENT_HISTORY.md#işlem-bileti-ve-izleme-durumu--10-aralık-2026). VPS üzerindeki yeni UI ve gerçek Demo emir döngüsü için kabul açık.
 
 10 Aralık 2026. GRID son güvenlik okumasında bütçe tükenmesi sentetik worker yolunda yeniden üretildi. Kesin gönderilmeyen SEED ve önceki sürümün sıfır dolum projeksiyonu ayrı web kurtarma kontrolleriyle sınandı. İş sonucu kalıcı oturumu gösterdi. Manuel pause için on bir salt okunur GET gözlemi hem 277a8a10 hem adayda önceki tek assertion ile çelişiyor. [Kabul raporu](../.tmp/R/grid-claim-recovery/REPORT.md)

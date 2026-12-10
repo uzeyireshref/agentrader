@@ -1,5 +1,13 @@
 # AgentTrader teknik gelişim geçmişi
 
+## İşlem bileti nihai kabulü · 11 Aralık 2026
+
+Eski oturumlu bilet izleme uyarısı gösterirken VPS deposunda aktif oturum ve tutulan rezerv sayısı sıfırdı. Bilet artık aktif oturum ve worker ile ortak sağlık değerlendirmesini kullanır. Operasyon sağlığındaki ayrı dokuz terminal algo kaydı yeni projeksiyonda doğru sınıflandırıldı. Mark yaşı hesap görüntüsünden bağımsız kontrol edilir. Geç gelen sözleşme yanıtı atılır. Açık önizlemede hesap okuması sürer ve elle girilen fiyatlar korunur. SINGLE stopsuz plan, izole teminat, kapalı otomatik teminat ekleme ve masraf dahil risk bütçesi koşullarına bağlıdır.
+
+VPS bakım tabanı ile bilet kaynağı birleştirildi. Çalışan iki aşamalı Market sapması korundu. Bağımsız kesirli referans önceki 480 girdiyi ve sabit Limit örneklerini kapsar. İlk geniş koşudaki 14 başarısızlığın ikisi eksik replay hazırlığına, 12’si tabanda yeniden üretilen kabul farklarına bağlandı. Kanonik kabulde 2.672 backend, 593 frontend, 26 dağıtım testi ve 36 replay geçti. Ek tmpfs koşumunda 2.661 geçti, 11 worker vakası başarısız oldu. Aynı arşivin standart geçici dizininde worker modülü 18/18 geçti. tmpfs farkının tetikleyicisi kesinleştirilmedi.
+
+Çalışma kaynağı `26d69fc7672190172ed171825a46786adef56763`. Arşiv SHA-256 `67b00273ae183f290004d59321aa950574ef2a929bcb7cb631fb91e648d0a04f`. Ayrı paketleme alanlarında aynı wheel elde edildi. VPS kurulum dosyaları doğrulandı, API ve worker çalıştı, guardian etkin kaldı. Oturumlu Chrome’da BTCUSDT ile 1000WHYUSDT arasında otomatik fiyat ve hesap ayarları değişti. BTCUSDT Limit biletinde yalnız Take Profit seçilerek ön kontrol tamamlandı ve onay penceresi kapatıldı. Broker yazma yetkisi kullanılmadı.
+
 ## İşlem bileti ve izleme durumu · 10 Aralık 2026
 
 Kaynak revizyonu `4bd8901adc6f262df67491458b2f0db7a1ce1495`, yayımlanmış Demo tabanı `5a64cbf69fe1acad2df0fb73bcabc0e909b2018e`. Geniş çalıştırmada 665 backend testi geçti. Dört GRID bant assertion’ı, değiştirilmemiş tabanın kanonik arşivinde aynı girdiler ve sonuçlarla tekrarlandı. Bu bağımsız GRID açığı inceleme dalının VPS’e dağıtımı öncesinde ele alınmalı. Kaynak arşivi üzerindeki paket, frontend ve ek işlem senaryoları ayrıca doğrulanır.

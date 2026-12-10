@@ -1,5 +1,9 @@
 # Yol haritası
 
+## İşlem bileti · 11 Aralık 2026
+
+Kaynak, paket, Demo VPS ve oturumlu tarayıcı kabulü tamamlandı. Demo emrinin dolumu, seçilen korumanın borsada oluşması ve pozisyonun kapanışı ayrı finansal kabul kapsamındadır. Ek tmpfs deneyindeki worker farkı standart kabul ortamı dışındaki açık takiptir. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 **10 Aralık 2026 · İşlem bileti.** Veri ve izleme güncelliği, isteğe bağlı SINGLE korumaları ve form sıralaması yayımlanmış Demo geçmişi üzerinden ayrı teslim adayı olarak doğrulanır. Etkin VPS sürümünde sağlık farkı salt okunur karşılaştırıldı. Yeni adayın canlı etkinleştirilmesi ve gerçek finansal yaşam döngüsü ayrı kabul kapsamıdır.
 
 10 Aralık 2026. GRID onay hatasının kalıcı oturumla bağlanması ve dolumsuz SEED sonrası incelenen kilidin kaldırılması için yerel kabul yapıldı. Bağımsız VPS üzerinde tek GRID biletinin doğal dolum, koruma ve kapanış ölçümleri ayrıca kaydedilir.
