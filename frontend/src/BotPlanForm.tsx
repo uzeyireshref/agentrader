@@ -6,14 +6,13 @@ import SingleManagement from './SingleManagement';
 import PlanTrailing from './PlanTrailing';
 import LimitTicketOptions from './LimitTicketOptions';
 import {defaultExecution,defaultGrid,draftError,requiresInitialStop,usesStop,usesTargets,updateBotDraft,type BotDraft} from './botPrototype';
-import {botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
+import {formatContractPrice,botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
 
 import type {BotAccountSettings} from './botApi';
 import {reportFormFailure} from './clientDiagnostics';
 
 export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,marketPrice,priceTick,priceFilter,marketPending,accountSettings}:{draft:BotDraft;onDraft:(d:BotDraft)=>void;onPreview:(mode:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION'|undefined, draft:BotDraft)=>void;symbols?:string[];pending?:boolean;canPreview?:boolean;canSave?:boolean;children?:ReactNode;marketPrice?:string;priceTick?:string;priceFilter?:OrderPriceFilter;marketPending?:boolean;accountSettings?:BotAccountSettings|null}){
  const [submitted,setSubmitted]=useState(false);
- const [advancedOpen,setAdvancedOpen]=useState(false);
  const formRef=useRef<HTMLFormElement>(null),errorId=useId();
  const single=draft.kind==='SINGLE', market=single&&draft.orderType==='MARKET';
  const effectiveDraft=market&&!draft.entry&&marketPrice?{...draft,entry:marketPrice}:draft;
@@ -55,27 +54,23 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
   <form ref={formRef} noValidate onSubmit={e=>{e.preventDefault();submit();}}>
    {submitted&&validation.message&&<p className="bot-field-error bot-validation-summary" data-validation-summary tabIndex={-1} role="alert">{Object.keys(errors).length?validation.message:draftError(effectiveDraft)}</p>}
    <fieldset className="bot-live-fieldset" disabled={pending}>
+    <div className="bot-ticket-editor">
     <section className="bot-plan-step" aria-label="Sözleşme ve referans">
      <div className="bot-field-grid">
       <label>Sözleşme<select name="symbol" value={draft.symbol} onChange={e=>update({symbol:e.target.value})}>
        {Array.from(new Set([draft.symbol,...symbols])).map(s=><option key={s}>{s}</option>)}
       </select></label>
       <div className="bot-mark-reference">
-       <span>{marketPrice?'Mark '+marketPrice+' USDT · Güncel':marketPending?'Mark alınıyor…':'Güncel Mark bekleniyor'}</span>
+       <span>{marketPrice?<>Mark <strong>{formatContractPrice(marketPrice,priceFilter?.tickSize??priceTick)}</strong> USDT · Güncel</>:marketPending?'Mark alınıyor…':'Güncel Mark bekleniyor'}</span>
        {!market&&marketPrice&&<button type="button" disabled={!referencePrice} onClick={()=>{if(referencePrice)update({entry:referencePrice});}}>Referans fiyatına aktar</button>}
       </div>
      </div>
     </section>
     <section className="bot-plan-step" aria-label="Yön ve ayarlar">
-     <div className="bot-field-grid">
-      <label>Plan türü<select name="plan-kind" value={draft.kind} onChange={e=>update({kind:e.target.value as BotDraft['kind'],grid:draft.grid??{...defaultGrid}})}>
-       <option value="SINGLE">Tek işlem</option><option value="GRID">Yönlü grid</option><option value="NEUTRAL">Nötr grid</option>
-      </select></label>
       {draft.kind!=='NEUTRAL'&&<div className="bot-direction" role="group" aria-label="Demo işlem yönü">
        {(['Long','Short'] as const).map(side=><button type="button" key={side} aria-pressed={draft.side===side} onClick={()=>update({side})}>{side}</button>)}
       </div>}
-     </div>
-     {executionFields('settings')}
+     <div className="bot-ticket-settings">{executionFields('settings')}</div>
      <div className="bot-account-comparison">
       <span>{accountSettings?'Hesapta '+accountSettings.leverage+'× · '+(accountSettings.margin==='ISOLATED'?'Isolated':'Cross')+' · '+(accountSettings.positionMode==='hedge'?'Hedge':'One-way'):'Güncel hesap ayarları bekleniyor.'}</span>
       {accountSettings&&<button type="button" disabled={draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge'} onClick={()=>update({execution:{...execution,leverage:String(accountSettings.leverage),margin:accountSettings.margin,positionMode:accountSettings.positionMode}})}>Hesaptaki ayarları taslağa aktar</button>}
@@ -83,13 +78,20 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
      {accountSettings&&(Number(execution.leverage)!==accountSettings.leverage||execution.margin!==accountSettings.margin||execution.positionMode!==accountSettings.positionMode)&&<p className="bot-warning">Plan ve hesap ayarları farklı. İşlem onayı için eşleşmeleri gerekir.</p>}
     </section>
     <section className="bot-plan-step" aria-label="Emir ve korumalar">
-     {single?<><div className="bot-field-grid">
+     <div className="bot-field-grid">
+      <label>Plan türü<select name="plan-kind" value={draft.kind} onChange={e=>update({kind:e.target.value as BotDraft['kind'],grid:draft.grid??{...defaultGrid}})}>
+       <option value="SINGLE">Tek işlem</option><option value="GRID">Yönlü grid</option><option value="NEUTRAL">Nötr grid</option>
+      </select></label>
+     {single&&<>
       <label>Emir türü<select name="order-type" value={draft.orderType??'LIMIT'} onChange={e=>update({orderType:e.target.value as BotDraft['orderType']})}>
        <option value="LIMIT">Limit</option><option value="MARKET">Market</option>
       </select></label>
       <label>Büyüklük hesabı<select value={draft.sizing??'NOTIONAL'} onChange={e=>update({sizing:e.target.value as BotDraft['sizing']})}>
        <option value="NOTIONAL">Nominal</option><option value="MARGIN">Teminat</option><option value="MAX_LOSS">Azami kayıp</option>
       </select></label>
+     </>}
+     </div>
+     {single?<><div className="bot-field-grid">
       {!market&&field('entry',draft.options?.priceMatch?'Risk referans fiyatı · USDT':'Limit fiyatı · USDT')}
       {field('amount',draft.sizing==='MARGIN'?'Teminat bütçesi · USDT':draft.sizing==='MAX_LOSS'?'Azami kayıp bütçesi · USDT':'Nominal bütçe · USDT')}
      </div>
@@ -112,7 +114,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
      </>:<><GridTicket draft={draft} onChange={update} errors={errors} errorId={errorId}/>
        {executionFields('trigger')}<PlanTrailing draft={draft} onChange={update} errors={errors} errorId={errorId}/></>}
     </section>
-    <details className="bot-plan-advanced" onToggle={event=>setAdvancedOpen(event.currentTarget.open)}><summary>İleri ayarlar</summary>
+    <details className="bot-plan-advanced"><summary>İleri ayarlar</summary>
      {executionFields('advanced')}
      <div className="bot-field-grid">
       <label>Yeni giriş süresi<select value={draft.entryWindowMinutes??5} onChange={e=>update({entryWindowMinutes:e.target.value==='60'?60:5})}>
@@ -125,14 +127,17 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        aria-invalid={Boolean(errors.entry&&draft.entry)} onChange={e=>update({entry:e.target.value})}/>{errors.entry&&draft.entry&&<small className="bot-field-error">{errors.entry}</small>}</label>}
      </div>
      {single&&!market&&<LimitTicketOptions draft={draft} onChange={update}/>}
-     {advancedOpen&&children}
      <div className="bot-actions"><button type="button" disabled={!canSave} onClick={()=>submit('SAVE_PLAN')}>Plan taslağını kaydet</button>
       <button type="button" disabled={!canPreview||!single} onClick={()=>submit('PREVIEW_PLAN_AUTHORIZATION')}>Toplu giriş yetkisini incele</button></div>
     </details>
+    </div>
+    <div className="bot-ticket-summary">
     <div className="bot-ticket-submit">
      <small>{draft.symbol} · {draft.kind==='NEUTRAL'?'Nötr grid':draft.side} · {single?(market?'Market':'Limit'):'Grid'} · {execution.leverage}× · {single?draft.amount||'—':draft.grid?.budget||'—'} USDT</small>
      <small>{stopEnabled?'Stop Loss açık':'Stop Loss kapalı'} · {draft.kind==='NEUTRAL'?'Hücre çıkışları':targetEnabled?'Take Profit açık':'Take Profit kapalı'} · {draft.trailing?'Takip stopu açık':'Takip stopu kapalı'}</small>
      <button disabled={!canPreview} type="submit" className="bot-primary">{pending?'Ön kontrol bekleniyor…':'Hesapta ön kontrol yap'}</button>
+    </div>
+    {children}
     </div>
    </fieldset>
   </form>

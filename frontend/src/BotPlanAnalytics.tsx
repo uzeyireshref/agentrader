@@ -1,4 +1,5 @@
 import {useEffect,useRef,useState} from 'react';
+import {formatContractPrice} from './botReferencePrice';
 import {useVisiblePolling} from './useVisiblePolling';
 import {runBotJob,draftForServer,preflightDiagnosticMessage,type BotAnalytics,type BotAccountSettings} from './botApi';
 import {draftError,usesStop,usesTargets,type BotDraft} from './botPrototype';
@@ -14,7 +15,7 @@ function constraintLabel(code:string):string{
  return Object.hasOwn(labels,code)?labels[code]:preflightDiagnosticMessage({category:'PREFLIGHT',reason:code})??'Bu senaryo işleme uygunluk onayı değildir. Borsa filtreleri ve risk koşulları ayrı ön kontrolde denetlenecek.';
 }
 
-export default function BotPlanAnalytics({draft,active,enabled,owner,signal,readGate,onPending,onApplyAccountSettings}:{draft:BotDraft;active:boolean;enabled:boolean;owner:string;signal:AbortSignal;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
+export default function BotPlanAnalytics({draft,priceTick,active,enabled,owner,signal,readGate,onPending,onApplyAccountSettings}:{draft:BotDraft;priceTick?:string;active:boolean;enabled:boolean;owner:string;signal:AbortSignal;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
  const key=JSON.stringify(draftForServer(draft)),valid=!draftError(draft);
  const latest=useRef(key),inFlight=useRef(false),next=useRef(0),mounted=useRef(true);
  latest.current=key;
@@ -44,7 +45,9 @@ export default function BotPlanAnalytics({draft,active,enabled,owner,signal,read
   ?{leverage:data.account_leverage!,margin:data.account_margin as BotAccountSettings['margin'],positionMode:data.account_position_mode as BotAccountSettings['positionMode']}:null;
  const format=(v:string|undefined|null)=>v==null||!Number.isFinite(Number(v))?'—':new Intl.NumberFormat('tr-TR',{maximumFractionDigits:8,...(Number(v)!==0&&Math.abs(Number(v))<1e-8?{notation:'scientific' as const}:{})}).format(Number(v));
  const show=(v:string|undefined|null)=>available&&enabled?format(v):'—';
+ const showPrice=(v:string|undefined|null)=>priceTick&&v&&available&&enabled?formatContractPrice(v,priceTick):show(v);
  const facts:[string,string|null|undefined][]=[[fresh?'Mark fiyatı · USDT':'Son hesaptaki Mark · USDT',data?.mark_price],['Seçilen bütçe · USDT',data?.requested_budget],['Planın hesaplanan nominali · USDT',data?.notional_ceiling],['Sunucunun nominal risk tavanı · USDT',data?.risk_notional_limit],['Başlangıç teminatı · USDT',data?.initial_margin],['İki yön masraf rezervi · USDT',data?.fee_reserve],usesStop(draft)?['Stop risk rezervi · USDT',data?.stop_risk]:['İzole teminat ve masraf riski · USDT',data?.isolated_risk]];
+ if(draft.kind==='SINGLE') facts.unshift(['Giriş fiyatı · USDT',data?.entry_price]);
  if(data?.theoretical&&!data.estimate_unavailable)facts.push(['Teorik miktar · baz varlık',data.theoretical_quantity],['Lot adımına göre miktar',data.rounded_quantity]);
  if(draft.kind==='SINGLE'){
   facts.push(['Plan miktarı · baz varlık',data?.quantity]);
@@ -56,14 +59,14 @@ export default function BotPlanAnalytics({draft,active,enabled,owner,signal,read
  {!valid?<p>Fiyat, bütçe ve risk alanlarını doldurun. Hesaplama otomatik başlayacak.</p>:!enabled?<p>Hesap bağlantısı hazır olduğunda hesaplama güncellenecek.</p>:data?.state==='WAITING_CONDITION'?<p>Başlatma koşulu henüz sağlanmadı; miktar ve risk sonucu hazır değil.</p>:<>
  {error?.key===key&&<p role="status" className="bot-field-error">{error.text}</p>}
  {available&&!fresh&&enabled&&<p role="status" className="bot-warning">Son hesap {Math.floor(age)} saniye önce. Aşağıdaki değerler güncel piyasa fiyatı değildir; yeni veri bekleniyor.</p>}
- {accountSettings&&<div className="bot-note"><p>Hesaptaki ayarlar: {accountSettings.leverage}x · {accountSettings.margin} · {accountSettings.positionMode}. Hesap ayarı değiştirilmez.</p>{onApplyAccountSettings&&<button type="button" disabled={!fresh||!enabled||(draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge')} onClick={()=>onApplyAccountSettings(accountSettings)}>Hesaptaki ayarları taslağa aktar</button>}</div>}
+ {accountSettings&&onApplyAccountSettings&&<div className="bot-note"><p>Hesaptaki ayarlar: {accountSettings.leverage}x · {accountSettings.margin} · {accountSettings.positionMode}. Hesap ayarı değiştirilmez.</p>{onApplyAccountSettings&&<button type="button" disabled={!fresh||!enabled||(draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge')} onClick={()=>onApplyAccountSettings(accountSettings)}>Hesaptaki ayarları taslağa aktar</button>}</div>}
  {data?.state==='SCENARIO'&&<p className="bot-note">Taslak senaryosudur; işlem uygunluğu ayrı ön kontrolde belirlenir.</p>}
  {available&&data?.constraints?.map(code=><p className="bot-warning" key={code}>{constraintLabel(code)}</p>)}
  {data?.estimate_unavailable&&<p role="status">Bu grid için miktar ve risk hesaplanamadı. İşlem koşullarını inceleyin.</p>}
  {data?.theoretical&&!data.estimate_unavailable&&<p className="bot-warning">Bu değerler teoriktir. Lot/minimum tutar veya risk koşulları geçilmeden emir miktarı olarak kullanılamaz.</p>}
- <dl>{facts.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{show(value)}</dd></div>)}{data?.liquidation?.map(p=><div key={p.direction}><dt>{p.direction} tahmini likidasyon · USDT</dt><dd>{show(p.estimated_liquidation)}</dd></div>)}</dl>
+ <dl>{facts.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{label.includes('Mark')||label.startsWith('Giriş fiyatı')?showPrice(value):show(value)}</dd></div>)}{data?.liquidation?.map(p=><div key={p.direction}><dt>{p.direction} tahmini likidasyon · USDT</dt><dd>{showPrice(p.estimated_liquidation)}</dd></div>)}</dl>
  {data?.pnl_unavailable&&<p>Risk ve getiri hesabı için açık limit fiyatı seçin.</p>}{data&&data.strategy!=='SINGLE'&&<p>Grid için teminat ve likidasyon tam envanter senaryosudur. Kâr ve miktar, hücrelerin dolum yoluna bağlıdır; tek bir hedef kârı gösterilmez.</p>}
  </>}
  {data&&<p className="bot-note">Hesap verisi: {new Date(data.observed_at*1000).toLocaleTimeString('tr-TR')} · Hesaplama: {new Date((data.calculated_at??data.observed_at)*1000).toLocaleTimeString('tr-TR')}</p>}
- <p className="bot-note">Yeni sonuçtan 5 saniye sonra tekrar hesaplanır. 15 saniyeyi aşan sonuç “güncel değil” olarak işaretlenir; 60 saniyeden eski sonuç kaldırılır. Bu hesap emir veya işlem onayı değildir. Likidasyon model tahminidir{data?.margin_mode==='CROSSED'?'; çapraz modda kullanılabilir teminatın tamamı hesaba katılır':''}. Masraf rezervi motorun %0,1 × iki yön varsayımıdır; gerçek komisyon ve funding sonucu değiştirebilir.</p></section>;
+ <details><summary>Hesaplama varsayımları</summary><p className="bot-note">Yeni sonuçtan 5 saniye sonra tekrar hesaplanır. 15 saniyeyi aşan sonuç “güncel değil” olarak işaretlenir; 60 saniyeden eski sonuç kaldırılır. Bu hesap emir veya işlem onayı değildir. Likidasyon model tahminidir{data?.margin_mode==='CROSSED'?'; çapraz modda kullanılabilir teminatın tamamı hesaba katılır':''}. Masraf rezervi motorun %0,1 × iki yön varsayımıdır; gerçek komisyon ve funding sonucu değiştirebilir.</p></details></section>;
 }

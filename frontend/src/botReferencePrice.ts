@@ -40,3 +40,11 @@ export function orderReferencePrice(mark: string, value: OrderPriceFilter | unde
   return result && orderPriceAllowed(result,filter) ? result : null;
  } catch { return null; }
 }
+
+/** Precision applies to the display only. Preserve the source when the tick is unknown. */
+export function formatContractPrice(price:string,tick?:string):string {
+ const fraction=tick?.replace(/0+$/, '').split('.')[1];
+ if (!tick || !Number.isFinite(Number(price)) || !(Number(tick)>0)) return price;
+ const digits=fraction?.length??0;
+ return new Intl.NumberFormat('tr-TR',{useGrouping:false,maximumFractionDigits:Math.min(digits,20)}).format(Number(price));
+}
