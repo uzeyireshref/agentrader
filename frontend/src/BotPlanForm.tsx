@@ -8,10 +8,10 @@ import LimitTicketOptions from './LimitTicketOptions';
 import {defaultExecution,defaultGrid,draftError,requiresInitialStop,usesStop,usesTargets,updateBotDraft,type BotDraft} from './botPrototype';
 import {formatContractPrice,botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
 
-import type {BotAccountSettings} from './botApi';
+import type {BotAccountSettings,CommandInput} from './botApi';
 import {reportFormFailure} from './clientDiagnostics';
 
-export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,marketPrice,priceTick,priceFilter,marketPending,accountSettings}:{draft:BotDraft;onDraft:(d:BotDraft)=>void;onPreview:(mode:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION'|undefined, draft:BotDraft)=>void;symbols?:string[];pending?:boolean;canPreview?:boolean;canSave?:boolean;children?:ReactNode;marketPrice?:string;priceTick?:string;priceFilter?:OrderPriceFilter;marketPending?:boolean;accountSettings?:BotAccountSettings|null}){
+export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,marketPrice,priceTick,priceFilter,marketPending,accountSettings,onSettingPreview,commandDisabled}:{draft:BotDraft;onDraft:(d:BotDraft)=>void;onPreview:(mode:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION'|undefined, draft:BotDraft)=>void;symbols?:string[];pending?:boolean;canPreview?:boolean;canSave?:boolean;children?:ReactNode;marketPrice?:string;priceTick?:string;priceFilter?:OrderPriceFilter;marketPending?:boolean;accountSettings?:BotAccountSettings|null;onSettingPreview?:(command:CommandInput)=>void;commandDisabled?:(op:string)=>boolean}){
  const [submitted,setSubmitted]=useState(false);
  const formRef=useRef<HTMLFormElement>(null),errorId=useId();
  const single=draft.kind==='SINGLE', market=single&&draft.orderType==='MARKET';
@@ -41,6 +41,16 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
  const stopRequired=requiresInitialStop(draft);
  const stopEnabled=usesStop(draft);
  const targetEnabled=usesTargets(draft);
+ const changes:{label:string;command:CommandInput}[]=[];
+ if(accountSettings){
+  const scope={symbol:draft.symbol};
+  if(accountSettings.positionMode!==execution.positionMode)
+   changes.push({label:'Pozisyon modu · USD-M ve COIN-M → '+execution.positionMode,command:{operation:'SET_POSITION_MODE',scope:{affected_products:['USD-M','COIN-M']},parameters:{enabled:execution.positionMode==='hedge'}}});
+  if(accountSettings.margin!==execution.margin)
+   changes.push({label:draft.symbol+' · Teminat → '+execution.margin,command:{operation:'SET_MARGIN_TYPE',scope,parameters:{margin_type:execution.margin}}});
+  if(/^\d+$/.test(execution.leverage)&&Number(execution.leverage)>=1&&Number.isSafeInteger(Number(execution.leverage))&&accountSettings.leverage!==Number(execution.leverage))
+   changes.push({label:draft.symbol+' · Kaldıraç → '+execution.leverage+'×',command:{operation:'SET_LEVERAGE',scope,parameters:{leverage:Number(execution.leverage)}}});
+ }
  const field=(name:'entry'|'amount'|'stop'|'target',label:string)=><label>{label}
    <input name={name} autoComplete="off" inputMode="decimal" required value={draft[name]}
      aria-invalid={Boolean(errors[name])} aria-describedby={errors[name]?errorId+'-'+name:undefined}
@@ -106,7 +116,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        {stopEnabled&&field('stop','Stop fiyatı · USDT')}
        {targetEnabled&&field('target','İlk hedef · USDT')}
       </div>
-      {stopRequired&&<p className="bot-note">{draft.sizing==='MAX_LOSS'?'Azami kayıp hesabı stop fiyatını gerektirir.':execution.margin==='CROSSED'?'Cross modunda risk kontrolü stop gerektirir.':'Seçilen stop yönetimi başlangıç stopu gerektirir.'}</p>}
+      {stopRequired&&<p className="bot-note">{draft.sizing==='MAX_LOSS'?'Azami kayıp hesabı stop fiyatını gerektirir.':execution.margin==='CROSSED'?'AgentTrader, Cross modunda ortak teminattan karşılanacak kaybı bütçelemek için stop gerektirir.':'Seçilen stop yönetimi başlangıç stopu gerektirir.'}</p>}
       {!stopEnabled&&<p className="bot-note">Stop Loss kapalı. Risk hesabı izole teminatı ve masraf rezervini kullanır.</p>}
       <PlanTrailing draft={effectiveDraft} onChange={update} errors={errors} errorId={errorId}/>
       {targetEnabled&&<SingleManagement draft={draft} onChange={update} errors={errors} errorId={errorId}/>}
@@ -132,12 +142,13 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
     </details>
     </div>
     <div className="bot-ticket-summary">
+    {children}
     <div className="bot-ticket-submit">
      <small>{draft.symbol} · {draft.kind==='NEUTRAL'?'Nötr grid':draft.side} · {single?(market?'Market':'Limit'):'Grid'} · {execution.leverage}× · {single?draft.amount||'—':draft.grid?.budget||'—'} USDT</small>
      <small>{stopEnabled?'Stop Loss açık':'Stop Loss kapalı'} · {draft.kind==='NEUTRAL'?'Hücre çıkışları':targetEnabled?'Take Profit açık':'Take Profit kapalı'} · {draft.trailing?'Takip stopu açık':'Takip stopu kapalı'}</small>
+     {onSettingPreview&&changes.map(({label,command})=><button key={command.operation} type="button" disabled={commandDisabled?.(command.operation)} onClick={()=>onSettingPreview(command)}>{label} · Değişikliği incele</button>)}
      <button disabled={!canPreview} type="submit" className="bot-primary">{pending?'Ön kontrol bekleniyor…':'Hesapta ön kontrol yap'}</button>
     </div>
-    {children}
     </div>
    </fieldset>
   </form>

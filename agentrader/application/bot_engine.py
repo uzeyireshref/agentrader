@@ -243,6 +243,15 @@ class BotEngine:
                 refs.append(dict(ref,entry_options=row['plan']['entry'].get('order_options',{})))
             params['plans']=refs
         request=dict(schema_version=1,client_command_id=jid,environment='demo',exchange='binance',product='USD-M',account_ref=self.account_ref,operation=op,scope=p['scope'],parameters=params)
+        if op in ('SET_POSITION_MODE', 'SET_LEVERAGE', 'SET_MARGIN_TYPE'):
+            from agentrader.bot.exchange_commands import SETTINGS, validate_command
+            from agentrader.bot.account_commands import AccountCommands
+            from agentrader.bot.preflight_errors import PreflightRejection
+            validate_command(request)
+            if self.store.sessions():
+                raise PreflightRejection('SETTING_ACTIVE_SESSION', 'Aktif oturum hesap ayarını kullanıyor.')
+            manager = AccountCommands(self.x, self.store, self.settings.owner)
+            manager.check_setting_scope(SETTINGS[op][0], request['scope'].get('symbol'))
         return self.commands.prepare(request,ttl=120)
 
     def owned_session(self,sid,*,terminal_recovery=False):

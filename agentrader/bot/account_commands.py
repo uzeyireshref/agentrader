@@ -10,6 +10,7 @@ import uuid
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.mutation_deadline import capture_authority, command_deadline, sample_authority_clock
 from agentrader.bot.plans import canonical,digest,transaction
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import number
 from agentrader.bot.brackets import leverage_constraints
 
@@ -129,10 +130,10 @@ class AccountCommands:
             if coin[field]!=payload[field]:raise ValueError('USD-M ve COIN-M ortak pozisyon modu uyuşmuyor.')
         return payload[field]
 
-    def _flat(self,body):
+    def check_setting_scope(self,kind,symbol):
         products=[('USD-M','/fapi/v3/positionRisk','/fapi/v1/openOrders','/fapi/v1/openAlgoOrders')];proof={}
-        if body['kind']=='POSITION_MODE':products.append(('COIN-M','/dapi/v1/positionRisk','/dapi/v1/openOrders','/dapi/v1/openAlgoOrders'))
-        symbol = body['symbol'] if body['kind'] in ('LEVERAGE', 'MARGIN_TYPE') else None
+        if kind=='POSITION_MODE':products.append(('COIN-M','/dapi/v1/positionRisk','/dapi/v1/openOrders','/dapi/v1/openAlgoOrders'))
+        symbol = symbol if kind in ('LEVERAGE', 'MARGIN_TYPE') else None
         for product,position_path,normal_path,algo_path in products:
             positions=self.x.get(position_path);normal=self.x.get(normal_path);algos=self.x.get(algo_path)
             if any(not isinstance(rows,list) or any(not isinstance(r,dict) for r in rows) for rows in (positions,normal,algos)):
@@ -143,8 +144,12 @@ class AccountCommands:
                 positions = [row for row in positions if row['symbol'] == symbol]
                 normal = [row for row in normal if row['symbol'] == symbol]
                 algos = [row for row in algos if row['symbol'] == symbol]
-            if any('positionAmt' not in p or number(p['positionAmt'])!=0 for p in positions) or normal or algos:
-                raise ValueError('Etkilenen kapsam boş ve emirsiz olmalı.')
+            if any('positionAmt' not in p for p in positions):
+                raise PreflightRejection('SETTING_SCOPE_UNVERIFIED','Pozisyon miktarı doğrulanamadı.')
+            if any(number(p['positionAmt']) != 0 for p in positions):
+                raise PreflightRejection('SETTING_OPEN_POSITION', 'Etkilenen kapsamda açık pozisyon var.')
+            if normal or algos:
+                raise PreflightRejection('SETTING_OPEN_ORDER', 'Etkilenen kapsamda açık emir var.')
             proof[product]={'position_rows':len(positions),'nonzero_positions':0,'normal_orders':0,'algo_orders':0,'observed_at':time.time()}
             if symbol is not None:
                 proof[product]['symbol'] = symbol
@@ -189,7 +194,7 @@ class AccountCommands:
         if unresolved: raise ValueError('Önce belirsiz hesap komutunu uzlaştırın.')
         # Legacy boolean is accepted for source compatibility, never trusted as proof.
         if self.store.sessions(): raise ValueError('Aktif yönetilen oturum varken hesap ayarı değişmez.')
-        start=time.time();self.x.sync_time();flat=self._flat(body)
+        start=time.time();self.x.sync_time();flat=self.check_setting_scope(body['kind'],body['symbol'])
         constraints=None
         if body['kind']=='LEVERAGE':constraints=leverage_constraints(self.x.get('/fapi/v1/leverageBracket',{'symbol':body['symbol']}),body['symbol'],body['value'])
         current=self.observed(body)
@@ -198,7 +203,7 @@ class AccountCommands:
         if current==body['value']: return self.set_state(command_id,'APPLIED',{'observed':current,'observed_products':self.last_observation,
             'changed':False,'affected_products':affected_products(body['kind']),'constraints':constraints,'flat_products':flat})
         # Re-read both affected products and the complete symbol ladder at the final send boundary.
-        flat=self._flat(body)
+        flat=self.check_setting_scope(body['kind'],body['symbol'])
         if body['kind']=='LEVERAGE':constraints=leverage_constraints(self.x.get('/fapi/v1/leverageBracket',{'symbol':body['symbol']}),body['symbol'],body['value'])
         if not 0<=time.time()-start<=15:raise ValueError('Ayar gönderim görünümü eskidi.')
         if deadline.remaining()<=0: return self.set_state(command_id,'EXPIRED')

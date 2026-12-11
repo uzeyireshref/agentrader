@@ -110,3 +110,18 @@ test('an analytics response from retired session work is discarded',async(t)=>{
   assert.doesNotMatch(host.textContent!,/951,75/);
  }finally{await act(async()=>root.unmount());globalThis.fetch=original;t.mock.timers.reset();dom.window.close();}
 });
+
+test('a rejected or incomplete nominal draft retains only independently priced outcomes',async()=>{
+ const {renderToStaticMarkup}=await import('react-dom/server');
+ const {default:TicketEstimate}=await import('../src/TicketEstimate');
+ const {defaultExecution}=await import('../src/botPrototype');
+ const draft={...initialBotDraft,amount:'4000',entry:'',stop:'40000',target:'',orderType:'MARKET' as const,
+  execution:{...defaultExecution,leverage:'80',margin:'CROSSED' as const}};
+ const render=(d=draft,mark?:string)=>new JSDOM(renderToStaticMarkup(<TicketEstimate draft={d} mark={mark}/>)).window.document.body.textContent!;
+ assert.match(render(),/50,00 USDT/);
+ assert.doesNotMatch(render(),/Stopta teorik|Lot yuvarlaması öncesi/);
+ assert.match(render(draft,'46666.50'),/-571,42 USDT/);
+ assert.match(render({...draft,stop:'',target:'50000'},'46666.50'),/Hedefte teorik brüt kâr/);
+ assert.doesNotMatch(render({...draft,stop:'',target:'50000'},'46666.50'),/Stopta teorik/);
+ assert.match(render({...draft,side:'Short',stop:'48000',target:'40000'},'46666.50'),/Brüt getiri \/ risk/);
+});

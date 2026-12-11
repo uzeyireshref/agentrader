@@ -214,9 +214,13 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
  const d=value as Record<string,unknown>;
  if(d.category!=='PREFLIGHT'||typeof d.reason!=='string')return null;
  const reasons:Record<string,string>={
+  SETTING_ACTIVE_SESSION:'Bot açık bir oturumu yönetiyor. Hesap ayarını değiştirmeden önce oturumun durumunu inceleyin.',
+  SETTING_SCOPE_UNVERIFIED:'Ayarın etkilediği pozisyonlar okunamadı. Hesabı yenileyip tekrar inceleyin.',
+  SETTING_OPEN_POSITION:'Ayarın etkilediği kapsamda açık pozisyon var. Sembol ayarları için sözleşmeyi, pozisyon modu için USD-M ve COIN-M hesaplarını inceleyin.',
+  SETTING_OPEN_ORDER:'Ayarın etkilediği kapsamda açık emir var. Normal ve koşullu emirleri inceleyin. Pozisyon modu iki vadeli ürün hesabını etkiler.',
   ACCOUNT_NOT_ELIGIBLE:'Hesabın işlem yetkisi doğrulanamadı. Demo hesap ve API işlem izinlerini kontrol edin.',
   ACCOUNT_MODE_MISMATCH:'Planın Tek yön / Hedge seçimi hesapla uyuşmuyor. Hesap modunu kontrol edip plan ayarını düzeltin; hesap modu otomatik değiştirilmez.',
-  ACCOUNT_SETTINGS_MISMATCH:'Planın kaldıraç veya teminat modu hesap ayarıyla uyuşmuyor. Hesap ve başlatma ayarlarını kontrol edip yeniden önizleyin.',
+  ACCOUNT_SETTINGS_MISMATCH:'Planın kaldıraç veya teminat modu hesap ayarıyla uyuşmuyor. İşlem özetindeki ayar farkını inceleyip onaylayın veya hesaptaki ayarları taslağa aktarın.',
   ACCOUNT_NOT_FLAT:'Bu giriş için hesapta açık pozisyon veya emir bulunmamalı. Hesap ve Emirler sekmelerini inceleyin; mevcut işlemler otomatik kapatılmaz.',
   TARGET_SYMBOL_OCCUPIED:'Bu sembolde mevcut pozisyon, açık emir veya bot oturumu var. Yeni bağımsız giriş açılamaz. Hesap ve Emirler sekmelerinde mevcut işlemi inceleyin.',
   SESSION_PROTECTION_UNVERIFIED:'Mevcut bir oturumun stop koruması doğrulanamadı. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.',
@@ -240,7 +244,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   TRADE_RISK_LIMIT:'İşlem başına stop kaybı ve masraf toplamı risk sınırını aşıyor. Bütçeyi ve stop mesafesini inceleyin.',
   TOTAL_RISK_LIMIT:'Toplam açık risk ve masraf rezervi sınırı aşılıyor. Mevcut pozisyonlarla birlikte plan bütçesini inceleyin.',
   DAILY_LOSS_LIMIT:'Günlük kayıp ve planlanan risk toplamı günlük sınırı aşıyor. Günlük sonuçları ve açık riski inceleyin.',
-  LIQUIDATION_BUFFER:'Stop ile tahmini likidasyon arasında gerekli güvenlik mesafesi yok. Kaldıraç, teminat ve stop ayarlarını inceleyin.',
+  LIQUIDATION_BUFFER:'Stop tetiklenmeden likidasyon gerçekleşebilir. Stop ile tahmini likidasyon arasında gerekli güvenlik mesafesi yok. Kaldıraç, teminat ve stop ayarlarını inceleyin.',
  };
  return Object.hasOwn(reasons,d.reason)?reasons[d.reason]:null;
 }
@@ -249,6 +253,10 @@ export function exchangeDiagnosticMessage(value:unknown):string|null{
  const d=value as Record<string,unknown>;
  if(d.category!=='EXCHANGE'||d.delivery_status!=='REJECTED')return null;
  const explanations:Record<number,string>={
+  [-4047]:'Bu sözleşmede açık emir varken teminat modu değiştirilemez.',
+  [-4048]:'Bu sözleşmede açık pozisyon varken teminat modu değiştirilemez.',
+  [-4067]:'Açık emir bulunduğu için hesap pozisyon modu değiştirilemez. USD-M ve COIN-M emirlerini inceleyin.',
+  [-4068]:'Açık pozisyon bulunduğu için hesap pozisyon modu değiştirilemez. USD-M ve COIN-M pozisyonlarını inceleyin.',
   [-2019]:'Kullanılabilir teminat yetersiz. Bütçeyi ve açık emirlerin ayırdığı teminatı kontrol edip yeniden önizleyin.',
   [-2027]:'Seçilen kaldıraç için pozisyon sınırı aşılıyor. Pozisyon büyüklüğünü ve hesap kaldıraç basamağını inceleyin.',
   [-4061]:'Emrin pozisyon yönü hesap moduyla uyuşmuyor. Tek yön / Hedge modunu kontrol edip yeniden önizleyin.',

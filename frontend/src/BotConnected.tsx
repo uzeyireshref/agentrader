@@ -89,6 +89,7 @@ export default function BotConnected({
       value: BotReviewResult;
       opener?: HTMLElement | null;
       automaticReference?: boolean;
+      ticketSetting?: boolean;
     } | null>(null),
     [now, setNow] = useState(Date.now());
   const [confirmationAttempt,setConfirmationAttempt] = useState<{reviewId:string;jobId?:string}|null>(null);
@@ -1122,6 +1123,8 @@ export default function BotConnected({
                 pending={busy}
                 marketPrice={marketPrice}
                 accountSettings={!stale&&snapshot?.symbol===draft.symbol ? snapshot.settings : undefined}
+                commandDisabled={commandDisabled}
+                onSettingPreview={command=>{if(!commandDisabled(command.operation))void task<BotReviewResult>("PREVIEW_COMMAND",command,j=>setReview({job:j,value:j.result,opener:j.opener,ticketSetting:true}));}}
                 marketPending={refreshing}
                 canSave={workerReady && !busy}
                 canPreview={!busy && newRiskPreview && jobsReady && !queued && !sourceChanged}
@@ -1138,7 +1141,7 @@ export default function BotConnected({
                     },
                   );
                 }}
-              >{analyticsWork && <BotPlanAnalytics priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={{...draft,entry:draft.entry||(draft.orderType==='MARKET'?marketPrice??'':'')}} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
+              >{analyticsWork && <BotPlanAnalytics marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
             )}
           </div>
           {sourceChanged && (
@@ -1197,7 +1200,7 @@ export default function BotConnected({
                 accountSerial.current++;
                 nextAccountRead.current=0;
                 setSnapshot(null);
-                setTab("Kayıtlar");
+                setTab(review.ticketSetting ? "Yeni işlem" : "Kayıtlar");
               },
             );
           }}
