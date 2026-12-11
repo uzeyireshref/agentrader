@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## Demo kapanışı ve kabul edilen sürümün etkinleştirilmesi · 11 Aralık 2026
+
+Kapanışın tam dolumu, yerel oturum ve rezerv uzlaştırıldı. 2a127ce etkinleştirildi. [Operasyon ve doğrulama kaydı](VERIFICATION_STATUS.md)
+
 ## SINGLE Limit girişinin izlemeye devri · 11 Aralık 2026
 
 `521edb8` üzerinde borsada tamamlanan bir Limit girişinin onay işi ilk izleme turundaki miktar uyuşmazlığıyla incelemeye geçti. `2a127ce`, borsanın kabul ettiği web Limit girişini mevcut worker izleme turuna devreder. Aynı emrin sonraki okuması ara gerçekleşmeleri kapsıyorsa tüm gözlem yenilenir. Kimlik ve üst miktar sınırı denetimleri korunur. [Doğrulama durumu](VERIFICATION_STATUS.md)

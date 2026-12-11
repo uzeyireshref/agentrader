@@ -1,5 +1,13 @@
 # Doğrulama durumu
 
+## Mimari denetim başlangıcı · 11 Aralık 2026
+
+Kullanıcı onaylı Demo kapanışı borsa gerçekleşmeleriyle mutabık. Kapanış işi ilk turda SUCCEEDED ve komut UNKNOWN verdi. Aynı komut, oturumun yürütmesiz mutabakatı ardından APPLIED / FULL_FILL oldu. Oturum ve plan CLOSED, rezerv RELEASED. Hesap genelinde pozisyon, normal veya koşullu açık emir ve bekleyen iş kalmadı. Yerleşik recover kontrolü sıfır sorun ve sıfır borsa yazımıyla giriş kilidini kaldırdı.
+
+Kabul edilen 2a127ce439c92c9ea1bad6a03b89253dc7ffa8d2 yedekten sonra etkinleştirildi. Wheel SHA-256 c932e494b34ee7829f2635ce68b64a10fb53de98f6eab1485e78d7b8d75d737e, kurulu dosya özeti b955d3792ad78e93b04ae30c774905e6e15fe6c5ce588982fdac3b5d1ad782ec. Yeniden hesaplanan kurulu özet manifestle eşleşti. Saat 22.42 Bakü gözleminde worker READY, yeni risk kabulü etkin, engel listesi boş, guardian girişe hazır, API ve durum okuyucu etkin. Yedek ve sağlık servislerinin son koşumu başarılı. Hazırlıkta yeni giriş denenmedi.
+
+Kapanış onayında kuyruk 4,48 s ve worker süresi 25,60 s. Oturum kapanmadan önceki komut mutabakatı 4,79 s, kapanış sonrasındaki mutabakat 1,93 s. Önceki olayda giriş onayı toplam 24,02 s, onay sonrası analizlerin her biri 9,28 s, kullanıcının gördüğü hesap yaşı 59 s. Denetim bu farklı zaman ölçülerini, iş ile komut sonucunun ayrımını, guardian devir sırasını ve kapalı mali işlemin yerelde sonlanma koşullarını incelemeli.
+
 ## SINGLE Limit onayı ve ilerleyen dolum · 11 Aralık 2026
 
 Kaynak `2a127ce`. Ağsız Ubuntu kabulünde 2.678 backend, 595 frontend, 26 dağıtım testi ve 36 replay geçti. Release verifier 741 kaynağı doğruladı. Git arşivindeki 1.161 dosyanın çıkarılmış baytları eşleşti. İki wheel özdeşti, 205 Python kaynağı ve 239 RECORD girdisi doğrulandı. Wheel SHA-256 `c932e494b34ee7829f2635ce68b64a10fb53de98f6eab1485e78d7b8d75d737e`.

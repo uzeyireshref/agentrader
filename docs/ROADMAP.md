@@ -1,5 +1,9 @@
 # Yol haritası
 
+## Bütünsel mimari denetim öncesi durum · 11 Aralık 2026
+
+Operasyonel başlangıç sürümü 2a127ce. Hesap düz, yerel oturum kapalı ve yeni işlem kabulü hazır. Sonraki denetimin girdileri işlem sonucunun gösterimi, yerel mutabakat, analiz kuyruğu ve bakım sırasında yürütücü devridir. [Doğrulama](VERIFICATION_STATUS.md)
+
 ## SINGLE Limit olayının takibi · 11 Aralık 2026
 
 Aday kaynak `2a127ce`. Açık oturumun yönetimi `521edb8` üzerinde sürüyor. Yeni sürümün etkinleştirilmesi, mevcut oturum ve giriş kilidini dikkate alan ayrı bakım gerektiriyor. Önceki onay yeniden kullanılmaz. [Doğrulama durumu](VERIFICATION_STATUS.md)
