@@ -1,5 +1,11 @@
 # Doğrulama durumu
 
+## 521edb8 VPS dağıtımı ve oturumlu kabul · 11 Aralık 2026
+
+Kullanıcının yeni izniyle 521edb8, d14e346 yerine etkinleştirildi. Bakım ön kontrolü ve servis geçişinde broker pozisyonları, normal ve koşullu emirler boştu. Yedek alındı. Kurulumda bağımlılık kontrolü geçti ve paket üyeleri wheel ile bayt düzeyinde eşleşti. Etkin sürüm manifestindeki wheel SHA-256 değeri 81e3e157fe00fea879eea5387b16e6d18969ad1c24c491d2f41843a876a076c3. Servis geçişinden sonra API, worker ilerlemesi ve guardian hazır durumu doğrulandı.
+
+Oturumlu Edge doğrudan VPS tarafından sunulan dosyaları kullandı. HTML ve 19 JavaScript/CSS dosyası kabul paketine eşleşti. 80× Cross senaryosunda canlı hesaplama tamamlandı. Ayar farkı ve yetersiz teminat retlerinde teorik nominal görünür kaldı. Kaldıraç, marjin ve ortak pozisyon modu önizlemeleri tek tek açılıp kapatıldı. 59 USDT nominal, 3× Isolated Hedge BTCUSDT Long Limit ön kontrolü READY döndürdü ve 0,0012 BTC hesapladı. Tarayıcı CONFIRM isteğine izin vermedi. Borsa emri veya hesap ayarı yazımı yapılmadı.
+
 ## Hesap ayarları ve canlı hesaplama · 11 Aralık 2026
 
 Kaynak `521edb8`. Kilitli Ubuntu 24.04 üzerinde ağsız Git blob arşiviyle 2.674 backend, 595 frontend, 26 dağıtım testi ve 36 replay geçti. Release verifier 740 kaynağı eşledi. İki wheel aynı SHA-256 değerini verdi (`81e3e157fe00fea879eea5387b16e6d18969ad1c24c491d2f41843a876a076c3`). 239 RECORD girdisi doğrulandı. İlk geniş koşumlarda açık emir hata metni ve eksik sentetik kaldıraç basamağı okuması düzeltildi. Önceki assertion’lar korundu.

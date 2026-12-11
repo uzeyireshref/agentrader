@@ -1,5 +1,9 @@
 # Yol haritası
 
+## 521edb8 VPS kabulü · 11 Aralık 2026
+
+Kullanıcı onaylı bakım ve doğrudan VPS tarayıcı doğrulaması tamamlandı. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 ## Bilet içi ayar yönetimi ve kısmi hesap · 11 Aralık 2026
 
 `521edb8` kaynak, paket, izole regresyon ve gerçek VPS API’siyle oturumlu tarayıcı kabulünü tamamladı. Kullanıcı GitHub yayınını seçti. Çalışan VPS sürümünün değiştirilmesi ayrı bakım kapsamındadır. [Doğrulama durumu](VERIFICATION_STATUS.md)

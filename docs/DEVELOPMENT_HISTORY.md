@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 521edb8 VPS aktivasyonu · 11 Aralık 2026
+
+Kabul edilen wheel yedekten sonra d14e346 yerine etkinleştirildi. Hesap ayarları ve plan önizlemeleri gerçek VPS oturumunda doğrulandı. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 ## İşlem hesabı ve bilet içi ayar onayı · 11 Aralık 2026
 
 `521edb8` ile sabitlenen sürüm, kısmi taslağın teorik sonuçlarını ve sunucunun lot, risk, masraf ve likidasyon senaryosunu bilette gösterir. VPS worker izinde Cross için açık gösterilen stopun analiz isteğinde kapalı taşındığı saptandı. Analiz ve ön kontrol aynı etkin koruma seçimini gönderiyor. Bilet güncel hesap ayarlarıyla farkları mevcut komut önizlemesine bağlar. Her değişikliğin ayrı onayı ve taze hesap okuması vardır. Cross için başlangıç stopu politikası sürer. [Kabul](VERIFICATION_STATUS.md)
