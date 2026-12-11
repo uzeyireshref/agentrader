@@ -2,7 +2,9 @@
 
 ## İki sütunlu bilet ve worker saat izolasyonu · 11 Aralık 2026
 
-`d14e346` kanonik arşivinde kilitli, ağdan izole WSL koşumu 2.674 backend, 593 frontend, 26 dağıtım testi ve 36 replay ile geçti. Release verifier 739 kaynak doğruladı. Ayrı dizinlerde oluşturulan wheel dosyaları bayt eşit. Oturumlu Edge'de yerelden sunulan aday arayüzü gerçek VPS API ile altı görünümde sınandı. Demo ön kontrolü ayrı onaya ulaştı. Sunucudan sunulan adayın görsel kabulü, Demo emir döngüsü ve yayın açık.
+Kilitli, ağdan izole WSL koşumunda `d14e346` arşivi 2.674 backend, 593 frontend, 26 dağıtım testi ve 36 replay ile geçti. Release verifier 739 kaynağı doğruladı. İki ayrı dizinde üretilen wheel dosyaları bayt düzeyinde eşleşti. VPS etkinleştirmesinden sonra oturumlu Edge, doğrudan sunucunun sunduğu bilette altı görünümü doğruladı.
+
+Tek BTCUSDT SINGLE Long Limit Demo döngüsünde bağımsız sorgu giriş ve kapanış dolumlarını oturumun kayıtlı emirleriyle eşleştirdi. Borsa dolumları arasında 41,032 saniye vardı. Take Profit terminal durumu EXPIRED, oturum CLOSED ve rezerv RELEASED olarak doğrulandı. Hesapta pozisyon, açık normal emir veya koşullu emir kalmadı. [Kanıt raporu](../.tmp/R/terminal-ux/REPORT.md)
 
 ## İşlem bileti · 11 Aralık 2026
 

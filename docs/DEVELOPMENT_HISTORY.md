@@ -4,6 +4,8 @@
 
 `9d7f98b` mevcut ANALYZE_PLAN sonucunu biletin yanına taşıdı. Dar ekranda form ve özet sıralı gösterilir. `d14e346` paylaşılan iki unittest düzeneğinin doğrudan tearDown çağrısında da temizlik işlemlerini çalıştırır. Önceki düzeneğin saat yaması worker'ın sentetik monoton saatine taşındığında işlem geçmişinin bitişi oturum başlangıcından önceye düşüyordu. Sabit olumsuz koşum aynı 11 worker testini düşürdü. Düzeltmeyle aynı sıralı koşumda 19/19 geçti. İki yeni test, her iki düzeneğin süreç saatini geri yüklediğini sınar. Üretim worker'ı bu düzeltmeden etkilenmez.
 
+Aynı kaynak VPS üzerinde etkinleştirildi. Bağımsız salt okunur denetim kapanış komutunun child emrini plan digest’i ve oturum kimliğiyle eşleştirdi. Giriş ve çıkış dolumları kalıcı kapanış kanıtındaki iki işlemle eşleşti. [Kabul](VERIFICATION_STATUS.md)
+
 ## İşlem bileti nihai kabulü · 11 Aralık 2026
 
 Eski oturumlu bilet izleme uyarısı gösterirken VPS deposunda aktif oturum ve tutulan rezerv sayısı sıfırdı. Bilet artık aktif oturum ve worker ile ortak sağlık değerlendirmesini kullanır. Operasyon sağlığındaki ayrı dokuz terminal algo kaydı yeni projeksiyonda doğru sınıflandırıldı. Mark yaşı hesap görüntüsünden bağımsız kontrol edilir. Geç gelen sözleşme yanıtı atılır. Açık önizlemede hesap okuması sürer ve elle girilen fiyatlar korunur. SINGLE stopsuz plan, izole teminat, kapalı otomatik teminat ekleme ve masraf dahil risk bütçesi koşullarına bağlıdır.

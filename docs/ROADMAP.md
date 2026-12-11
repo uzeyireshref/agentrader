@@ -2,7 +2,7 @@
 
 ## Yeni işlem ekranı ve dış kabul · 11 Aralık 2026
 
-İki sütunlu biletin arşiv kabulü ve 11 worker regresyonunun kök neden doğrulaması tamamlandı. Aday arayüzü oturumlu VPS API ile denendi. Sunucudan sunulan adayın tarayıcı kabulü ve önceki sınırlar içinde Binance Demo dolum, hedef ve kapanış kanıtı bekleniyor. GitHub main yayını birleşik kabulden sonra yapılacak.
+İki sütunlu bilet, 11 worker regresyonunun kapanışı, doğrudan VPS tarayıcı kabulü ve tek yetkili Demo döngüsünün hesap mutabakatı tamamlandı. Bu kabul 3× Isolated Hedge BTCUSDT SINGLE Long Limit ve yalnız Take Profit senaryosunu kapsar. [Doğrulama durumu](VERIFICATION_STATUS.md)
 
 ## İşlem bileti · 11 Aralık 2026
 
