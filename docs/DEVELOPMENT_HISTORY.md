@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## SINGLE Limit girişinin izlemeye devri · 11 Aralık 2026
+
+`521edb8` üzerinde borsada tamamlanan bir Limit girişinin onay işi ilk izleme turundaki miktar uyuşmazlığıyla incelemeye geçti. `2a127ce`, borsanın kabul ettiği web Limit girişini mevcut worker izleme turuna devreder. Aynı emrin sonraki okuması ara gerçekleşmeleri kapsıyorsa tüm gözlem yenilenir. Kimlik ve üst miktar sınırı denetimleri korunur. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 ## 521edb8 VPS aktivasyonu · 11 Aralık 2026
 
 Kabul edilen wheel yedekten sonra d14e346 yerine etkinleştirildi. Hesap ayarları ve plan önizlemeleri gerçek VPS oturumunda doğrulandı. [Doğrulama durumu](VERIFICATION_STATUS.md)

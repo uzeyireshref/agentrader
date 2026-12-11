@@ -1,5 +1,11 @@
 # Doğrulama durumu
 
+## SINGLE Limit onayı ve ilerleyen dolum · 11 Aralık 2026
+
+Kaynak `2a127ce`. Ağsız Ubuntu kabulünde 2.678 backend, 595 frontend, 26 dağıtım testi ve 36 replay geçti. Release verifier 741 kaynağı doğruladı. Git arşivindeki 1.161 dosyanın çıkarılmış baytları eşleşti. İki wheel özdeşti, 205 Python kaynağı ve 239 RECORD girdisi doğrulandı. Wheel SHA-256 `c932e494b34ee7829f2635ce68b64a10fb53de98f6eab1485e78d7b8d75d737e`.
+
+VPS sorgusunda özgün girişin tamamlandığı, yerel oturumun izlendiği ve rezervin tutulduğu doğrulandı. Gerçek gerçekleşmelerle yapılan kısmi gözlem karşılaştırmasında aday kod tekrar okumaya geçti ve tam geçmişi doğruladı. Oturumlu Edge aday arayüzünü etkin VPS API’siyle kullandı ve aralarında 22,1 saniye olan iki sunucu sonucu gözledi. Adayın finansal yürütmesi denenmedi. Etkin VPS sürümü `521edb8`.
+
 ## 521edb8 VPS dağıtımı ve oturumlu kabul · 11 Aralık 2026
 
 Kullanıcının yeni izniyle 521edb8, d14e346 yerine etkinleştirildi. Bakım ön kontrolü ve servis geçişinde broker pozisyonları, normal ve koşullu emirler boştu. Yedek alındı. Kurulumda bağımlılık kontrolü geçti ve paket üyeleri wheel ile bayt düzeyinde eşleşti. Etkin sürüm manifestindeki wheel SHA-256 değeri 81e3e157fe00fea879eea5387b16e6d18969ad1c24c491d2f41843a876a076c3. Servis geçişinden sonra API, worker ilerlemesi ve guardian hazır durumu doğrulandı.

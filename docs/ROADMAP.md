@@ -1,5 +1,9 @@
 # Yol haritası
 
+## SINGLE Limit olayının takibi · 11 Aralık 2026
+
+Aday kaynak `2a127ce`. Açık oturumun yönetimi `521edb8` üzerinde sürüyor. Yeni sürümün etkinleştirilmesi, mevcut oturum ve giriş kilidini dikkate alan ayrı bakım gerektiriyor. Önceki onay yeniden kullanılmaz. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 ## 521edb8 VPS kabulü · 11 Aralık 2026
 
 Kullanıcı onaylı bakım ve doğrudan VPS tarayıcı doğrulaması tamamlandı. [Doğrulama durumu](VERIFICATION_STATUS.md)
