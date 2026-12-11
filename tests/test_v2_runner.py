@@ -50,6 +50,8 @@ class ExecutionExchange:
             return {'dualSidePosition':self.hedge}
         if path == '/fapi/v1/symbolConfig':
             return [copy.deepcopy(self.symbol_settings)]
+        if path == '/fapi/v1/leverageBracket' and params == {'symbol':'BTCUSDT'}:
+            return [{'symbol':'BTCUSDT','brackets':snapshot()['brackets']}]
         if path == '/fapi/v1/userTrades':
             position_side = ('SHORT' if self.short else 'LONG') if self.hedge else 'BOTH'
             return [dict({'positionSide':position_side}, **row, symbol=params['symbol'], id=i+1, time=params['endTime'])
