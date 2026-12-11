@@ -1,5 +1,9 @@
 # Proje bağlamı
 
+## İşlem bileti ve hesap ayarları
+
+İşlem biletinin formdan hesaplanan brüt senaryosu, sunucunun güncel hesap ve sözleşme verileriyle yaptığı analizden bağımsızdır. İşlem uygunluğunu hesap ön kontrolü belirler. Kaldıraç, teminat ve pozisyon modu farkları bilet içinden mevcut hesap komutlarına bağlanır. Her ayarın kendi önizlemesi ve ayrı onayı vardır. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 ## Yeni işlem bileti
 
 Bilet sözleşmeye ait güncel Mark'ı, mevcut hesap ayarlarını ve seçilen plan ayarlarını gösterir. Market önizlemesi boş referansı güncel Mark'tan doldurur. SINGLE planı Stop Loss ve Take Profit tercihlerini ayrı taşır. İzole marjinde koşulları karşılayan stopsuz SINGLE ayrı izleme durumuna sahiptir. Yönlü ve nötr gridin koruma gereklilikleri kendi yürütme sözleşmelerinden gelir.

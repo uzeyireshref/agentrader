@@ -1,5 +1,11 @@
 # Doğrulama durumu
 
+## Hesap ayarları ve canlı hesaplama · 11 Aralık 2026
+
+Kaynak `521edb8`. Kilitli Ubuntu 24.04 üzerinde ağsız Git blob arşiviyle 2.674 backend, 595 frontend, 26 dağıtım testi ve 36 replay geçti. Release verifier 740 kaynağı eşledi. İki wheel aynı SHA-256 değerini verdi (`81e3e157fe00fea879eea5387b16e6d18969ad1c24c491d2f41843a876a076c3`). 239 RECORD girdisi doğrulandı. İlk geniş koşumlarda açık emir hata metni ve eksik sentetik kaldıraç basamağı okuması düzeltildi. Önceki assertion’lar korundu.
+
+Oturumlu Edge’de aday varlıkları ve gerçek VPS API’siyle 80× Cross / 3× Isolated farkı, zorunlu stop geçişi, yetersiz teminat ön kontrol reddi ve mobil koruma tercihleri doğrulandı. Üç hesap ayarında yazım ve onay doğrulaması sentetik brokerda yapıldı. Kullanıcı çalışan VPS’in `d14e346` sürümünde kalmasını seçti. Bu kabul canlı emir veya yeni Demo işlem yetkisi içermez.
+
 ## İki sütunlu bilet ve worker saat izolasyonu · 11 Aralık 2026
 
 Kilitli, ağdan izole WSL koşumunda `d14e346` arşivi 2.674 backend, 593 frontend, 26 dağıtım testi ve 36 replay ile geçti. Release verifier 739 kaynağı doğruladı. İki ayrı dizinde üretilen wheel dosyaları bayt düzeyinde eşleşti. VPS etkinleştirmesinden sonra oturumlu Edge, doğrudan sunucunun sunduğu bilette altı görünümü doğruladı.

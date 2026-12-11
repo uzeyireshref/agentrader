@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## İşlem hesabı ve bilet içi ayar onayı · 11 Aralık 2026
+
+`521edb8` ile sabitlenen sürüm, kısmi taslağın teorik sonuçlarını ve sunucunun lot, risk, masraf ve likidasyon senaryosunu bilette gösterir. VPS worker izinde Cross için açık gösterilen stopun analiz isteğinde kapalı taşındığı saptandı. Analiz ve ön kontrol aynı etkin koruma seçimini gönderiyor. Bilet güncel hesap ayarlarıyla farkları mevcut komut önizlemesine bağlar. Her değişikliğin ayrı onayı ve taze hesap okuması vardır. Cross için başlangıç stopu politikası sürer. [Kabul](VERIFICATION_STATUS.md)
+
 ## Canlı işlem özeti ve test saati · 11 Aralık 2026
 
 `9d7f98b` mevcut ANALYZE_PLAN sonucunu biletin yanına taşıdı. Dar ekranda form ve özet sıralı gösterilir. `d14e346` paylaşılan iki unittest düzeneğinin doğrudan tearDown çağrısında da temizlik işlemlerini çalıştırır. Önceki düzeneğin saat yaması worker'ın sentetik monoton saatine taşındığında işlem geçmişinin bitişi oturum başlangıcından önceye düşüyordu. Sabit olumsuz koşum aynı 11 worker testini düşürdü. Düzeltmeyle aynı sıralı koşumda 19/19 geçti. İki yeni test, her iki düzeneğin süreç saatini geri yüklediğini sınar. Üretim worker'ı bu düzeltmeden etkilenmez.

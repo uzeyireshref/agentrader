@@ -1,5 +1,9 @@
 # Yol haritası
 
+## Bilet içi ayar yönetimi ve kısmi hesap · 11 Aralık 2026
+
+`521edb8` kaynak, paket, izole regresyon ve gerçek VPS API’siyle oturumlu tarayıcı kabulünü tamamladı. Kullanıcı GitHub yayınını seçti. Çalışan VPS sürümünün değiştirilmesi ayrı bakım kapsamındadır. [Doğrulama durumu](VERIFICATION_STATUS.md)
+
 ## Yeni işlem ekranı ve dış kabul · 11 Aralık 2026
 
 İki sütunlu bilet, 11 worker regresyonunun kapanışı, doğrudan VPS tarayıcı kabulü ve tek yetkili Demo döngüsünün hesap mutabakatı tamamlandı. Bu kabul 3× Isolated Hedge BTCUSDT SINGLE Long Limit ve yalnız Take Profit senaryosunu kapsar. [Doğrulama durumu](VERIFICATION_STATUS.md)
