@@ -59,6 +59,7 @@ export default function BotPlanAnalytics({draft,marketPrice,priceTick,active,ena
  }
  return <section className="bot-plan-analytics" data-fresh={fresh&&enabled} aria-label="Canlı plan hesaplaması"><header><h3>Canlı hesaplama</h3><small>{pending?'Güncelleniyor…':data?.estimate_unavailable&&enabled?'Sayısal tahmin üretilemedi':fresh&&enabled?'Taslak senaryosu hesaplandı':available&&enabled?'Son hesap · güncel değil':'Güncel hesaplama bekleniyor'}</small></header>
  <TicketEstimate draft={draft} mark={marketPrice??(fresh&&enabled?data?.mark_price:undefined)}/>
+ {!available&&<p className="bot-note">Masraf rezervi ve likidasyon için güncel hesap verisi ve sözleşme kuralları bekleniyor.</p>}
  {!valid?<p>{draft.orderType==='MARKET'&&!effectiveDraft.entry?'Market hesabı güncel Mark fiyatını bekliyor.':validation}</p>:!enabled?<p>Hesap bağlantısı hazır olduğunda hesaplama güncellenecek.</p>:data?.state==='WAITING_CONDITION'?<p>Başlatma koşulu henüz sağlanmadı; miktar ve risk sonucu hazır değil.</p>:<>
  {error?.key===key&&<p role="status" className="bot-field-error">{error.text}</p>}
  {available&&!fresh&&enabled&&<p role="status" className="bot-warning">Son hesap {Math.floor(age)} saniye önce. Aşağıdaki değerler güncel piyasa fiyatı değildir; yeni veri bekleniyor.</p>}

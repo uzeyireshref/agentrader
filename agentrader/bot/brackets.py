@@ -1,4 +1,5 @@
 """Validate the full published notional ladder before selecting a risk tier."""
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import number
 
 
@@ -41,7 +42,7 @@ def leverage_constraints(payload,symbol,leverage):
     if len(selected)!=1 or number(selected[0].get('notionalCoef',1))!=1:raise ValueError('Hesap/sembol kaldıraç kapsamı doğrulanamadı.')
     rows=validate_brackets(selected[0].get('brackets'))
     maximum=rows[0]['initialLeverage']
-    if leverage>maximum:raise ValueError('Kaldıraç güncel hesap/sembol sınırını aşıyor.')
+    if leverage>maximum:raise PreflightRejection('SETTING_LEVERAGE_LIMIT','Kaldıraç güncel hesap/sembol sınırını aşıyor.')
     return {'maximum_leverage':maximum,'requested_leverage':leverage,
             'max_notional_for_requested':str(max(number(r['notionalCap']) for r in rows if r['initialLeverage']>=leverage)),
             'bracket_count':len(rows)}

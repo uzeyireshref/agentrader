@@ -251,7 +251,12 @@ class BotEngine:
             if self.store.sessions():
                 raise PreflightRejection('SETTING_ACTIVE_SESSION', 'Aktif oturum hesap ayarını kullanıyor.')
             manager = AccountCommands(self.x, self.store, self.settings.owner)
-            manager.check_setting_scope(SETTINGS[op][0], request['scope'].get('symbol'))
+            symbol = request['scope'].get('symbol')
+            manager.check_setting_scope(SETTINGS[op][0], symbol)
+            if op == 'SET_LEVERAGE':
+                from agentrader.bot.brackets import leverage_constraints
+                ladder = self.x.get('/fapi/v1/leverageBracket', {'symbol':symbol})
+                leverage_constraints(ladder, symbol, params['leverage'])
         return self.commands.prepare(request,ttl=120)
 
     def owned_session(self,sid,*,terminal_recovery=False):

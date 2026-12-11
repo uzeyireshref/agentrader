@@ -123,5 +123,8 @@ test('a rejected or incomplete nominal draft retains only independently priced o
  assert.match(render(draft,'46666.50'),/-571,42 USDT/);
  assert.match(render({...draft,stop:'',target:'50000'},'46666.50'),/Hedefte teorik brüt kâr/);
  assert.doesNotMatch(render({...draft,stop:'',target:'50000'},'46666.50'),/Stopta teorik/);
+ const paper=(sizing:'MARGIN'|'MAX_LOSS')=>new JSDOM(renderToStaticMarkup(<TicketEstimate draft={{...draft,sizing,amount:'50'}} mark="50000"/>)).window.document.body.textContent!;
+ assert.match(paper('MARGIN'),/4.000,00 USDT/);
+ assert.match(paper('MAX_LOSS'),/250,00 USDT/);
  assert.match(render({...draft,side:'Short',stop:'48000',target:'40000'},'46666.50'),/Brüt getiri \/ risk/);
 });

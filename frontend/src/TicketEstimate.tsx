@@ -14,9 +14,7 @@ export default function TicketEstimate({draft,mark}:{draft:BotDraft;mark?:string
  const budget = positive(draft.amount);
  const inputLeverage = positive((draft.execution ?? defaultExecution).leverage);
  const leverage = Number.isSafeInteger(inputLeverage) ? inputLeverage : null;
- const nominal = (!draft.sizing || draft.sizing === 'NOTIONAL') ? budget : null;
  const entry = draft.options?.priceMatch ? null : positive(draft.orderType === 'MARKET' ? mark ?? '' : draft.entry);
- const quantity = nominal && entry ? nominal / entry : null;
  const sign = draft.side === 'Long' ? 1 : -1;
  const move = (price:string) => {
   const value = positive(price);
@@ -24,11 +22,18 @@ export default function TicketEstimate({draft,mark}:{draft:BotDraft;mark?:string
  };
  const stop = usesStop(draft) ? move(draft.stop) : null;
  const target = usesTargets(draft) ? move(draft.target) : null;
+ let nominal = budget;
+ if (draft.sizing === 'MARGIN') nominal = budget && leverage ? budget * leverage : null;
+ if (draft.sizing === 'MAX_LOSS') nominal = budget && stop !== null && stop < 0 ? budget / -stop : null;
+ const headline = nominal ?? budget;
+ const quantity = nominal && entry ? nominal / entry : null;
  const singleTarget = (draft.targets?.length ?? 1) === 1;
  return <section className="ticket-estimate" aria-label="Formdan teorik hesap">
   <small>{nominal ? 'Teorik nominal büyüklük' : 'Seçilen bütçe'}</small>
-  <strong>{budget ? money.format(budget)+' USDT' : 'Bütçe bekleniyor'}</strong>
+  <strong>{headline ? money.format(headline)+' USDT' : 'Bütçe bekleniyor'}</strong>
   <dl>
+   {draft.sizing === 'MAX_LOSS' && budget && !nominal && <div><dt>Nominal büyüklük</dt><dd>Geçerli giriş ve stop gerekli</dd></div>}
+   {draft.sizing && draft.sizing !== 'NOTIONAL' && nominal && budget && <div><dt>{draft.sizing === 'MARGIN' ? 'Teminat bütçesi' : 'Brüt stop kaybı bütçesi'}</dt><dd>{money.format(budget)} USDT</dd></div>}
    {leverage && <div><dt>Kaldıraç</dt><dd>{leverage}×</dd></div>}
    {nominal && leverage && <div><dt>Teorik başlangıç teminatı</dt><dd>{money.format(nominal/leverage)} USDT</dd></div>}
    <div><dt>Referans fiyatı</dt><dd>{entry ? prices.format(entry)+' USDT' : draft.options?.priceMatch ? 'Emir defterinde belirlenir' : 'Fiyat bekleniyor'}</dd></div>

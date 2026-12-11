@@ -105,6 +105,7 @@ export default function BotConnected({
     sessionWork.current = null;
     accountSerial.current++;
     accountReading.current = false;
+    needsNewAccountRead.current = false;
     analyticsReading.current = false;
     nextAccountRead.current = 0;
     gate.current = false;
@@ -139,6 +140,7 @@ export default function BotConnected({
   const accountReading = useRef(false);
   const analyticsReading = useRef(false);
   const nextAccountRead = useRef(0);
+  const needsNewAccountRead = useRef(false);
   const accountSerial = useRef(0);
   const ticketOpen = compact || tab === "Yeni işlem";
   useEffect(() => {
@@ -297,7 +299,7 @@ export default function BotConnected({
     try {
       const current = () => currentWork(work) && generation === accountSerial.current;
       const path = '/api/bot/snapshot?symbol=' + encodeURIComponent(draft.symbol);
-      const response = force ? {snapshot:null} : await botRequest<unknown>(path,undefined,1500,work.signal, work.owner)
+      const response = force || needsNewAccountRead.current ? {snapshot:null} : await botRequest<unknown>(path,undefined,1500,work.signal, work.owner)
         .catch((error:unknown) => {
           if (error instanceof BotApiError && (error.code === 'UNAUTHORIZED' || error.code === 'SESSION_CHANGED')) throw error;
           return {snapshot:null};
@@ -326,6 +328,7 @@ export default function BotConnected({
       if (!current()) return;
       if (job.state !== 'SUCCEEDED') throw Error('Hesap verisi alınamadı. Otomatik yenileme tekrar deneyecek.');
       const verified = parseBotSnapshot(job.result,draft.symbol);
+      needsNewAccountRead.current = false;
       setSnapshot(verified);
       setSnapshotIssue(null);
       setNow(Date.now());
@@ -1198,6 +1201,9 @@ export default function BotConnected({
               () => {
                 setReview(null);
                 accountSerial.current++;
+                accountReading.current=false;
+                needsNewAccountRead.current=true;
+                setRefreshing(false);
                 nextAccountRead.current=0;
                 setSnapshot(null);
                 setTab(review.ticketSetting ? "Yeni işlem" : "Kayıtlar");

@@ -214,6 +214,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
  const d=value as Record<string,unknown>;
  if(d.category!=='PREFLIGHT'||typeof d.reason!=='string')return null;
  const reasons:Record<string,string>={
+  SETTING_LEVERAGE_LIMIT:'Seçilen kaldıraç sözleşmenin bu hesap için izin verdiği en yüksek kaldıracı aşıyor. Daha düşük kaldıraç seçin.',
   SETTING_ACTIVE_SESSION:'Bot açık bir oturumu yönetiyor. Hesap ayarını değiştirmeden önce oturumun durumunu inceleyin.',
   SETTING_SCOPE_UNVERIFIED:'Ayarın etkilediği pozisyonlar okunamadı. Hesabı yenileyip tekrar inceleyin.',
   SETTING_OPEN_POSITION:'Ayarın etkilediği kapsamda açık pozisyon var. Sembol ayarları için sözleşmeyi, pozisyon modu için USD-M ve COIN-M hesaplarını inceleyin.',

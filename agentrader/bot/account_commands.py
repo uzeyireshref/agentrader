@@ -149,7 +149,7 @@ class AccountCommands:
             if any(number(p['positionAmt']) != 0 for p in positions):
                 raise PreflightRejection('SETTING_OPEN_POSITION', 'Etkilenen kapsamda açık pozisyon var.')
             if normal or algos:
-                raise PreflightRejection('SETTING_OPEN_ORDER', 'Etkilenen kapsamda açık emir var.')
+                raise PreflightRejection('SETTING_OPEN_ORDER', 'Etkilenen kapsamda açık emir var. Ayar değişikliği emirsiz kapsam gerektirir.')
             proof[product]={'position_rows':len(positions),'nonzero_positions':0,'normal_orders':0,'algo_orders':0,'observed_at':time.time()}
             if symbol is not None:
                 proof[product]['symbol'] = symbol
