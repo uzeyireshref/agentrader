@@ -69,7 +69,7 @@ export default function BotPlanAnalytics({draft,marketPrice,priceTick,active,ena
  {data?.estimate_unavailable&&<p role="status">Bu senaryo için lot ve risk doğrulanamadı. Giriş fiyatı ve sözleşme koşullarını inceleyin.</p>}
  {data?.theoretical&&!data.estimate_unavailable&&<p className="bot-warning">Bu değerler teoriktir. Lot/minimum tutar veya risk koşulları geçilmeden emir miktarı olarak kullanılamaz.</p>}
  {available&&enabled&&<dl aria-label="Hesap verisiyle tahmin">{data?.fee_reserve!=null&&<div><dt>Tahmini iki yön masrafı</dt><dd>{show(data.fee_reserve)} USDT</dd></div>}
- {data?.liquidation?.map(p=><div key={p.direction}><dt>{p.direction} tahmini likidasyon · USDT</dt><dd>{showPrice(p.estimated_liquidation)}</dd></div>)}</dl>}
+ {data?.liquidation?.map(p=><div key={p.direction}><dt>{p.direction} tahmini likidasyon · USDT</dt><dd>{Number(p.estimated_liquidation)>0?showPrice(p.estimated_liquidation):'Pozitif eşik hesaplanmadı'}</dd></div>)}</dl>}
  {data&&<details><summary>Hesap verisiyle plan ayrıntıları</summary><dl>{facts.filter(([,value])=>value!=null).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{label.includes('Mark')||label.startsWith('Giriş fiyatı')?showPrice(value):show(value)}</dd></div>)}</dl></details>}
  {data?.pnl_unavailable&&<p>Risk ve getiri hesabı için açık limit fiyatı seçin.</p>}{data&&data.strategy!=='SINGLE'&&<p>Grid için teminat ve likidasyon tam envanter senaryosudur. Kâr ve miktar, hücrelerin dolum yoluna bağlıdır; tek bir hedef kârı gösterilmez.</p>}
  </>}

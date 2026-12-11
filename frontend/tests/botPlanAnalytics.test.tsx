@@ -16,7 +16,7 @@ test('automatic calculations follow edits, hide old values and stop while inacti
  globalThis.fetch=async(_input,init)=>{
   const request=JSON.parse(String(init?.body));actions.push(request.action);
   if(fail)throw Error('test connection lost');
-  return new Response(JSON.stringify({job_id:'analytics-test',state:'SUCCEEDED',result:{state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',quantity:'0.001',initial_margin:'20',fee_reserve:'0.4',target_gross:'40',target_after_fee_reserve:'39.6',target_roe_percent:'198',stop_after_fee_reserve:'-20.4',reward_risk:'1.94',liquidation:[{direction:'LONG',estimated_liquidation:'70000'}],strategy:'SINGLE',execution_authorized:false,order_sent:false}}));
+  return new Response(JSON.stringify({job_id:'analytics-test',state:'SUCCEEDED',result:{state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',quantity:'0.001',initial_margin:'20',fee_reserve:'0.4',target_gross:'40',target_after_fee_reserve:'39.6',target_roe_percent:'198',stop_after_fee_reserve:'-20.4',reward_risk:'1.94',liquidation:[{direction:'LONG',estimated_liquidation:'70000'},{direction:'SHORT',estimated_liquidation:'0'}],strategy:'SINGLE',execution_authorized:false,order_sent:false}}));
  };
  const render=(active=true,enabled=true,draft=initialBotDraft)=>root.render(<BotPlanAnalytics {...sessionWork} draft={draft} active={active} enabled={enabled} readGate={readGate}/>);
  const tick=async(ms:number)=>act(async()=>{t.mock.timers.tick(ms);});
@@ -24,7 +24,7 @@ test('automatic calculations follow edits, hide old values and stop while inacti
   t.mock.timers.enable({apis:['Date','setInterval'],now:stamp});
   await act(async()=>render());await tick(2000);
   assert.equal(actions.length,0);readGate.current=false;await tick(1000);
-  assert.deepEqual(actions,['ANALYZE_PLAN']);assert.match(host.textContent!,/39,6/);assert.match(host.textContent!,/70.000/);
+  assert.deepEqual(actions,['ANALYZE_PLAN']);assert.match(host.textContent!,/39,6/);assert.match(host.textContent!,/70.000/);assert.match(host.textContent!,/Pozitif eşik hesaplanmadı/);
   const changed={...initialBotDraft,entry:'90001'};await act(async()=>render(true,true,changed));
   assert.doesNotMatch(host.textContent!,/39,6/);await tick(2000);assert.equal(actions.length,2);
   await act(async()=>render(false,true,changed));await tick(30000);assert.equal(actions.length,2);
