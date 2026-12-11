@@ -1144,7 +1144,7 @@ export default function BotConnected({
                     },
                   );
                 }}
-              >{analyticsWork && <BotPlanAnalytics marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
+              >{analyticsWork && <BotPlanAnalytics marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
             )}
           </div>
           {sourceChanged && (

@@ -593,7 +593,7 @@ class V2Runner:
                 _on_state(self.store.db, cid, 'ACKNOWLEDGED')
 
     def open(self, plan_id, version, execute=False, *, expected_preflight=None, entry_deadline=None, _authorize=None,
-             defer_market_protection=False):
+             defer_entry_management=False):
         if execute:
             from agentrader.shared.restore_fence import require_reviewed
             require_reviewed(self.store)
@@ -654,7 +654,7 @@ class V2Runner:
             with execution_authority(deadline, entry_deadline):
                 entry = self._post(session, proposal, entry=True)
             entry_sent = True
-            if (defer_market_protection and _authorize is not None and proposal['params']['type'] == 'MARKET'
+            if (defer_entry_management and _authorize is not None and proposal['params']['type'] in ('MARKET', 'LIMIT')
                     and entry.get('status') in ('NEW', 'PARTIALLY_FILLED', 'FILLED')):
                 # The worker protects the persisted session in its next monitor phase.
                 return {'state': 'ENTRY_SUBMITTED', 'session_id': sid, 'executed': True}

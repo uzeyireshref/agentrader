@@ -118,7 +118,7 @@ def verify_order_trades(orders, trades, *, exchange=None):
             if (isinstance(fresh, dict) and all(fresh.get(k) == old[k] for k in identity)
                     and fresh.get('status') in ('PARTIALLY_FILLED', 'FILLED', 'CANCELED', 'EXPIRED')
                     and Decimal(str(fresh.get('origQty', 0))) == Decimal(str(old['origQty']))
-                    and Decimal(str(fresh.get('executedQty', 0))) == totals[key]):
+                    and totals[key] <= Decimal(str(fresh['executedQty'])) <= Decimal(str(old['origQty']))):
                 # Restart the complete observation. Callers still hold the older order snapshot.
                 from agentrader.shared.errors import MarketDataDeferred
                 raise MarketDataDeferred()

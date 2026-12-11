@@ -789,7 +789,7 @@ class BotEngine:
             try:
                 return runner.open(plan['plan_id'],plan['version'],execute=True,
                                    expected_preflight=r['data']['fingerprint'],entry_deadline=deadline,_authorize=authorize,
-                                   defer_market_protection=review_gate is not None)
+                                   defer_entry_management=review_gate is not None)
             except PreflightChanged:
                 raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
 

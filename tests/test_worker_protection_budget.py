@@ -303,7 +303,7 @@ def test_worker_recovers_unsent_target_after_transient_read_in_first_stop_turn(p
     opening = position.runner.open(plan_id, 1, execute=True,
                                    expected_preflight=preflight_fingerprint(reviewed),
                                    entry_deadline=MutationDeadline.from_duration(60),
-                                   _authorize=authorize, defer_market_protection=True)
+                                   _authorize=authorize, defer_entry_management=True)
     assert opening['state'] == 'ENTRY_SUBMITTED'
     sid = opening['session_id']
     session = position.store.active_session(sid)

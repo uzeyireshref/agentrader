@@ -1160,9 +1160,14 @@ class BotTerminalTests(unittest.TestCase):
         self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
         self.assertEqual(p['state'],'SUCCEEDED',p)
         snap['mark']['markPrice']='80100';self.consent(p)
-        result=self.process(True)
+        from types import SimpleNamespace
+        result=process_bot_once(self.inbox,execute=True,factory=self.factory,readiness=SimpleNamespace(admit=lambda *a,**kw: None))
         self.assertEqual(result['state'],'SUCCEEDED',result)
+        self.assertEqual(result['result']['state'], 'ENTRY_SUBMITTED')
         self.assertTrue(self.x.calls)
+        self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], ['LIMIT'])
+        self.consent(p, 'second-tab')
+        self.assertIsNone(self.process(True))
 
     def test_final_runner_snapshot_cannot_change_reviewed_quantity_before_post(self):
         draft,snap=self.plan_fixture();draft['amount']='800'
