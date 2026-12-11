@@ -15,6 +15,11 @@ export function usesStop(draft:BotDraft) {
  return requiresInitialStop(draft)||draft.stopEnabled!==false;
 }
 
+export function effectiveProtectionDraft(draft:BotDraft):BotDraft {
+ return draft.kind==='SINGLE' && draft.stopEnabled===false && requiresInitialStop(draft)
+  ? {...draft,stopEnabled:true} : draft;
+}
+
 export function usesTargets(draft:BotDraft) {
  return draft.kind==='GRID'||(draft.kind==='SINGLE'&&draft.targetEnabled!==false);
 }

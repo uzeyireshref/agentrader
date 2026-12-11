@@ -1,4 +1,4 @@
-import type { BotDraft } from "./botPrototype";
+import { effectiveProtectionDraft, type BotDraft } from "./botPrototype";
 export type BotJob<T = unknown> = {
   duplicate?: boolean;
   job_id: string;
@@ -346,7 +346,7 @@ export async function runBotJob<T = unknown>(
   return job;
 }
 export function draftForServer(draft: BotDraft) {
-  const copy = structuredClone(draft);
+  const copy = structuredClone(effectiveProtectionDraft(draft));
   if (copy.options?.tif === "GTD")
     return {
       ...copy,

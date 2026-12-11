@@ -128,3 +128,15 @@ test('a rejected or incomplete nominal draft retains only independently priced o
  assert.match(paper('MAX_LOSS'),/250,00 USDT/);
  assert.match(render({...draft,side:'Short',stop:'48000',target:'40000'},'46666.50'),/Brüt getiri \/ risk/);
 });
+
+test('analysis and preview serialize the visible stop after a protection dependency changes',async()=>{
+ const {draftForServer}=await import('../src/botApi');
+ const {defaultExecution}=await import('../src/botPrototype');
+ const disabled={...initialBotDraft,stopEnabled:false};
+ for (const patch of [{execution:{...defaultExecution,margin:'CROSSED' as const}},
+   {sizing:'MAX_LOSS' as const},{trailing:{activation:'90000',distance:'50',step:'5',nativeStop:false}},{breakEven:'1'}]) {
+  assert.equal(draftForServer({...disabled,...patch}).stopEnabled,true);
+ }
+ assert.equal(draftForServer(disabled).stopEnabled,false);
+ assert.equal(disabled.stopEnabled,false);
+});

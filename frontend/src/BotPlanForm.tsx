@@ -5,7 +5,7 @@ import ExecutionTicket from './ExecutionTicket';
 import SingleManagement from './SingleManagement';
 import PlanTrailing from './PlanTrailing';
 import LimitTicketOptions from './LimitTicketOptions';
-import {defaultExecution,defaultGrid,draftError,requiresInitialStop,usesStop,usesTargets,updateBotDraft,type BotDraft} from './botPrototype';
+import {defaultExecution,defaultGrid,draftError,effectiveProtectionDraft,requiresInitialStop,usesStop,usesTargets,updateBotDraft,type BotDraft} from './botPrototype';
 import {formatContractPrice,botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
 
 import type {BotAccountSettings,CommandInput} from './botApi';
@@ -32,8 +32,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
    });
    return;
   }
-  onPreview(mode,single&&requiresInitialStop(draft)&&draft.stopEnabled===false
-   ?{...effectiveDraft,stopEnabled:true}:effectiveDraft);
+  onPreview(mode,effectiveProtectionDraft(effectiveDraft));
  };
  const referencePrice=marketPrice?(priceFilter?orderReferencePrice(marketPrice,priceFilter):botReferencePrice(marketPrice,priceTick)):null;
  const update=(patch:Partial<BotDraft>)=>onDraft(updateBotDraft(draft,patch));
