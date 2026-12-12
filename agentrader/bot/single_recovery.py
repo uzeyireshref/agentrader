@@ -442,6 +442,10 @@ def refresh_active_protections(exchange, store, session_id, proposals, evidence)
         corroborate_protection(current, listing, params, prior, conflict=conflicts.get(cid))
 
 
+class ObservationChanged(ValueError):
+    """Discard the snapshot before dispatch. A new decision needs fresh ownership."""
+
+
 def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()):
     from agentrader.bot.v2_preflight import read_many
 
@@ -459,8 +463,13 @@ def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()
         raise ValueError('SINGLE açık emir listesi hedef sembolün sahipliğiyle uyuşmuyor.')
     current = {}
     for (cid, prior), actual in zip(evidence.items(), details):
-        if _comparison_fields(actual, False) != _comparison_fields(prior, False):
-            raise ValueError('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
+        before, after = _comparison_fields(prior, False), _comparison_fields(actual, False)
+        if before != after:
+            mutable = _FILL_TOTALS | {'status', 'executedQty', 'remainingQty'}
+            if (before['status'] not in _ACTIVE_NORMAL or after['executedQty'] < before['executedQty']
+                    or any(before.get(k) != after.get(k) for k in (before.keys() | after.keys()) - mutable)):
+                raise ValueError('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
+            raise ObservationChanged('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
         current[cid] = actual
     verify_normal_views(current, opened)
     return opened, observations[:len(additional_reads)]

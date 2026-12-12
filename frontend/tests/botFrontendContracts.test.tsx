@@ -124,6 +124,8 @@ test('terminal job list and details distinguish broker delivery without a fresh 
     const labels=()=>[...ctx.host.querySelectorAll('.bot-job-state')].map(node=>node.textContent);
     const expected=['Sonuç belirsiz · inceleme gerekiyor','Gönderilmedi','Borsa reddetti',
       'Borsa teslimatı doğrulanamadı','Sırada','İnceleme gerekiyor','Talep işlendi'];
+    assert.match(ctx.host.textContent!, /Listede inceleme bekleyen 1 talep var. Son kayıt/);
+    assert.doesNotMatch(ctx.host.textContent!, /mevcut işin ve oturumun/);
     assert.deepEqual(labels(),expected);
     assert.match(ctx.host.textContent!,/REDUCE_POSITION · Sonuç belirsiz/);
     assert.match(ctx.host.textContent!,/REDUCE_POSITION · Gönderilmedi/);
@@ -266,7 +268,7 @@ test('fine tick at an ordinary price keeps the exact terminal draft through prev
     await act(async()=>ctx.root.render(<BotConnected draft={draft} onDraft={()=>{}} onChart={()=>{}}
       priceFilter={{minPrice:'0.000000000000000001',maxPrice:'10000.01',tickSize:'0.000000000000000002'}}/>));
     await act(async()=>button(ctx.host,'Hesapta ön kontrol yap').click());
-    assert.deepEqual(observed,draft);
+    assert.deepEqual(observed,{...draft,keepRemainder:true});
   } finally {await ctx.cleanup();}
 });
 

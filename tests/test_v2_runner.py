@@ -459,13 +459,16 @@ class V2RunnerTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.open()
         self.assertEqual(self.x.calls,[])
 
-    def test_partial_close_is_canceled_before_residual_close(self):
+    def test_partial_close_expires_before_residual_close(self):
         self.authorize();sid=self.open()['session_id']
         self.x.price='78000';self.x.partial=True
         self.runner.manage(sid,True)
         self.x.partial=False
+        entry, sale = self.x.orders.values()
+        remaining = self.x.amount
+        sale.update(status='EXPIRED',updateTime=sale['updateTime']+1)
         self.runner.manage(sid,True)
-        self.assertEqual(self.x.calls[-2][0],'DELETE')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']), remaining)
         self.assertEqual(self.x.calls[-1][2]['reduceOnly'],'true')
         self.assertEqual(self.x.amount,0)
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
@@ -675,8 +678,699 @@ class V2RunnerTests(unittest.TestCase):
         self.x.partial=True
         self.authorize();r=self.open()
         self.assertEqual(r['state'],'MANAGING')
-        self.assertEqual(self.x.calls[1][0],'DELETE')
+        self.assertEqual([p.get('type',m) for m,_,p in self.x.calls],
+                         ['LIMIT','STOP_MARKET','DELETE','TAKE_PROFIT_MARKET'])
         self.assertEqual(len(self.x.algos),2)
+
+    def _growing_entry(self):
+        self.plan['entry'].update(condition='LIMIT',trigger_price='79900',partial_fill='KEEP')
+        self.x.partial=True
+        self.authorize()
+        report=self.open()
+        self.assertEqual(report['state'], 'MANAGING', report)
+        order=next(iter(self.x.orders.values()))
+        self.assertEqual(order['status'], 'PARTIALLY_FILLED')
+        self.assertEqual([p.get('type',m) for m,_,p in self.x.calls],
+                         ['LIMIT','STOP_MARKET','TAKE_PROFIT_MARKET'])
+        self.assertTrue(all(a['closePosition']=='true' for a in self.x.algos.values()))
+        return report['session_id'],order
+
+    def test_growing_limit_survives_restart_and_two_more_fills(self):
+        sid,order=self._growing_entry()
+        self.runner=V2Runner(self.service,self.x,RiskLimits())
+        delta=number('0.0001')
+        self.x.amount+=delta
+        self.x.trades.append(dict(orderId=order['orderId'],qty=str(delta),side=order['side']))
+        order.update(executedQty=str(self.x.amount),updateTime=order['updateTime']+1)
+        report=self.runner.manage(sid,True)
+        self.assertEqual(number(report['net_position_amount']),self.x.amount)
+        self.assertEqual(order['status'],'PARTIALLY_FILLED')
+        self._finish_fill(order)
+        report=self.runner.manage(sid,True)
+        self.assertEqual(number(report['net_position_amount']),number(order['origQty']))
+        self.assertEqual(len(self.x.calls),3)
+
+    def test_growing_short_hedge_keeps_one_buy_stop(self):
+        self.plan.update(direction='SHORT',position_mode='hedge',stop='81600',
+                         targets=[{'price':'78400','fraction':'1'}])
+        self.snap['position_mode']='hedge'
+        self.x.short=True
+        self.x.hedge=True
+        sid,order=self._growing_entry()
+        self._finish_fill(order)
+        report=self.runner.manage(sid,True)
+        self.assertEqual(number(report['net_position_amount']),-number(order['origQty']))
+        self.assertEqual(len(self.x.calls),3)
+        for algo in self.x.algos.values():
+            self.assertEqual((algo['side'],algo['positionSide']),('BUY','SHORT'))
+
+    def test_growing_entry_deadline_withdraws_once_and_retains_stop(self):
+        sid,order=self._growing_entry()
+        with self.store.db:
+            self.store.db.execute("UPDATE control SET value=json_set(value,'$[2]',json_extract(value,'$[1]')) WHERE name LIKE 'plan_clock:plan:%'")
+        for _ in range(2):
+            self.assertEqual(self.runner.manage(sid,True)['status'],'protected')
+        self.assertEqual(order['status'],'CANCELED')
+        self.assertEqual([m for m,_,_ in self.x.calls],['POST','POST','POST','DELETE'])
+
+    def test_growing_entry_on_stop_closes_only_filled_amount(self):
+        sid,order=self._growing_entry()
+        amount=self.x.amount
+        self.x.partial=False
+        self.x.price='77000'
+        self.runner.manage(sid,True)
+        self.assertEqual(order['status'],'CANCELED')
+        self.assertEqual(self.x.calls[3][0],'DELETE')
+        self.assertEqual(number(self.x.calls[4][2]['quantity']),amount)
+        self.assertEqual(self.x.amount,0)
+
+    def test_growing_fill_during_trade_read_reconciles_same_order(self):
+        sid,order=self._growing_entry()
+        read=self.x.get
+        def advance(path,params=None):
+            if path.endswith('/userTrades') and order['status']=='PARTIALLY_FILLED':
+                self._finish_fill(order)
+            return read(path,params)
+        self.x.get=advance
+        report=self.runner.manage(sid,True)
+        self.assertEqual(number(report['net_position_amount']),number(order['origQty']))
+        self.assertEqual(len(self.x.calls),3)
+
+    def test_growing_entry_invalid_for_immediate_or_cancel(self):
+        self.plan['entry'].update(condition='LIMIT',trigger_price='79900',partial_fill='KEEP',
+                                  order_options={'time_in_force':'IOC'})
+        with self.assertRaisesRegex(ValueError,'Kademeli'):
+            self.authorize()
+        self.assertFalse(self.x.calls)
+
+    def test_growing_entry_first_target_stops_growth(self):
+        self.plan['targets'] = [dict(price='81000',fraction='0.5'),dict(price='84000',fraction='0.5')]
+        sid,order=self._growing_entry()
+        self.x.price='81500'
+        self.x.partial=False
+        self.runner.manage(sid,True)
+        self.assertEqual(order['status'],'CANCELED')
+        self.assertEqual(self.x.calls[3][0],'DELETE')
+        self.assertEqual(self.x.calls[4][2]['side'],'SELL')
+        self.assertGreater(self.x.amount,0)
+
+    def test_growing_trailing_requires_stable_quantity_before_first_move(self):
+        self.plan['management']['trailing'] = dict(activation_price='80800', distance_bps='100', min_step_bps='25')
+        sid,order=self._growing_entry()
+        self.x.price='80900'
+        self.runner.manage(sid,True)
+        self.assertEqual(order['status'],'CANCELED')
+        self.assertEqual(self.x.calls[3][0],'DELETE')
+        self.assertEqual(number(self.x.calls[4][2]['quantity']),self.x.amount)
+
+    def test_growing_stop_entry_withdraws_only_remainder(self):
+        sid,order=self._growing_entry()
+        amount=self.x.amount
+        self.runner.stop(sid,execute=True)
+        self.assertEqual(order['status'],'CANCELED')
+        self.assertEqual(self.x.amount,amount)
+        self.assertEqual(len(self.x.algos),2)
+        self.assertEqual(len(self.x.calls),4)
+
+    def test_growing_entry_fills_while_stop_is_being_checked(self):
+        self.plan['entry']['partial_fill']='KEEP'
+        sid=self._advance_before_stop(False)
+        self.assertEqual(self.runner.manage(sid,True)['status'],'protected')
+        self.assertFalse(self.store.halt_reason())
+        self.assertEqual([p.get('type',m) for m,_,p in self.x.calls],
+                         ['LIMIT','STOP_MARKET','TAKE_PROFIT_MARKET'])
+
+    def test_growing_entry_lost_delete_keeps_position_and_does_not_repeat(self):
+        sid,order=self._growing_entry()
+        self.x.cancel_timeout=True
+        with self.store.db:
+            self.store.db.execute("UPDATE control SET value=json_set(value,'$[2]',json_extract(value,'$[1]')) WHERE name LIKE 'plan_clock:plan:%'")
+        self.runner.manage(sid,True)
+        self.runner.manage(sid,True)
+        self.assertEqual(order['status'],'CANCELED')
+        self.assertGreater(self.x.amount,0)
+        self.assertEqual(sum(m=='DELETE' for m,_,_ in self.x.calls),1)
+
+    def _advance_before_stop(self, cross):
+        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
+        self.x.partial=True
+        self.authorize()
+        post=self.runner._post
+        def advance(s, proposal, **kwargs):
+            if proposal['params']['type']=='STOP_MARKET':
+                self.x.partial=False
+                if cross:
+                    self.x.price='77000'
+                elif (entry := next(iter(self.x.orders.values())))['status']!='FILLED':
+                    self._finish_fill(entry)
+            return post(s, proposal, **kwargs)
+        self.runner._post=advance
+        return self.open()['session_id']
+
+    def test_entry_completes_during_initial_stop_checks(self):
+        sid=self._advance_before_stop(False)
+        self.assertFalse(any(m=='DELETE' for m,_,_ in self.x.calls))
+        self.assertEqual(self.runner.manage(sid,True)['status'],'protected')
+        self.assertEqual([a['type'] for a in self.x.algos.values()],['STOP_MARKET','TAKE_PROFIT_MARKET'])
+
+    def test_stop_crosses_during_initial_stop_checks(self):
+        sid=self._advance_before_stop(True)
+        self.assertEqual(self.x.amount,0)
+        self.runner.manage(sid,True)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
+    def test_stop_fills_during_withdrawal_before_late_entry(self):
+        self._fast_stop(False)
+
+    def test_lost_stop_reply_then_fill_during_withdrawal(self):
+        self._fast_stop(True)
+
+    def _fast_stop(self, lose_reply):
+        self.x.algo_timeout = lose_reply
+        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
+        self.x.partial=True
+        self.authorize()
+        send=self.x.request
+        def dispatch(method,path,params):
+            if method=='DELETE' and path.endswith('/order'):
+                stop, = self.x.algos.values()
+                self.x.partial=False
+                self.x.price='77000'
+                child=send('POST',path,dict(symbol='BTCUSDT',newClientOrderId='native',
+                    type='MARKET',positionSide='BOTH',side='SELL',quantity=str(self.x.amount)))
+                stop.update(algoStatus='FINISHED',actualOrderId=str(child['orderId']),updateTime=2)
+                raise ExchangeError('lost',delivery_status='UNKNOWN')
+            return send(method,path,params)
+        self.x.request=dispatch
+        sid=self.open()['session_id']
+        self.assertEqual(self.x.amount,0)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertEqual(len(self.x.orders),2)
+        self._finish_fill(next(iter(self.x.orders.values())))
+        late=self.x.amount
+        self.runner.manage(sid,True)
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']),late)
+        self.assertEqual(self.x.amount,0)
+        self.runner.manage(sid,True)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
+    def test_exit_at_cancel_has_stop_and_flat_waits_for_outstanding_sale(self):
+        sid,entry,sale=self._overlapping_stop_fill()
+        entry.update(status='CANCELED', updateTime=entry['updateTime']+1)
+        for _ in range(2):
+            self.assertEqual(self.runner.manage(sid,True)['state'],'CLEANUP_REQUIRED')
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertEqual(len(self.withdrawals),2)
+        sale.update(status='EXPIRED',updateTime=sale['updateTime']+1)
+        self.runner.manage(sid,True)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        self.assertEqual(len(self.x.orders),3)
+
+    def test_consumed_stop_rearms_while_all_new_risk_is_reserved(self):
+        sid,entry,sale=self._overlapping_stop_fill()
+        remaining = number(sale['origQty']) - number(sale['executedQty'])
+        entry.update(executedQty=str(number(entry['executedQty'])+remaining),updateTime=entry['updateTime']+1)
+        self.x.trades.append(dict(orderId=entry['orderId'], qty=str(remaining),side='BUY'))
+        self.x.amount += remaining
+        self.x.price='80000'
+        self.runner.manage(sid,True)
+        self.assertEqual([a['algoStatus'] for a in self.x.algos.values() if a['type']=='STOP_MARKET'],
+                         ['FINISHED','NEW'])
+        self.assertEqual(len(self.x.orders),3)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+
+    def _overlapping_stop_fill(self):
+        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
+        self.x.partial=True
+        self.authorize()
+        send=self.x.request
+        deletes=[]
+        def dispatch(method,path,params):
+            if method=='DELETE' and path.endswith('/order'):
+                deletes.append(params)
+                self.x.price='77000'
+                raise ExchangeError('lost',delivery_status='UNKNOWN')
+            return send(method,path,params)
+        self.x.request=dispatch
+        sid=self.open()['session_id']
+        self.runner.manage(sid,True)
+        stop,=self.x.algos.values()
+        self.assertEqual(stop['algoStatus'],'NEW')
+        entry,sale=self.x.orders.values()
+        self.x.partial=False
+        child=send('POST','/fapi/v1/order',dict(symbol='BTCUSDT',newClientOrderId='native',
+            type='MARKET',positionSide='BOTH',side='SELL',quantity=str(self.x.amount)))
+        stop.update(algoStatus='FINISHED',actualOrderId=str(child['orderId']),updateTime=2)
+        self.withdrawals=deletes
+        return sid,entry,sale
+
+    def test_lost_stop_post_and_entry_delete_are_observed_without_replay(self):
+        self.x.algo_timeout=True
+        sid=self._pending_cancel()
+        self.assertEqual(self.runner.manage(sid,True)['status'],'protected')
+        self.assertEqual([p.get('type',m) for m,_,p in self.x.calls],
+                         ['LIMIT','STOP_MARKET','DELETE','TAKE_PROFIT_MARKET'])
+
+    def test_delayed_protection_cancel_after_exit_releases_only_after_confirmation(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+        self.authorize()
+        sid=self.open()['session_id']
+        self.x.price='77000'
+        self.runner.manage(sid,True)
+        self.assertEqual(self.x.amount,0)
+        send=self.x.request
+        deletes=[]
+        def dispatch(method,path,params):
+            if method=='DELETE':
+                deletes.append(params['clientAlgoId'])
+                raise ExchangeError('lost',delivery_status='UNKNOWN')
+            return send(method,path,params)
+        self.x.request=dispatch
+        for i in range(2):
+            for _ in range(2):
+                self.assertEqual(self.runner.manage(sid,True)['state'],'CLEANUP_REQUIRED')
+            self.assertEqual(len(deletes),i+1)
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+            self.x.algos[deletes[-1]].update(algoStatus='CANCELED',updateTime=2)
+        self.runner.manage(sid,True)
+        self.assertFalse(uncertain_financial(self.store))
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
+    def test_lost_limit_cancel_never_protects_a_different_broker_order(self):
+        self.plan['entry'].update(condition='LIMIT', trigger_price='79900')
+        self.x.partial = True
+        self.authorize()
+        send = self.x.request
+
+        def replace_order(method, path, params):
+            result = send(method, path, params)
+            if method == 'DELETE':
+                self.x.orders[params['origClientOrderId']]['orderId'] += 1
+                raise ExchangeError('lost', delivery_status='UNKNOWN')
+            return result
+
+        with patch.object(self.x, 'request', side_effect=replace_order), self.assertRaises(ValueError):
+            self.open()
+        session, = self.store.sessions()
+        self.assertEqual(self.runner.book.state(session['id']), 'COMMITTED')
+        # Only the stop submitted against the original verified order exists.
+        self.assertEqual([p.get('type',m) for m,_,p in self.x.calls], ['LIMIT','STOP_MARKET','DELETE'])
+        self.assertEqual(len(self.x.algos),1)
+
+    def _pending_cancel(self, *, crossed=False, lose_exit=False):
+        self.plan['entry'].update(condition='LIMIT', trigger_price='80100' if self.x.short else '79900')
+        self.x.partial = True
+        self.authorize()
+        send = self.x.request
+        def dispatch(method, path, params):
+            if method == 'DELETE' and path.endswith('/order'):
+                self.x.calls.append((method, path, params))
+                if crossed:
+                    self.x.price = '83000' if self.x.short else '77000'
+                raise ExchangeError('lost', delivery_status='UNKNOWN')
+            if lose_exit and params.get('type')=='MARKET' and len(self.x.orders)==1:
+                self.x.timeout = True
+            result = send(method, path, params)
+            if crossed and params.get('type')=='LIMIT':
+                # Already beyond the stop at first observation, before any DELETE.
+                self.x.price = '83000' if self.x.short else '77000'
+            return result
+        self.x.request = dispatch
+        sid = self.open()['session_id']
+        self.x.partial = False
+        return sid
+
+    def _finish_fill(self, order):
+        delta = number(order['origQty']) - number(order['executedQty'])
+        self.x.amount += delta if order['side']=='BUY' else -delta
+        self.x.trades.append(dict(orderId=order['orderId'], qty=str(delta), side=order['side']))
+        order.update(status='FILLED', executedQty=order['origQty'], updateTime=order['updateTime']+1)
+
+    def test_last_position_is_historical_and_owner_scoped_after_failed_read(self):
+        from agentrader.application.queries import execution_status
+        sid = self._pending_cancel()
+        before = self.runner.manage(sid, True)
+        self.store.runtime_health(sid, before, 100)
+        self.store.runtime_health(sid, dict(state='READ_FAILED'), 120)
+        monitor = execution_status(self.path, 'local:test', clock=lambda:150)['active_sessions'][0]['monitor']
+        self.assertEqual(monitor['last_position'], dict(amount=str(self.x.amount), observed_at=100))
+        self.assertNotEqual(monitor['health'], 'FRESH')
+        self.assertEqual(execution_status(self.path, 'other')['active_sessions'], [])
+
+    def test_lost_replacement_reply_reconciles_the_same_stop_after_restart(self):
+        self.authorize()
+        sid = self.open()['session_id']
+        old = next(a for a in self.x.algos.values() if a['type']=='STOP_MARKET')
+        old.update(algoStatus='EXPIRED', updateTime=old['updateTime']+1)
+        self.x.algo_timeout = True
+        before = len(self.x.calls)
+        try:
+            self.runner.manage(sid, True)
+        except ExchangeError as error:
+            self.assertEqual(error.delivery_status, 'UNKNOWN')
+        runner = V2Runner(self.service, self.x, self.runner.limits)
+        self.assertEqual(runner.manage(sid, True)['status'], 'protected')
+        post, = self.x.calls[before:]
+        replacement = post[2]['clientAlgoId']
+        self.assertNotEqual(replacement, old['clientAlgoId'])
+        self.assertEqual(self.store.intent(replacement)['state'], 'NEW')
+        self.assertEqual(self.x.algos[replacement]['algoStatus'], 'NEW')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+
+    def test_plan_renews_only_terminal_protections_without_changing_exposure(self):
+        from agentrader.shared.runtime import monitor_baseline_reconciled
+        self.authorize()
+        sid = self.open()['session_id']
+        amount = self.x.amount
+        for kind, state in [('STOP_MARKET', 'CANCELED'), ('TAKE_PROFIT_MARKET', 'EXPIRED'),
+                            ('STOP_MARKET', 'FINISHED'), ('TAKE_PROFIT_MARKET', 'FINISHED')]:
+            with self.subTest(kind=kind, state=state):
+                old, = [a for a in self.x.algos.values() if a['type']==kind and a['algoStatus']=='NEW']
+                old.update(algoStatus=state, updateTime=old['updateTime']+1)
+                if state == 'FINISHED':
+                    cid = 'zero-' + kind
+                    child = dict(clientOrderId=cid, orderId=len(self.x.orders)+1, symbol=old['symbol'],
+                                 positionSide=old['positionSide'], side='SELL', type='MARKET', status='EXPIRED',
+                                 origQty=str(amount), executedQty='0', avgPrice='0', updateTime=old['updateTime'])
+                    self.x.orders[cid] = child
+                    old['actualOrderId'] = str(child['orderId'])
+                before = list(self.x.calls)
+                preview = self.runner.manage(sid, False)
+                self.assertTrue(monitor_baseline_reconciled(preview, sid))
+                self.assertEqual(preview['missing'], [old['clientAlgoId']])
+                self.assertEqual(before, self.x.calls)
+                runner = V2Runner(self.service, self.x, self.runner.limits)
+                for _ in range(2):
+                    self.assertEqual(runner.manage(sid, True)['status'], 'protected')
+                post, = self.x.calls[len(before):]
+                self.assertEqual(post[:2], ('POST','/fapi/v1/algoOrder'))
+                self.assertEqual(post[2]['type'], kind)
+                self.assertNotEqual(post[2]['clientAlgoId'], old['clientAlgoId'])
+                self.assertEqual(post[2]['triggerPrice'], old['triggerPrice'])
+                self.assertEqual(self.x.amount, amount)
+                self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+
+    def test_consumed_stop_replaced_only_after_new_exposure(self):
+        self._consumed_protection('STOP_MARKET')
+
+    def test_consumed_target_replaced_only_after_new_exposure(self):
+        self._consumed_protection('TAKE_PROFIT_MARKET')
+
+    def _consumed_protection(self, kind):
+        sid = self._pending_cancel()
+        stop = next(a for a in self.x.algos.values() if a['type']==kind)
+        child = self.x.request('POST','/fapi/v1/order',dict(newClientOrderId='child',
+            symbol='BTCUSDT',side='SELL',positionSide=stop['positionSide'],type='MARKET',quantity=str(self.x.amount)))
+        stop.update(algoStatus='FINISHED', actualOrderId=str(child['orderId']), updateTime=stop['updateTime']+1)
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'ENTRY_CANCEL_PENDING')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.assertFalse(any(a['type']==kind and a['algoStatus']=='NEW' for a in self.x.algos.values()))
+        self._finish_fill(next(iter(self.x.orders.values())))
+        for _ in range(2):
+            self.assertEqual(self.runner.manage(sid, True)['status'], 'protected')
+        active = [a for a in self.x.algos.values() if a['type']==kind and a['algoStatus']=='NEW']
+        self.assertEqual(len(active), 1)
+        self.assertNotEqual(stop['clientAlgoId'], active[0]['clientAlgoId'])
+        self.assertEqual(stop['triggerPrice'], active[0]['triggerPrice'])
+
+    def test_live_plan_exit_is_not_cancelled_and_replaced_on_every_tick(self):
+        self.authorize()
+        sid = self.open()['session_id']
+        self.x.price = '77000'
+        self.x.partial = True
+        self.runner.manage(sid, True)
+        entry, sale = self.x.orders.values()
+        before = list(self.x.calls)
+        for _ in range(3):
+            self.runner.manage(sid, True)
+        self.assertEqual(self.x.calls, before)
+        self._finish_fill(sale)
+        self.runner.manage(sid, True)
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
+
+    def test_interrupted_exit_with_live_sale_never_dispatches_again(self):
+        sid = self._pending_cancel(crossed=True)
+        entry, sale = self.x.orders.values()
+        self.store.update(sale['clientOrderId'], 'SUBMITTING')
+        writes = list(self.x.calls)
+        self.assertEqual(self.runner.manage(sid,True)['state'], 'EXIT_REQUIRED')
+        self.assertEqual(self.store.intent(sale['clientOrderId'])['state'], 'SUBMITTING')
+        self._finish_fill(sale)
+        self.assertEqual(self.runner.manage(sid,True)['state'], 'ENTRY_CANCEL_PENDING')
+        self.assertEqual(self.store.intent(sale['clientOrderId'])['state'], 'FILLED')
+        self.assertEqual(self.x.calls, writes)
+
+    def test_late_entry_overlaps_pending_sale_and_cancel_then_reprices(self):
+        sid = self._pending_cancel(crossed=True)
+        self.runner.manage(sid, True)
+        entry, sale = self.x.orders.values()
+        late = number(entry['origQty']) - number(entry['executedQty'])
+        self._finish_fill(entry)
+        net = self.x.amount
+        report = self.runner.manage(sid, False)
+        leg = report['close_status'][0]
+        self.assertIsNone(leg['blocker'])
+        self.assertEqual(number(leg['next_quantity']), late)
+        self.assertEqual(leg['pending_plan_exit'], dict(remaining=str(net-late), outside_order=str(late)))
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST'])
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_SUBMITTED')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']), late)
+        self.assertEqual(self.x.amount, net-late)
+        self.assertEqual(self.runner.manage(sid, True)['close_status'][0]['next_quantity'], '0')
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST','POST'])
+        sale.update(status='CANCELED', updateTime=sale['updateTime']+1)
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_SUBMITTED')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']), net-late)
+        self.assertEqual(self.x.amount, 0)
+
+    def test_lost_exit_reply_waits_for_identity_then_only_sells_new_fill(self):
+        sid = self._pending_cancel(crossed=True, lose_exit=True)
+        entry, sale = self.x.orders.values()
+        cid = sale['clientOrderId']
+        self.assertEqual(self.store.intent(cid)['state'], 'UNKNOWN')
+        self.assertTrue(self.store.halt_reason())
+        late = number(entry['origQty']) - number(entry['executedQty'])
+        self._finish_fill(entry)
+        del self.x.orders[cid]
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_DELIVERY_PENDING')
+        self.assertEqual(len(self.x.calls), 3)
+        self.x.orders[cid] = sale
+        runner = V2Runner(self.service, self.x, RiskLimits())
+        self.assertEqual(runner.manage(sid, True)['state'], 'EXIT_SUBMITTED')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']), late)
+        self.assertEqual(self.store.intent(cid)['state'], 'UNKNOWN')
+        self.assertEqual(runner.manage(sid, True)['state'], 'EXIT_REQUIRED')
+        self.assertEqual(len(self.x.calls), 4)
+        self._finish_fill(sale)
+        runner.manage(sid, True)
+        self.assertEqual(self.x.amount, 0)
+        self.assertEqual(runner.book.state(sid), 'RELEASED')
+
+    def test_flat_waits_for_each_sale_without_replaying_lost_cancels(self):
+        sid = self._pending_cancel(crossed=True)
+        entry, first = self.x.orders.values()
+        self._finish_fill(entry)
+        self.x.partial = True
+        self.runner.manage(sid, True)
+        entry, first, second = self.x.orders.values()
+        self.x.partial = False
+        self.x.price = '80000'
+        self.runner.manage(sid, True)
+        stop = next(a for a in self.x.algos.values() if a['type']=='STOP_MARKET')
+        self.x.price = '77000'
+        child = self.x.request('POST','/fapi/v1/order',dict(symbol='BTCUSDT',newClientOrderId='native',
+            type='MARKET',positionSide='BOTH',side='SELL',quantity=str(self.x.amount)))
+        stop.update(algoStatus='FINISHED',actualOrderId=str(child['orderId']),updateTime=2)
+        for sale in (second,first):
+            self.assertEqual(self.runner.manage(sid, True)['state'],'CLEANUP_REQUIRED')
+            self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+            self.assertCountEqual([p['origClientOrderId'] for m,path,p in self.x.calls
+                                   if m=='DELETE' and path.endswith('/order')],
+                                  [o['clientOrderId'] for o in (entry, first, second)])
+            sale.update(status='EXPIRED',updateTime=sale['updateTime']+1)
+        self.runner.manage(sid, True)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
+    def test_two_partial_sales_reserve_sum_until_one_cancels(self):
+        sid = self._pending_cancel(crossed=True)
+        entry, sale = self.x.orders.values()
+        self._finish_fill(entry)
+        self.x.partial = True
+        self.runner.manage(sid, True)
+        second = list(self.x.orders.values())[2]
+        self.x.partial = False
+        pending = sum(number(o['origQty'])-number(o['executedQty']) for o in (sale,second))
+        self.assertEqual(pending, self.x.amount)
+        for _ in range(2):
+            leg = self.runner.manage(sid, True)['close_status'][0]
+            self.assertEqual(number(leg['pending_plan_exit']['remaining']), pending)
+            self.assertEqual(leg['blocker'], 'CLOSE_ORDER_PENDING')
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST','POST'])
+        self._finish_fill(second)
+        sale.update(status='CANCELED',updateTime=sale['updateTime']+1)
+        self.runner.manage(sid, True)
+        self.assertEqual(self.x.amount, 0)
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST','POST','POST'])
+
+    def test_short_hedge_buys_only_the_additional_exposure(self):
+        self.plan.update(direction='SHORT',position_mode='hedge',stop='81600',targets=[{'price':'78400','fraction':'1'}])
+        self.snap['position_mode']='hedge'
+        self.x.short=True
+        self.x.hedge=True
+        sid=self._pending_cancel(crossed=True)
+        entry, buy = self.x.orders.values()
+        late=number(entry['origQty'])-number(entry['executedQty'])
+        self._finish_fill(entry)
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_SUBMITTED')
+        params=self.x.calls[-1][2]
+        self.assertEqual((params['side'],params['positionSide'],number(params['quantity'])),('BUY','SHORT',late))
+        self.assertNotIn('reduceOnly',params)
+        self.assertEqual(-self.x.amount, number(buy['origQty'])-number(buy['executedQty']))
+        self._finish_fill(buy)
+        self.runner.manage(sid,True)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+
+    def test_conflicting_sale_listing_cannot_create_capacity(self):
+        sid = self._pending_cancel(crossed=True)
+        entry, sale = self.x.orders.values()
+        self._finish_fill(entry)
+        read = self.x.get
+        def stale(path, params=None):
+            rows = read(path,params)
+            if path.endswith('/openOrders'):
+                rows[0]['executedQty']=sale['origQty']
+            return rows
+        with patch.object(self.x,'get',side_effect=stale), self.assertRaises(ValueError):
+            self.runner.manage(sid, True)
+        self.assertEqual(len(self.x.calls), 3)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+
+    def test_new_open_order_at_dispatch_invalidates_reduction(self):
+        sid = self._pending_cancel(crossed=True)
+        self._finish_fill(next(iter(self.x.orders.values())))
+        before = self.runner._post
+        def race(*args, **kwargs):
+            sale = list(self.x.orders.values())[1]
+            self.x.orders['foreign'] = dict(sale,clientOrderId='foreign',orderId=501)
+            return before(*args, **kwargs)
+        with patch.object(self.runner, '_post', side_effect=race), self.assertRaises(ValueError):
+            self.runner.manage(sid, True)
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST'])
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+
+    def test_price_recovery_discards_unsent_exit_without_halting(self):
+        sid = self._pending_cancel(crossed=True)
+        entry, sale = self.x.orders.values()
+        self._finish_fill(entry)
+        before = self.runner._post
+        def race(*args, **kwargs):
+            self.x.price = '80000'
+            return before(*args, **kwargs)
+        with patch.object(self.runner, '_post', side_effect=race):
+            report = self.runner.manage(sid, True)
+        self.assertFalse(report['executed'])
+        self.assertFalse(self.store.halt_reason())
+        self.assertEqual(len(self.runner._session(sid)['exits']),1)
+        self.assertEqual(len(self.x.orders),2)
+        self.assertEqual(self.runner.manage(sid, True)['status'],'protected')
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+
+    def test_pending_exit_changed_before_send_blocks_new_sale(self):
+        sid = self._pending_cancel(crossed=True)
+        entry, sale = self.x.orders.values()
+        self._finish_fill(entry)
+        before = self.runner._post
+        def race(*args, **kwargs):
+            self._finish_fill(sale)
+            return before(*args, **kwargs)
+        with patch.object(self.runner, '_post', side_effect=race):
+            report = self.runner.manage(sid, True)
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST'])
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.assertFalse(self.store.halt_reason())
+        self.assertFalse(report['executed'])
+        self.assertEqual(len(self.runner._session(sid)['exits']),1)
+        remaining = self.x.amount
+        runner = V2Runner(self.service, self.x, RiskLimits())
+        self.assertEqual(runner.manage(sid, True)['state'],'EXIT_SUBMITTED')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']),remaining)
+        self.assertEqual(self.x.amount,0)
+        runner.manage(sid, True)
+        self.assertEqual(runner.book.state(sid),'RELEASED')
+
+    def test_crossed_partial_exit_and_lost_entry_cancel(self):
+        sid = self._pending_cancel(crossed=True)
+        for _ in range(3):
+            self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_REQUIRED')
+        entry, sale = self.x.orders.values()
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST'])
+        self.assertEqual(sale['origQty'], entry['executedQty'])
+        self._finish_fill(sale)
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'ENTRY_CANCEL_PENDING')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self._finish_fill(entry)
+        remaining = self.x.amount
+        self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_SUBMITTED')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']), remaining)
+        self.assertEqual(self.x.amount, 0)
+        self.runner.manage(sid, True)
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
+        self.assertEqual([m for m,_,_ in self.x.calls], ['POST','DELETE','POST','POST'])
+
+    def test_unconfirmed_limit_cancel_protects_late_fill_without_resending(self):
+        from agentrader.bot.uncertainty import uncertain_financial
+        self.plan['entry'].update(condition='LIMIT', trigger_price='79900')
+        self.x.partial = True
+        self.authorize()
+        send = self.x.request
+        def lose_delete(method, path, params):
+            if method == 'DELETE':
+                self.x.calls.append((method, path, params))
+                raise ExchangeError('lost', delivery_status='UNKNOWN')
+            return send(method, path, params)
+
+        with patch.object(self.x, 'request', side_effect=lose_delete):
+            sid = self.open()['session_id']
+        self.assertTrue(uncertain_financial(self.store))
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.assertEqual([a['algoStatus'] for a in self.x.algos.values() if a['type']=='STOP_MARKET'], ['NEW'])
+        writes = list(self.x.calls)
+        self.runner.manage(sid, True)
+        order = next(iter(self.x.orders.values()))
+        self.runner._cancel('/fapi/v1/order', {'symbol': order['symbol'], 'orderId': order['orderId']},
+                            session=self.store.active_session(sid))
+        self.assertEqual(self.x.calls, writes)
+        more = number(order['origQty']) - number(order['executedQty'])
+        self.x.amount += more
+        self.x.trades.append(dict(orderId=order['orderId'], qty=str(more), side='BUY'))
+        order.update(status='FILLED', executedQty=order['origQty'], updateTime=order['updateTime']+1)
+        self.assertEqual(self.runner.manage(sid, True)['status'], 'protected')
+        self.assertFalse(uncertain_financial(self.store))
+        self.assertEqual(self.x.calls, writes)
+
+    def test_partial_limit_is_protected_during_unsent_withdrawal(self):
+        self.plan['entry'].update(condition='LIMIT', trigger_price='79900')
+        self.x.partial = True
+        self.authorize()
+        send = self.x.request
+
+        def defer_delete(method, path, params):
+            if method == 'DELETE':
+                raise ExchangeError('cancel unavailable before dispatch', delivery_status='NOT_SENT')
+            return send(method, path, params)
+
+        with patch.object(self.x, 'request', side_effect=defer_delete):
+            self.open()
+        session, = self.store.sessions()
+        entry = self.x.orders[session['entry_id']]
+        self.assertEqual(entry['status'], 'PARTIALLY_FILLED')
+        self.assertEqual(self.runner.book.state(session['id']), 'COMMITTED')
+        stops = [a for a in self.x.algos.values() if a['type'] == 'STOP_MARKET']
+        self.assertEqual([a['algoStatus'] for a in stops], ['NEW'])
+        self.runner.manage(session['id'], True)
+        self.assertEqual(entry['status'], 'CANCELED')
+        self.assertEqual(len(self.x.orders), 1)
+        self.assertEqual(len(self.x.algos), 2)
 
     def test_limit_stop_crossing_cancels_pending_buy(self):
         self.limit_plan();sid=self.open()['session_id']
@@ -709,13 +1403,19 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.x.calls[-1][2]['side'],'BUY')
         self.assertLess(self.x.amount,0)
 
-    def test_staged_partial_exit_cancels_before_residual_retry(self):
+    def test_staged_partial_exit_waits_for_terminal_before_residual_retry(self):
         self.staged_plan();sid=self.open()['session_id']
         self.x.price='81000';self.x.partial=True
         self.runner.manage(sid,True)
         self.x.partial=False
+        entry, sale = self.x.orders.values()
+        writes = list(self.x.calls)
+        report = self.runner.manage(sid,True)
+        self.assertEqual(self.x.calls, writes)
+        self.assertEqual(report['close_status'][0]['pending_plan_exit']['remaining'],'0.0002')
+        sale.update(status='EXPIRED',updateTime=sale['updateTime']+1)
         self.runner.manage(sid,True)
-        self.assertEqual(self.x.calls[-2][0],'DELETE')
+        self.assertEqual(len(self.x.calls),len(writes)+1)
         self.assertEqual(self.x.calls[-1][2]['quantity'],'0.0002')
 
     def test_lost_stage_response_is_counted_without_duplicate_exit(self):

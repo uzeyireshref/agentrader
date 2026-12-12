@@ -30,7 +30,7 @@ def monitor_session(runner, session_id, *, execute=False, iterations=1, interval
 # These read-only results have passed the ownership and protection checks
 # necessary for monitoring. Some still call for a separately guarded action.
 _RECONCILED_MONITOR_STATES = frozenset({
-    'ENTRY_PENDING', 'MANAGING', 'STOP_MOVE_REQUIRED', 'TARGET_CANCEL_REQUIRED',
+    'ENTRY_PENDING', 'MANAGING', 'STOP_MOVE_REQUIRED', 'PROTECTION_RENEWAL_REQUIRED',
     'TARGET_EXIT_REQUIRED', 'EXIT_REQUIRED',
     'GRID_RUNNING', 'GRID_DRAINING', 'GRID_ACTION_REQUIRED', 'GRID_PARTIAL_CANCEL_REQUIRED',
     'GRID_STOP_MOVE_REQUIRED', 'GRID_CLOSE_REQUIRED', 'GRID_CLEANUP_REQUIRED',

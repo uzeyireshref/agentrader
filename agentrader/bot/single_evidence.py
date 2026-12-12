@@ -118,6 +118,20 @@ def timed_observation(order):
             and (order.get('verified') != ACTIVE or _valid_stamp(order.get('list_ms'))))
 
 
+def settled_protection(order):
+    """The previous order can no longer act. Exposure comes from trades and position."""
+    if not timed_observation(order) or order.get('unresolved') or order.get('child_pending'):
+        return False
+    state = order.get('verified')
+    child = order.get('child_id')
+    if state == 'FINISHED' or child:
+        # A fast trigger can precede the first open list. Zero fill is terminal too.
+        return (state in ('FINISHED', 'CANCELED', 'EXPIRED') and bool(child)
+                and str(order.get('terminal_child', {}).get('id')) == str(child))
+    # Never infer delivery from a rejection or an unconfirmed cancellation.
+    return state in ('CANCELED', 'EXPIRED') and bool(order.get('ever_active'))
+
+
 def has_timed_coverage(proof):
     cids = (proof.get('coverage') or {}).get('cids', ())
     orders = proof['orders']
@@ -491,6 +505,9 @@ class SingleProtectionEvidence:
                 ),
                 detail_ms=_stamp(detail), list_ms=_stamp(views[0]) if views else prior.get('list_ms'),
             )
+            if child_terminal and state in TERMINAL:
+                after['orders'][cid]['terminal_child'] = dict(
+                    id=child['orderId'], filled=Decimal(str(child['executedQty'])) > 0)
             if terminal_proof:
                 after['orders'][cid]['terminal_reconciliation'] = dict(proof=terminal_proof, failure=failure)
             if child_error or (not flat and state != ACTIVE and params['type'] == 'STOP_MARKET'

@@ -1,4 +1,4 @@
-import type { BotJob, PlanRow } from "./botApi";
+import type { BotJob, BotStatus, LiveSession, PlanRow } from "./botApi";
 const states: Record<string, string> = {
   SUCCEEDED: "Talep işlendi",
   PENDING: "Sırada",
@@ -58,6 +58,7 @@ export function cancellationText(plan: PlanRow): string | undefined {
     ['DEADLINE', 'Planın giriş süresi dolduğu veya süre doğrulanamadığı için bot iptal istedi.'],
     ['OUT_OF_RANGE', 'Fiyat veya emir süresi plan koşullarının dışına çıktığı için bot iptal istedi.'],
     ['REVOKED', 'Giriş yetkisi geçerliliğini kaybettiği için bot iptal istedi.'],
+    ['SAFETY', 'Bot, girişin güvenli şekilde devam ettiğini doğrulayamadığı için iptal istedi.'],
     ['PARTIAL', 'Kısmi gerçekleşme sonrası bot kalan miktarın iptalini istedi.'],
   ]);
   const deadline = plan.approval_until;
@@ -69,4 +70,36 @@ export function cancellationText(plan: PlanRow): string | undefined {
     : 'Kısmi gerçekleşme sonrası kalan giriş iptal edildi.';
   return summary + ' Gerçekleşen miktar ' + entry.filled + ' / ' + entry.quantity +
     '. ' + reason + ' Son gözlem ' + new Date(entry.observed_ms).toLocaleString('tr-TR');
+}
+
+export const gradualLimitPolicy = 'Kısmi dolumda kalan miktar aynı emirde bekler. Plan süresi dolunca, çıkış başladığında veya güvenli takip sağlanamadığında bot kalanı iptal etmeye çalışır.';
+export const partialLimitPolicy = 'Limit emri kısmen gerçekleşirse bot kalan miktarı iptal etmeye çalışır. İptal kesinleşene kadar ek dolum olabilir. Bot gerçekleşen miktarı yönetir.';
+
+export function entryReceipt(session: LiveSession): string | undefined {
+  const e = session.entry_observation;
+  if (session.engine !== 'v2' || !e) return;
+  const amount = 'Gerçekleşen miktar ' + e.filled + ' / ' + e.quantity;
+  const time = ' · Son gözlem ' + new Date(e.observed_ms).toLocaleString('tr-TR');
+  if (e.status === 'CANCELED') {
+    const cause = e.cancel_reason === 'PARTIAL'
+      ? 'Bot, kısmi gerçekleşme üzerine kalan miktarın iptalini istedi.'
+      : e.cancel_reason === 'DEADLINE' ? 'Giriş süresi doldu veya doğrulanamadı.'
+      : e.cancel_reason === 'OUT_OF_RANGE' ? 'Fiyat veya emir süresi plan sınırına ulaştı.'
+      : e.cancel_reason === 'SAFETY' ? 'Girişin güvenli şekilde devam ettiği doğrulanamadı.'
+      : 'Girişin kalan kısmı iptal edildi.';
+    return amount + ' · İptal edilen miktar ' + e.unfilled + '. ' + cause + time;
+  }
+  if (e.status === 'FILLED') return 'Giriş tamamen gerçekleşti. ' + amount + time;
+  if (e.cancel_pending) return amount + ' · Kalan miktarın iptali henüz doğrulanmadı.' + time;
+  if (e.status === 'NEW' || e.status === 'PARTIALLY_FILLED')
+    return amount + ' · Bekleyen miktar ' + e.unfilled + time;
+  return amount + ' · Emir durumu ' + e.status + time;
+}
+
+type MonitorRow = NonNullable<BotStatus['monitors']>[number];
+export function firstMonitorPending(row: MonitorRow, now: number, status?: BotStatus | null) {
+  const started = row.monitor.started_ms;
+  return row.monitor.health === 'NOT_OBSERVED' && !row.monitor_paused &&
+    status?.worker === 'FRESH' && status.readiness?.progressing === true &&
+    typeof started === 'number' && started <= now && now - started < 30000;
 }

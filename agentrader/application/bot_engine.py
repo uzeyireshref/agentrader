@@ -31,7 +31,7 @@ def verified_store(path):
 
 def make_plan(draft,identity,now):
     from agentrader.bot.plan_v2 import validate_v2
-    if not isinstance(draft,dict) or set(draft)-set('symbol side kind entry stop target amount grid options entryWindowMinutes execution orderType sizing targets breakEven response trailing source stopEnabled targetEnabled'.split()):raise BotError('INVALID_TERMINAL_DRAFT')
+    if not isinstance(draft,dict) or set(draft)-set('symbol side kind entry stop target amount grid options entryWindowMinutes execution orderType sizing targets breakEven response trailing source stopEnabled targetEnabled keepRemainder'.split()):raise BotError('INVALID_TERMINAL_DRAFT')
     entry_minutes = draft.get('entryWindowMinutes', 5)
     if type(entry_minutes) is not int or entry_minutes not in (5, 60):
         raise BotError('INVALID_ENTRY_WINDOW')
@@ -48,6 +48,11 @@ def make_plan(draft,identity,now):
     if order not in ('MARKET','LIMIT'):raise BotError('INVALID_ORDER_TYPE')
     condition='LIMIT' if single and order=='LIMIT' else e['condition']
     entry=dict(condition=condition,reference_price=draft['entry'],trigger_price=draft['entry'] if condition=='LIMIT' else None if condition=='IMMEDIATE' else e['trigger'],max_drift_bps=e['driftBps'])
+    if 'keepRemainder' in draft:
+        if not single or condition != 'LIMIT' or type(draft['keepRemainder']) is not bool:
+            raise BotError('INVALID_TERMINAL_DRAFT')
+        if draft['keepRemainder']:
+            entry['partial_fill'] = 'KEEP'
     if single and draft.get('response'):entry['order_response_type']=draft['response']
     if single and condition=='LIMIT' and draft.get('options'):
         o = draft['options']
@@ -178,7 +183,9 @@ class BotEngine:
         except (ValueError, KeyError, TypeError, ExchangeError):
             pass
         if not 0<=self.clock()-started<=15:raise BotError('ACCOUNT_SNAPSHOT_STALE')
-        from agentrader.bot.single_evidence import projected_status
+        from agentrader.bot.single_evidence import projected_status, read_session_evidence
+        from agentrader.bot.uncertainty import pending_entry_cancel
+        has_projection = self.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='order_projection'").fetchone()
         sessions=[]
         for s in self.store.sessions():
             ref=s.get('plan_ref',{});row=self.plans.show(ref['plan_id'],ref['version'])
@@ -188,8 +195,19 @@ class BotEngine:
             pause_data=json.loads(pause[0]) if pause else None
             pause_data={k:v for k,v in pause_data.items() if k in ('reason','observed_at','diagnostic')} if isinstance(pause_data,dict) else None
             sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=projected_status(self.store.db,s),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
+            if s.get('engine') == 'v2' and has_projection and row['session_id'] == s['id'] and row['action_id'] == s.get('entry_id'):
+                entry = self.store.db.execute("""
+                    SELECT status, quantity, filled, observed_ms,
+                           (SELECT value FROM control WHERE name='entry_cancel_reason:' || client_id) AS cancel_reason
+                    FROM order_projection
+                    WHERE owner=? AND symbol=? AND client_id=?
+                """, (s['id'], s['symbol'], s.get('entry_id'))).fetchone()
+                if entry:
+                    remaining = number(entry['quantity']) - number(entry['filled'])
+                    if 0 <= remaining <= number(entry['quantity']):
+                        sessions[-1]['entry_observation'] = dict(entry, unfilled=str(remaining),
+                            cancel_pending=bool(pending_entry_cancel(self.store, s, self.account_ref)))
         plans=self.plans.recent()
-        has_projection = self.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='order_projection'").fetchone()
         closed = [plan for plan in plans if plan['state'] == 'CLOSED' and plan.get('session_id')
                   and plan['plan'].get('execution', {}).get('strategy') == 'SINGLE']
         if closed and self.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='risk_reservations'").fetchone():
@@ -213,9 +231,28 @@ class BotEngine:
                                 reason = self.store.db.execute('SELECT value FROM control WHERE name=?',
                                     ('entry_cancel_reason:'+session['entry_id'],)).fetchone()
                                 plan['canceled_entry'] = dict(canceled, reason=reason[0] if reason else None)
+                        evidence = read_session_evidence(self.store.db, sid)
+                        if evidence:
+                            for order in evidence[1]['orders'].values():
+                                if (order['params']['type'] != 'STOP_MARKET' or order['verified'] != 'FINISHED'
+                                        or not order.get('child_id') or order.get('child_pending') or order['unresolved']):
+                                    continue
+                                plan['stop_triggered'] = True
+                                child = order.get('terminal_child', {})
+                                if str(child.get('id')) == str(order['child_id']) and child.get('filled') is False:
+                                    plan['stop_without_fill'] = True
+        commands = [self._web_command(command) for command in self.commands.list(summary=True)['commands']]
         return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,finished_at=self.clock(),atomic_snapshot=False,symbol=symbol,
                     account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,settings=settings,
-                    commands=self.commands.list(summary=True)['commands'],entry_halted=bool(self.store.halt_reason()),risk_limits=self.risk())
+                    commands=commands,entry_halted=bool(self.store.halt_reason()),risk_limits=self.risk())
+
+    def _web_command(self, command):
+        from .bot_inbox import BotInbox
+        request = command['request']
+        review_id = request.get('client_command_id')
+        if request['operation'] in ('CLOSE_POSITION','REDUCE_POSITION') and re.fullmatch('job-[a-f0-9]{40}', review_id or ''):
+            command['confirmation_id'] = BotInbox(self.settings).confirmation_id(review_id)
+        return command
 
     def review(self,kind,payload,data,job_id):
         sample=sample_authority_clock()
@@ -614,6 +651,8 @@ class BotEngine:
             from agentrader.shared.errors import MarketDataDeferred
             from agentrader.bot.single_recovery import ProtectionEvidenceError
             from agentrader.bot.close_status import unresolved_closes
+            if s.get('engine') == 'v2' and uncertain_financial(self.store):
+                runner_for(self.plans, self.x, self.limits, s).observe_uncertain_entry(s)
             if uncertain_financial(self.store):raise BotError('MONITOR_UNCERTAIN_MUTATION',409)
             pause_key = 'bot_monitor_paused:'+s['id']
             health_key = 'runtime_health:'+s['id']
@@ -843,7 +882,7 @@ class BotEngine:
         if action=='CONTEXT':
             return dict(account_ref=self.account_ref,environment='demo',product='USD-M',risk_limits=self.risk(),operations=[op for op in OPERATIONS if op not in ('EXECUTE_V1_PLAN','RUN_SINGLE_PLAN')])
         if action=='SNAPSHOT':return self.snapshot(p['symbol'])
-        if action=='COMMAND_DETAIL':return self.commands.show(p['command_id'])
+        if action=='COMMAND_DETAIL':return self._web_command(self.commands.show(p['command_id']))
         if action=='ANALYZE_PLAN':return self.analyze_plan(p['draft'],job['job_id'])
         if action=='SAVE_PLAN':return self.save_plan(p['draft'],job['job_id'])
         if action=='PREVIEW_PLAN_AUTHORIZATION':return self.prepare_plan(p['draft'],job['job_id'],authorize_only=True)

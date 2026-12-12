@@ -20,7 +20,7 @@ import {
   type CommandResult,
 } from "./botApi";
 import { parseBotSnapshot, parseCachedBotSnapshot, validSnapshotCommand } from "./botSnapshot";
-import { cancellationText, commandOutcome, jobOutcome } from "./botOutcome";
+import { entryReceipt, firstMonitorPending, cancellationText, commandOutcome, jobOutcome } from "./botOutcome";
 import {isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue} from "./botConnection";
 import type {OrderPriceFilter} from "./botReferencePrice";
 import type { BotDraft } from "./botPrototype";
@@ -43,6 +43,23 @@ type Props = {
 };
 type SessionStatus = { enabled: boolean; authenticated: boolean; local_auto_login?: boolean; session_owner?: string };
 type SessionWork = AbortController & { owner: string };
+
+function closePhase(phase?: string | null) {
+  if (phase === 'NO_FILL') return 'Emir dolmadan sona erdi.';
+  if (phase === 'PARTIAL_FILL') return 'Emir kısmen gerçekleşti.';
+  if (phase === 'FULL_FILL') return 'Emir tamamen gerçekleşti.';
+  if (phase === 'POSITION_REMAINS' || phase === 'CLOSE_PARTITION_INCOMPLETE')
+    return 'Kapanış tamamlanmadı. Son kontrolde pozisyon açıktı. Güncel miktarı Hesap bölümünde kontrol edin.';
+  if (phase === 'CHILD_PENDING') return 'Azaltma emrinin sonucu bekleniyor.';
+  if (phase === 'REDUCED_ENTRY_PENDING') return 'Pozisyon azaldı, giriş sonucu bekleniyor';
+  if (phase === 'OTHER_REDUCTION_PENDING') return 'Kalan pozisyon için önceki azaltma emrinin sonucu bekleniyor';
+  return phase;
+}
+
+function receiptOutcome(command: CommandResult) {
+  return command.state === 'FINAL_WITH_ERRORS' && command.close_phase === 'NO_FILL'
+    ? 'Gerçekleşme yok' : commandOutcome(command.state);
+}
 
 export default function BotConnected({
   draft,
@@ -473,6 +490,26 @@ export default function BotConnected({
     READ_COMMAND: "Hesap sorgusu",
   };
 
+  const reductionsByJob = new Map(snapshot?.commands.filter(c => c.confirmation_id).map(c => [c.confirmation_id, c]));
+  function confirmedClose(job: BotJob) {
+    const close = job.action === 'CONFIRM' && reductionsByJob.get(job.job_id);
+    return close && close.request.operation === 'CLOSE_POSITION' && close.state === 'APPLIED' && close.source_plan_state === 'CLOSED'
+      && snapshot?.plans.some(p => p.state === 'CLOSED' && p.released_session_id
+        && p.released_session_id === close.request.parameters?.session_id);
+  }
+  const reviewJobs = jobs.filter(j => j.state === 'NEEDS_REVIEW' && !confirmedClose(j));
+  const latestReview = reviewJobs.reduce<BotJob | undefined>((last, job) =>
+    !last || job.updated_at > last.updated_at ? job : last, undefined);
+  const closedSessions = snapshot?.plans.filter(plan => plan.state === 'CLOSED' && plan.released_session_id).map(plan => (
+    <article className="bot-live-session" key={plan.released_session_id}>
+      <strong>{plan.plan.symbol} · Oturum kapandı. Risk rezervi bırakıldı.</strong>
+      {plan.canceled_entry && <p>{cancellationText(plan)}</p>}
+      {plan.stop_without_fill
+        ? <span>Bir stop emri tetiklendi ancak bağlı emir hiç dolmadı.</span>
+        : plan.stop_triggered && <span>Borsadaki stop emri tetiklendi.</span>}
+      <small>{plan.plan.plan_id} · {plan.released_session_id}</small>
+    </article>
+  ));
   return (
     <section
       ref={surface}
@@ -523,7 +560,8 @@ export default function BotConnected({
                     : status.error_code === "WORKER_READINESS_STORAGE_UNAVAILABLE"
                     ? "Yeni risk beklemede · readiness kaydı doğrulanamadı"
                     : Array.isArray(status.readiness?.reasons) && !status.readiness.reasons.includes("READ_ONLY")
-                      ? "Yeni risk beklemede · " + status.readiness.reasons.join(", ")
+                      ? "Yeni risk beklemede · " + status.readiness.reasons.map(reason =>
+                        reason === 'SESSION_NOT_FRESH' ? 'Güncel oturum takibi bekleniyor' : reason).join(', ')
                       : "Demo hesabı · salt okunur"
                 : "Hesap bağlantısı kapalı"
               : "Bağlantı kontrol ediliyor"}
@@ -531,12 +569,20 @@ export default function BotConnected({
       </header>
       {session?.authenticated&&status?.queue&&status.queue.pending+status.queue.running>0&&<p className="bot-queue-status" role="status">Kuyrukta {status.queue.pending} talep · İşleniyor {status.queue.running}{(status.queue.oldest_pending_age_seconds??0)>30&&<> · En eski talep {status.queue.oldest_pending_age_seconds} saniyedir bekliyor</>}</p>}
       {status?.worker==='FRESH'&&status.progress&&now/1000-status.progress.updated_at>30&&<p role="alert" className="bot-live-notice">Worker bağlantısı canlı; {status.progress.phase==='MONITORING'?'oturum uzlaştırması':'mevcut iş'} {Math.floor(now/1000-status.progress.updated_at)} saniyedir tamamlanmadı. Talep yeniden gönderilmedi.</p>}
-      {status?.monitors?.filter(row => row.monitor_paused || row.monitor.health !== 'FRESH').map(row => (
+      {status?.monitors?.filter(row => row.monitor_paused || row.monitor.health !== 'FRESH' ||
+        (row.monitor.last_position && (stale || snapshotIssue || !workerReady))).map(row => firstMonitorPending(row, now, status) ? (
+        <p key={row.session_id} role="status" className="bot-queue-status">
+          {row.symbol} · İlk izleme bekleniyor. Güncel sonuç gelene kadar yeni girişler kapalı.
+        </p>
+      ) : (
         <p key={row.session_id} role="alert" className="bot-live-notice">
           {row.symbol} · {row.monitor_paused ? 'Otomatik takip duraklatılmış.'
             : row.monitor.health === 'STOPPED' ? 'Otomatik takip durmuş.'
             : row.monitor.health === 'NOT_OBSERVED' ? 'Başarılı izleme kaydı henüz oluşmadı.'
+            : row.monitor.health === 'FRESH' ? 'Güncel hesap görünümü bekleniyor.'
             : 'Son izleme turu güncel veya başarılı değil.'}
+          {row.monitor.last_position && <span> {row.session_id} · Son bilinen net miktar {row.monitor.last_position.amount}
+            {' · '}{new Date(row.monitor.last_position.observed_at*1000).toLocaleString('tr-TR')} (canlı değil).</span>}
           {row.monitor.last_success_at ? ' Son başarılı izleme ' +
             new Date(row.monitor.last_success_at * 1000).toLocaleTimeString('tr-TR') + '.' : ''}
           {' '}Yeni giriş onayı için güncel izleme gerekiyor.{' '}
@@ -792,7 +838,7 @@ export default function BotConnected({
                     Botun yönettiği oturumlar{" "}
                     <small>{snapshot?.sessions.length ?? "—"}</small>
                   </h2>
-                  {snapshot?.sessions.length === 0 && (
+                  {snapshot?.sessions.length === 0 && !closedSessions?.length && (
                     <p>Bu günlükte doğrulanmış bot oturumu yok.</p>
                   )}
                   {snapshot?.sessions.map((s) => (
@@ -804,6 +850,23 @@ export default function BotConnected({
                         <summary>Oturum kimliği</summary>
                         <small>{s.session_id}</small>
                       </details>
+                      {s.entry_observation && <p>
+                        Giriş gerçekleşmesi {s.entry_observation.filled} / {s.entry_observation.quantity}
+                        {" · "}{s.entry_observation.status === 'CANCELED' ? 'Kalan giriş iptal edildi' : s.entry_observation.status}
+                        {" · "}Dolmayan miktar {s.entry_observation.unfilled}{" · "}
+                        {new Date(s.entry_observation.observed_ms).toLocaleTimeString("tr-TR")}
+                      </p>}
+                      {s.engine === 'v2' && !s.entry_observation && <p>Giriş miktarı henüz doğrulanmadı.</p>}
+                      {s.entry_observation?.cancel_pending && <p role="alert">
+                        Giriş iptali teyit bekliyor. Kalan miktar hâlâ dolabilir.
+                        İptal tekrar gönderilmeyecek. Yönetim ekranında azaltma için ön kontrol yapabilirsiniz.
+                        Giriş sonuçlanmadan risk rezervi bırakılmaz.
+                      </p>}
+                      {s.engine === 'v2' && (s.runtime_health?.state==='EXIT_REQUIRED'
+                        ? <p role="alert">Son kontrolde çıkış seviyesi aşıldı. {s.state==='PROTECTED'
+                            ? 'Son gözlemde stop emri açık görünüyor.'
+                            : 'Etkin stop doğrulanmadı.'} Kapanış henüz doğrulanmadı.</p>
+                        : s.state === 'PROTECTED' && <p>Son doğrulamada stop koruması etkin.</p>)}
                       {s.monitor_paused && (
                         <p role="alert">
                           Otomatik izleme durduruldu; oturumu inceleyin ve salt
@@ -837,6 +900,8 @@ export default function BotConnected({
                           {new Date(
                             s.runtime_health.observed_at * 1000,
                           ).toLocaleTimeString()}
+                          {s.runtime_health.state==='EXIT_DELIVERY_PENDING'&&<><br/>Çıkış emrinin sonucu doğrulanıyor. Emir tekrar gönderilmeyecek. Güncel miktar doğrulanana kadar yeni azaltma bekliyor.</>}
+                          {s.runtime_health.state==='CLEANUP_REQUIRED'&&s.runtime_health.net_position_amount==='0'&&<><br/>Son kontrolde pozisyon sıfır. Emirlerin son durumu doğrulanana kadar risk rezervi tutuluyor.</>}
                           {s.runtime_health.net_position_amount!=null&&<><br/>
                             {now/1000-s.runtime_health.observed_at>=0&&now/1000-s.runtime_health.observed_at<=30
                               ?'Doğrulanan net miktar':'Önceki gözlemdeki net miktar'} {s.runtime_health.net_position_amount}</>}
@@ -856,6 +921,9 @@ export default function BotConnected({
                               {lot&&<><br/>MARKET min {lot.min_qty} · maks {lot.max_qty} · adım {lot.step_size}</>}
                               {leg.effective_lot&&<><br/>Ortak lot {leg.effective_lot.min_qty}–{leg.effective_lot.max_qty} · adım {leg.effective_lot.step_size}</>}
                               {leg.blocker&&<><br/>Kapanış engeli {leg.blocker}{leg.lot_blocker&&leg.lot_blocker!==leg.blocker&&' · '+leg.lot_blocker}</>}
+                              {leg.blocker==='CLOSE_ORDER_PENDING'&&<><br/>Önceki emir hâlâ dolabilir. Ayrıca azaltılabilecek miktar doğrulanmadı.</>}
+                              {leg.pending_plan_exit&&<><br/>{current?'Son':'Önceki'} gözlemde bekleyen azaltmaların dolmayan toplamı {leg.pending_plan_exit.remaining}
+                                {' · '}Bu emirlerin dışında kalan pozisyon {leg.pending_plan_exit.outside_order}</>}
                               {broker&&<><br/>{current&&broker.protections.every(order=>Number.isInteger(order.broker_algo_id))
                                 ?'Doğrulanan borsa korumaları':'Önceki koruma kaydı'} {broker.protections.map(order=>order.type+' '+order.state).join(', ')||'—'}</>}
                               {leg.local_protections?.map(order=><span key={order.client_algo_id} style={{display:'block'}}>
@@ -932,6 +1000,7 @@ export default function BotConnected({
                       )}
                     </article>
                   ))}
+                  {closedSessions}
                 </>
               )}
               {tab === "Emirler" && (
@@ -1045,9 +1114,7 @@ export default function BotConnected({
                 <>
                   <h2>Kalıcı iş günlüğü</h2>
                   <p>
-                    Her talebin durumunu buradan takip edin. Tamamlanan bir
-                    talebin borsa sonucu ayrıntılardadır; belirsiz sonuçlar
-                    otomatik yeniden gönderilmez.
+                    İlk yanıt emrin gerçekleştiğini göstermez. İptal bilgisi son hesap kaydından alınır. Belirsiz talepler otomatik yeniden gönderilmez.
                   </p>
                   <label className="bot-check"><input type="checkbox" checked={showReadings} onChange={e=>{setShowReadings(e.target.checked);void statusRefresh(e.target.checked);}}/>Otomatik okumaları ve hesaplamaları da göster</label><p className="bot-note">{showReadings?'Son 100 talep gösteriliyor.':'Son 100 işlem talebi gösteriliyor; otomatik okumalar ve hesaplamalar gizli.'}</p>
                   {jobsIssue && <p role="alert">{jobsIssue}</p>}
@@ -1060,16 +1127,25 @@ export default function BotConnected({
                     const closed = submitted && sid
                       ? snapshot?.plans.find(p => p.released_session_id === sid && p.state === 'CLOSED') : undefined;
                     const cancellation = closed && cancellationText(closed);
-                    return <article className="bot-live-session" key={j.job_id}>
-                      <strong>{names[j.action] ?? j.action}</strong>
-                      {cancellation ? <p role="status"><strong>{closed?.plan.symbol}</strong> · {cancellation}</p> :
-                        <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
-                          {submitted ? 'İlk yanıt alındı. Giriş emri gönderildi, gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
-                        </span>}
+                    const live = submitted && sid ? snapshot?.sessions.find(s => s.session_id === sid) : undefined;
+                    const observation = live && entryReceipt(live);
+                    const close = j.action === 'CONFIRM' ? reductionsByJob.get(j.job_id) : undefined;
+                    return (
+                    <article className="bot-live-session" key={j.job_id}>
+                      <strong>{names[j.action] ?? j.action}{j.action === 'CONFIRM' && j.state === 'SUCCEEDED' && !cancellation && !observation && ' · İlk yanıt'}</strong>
+                      {observation ? <p role="status"><strong>{live?.symbol}</strong> · {observation}</p> :
+                      cancellation ? <p role="status"><strong>{closed?.plan.symbol}</strong> · {cancellation}</p> :
+                      <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
+                        {j.state === 'NEEDS_REVIEW' && confirmedClose(j) ? 'İlk yanıt alınamadı. Kapanış doğrulandı.' : submitted ? 'Giriş emri gönderildi. Gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
+                      </span>}
+                      {close && <p>
+                        {close.request.operation === 'REDUCE_POSITION' ? 'Güncel azaltma sonucu' : 'Güncel kapanış sonucu'} · {receiptOutcome(close)} {closePhase(close.close_phase)}
+                        <small>{close.command_id}</small>
+                      </p>}
                       <time>
                         {new Date(j.updated_at * 1000).toLocaleString("tr-TR")}
                       </time>
-                      {j.error_code && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic ?? (j.preflight_reason ? {category:"PREFLIGHT", reason:j.preflight_reason} : j.delivery_status ? {category:"EXCHANGE", delivery_status:j.delivery_status} : undefined)).message}</p>}
+                      {j.error_code && !confirmedClose(j) && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic ?? (j.preflight_reason ? {category:"PREFLIGHT", reason:j.preflight_reason} : j.delivery_status ? {category:"EXCHANGE", delivery_status:j.delivery_status} : undefined)).message}</p>}
                       {j.timing&&<small>Kuyruk: {j.timing.queue_seconds.toFixed(1)} sn · Yürütme: {j.timing.run_seconds.toFixed(1)} sn</small>}
                       <details>
                         <summary
@@ -1098,14 +1174,23 @@ export default function BotConnected({
                         <pre>{JSON.stringify(j.result, null, 2)}</pre>
                       </details>
                     </article>
-                  })}
+                  );})}
                   <h2>Borsa komutları</h2>
+                  {closedSessions}
                   {snapshot?.commands.map((c) => (
                     <article className="bot-live-session" key={c.command_id}>
                       <strong>
-                        {c.operation ?? c.request?.operation} · {commandOutcome(c.state)}
+                        {c.operation ?? c.request?.operation} · {receiptOutcome(c)}
                       </strong>
                       <small>{c.command_id}</small>
+                      {(c.operation ?? c.request?.operation) === 'CLOSE_POSITION' && (
+                        <p>{typeof c.request?.parameters?.session_id === 'string' && <small>{c.request.parameters.session_id}</small>}
+                          {c.state === 'APPLIED' && c.source_plan_state === 'CLOSED'
+                          ? 'Oturum kapandı.'
+                          : c.state === 'UNKNOWN' || c.state === 'SUBMITTING'
+                            ? 'Kapanışın borsa teyidi bekleniyor.'
+                            : 'Kapanış sonucu'} {closePhase(c.close_phase)}</p>
+                      )}
                       <button
                         disabled={busy || !workerReady}
                         onClick={() =>
@@ -1158,10 +1243,11 @@ export default function BotConnected({
             <p role="alert">Kaynak çizim değişti; grafikten yeniden aktarın.</p>
           )}
           {jobsIssue && tab !== "Kayıtlar" && <p role="alert">{jobsIssue}</p>}
-          {jobs.some((j) => j.state === "NEEDS_REVIEW") && (
-            <p role="alert">
-              İnceleme bekleyen işler var. Kayıtlardan mevcut işin ve oturumun
-              durumunu kontrol edin.
+          {latestReview && (
+            <p role={reviewJobs.some(j => j.job_id === confirmationAttempt?.jobId) ? 'alert' : 'status'}>
+              Listede inceleme bekleyen {reviewJobs.length} talep var. Son kayıt{' '}
+              {new Date(latestReview.updated_at * 1000).toLocaleString('tr-TR')} · {names[latestReview.action] ?? latestReview.action}
+              {' '}<button onClick={() => setTab('Kayıtlar')}>Kayıtları incele</button>
             </p>
           )}
           {queued && (

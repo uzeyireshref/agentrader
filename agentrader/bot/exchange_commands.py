@@ -155,10 +155,15 @@ class ExchangeCommands:
                 'result':json.loads(row['result']) if row['result'] else None,'automatic_resend':False}
         details={key:body[key] for key in ('cancellation','timer','batch','reverse_preview') if key in body}
         if details:result['prepared_details']=details
+        if row['operation'] in ('CLOSE_POSITION','REDUCE_POSITION') and isinstance(result['result'], dict):
+            result.update(close_phase=result['result'].get('phase'), source_plan_state=result['result'].get('source_plan_state'))
         return result
 
     def list(self,*,summary=False):
-        rows=self.store.db.execute('SELECT command_id FROM exchange_commands WHERE account_ref=? AND owner=? ORDER BY rowid DESC LIMIT 200',
+        rows=self.store.db.execute("""SELECT command_id,
+            CASE WHEN json_valid(result) THEN json_extract(result,'$.phase') END AS close_phase,
+            CASE WHEN json_valid(result) THEN json_extract(result,'$.source_plan_state') END AS source_plan_state
+            FROM exchange_commands WHERE account_ref=? AND owner=? ORDER BY rowid DESC LIMIT 200""",
                                    (self.account_ref,self.owner)).fetchall()
         if not summary:return {'commands':[self.show(row['command_id']) for row in rows],'limit':200}
         commands=[]
@@ -166,6 +171,8 @@ class ExchangeCommands:
             row,body=self._row(ref['command_id'],include_result=False)
             commands.append(dict(command_id=row['command_id'],state=row['state'],operation=row['operation'],
                                  request=body['request'],digest=row['digest'],result=None,result_loaded=False,automatic_resend=False))
+            if row['operation'] in ('CLOSE_POSITION','REDUCE_POSITION'):
+                commands[-1].update(close_phase=ref['close_phase'], source_plan_state=ref['source_plan_state'])
         return {'commands':commands,'limit':200}
 
     def prepare(self,request,ttl=300):
@@ -250,8 +257,11 @@ class ExchangeCommands:
     def _finish(self,command_id,state,result):
         if state not in FINAL|INCOMPLETE:raise ValueError('Komut sonuç durumu geçersiz.')
         with transaction(self.store) as db:
-            changed=db.execute("UPDATE exchange_commands SET state=?,result=? WHERE command_id=? AND state IN ('SUBMITTING','UNKNOWN','READ_FAILED')",
-                               (state,canonical(result),command_id))
+            encoded = canonical(result)
+            changed=db.execute("""UPDATE exchange_commands SET state=?,result=? WHERE command_id=?
+                               AND state IN ('SUBMITTING','UNKNOWN','READ_FAILED')
+                               AND (state<>? OR result IS NOT ?)""",
+                               (state,encoded,command_id,state,encoded))
             if changed.rowcount:
                 from agentrader.shared.operation_telemetry import command_state
                 command_state(db,command_id,state,time.time())
@@ -360,6 +370,20 @@ class ExchangeCommands:
             except (ValueError,ExchangeError):
                 return self._finish(body['command_id'],'UNKNOWN',{'delegate_state':child['state'],'automatic_resend':False})
         return self._setting_result(body)
+
+    def pending_reduction(self, after):
+        """A reduction can finish while its SINGLE session stays open."""
+        row = self.store.db.execute("""
+            SELECT c.command_id FROM exchange_commands AS c
+            JOIN position_actions AS a ON a.command_id=c.command_id
+            JOIN managed_sessions AS s ON s.session_id=json_extract(c.body,'$.position.session_id')
+            JOIN risk_reservations AS r ON r.reservation_id=s.session_id AND r.account_ref=c.account_ref
+            WHERE c.owner=? AND c.account_ref=? AND c.operation IN ('CLOSE_POSITION','REDUCE_POSITION')
+              AND c.state IN ('UNKNOWN','SUBMITTING') AND json_extract(s.body,'$.engine')='v2'
+              AND ((s.active=0 AND r.state='RELEASED') OR (s.active=1 AND r.state='COMMITTED'))
+            ORDER BY c.command_id<=?,c.command_id LIMIT 1
+        """, (self.owner, self.account_ref, after)).fetchone()
+        return row[0] if row else None
 
     def reconcile(self,command_id):
         row,body=self._row(command_id)

@@ -379,6 +379,8 @@ export default function BotLiveCommands({
           </p>
           <fieldset className="bot-live-fieldset">
             <div className="bot-field-grid">
+              {sessions && snapshot?.sessions.find(s=>s.session_id===v.session)?.entry_observation?.cancel_pending &&
+                <p role="alert">Giriş iptali teyit bekliyor. Azaltma veya kapatma yalnızca doğrulanan miktarı kapsar. Sonradan yeni dolum olabilir.</p>}
               {sessions && (
                 <label>
                   Bot oturumu

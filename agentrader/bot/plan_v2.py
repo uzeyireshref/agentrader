@@ -36,7 +36,7 @@ def validate_v2(plan):
         raise ValueError('Kaldıraç geçersiz.')
     entry=plan['entry']
     if not isinstance(entry,dict):raise ValueError('Giriş nesne olmalı.')
-    exact_fields({k:v for k,v in entry.items() if k not in ('order_response_type','order_options')},
+    exact_fields({k:v for k,v in entry.items() if k not in ('order_response_type','order_options','partial_fill')},
                  'condition reference_price trigger_price max_drift_bps','Giriş')
     if 'order_response_type' in entry:
         if entry['order_response_type'] not in ('ACK','RESULT'):
@@ -50,6 +50,11 @@ def validate_v2(plan):
         validate_options(entry['order_options'])
         if execution['strategy']!='SINGLE' or entry['condition']!='LIMIT':
             raise ValueError('Normal emir seçenekleri yalnız SINGLE LIMIT girişindedir.')
+    if 'partial_fill' in entry and (
+            entry['partial_fill'] != 'KEEP' or execution['strategy'] != 'SINGLE'
+            or entry['condition'] != 'LIMIT'
+            or entry.get('order_options', {}).get('time_in_force', 'GTC') not in ('GTC', 'GTD', 'GTX')):
+        raise ValueError('Kademeli dolum yalnız bekleyebilen SINGLE limit emirlerinde kullanılabilir.')
     ref=positive(entry['reference_price'],'Referans')
     if positive(entry['max_drift_bps'],'Tolerans')>100: raise ValueError('Tolerans en fazla 100 bps.')
     if entry['condition']=='IMMEDIATE':

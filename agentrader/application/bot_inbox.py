@@ -351,16 +351,19 @@ class BotInbox:
         return len(ids)
 
     def claim(self, *, defer_background_reads=False):
+        # A persistent protection obligation must not starve the operator's
+        # account view. The worker still bounds read time and commands go first.
         with closing(connect(self.settings.application_database)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             while True:
                 row = db.execute("""
                     SELECT j.*, EXISTS(SELECT 1 FROM app_bot_job_timing t WHERE t.job_id=j.job_id) AS has_timing
                     FROM app_bot_jobs j WHERE j.owner=? AND j.state='PENDING'
-                      AND (NOT ? OR j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN'))
+                      AND (NOT ? OR j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN')
+                           OR (j.action='SNAPSHOT' AND j.created_at<=?))
                     ORDER BY CASE WHEN j.action IN ('SNAPSHOT','ANALYZE_PLAN') THEN 1 ELSE 0 END,
                              j.created_at,j.job_id LIMIT 1
-                """, (self.settings.owner, defer_background_reads)).fetchone()
+                """, (self.settings.owner, defer_background_reads, self.clock()-2)).fetchone()
                 if row is None:
                     return None
                 jid, now = row['job_id'], self.clock()

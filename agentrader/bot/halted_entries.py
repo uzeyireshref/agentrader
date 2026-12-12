@@ -5,7 +5,7 @@ from agentrader.bot.plans import digest
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.risk import number
 from agentrader.bot.single_recovery import bind_protection, intent_for, verify_normal_views, verify_protection_views
-from agentrader.bot.uncertainty import uncertain_financial
+from agentrader.bot.uncertainty import pending_entry_cancel, uncertain_financial
 from agentrader.shared.locking import mutation_lock
 from agentrader.shared.restore_fence import require_reviewed
 
@@ -37,6 +37,14 @@ def manage_halted_risk(runner, session):
                 intent = intent_for(store, session['prepared']['entry'])
                 if intent and intent['state'] == 'FILLED':
                     return
+        # The prior worker may have paused between dispatch and the next
+        # observation. Only the exact entry cancellation may remain uncertain.
+        entry = runner.observe_uncertain_entry(session) if session['engine'] == 'v2' else None
+        pending = pending_entry_cancel(store, session, runner.account_ref) if entry else None
+        if pending:
+            if number(entry['executedQty']) and not uncertain_financial(store, except_cancel=pending):
+                return runner._manage(sid, True, protection_only=True)
+            return
         was_uncertain = uncertain_financial(store)
         cancel_halted_entries(runner, session)
         if was_uncertain or uncertain_financial(store):

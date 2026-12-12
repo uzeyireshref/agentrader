@@ -9,7 +9,7 @@ import sqlite3
 from agentrader.bot.plans import canonical, digest
 from agentrader.bot.single_evidence import (
     TERMINAL, SingleProtectionEvidence, declared_protections, has_timed_coverage, read_session_evidence,
-    timed_observation,
+    timed_observation, settled_protection,
 )
 from agentrader.bot.single_recovery import confirmed_sl_rejection, intent_for
 from agentrader.shared.errors import ExchangeError
@@ -136,6 +136,9 @@ def submission_reason(store, session, proposal, *, k3=False):
         if not has_timed_coverage(proof):
             raise SingleActionDenied('SINGLE koruma zaman kanıtı eksik.')
         return 'restore' if restoring else 'normal'
+    if (not restoring and settled_protection(observed) and proposal in session['exits']
+            and base_intent and not session.get('sl_repair')):
+        return 'normal'
     if (observed.get('ever_active') and observed.get('verified') in TERMINAL
             and (proposal in session.get('exits', ()) or restoring)):
         return 'restore' if restoring else 'normal'

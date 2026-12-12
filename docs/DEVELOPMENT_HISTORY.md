@@ -344,3 +344,7 @@ GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tek
 ## SINGLE limit emrinin bekleme süresi · 12 Aralık 2026
 
 SINGLE limit emrini izlerken ilk gönderim onayının süresi yeniden uygulanıyordu. Borsada kabul edilmiş sıfır dolumlu emir artık yalnız plan süresi ve plan saat kanıtıyla bekler. İlk gönderim iki yetkiyi de gerektirir. Fiyat sınırı, GTD, yetki iptali, HALT ve kısmi dolum kontrolleri korunur. Kayıtlar aynı oturumun serbest bırakılmış rezervi ve terminal emriyle eşleştirilir. Gerekçe yoksa süre gözlemi kesin neden sayılmaz.
+
+## SINGLE kademeli dolum · 12 Aralık 2026
+
+757ca8e üzerine product/single-web d9a769e çalışma ağacından SINGLE biletini, rezerv ve kapanış mutabakatını, koruma yenilemeyi ve kademeli giriş desteğini birlikte taşıdık. Eski planlar ilk kısmi gerçekleşmede kalan girişi geri çekmeye devam eder. Yeni bilette seçim önizlemede gösterilir. Açık oturumdaki giriş sonucu ve bekleyen miktar aynı onay satırında izlenir. Ayrı NEUTRAL ve 674-delivery kabul durumu değişmedi.

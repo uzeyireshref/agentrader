@@ -155,6 +155,11 @@ class StateStore:
             body.update(protection_revision=evidence[0], protection_state=evidence[1]['status'])
         old=self.db.execute('SELECT value FROM control WHERE name=?',('runtime_health:'+session_id,)).fetchone()
         previous=json.loads(old[0]) if old else {}
+        if evidence:
+            if isinstance(report.get('net_position_amount'), str):
+                body['last_position'] = dict(amount=report['net_position_amount'], observed_at=observed_at)
+            elif 'last_position' in previous:
+                body['last_position'] = previous['last_position']
         pause_key='bot_monitor_paused:'+session_id
         paused=self.db.execute('SELECT 1 FROM control WHERE name=?',(pause_key,)).fetchone() is not None
         known=protection_conflicts(previous)

@@ -1,4 +1,4 @@
-import { effectiveProtectionDraft, type BotDraft } from "./botPrototype";
+import { canKeepRemainder, effectiveProtectionDraft, type BotDraft } from "./botPrototype";
 export type BotJob<T = unknown> = {
   duplicate?: boolean;
   job_id: string;
@@ -22,7 +22,7 @@ export type BotStatus = {
   worker: string;
   execution_enabled: boolean;
   protection_enabled?: boolean;
-  monitors?: {session_id:string;symbol:string;monitor_paused:boolean;monitor:{health:'FRESH'|'STALE'|'STOPPED'|'NOT_OBSERVED';state?:string;last_success_at?:number|null}}[] | null;
+  monitors?: {session_id:string;symbol:string;monitor_paused:boolean;monitor:{started_ms?:number;health:'FRESH'|'STALE'|'STOPPED'|'NOT_OBSERVED';state?:string;last_success_at?:number|null;last_position?:{amount:string;observed_at:number}}}[] | null;
   readiness?: {state:string;reasons:string[];progressing:boolean;live:boolean};
   error_code: string | null;
   environment: string;
@@ -37,6 +37,8 @@ export type CommandInput = {
 export type PlanRow = {
   canceled_entry?: {quantity:string; filled:string; observed_ms:number; reason:string|null};
   released_session_id?: string;
+  stop_triggered?: boolean;
+  stop_without_fill?: boolean;
   state: string;
   approval_until?: number | null;
   digest: string;
@@ -71,9 +73,11 @@ export type CloseStatus = {
   blocker:string|null;
   lot_blocker:string|null;
   pending_orders:{client_order_id:string;intent_state:string|null;broker_status:string|null}[];
+  pending_plan_exit?:{remaining:string;outside_order:string};
   reservation_state:string|null;
 };
 export type LiveSession = {
+  entry_observation?: {status:string; quantity:string; filled:string; unfilled:string; observed_ms:number; cancel_reason?:string|null; cancel_pending?:boolean};
   session_id: string;
   symbol: string;
   engine: string;
@@ -113,6 +117,9 @@ export type ExchangeOrder = {
   price?: string;
 };
 export type CommandResult = {
+  confirmation_id?: string;
+  close_phase?: string | null;
+  source_plan_state?: string | null;
   result_loaded?: boolean;
   command_id: string;
   state: string;
@@ -351,6 +358,8 @@ export async function runBotJob<T = unknown>(
 }
 export function draftForServer(draft: BotDraft) {
   const copy = structuredClone(effectiveProtectionDraft(draft));
+  if (canKeepRemainder(copy)) copy.keepRemainder = copy.keepRemainder ?? true;
+  else delete copy.keepRemainder;
   if (copy.options?.tif === "GTD")
     return {
       ...copy,

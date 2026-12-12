@@ -202,6 +202,15 @@ class BotTerminalTests(unittest.TestCase):
         r=p['result'];payload=dict(review_id=p['job_id'],review_digest=r['review_digest'],account_ref=r['account_ref'],execute_demo=True);payload.update(changes)
         return self.job('CONFIRM',payload,rid)
 
+    def test_protection_defers_account_read_without_starving_it(self):
+        self.inbox.clock=lambda:100
+        reading=self.job('SNAPSHOT',{'symbol':'BTCUSDT'},'reading')
+        self.assertIsNone(self.inbox.claim(defer_background_reads=True))
+        self.inbox.clock=lambda:102
+        first=self.job('SAVE_PLAN',{'draft':{}},'first')
+        self.assertEqual(self.inbox.claim(defer_background_reads=True)['job_id'],first['job_id'])
+        self.assertEqual(self.inbox.claim(defer_background_reads=True)['job_id'],reading['job_id'])
+
     def test_user_jobs_precede_background_reads_and_keep_submission_order(self):
         self.inbox.clock=lambda:100
         reading=self.job('SNAPSHOT',{'symbol':'BTCUSDT'},'reading')
@@ -626,6 +635,44 @@ class BotTerminalTests(unittest.TestCase):
                 self.assertLessEqual(budget, 12)
                 order['child_pending'] = True
                 self.assertFalse(monitor(self.engine,{})[0])
+
+    def test_resume_waits_for_stop_child_and_renews_only_on_the_next_worker_turn(self):
+        from agentrader.bot.v2_runner import V2Runner
+        draft, _ = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft})
+        self.consent(self.process())
+        sid = self.process(True)['result']['session_id']
+        runner = V2Runner(self.engine.plans, self.x, self.engine.limits)
+        runner.manage(sid, True)
+        stop = next(a for a in self.x.algos.values() if a['type']=='STOP_MARKET')
+        stop.update(algoStatus='FINISHED', actualOrderId=50, updateTime=stop['updateTime']+1)
+        paused = 'bot_monitor_paused:'+sid
+        with self.store.db:
+            self.store.db.execute('INSERT INTO control VALUES (?,?)', (paused,'true'))
+        self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
+        before = list(self.x.calls)
+        amount = self.x.amount
+        def resume(key):
+            self.job('PREVIEW_CONTROL', dict(session_id=sid, kind='RESUME_MONITOR', close_position=False), key)
+            self.consent(self.process(), key+'-confirm')
+            return self.process(True)
+        self.assertNotEqual(resume('missing-child')['state'], 'SUCCEEDED')
+        self.assertIsNotNone(self.store.db.execute('SELECT 1 FROM control WHERE name=?',(paused,)).fetchone())
+        self.assertEqual(self.x.calls, before)
+        self.x.orders['child'] = dict(clientOrderId='child', orderId=50, symbol=stop['symbol'],
+            positionSide=stop['positionSide'], side='SELL', type='MARKET', status='EXPIRED',
+            origQty=str(amount), executedQty='0', avgPrice='0', updateTime=stop['updateTime'])
+        result = resume('terminal-child')
+        self.assertEqual(result['state'], 'SUCCEEDED', result.get('error_code'))
+        self.assertEqual(result['result']['state'], 'MONITOR_RESUMED')
+        self.assertFalse(result['result']['entry_halt_cleared'])
+        self.assertIsNotNone(self.store.halt_reason())
+        self.assertEqual(self.x.calls, before)
+        self.assertEqual(runner.manage(sid, True)['status'], 'protected')
+        self.assertEqual(self.x.amount, amount)
+        self.assertEqual(runner.book.state(sid), 'COMMITTED')
+        self.assertEqual(len(self.x.calls), len(before)+1)
+        self.assertEqual(self.x.calls[-1][2]['type'], 'STOP_MARKET')
 
     def test_terminal_single_web_reconciliation_without_pause(self):
         from agentrader.bot.v2_runner import V2Runner

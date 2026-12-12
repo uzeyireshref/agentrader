@@ -376,6 +376,55 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
         self.assertTrue(all(a['algoStatus']=='CANCELED' for a in self.x.algos.values()))
 
+    def test_worker_recovers_close_receipt_after_terminal_commit(self):
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.application.settings import WebSettings
+
+        self.limits = replace(self.limits, max_notional=Decimal('300'), max_positions=2)
+        self.runner = V2Runner(self.service, self.x, self.limits)
+        peer = plan_v2()
+        peer.update(plan_id='ethusdt', symbol='ETHUSDT')
+        peer['entry'].update(condition='IMMEDIATE', trigger_price=None)
+        created = self.service.create(peer, self.owner)
+        self.service.authorize(peer['plan_id'], 1, created['authorization_token'], 'approve', self.owner)
+        eth = self.runner.open(peer['plan_id'], 1, True)['session_id']
+        finish = self.commands._finish
+        def defer_receipt(cid, state, result):
+            return finish(cid, 'UNKNOWN' if state == 'APPLIED' else state, result)
+
+        with patch.object(self.commands, '_finish', side_effect=defer_receipt):
+            prepared, receipt = self.execute(CLOSE)
+        self.assertEqual(receipt['state'], 'UNKNOWN')
+        self.assertEqual(self.runner.book.state(self.sid), 'RELEASED')
+        writes = list(self.x.calls)
+        self.store.close()
+        self.store = StateStore(self.path)
+        settings = WebSettings(application_database=self.path.with_name('web.db'), execution_database=self.path,
+                               market_database=self.path.with_name('market.db'), owner=self.owner,
+                               token='t'*40, bot_enabled=True)
+        @contextmanager
+        def factory(settings):
+            yield BotEngine(settings, self.x, self.store, self.limits)
+
+        # A released reservation alone cannot prove the result of this child.
+        read = self.x.get
+        def missing_child(path, params=None):
+            if path == '/fapi/v1/order' and params['symbol'] == 'BTCUSDT':
+                raise ExchangeError('missing', -2013, 400, delivery_status='READ_FAILED')
+            return read(path, params)
+
+        with patch.object(self.x, 'get', side_effect=missing_child):
+            run_bot_worker(settings, execute=True, once=True, factory=factory)
+        unresolved = ExchangeCommands(self.x, self.store, self.owner).show(prepared['command_id'])
+        self.assertEqual((unresolved['state'], unresolved['close_phase']), ('UNKNOWN', 'UNRESOLVED_CHILD'))
+        self.assertEqual(self.x.calls, writes)
+        run_bot_worker(settings, execute=True, once=True, factory=factory)
+        result = ExchangeCommands(self.x, self.store, self.owner).show(prepared['command_id'])
+        self.assertEqual((result['state'], result['result']['phase']), ('APPLIED', 'FULL_FILL'))
+        self.assertTrue(self.store.active_session(eth))
+        self.assertEqual(self.x.calls, writes)
+
     def test_halted_close_requires_broker_absence_for_definitely_unsent_stop(self):
         import json
 
@@ -463,9 +512,72 @@ class PositionCommandTests(unittest.TestCase):
     def test_partial_increase_is_explicit_and_reservation_is_retained(self):
         self.x.partial_change=True;_,r=self.execute(INCREASE);self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['result']['phase'],'PARTIAL_FILL')
         self.assertEqual(self.x.amounts['BTCUSDT'],number('.0010'));self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+    def test_expired_reduction_with_no_fill_does_not_claim_application(self):
+        def expired(cid):
+            self.x.orders[cid].update(status='EXPIRED', updateTime=int(time.time()*1000))
+        original = self.x.amounts['BTCUSDT']
+        with patch.object(self.x,'fill',side_effect=expired):
+            for op in (REDUCE,CLOSE):
+                with self.subTest(op=op):
+                    _, result = self.execute(op,key='empty-'+op)
+                    self.assertEqual((result['state'],result['result']['phase']),('FINAL_WITH_ERRORS','NO_FILL'))
+                    self.assertEqual(self.x.amounts['BTCUSDT'],original)
+                    self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+
     def test_partial_close_is_not_reported_as_closed(self):
         self.x.partial_change=True;_,r=self.execute(CLOSE);self.assertEqual(r['result']['source_plan_state'],'MANAGING')
+        self.assertEqual((r['state'], r['close_phase']), ('FINAL_WITH_ERRORS', 'POSITION_REMAINS'))
         self.assertGreater(number(r['result']['remaining_quantity']),0);self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+
+    def _pending_manual_reduction(self):
+        send = self.x.request
+        def pending(method, path, params):
+            reply = send(method, path, params)
+            cid = params.get('newClientOrderId', '')
+            if cid.startswith('agt-pos-'):
+                self.x.orders[cid]['status'] = reply['status'] = 'PARTIALLY_FILLED'
+            return reply
+        self.x.partial_change = True
+        self.x.request = pending
+        request = self.request(REDUCE)
+        request['parameters']['reduction'] = {'kind':'QUANTITY','value':'0.0004'}
+        start = len(self.x.calls)
+        prepared, result = self.execute(request=request)
+        self.assertEqual([m for m,_,_ in self.x.calls[start:]], ['POST'])
+        self.assertEqual(result['state'],'UNKNOWN')
+        cid = self.commands.pending_reduction('')
+        self.assertEqual(cid,prepared['command_id'])
+        return cid, start, self.x.orders[self.changes()[0]['newClientOrderId']]
+
+    def test_active_manual_reduction_settles_without_cancel_or_new_sale(self):
+        cid, start, child = self._pending_manual_reduction()
+        before = self.store.db.execute("SELECT count(*) FROM events WHERE event='exchange_command_state'").fetchone()[0]
+        self.assertEqual(self.commands.reconcile(cid)['state'],'UNKNOWN')
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM events WHERE event='exchange_command_state'").fetchone()[0], before)
+        child.update(status='EXPIRED',updateTime=child['updateTime']+1)
+        resolved = self.commands.reconcile(cid)
+        self.assertEqual((resolved['state'],resolved['result']['phase']),('APPLIED','PARTIAL_FILL'))
+        self.assertIsNone(self.commands.pending_reduction(''))
+        self.assertEqual([m for m,_,_ in self.x.calls[start:]], ['POST'])
+        self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+
+    def test_plan_exit_during_manual_reduction_uses_only_the_difference(self):
+        cid, start, child = self._pending_manual_reduction()
+        self.x.prices['BTCUSDT'] = '77000'
+        self.x.partial_change = False
+        runner = V2Runner(self.service, self.x, self.limits)
+        self.assertEqual(runner.manage(self.sid, True)['state'],'EXIT_SUBMITTED')
+        self.assertEqual(self.x.amounts['BTCUSDT'],number('0.0002'))
+        self.assertEqual(runner.manage(self.sid, True)['state'],'EXIT_REQUIRED')
+        self.assertEqual([(m,number(p['quantity'])) for m,_,p in self.x.calls[start:]],
+                         [('POST',number('0.0004')),('POST',number('0.0003'))])
+        child.update(status='EXPIRED',updateTime=child['updateTime']+1)
+        self.assertEqual(self.commands.reconcile(cid)['result']['phase'],'PARTIAL_FILL')
+        self.assertEqual(runner.manage(self.sid, True)['state'],'EXIT_SUBMITTED')
+        self.assertEqual(number(self.x.calls[-1][2]['quantity']),number('0.0002'))
+        runner.manage(self.sid,True)
+        self.assertEqual(self.x.amounts['BTCUSDT'],0)
+        self.assertEqual(runner.book.state(self.sid),'RELEASED')
     def test_reverse_closes_before_authorizing_new_direction(self):
         self.next_plan();_,r=self.execute(REVERSE);self.assertEqual(r['state'],'APPLIED',r)
         self.assertEqual(r['result']['source_plan_state'],'CLOSED');self.assertEqual(r['result']['next_plan_state'],'MANAGING')

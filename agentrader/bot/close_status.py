@@ -102,10 +102,10 @@ def read_open_protections(exchange, algos):
 
 
 def close_status(session, position_side, amount, info, algos, reserve, pending=(), *, store, open_algos, owner,
-                 failure=None):
+                 failure=None, exposure=None):
     filters = {row['filterType']: row for row in info['filters']}
     market = filters.get('MARKET_LOT_SIZE')
-    quantity = abs(amount)
+    quantity = exposure.available if exposure is not None else abs(amount)
     chunk = number(0)
     reason = None
     effective = None
@@ -123,6 +123,8 @@ def close_status(session, position_side, amount, info, algos, reserve, pending=(
     except PreflightRejection:
         reason = 'MARKET_LOT_FILTERS_INCOMPATIBLE'
     orders = list(pending)
+    blocked = bool(orders) if exposure is None else bool(exposure.reduction_blocker or
+                                                         exposure.reserved and not quantity)
     protections,local=protection_status(store,session,position_side,algos,open_algos,owner=owner,failure=failure)
     return {
         'session_id': session['id'], 'symbol': session['symbol'], 'position_side': position_side,
@@ -130,8 +132,10 @@ def close_status(session, position_side, amount, info, algos, reserve, pending=(
         'broker_verified': {'position_amount': str(amount), 'protections': protections,
                             'market_lot': ({'min_qty': str(market['minQty']), 'max_qty': str(market['maxQty']),
                                             'step_size': str(market['stepSize'])} if market is not None else None)},
-        'effective_lot': effective, 'next_quantity': str(chunk if not orders else 0),
-        'blocker': 'CLOSE_ORDER_PENDING' if orders else reason,
+        'effective_lot': effective, 'next_quantity': str(chunk if not blocked else 0),
+        'blocker': 'CLOSE_ORDER_PENDING' if blocked else reason,
+        **({'pending_plan_exit': dict(remaining=str(exposure.reserved), outside_order=str(quantity))}
+           if exposure and exposure.reserved and not exposure.reduction_blocker else {}),
         'lot_blocker': reason, 'pending_orders': orders, 'reservation_state': reserve,
         'local_protections':local,
     }

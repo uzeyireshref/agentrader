@@ -267,18 +267,15 @@ def _protections(runner,session,*,include_native=False,prove_unsent=False):
     return protections
 
 
-def _close_amount(runner,s,entry,protections,*,allow_pending_entry=False):
-    evidence={}
-    amount=runner._owned(s,entry,protections,normal_evidence=evidence)
-    if any(row['status'] not in TERMINAL for cid,row in evidence.items()
-           if not allow_pending_entry or cid!=s['entry_id']):
+def _close_exposure(runner,s,entry,protections,*,allow_pending_entry=False):
+    exposure = runner._exposure(s,entry,protections,{})
+    if exposure.entry_open and not allow_pending_entry:
         raise ValueError('Kapanıştan önce mevcut normal emirler terminal olmalı.')
-    if any(row.get('algoStatus') in ('TRIGGERING','TRIGGERED') and
-           row.get('actualOrderId') in (None,'',0,'0') for row in protections.values()):
-        raise ValueError('Koşullu kapanış alt emri henüz uzlaştırılmadı.')
-    if any(row.get('child') and row['child']['status'] not in TERMINAL for row in protections.values()):
-        raise ValueError('Trailing kapanış alt emri henüz terminal değil.')
-    return abs(amount)
+    if exposure.reduction_blocker:
+        raise ValueError(exposure.reduction_blocker)
+    if exposure.reserved and runner.store.unresolved_account_command():
+        raise ValueError('Hesap komutu henüz uzlaştırılmadı.')
+    return exposure
 
 
 def _reverse_proposal(runner,s,amount,info,command_id):
@@ -305,7 +302,10 @@ def _reverse_proposal(runner,s,amount,info,command_id):
 def _reverse_source(runner,s,command_id):
     entry=runner._entry(s)
     protections=_protections(runner,s,include_native=True)
-    amount=_close_amount(runner,s,entry,protections,allow_pending_entry=True)
+    source=_close_exposure(runner,s,entry,protections,allow_pending_entry=True)
+    if source.reserved:
+        raise ValueError('Yön değişiminden önce mevcut normal emirler terminal olmalı.')
+    amount=abs(source.amount)
     if amount==0 and entry['status'] in TERMINAL:
         raise ValueError('Ters yöne çevrilecek sahip olunan pozisyon yok.')
     proposal=None
@@ -445,6 +445,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             entry,reverse_amount,reverse_proposal=_reverse_source(runner,s,body['command_id'])
             check_execution_authority(deadline,target_deadline)
         else:entry=runner._entry(s)
+        reducing_open_entry = False
         if entry['status'] not in TERMINAL:
             broker_id=str(entry['orderId'])
 
@@ -458,10 +459,24 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
                                deadline=deadline,_on_state=record_source_cancel, session=s, reason='operator', command_id=body['command_id'])
             if op==REVERSE:entry,reverse_amount,reverse_proposal=_reverse_source(runner,s,body['command_id'])
             else:entry=runner._entry(s)
-            if entry['status'] not in TERMINAL:raise ValueError('Başlangıç giriş kalanı terminal değil.')
-        protections=_protections(runner,s,include_native=op==CLOSE,prove_unsent=op==CLOSE) if op!=REVERSE else None
-        amount=(reverse_amount if op==REVERSE else _close_amount(runner,s,entry,protections) if op==CLOSE
-                else abs(runner._owned(s,entry,protections)))
+            if entry['status'] not in TERMINAL:
+                from agentrader.bot.uncertainty import pending_entry_cancel
+                reducing_open_entry = (op in (CLOSE, REDUCE) and number(entry['executedQty']) > 0
+                                       and not commands.store.unresolved_account_command()
+                                       and bool(pending_entry_cancel(commands.store, s, commands.account_ref)))
+                if not reducing_open_entry:
+                    raise ValueError('Başlangıç giriş kalanı terminal değil.')
+        if op == REVERSE:
+            amount = reverse_amount
+        else:
+            protections = _protections(runner,s,include_native=op in (CLOSE,REDUCE),prove_unsent=op==CLOSE)
+            if op in (CLOSE,REDUCE):
+                source = _close_exposure(runner,s,entry,protections,allow_pending_entry=reducing_open_entry)
+                amount = abs(source.amount)
+                if source.reserved and not source.available:
+                    return stop('PRECONDITION_FAILED', {'close_blocker':'CLOSE_ORDER_PENDING'})
+            else:
+                amount = abs(runner._owned(s,entry,protections))
         if ceiling is not None and amount>ceiling:raise ValueError('Kalan pozisyon kapanış yetkisi kapsamını aşıyor.')
         if op==CLOSE and ceiling is not None and amount==0:
             runner.manage(s['id'],True)
@@ -472,7 +487,9 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             filters={f['filterType']:f for f in info['filters']}
         q=(number(p['quantity']) if op==INCREASE else number(p['reduction']['value']) if op==REDUCE and p['reduction']['kind']=='QUANTITY' else
            order_lots(filters,market=True).floor(Fraction(amount)*Fraction(p['reduction']['value'])/100) if op==REDUCE else
-           market_close_quantity(amount,info) if op==CLOSE else amount)
+           market_close_quantity(source.available,info) if op==CLOSE else amount)
+        if op==REDUCE and q>source.available:
+            return stop('PRECONDITION_FAILED', {'close_blocker':'CLOSE_ORDER_PENDING'})
         if q<=0 or op!=INCREASE and q>amount:raise ValueError('Pozisyon miktarı sıfır veya kalan pozisyonu aşıyor.')
         side=('BUY' if s['plan']['direction']=='LONG' else 'SELL') if op==INCREASE else ('SELL' if s['plan']['direction']=='LONG' else 'BUY')
         params={'symbol':s['symbol'],'side':side,'positionSide':s['prepared']['entry']['params']['positionSide'],
@@ -505,9 +522,16 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         check_execution_authority(deadline,target_deadline)
         validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds)
         check_execution_authority(deadline,target_deadline)
-        latest=(_close_amount(runner,s,runner._entry(s),_protections(runner,s,include_native=True,prove_unsent=op==CLOSE)) if op in (CLOSE,REVERSE)
-                else abs(runner._owned(s,runner._entry(s),protections)))
-        if latest<=0 or (op!=INCREASE and q>latest) or (op in (CLOSE,REVERSE) and latest!=amount):
+        if op in (CLOSE,REDUCE,REVERSE):
+            final = _close_exposure(runner,s,runner._entry(s),
+                                    _protections(runner,s,include_native=True,prove_unsent=op==CLOSE),
+                                    allow_pending_entry=reducing_open_entry)
+            latest = abs(final.amount)
+            if q > final.available:
+                raise ValueError('Emir bekleyen azaltmaların dışındaki miktarı aşıyor.')
+        else:
+            latest = abs(runner._owned(s,runner._entry(s),protections))
+        if latest<=0 or (op!=INCREASE and (q>latest or latest!=amount)):
             raise ValueError('Gönderim öncesi sahip olunan pozisyon değişti.')
         check_execution_authority(deadline,target_deadline)
     except MutationDeadlineExpired:
@@ -524,7 +548,8 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
                     return stop('PRECONDITION_FAILED',{'close_blocker':'LOT_SIZE_REJECTED'})
             signed=amount if s['plan']['direction']=='LONG' else -amount
             status=close_status(s,s['prepared']['entry']['params']['positionSide'],signed,info,protections,runner.book.state(s['id']),
-                                store=commands.store,open_algos=read_open_protections(commands.x,protections),owner=commands.owner)
+                                store=commands.store,open_algos=read_open_protections(commands.x,protections),owner=commands.owner,
+                                exposure=source)
             if 'q' in locals() and not status['blocker']:
                 status['blocker']='MARKET_LOT_CHANGED_BEFORE_DELIVERY'
             return stop('PRECONDITION_FAILED',{'close_status':[status]})
@@ -561,7 +586,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         with execution_authority(target_deadline):
             from agentrader.bot.single_action import SingleAction
             SingleAction(commands.store, s, 'POST', '/fapi/v1/order', params, 'operator',
-                         amount if op != INCREASE else q, limits, deadline=deadline,
+                         final.available if op != INCREASE else q, limits, deadline=deadline,
                          command_id=body['command_id']).send(commands.x, 'POST', '/fapi/v1/order', params)
     except ExchangeError as exc:
         commands.store.update(params['newClientOrderId'],'REJECTED' if exc.delivery_status in ('NOT_SENT','REJECTED') else 'UNKNOWN',
@@ -573,8 +598,10 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
     try:
         actual=read_order(commands.x,commands.store,params,s['id'],write=True)
         if actual['status'] not in TERMINAL:
+            if op in (CLOSE, REDUCE):
+                return reconcile(commands,body)
             runner._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':params['newClientOrderId']},
-                           deadline=deadline if op==CLOSE else None, session=s, reason='operator', command_id=body['command_id'])
+                           session=s, reason='operator', command_id=body['command_id'])
             actual=read_order(commands.x,commands.store,params,s['id'],write=True)
             if actual['status'] not in TERMINAL:return reconcile(commands,body)
         if op==INCREASE and number(actual['executedQty'])>0 and not number(p['price_floor'])<=number(actual['avgPrice'])<=number(p['price_ceiling']):
@@ -583,9 +610,9 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             filled=number(actual['executedQty'])
             if not filled:
                 return reconcile(commands,body)
-            remaining=amount-filled
+            remaining=final.available-filled
             if remaining>0:
-                return action,remaining
+                return action,amount-filled
         outcome=runner.manage(s['id'],True)
         if op==REVERSE and outcome.get('state')=='CLOSED' and number(actual['executedQty'])==q:
             check_execution_authority(deadline,target_deadline)
@@ -622,7 +649,16 @@ def reconcile(commands,body,*,interrupted=None,details=None):
     try:
         actual=read_order(commands.x,commands.store,params,s['id'],write=True)
         state=runner.service.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])['state']
-        remaining=number(0) if state=='CLOSED' else _verify_active(runner,s['id'],closing=op==CLOSE)
+        current = None
+        if state == 'CLOSED':
+            remaining = number(0)
+        elif op == CLOSE:
+            active = runner._session(s['id'])
+            current = runner._exposure(active, runner._entry(active),
+                _protections(runner, active, include_native=True, prove_unsent=True), {})
+            remaining = abs(current.amount)
+        else:
+            remaining = _verify_active(runner,s['id'])
         result={'phase':'CHILD_PENDING','child_order_id':actual['orderId'],'child_status':actual['status'],
                 'filled_quantity':actual['executedQty'],'requested_quantity':params['quantity'],'remaining_quantity':str(remaining),
                 'source_plan_state':state,'automatic_resend':False}
@@ -637,9 +673,11 @@ def reconcile(commands,body,*,interrupted=None,details=None):
                 filled+=number(json.loads(recorded['response'])['executedQty'])
             result.update(filled_quantity=str(filled),requested_quantity=action['starting_quantity'],
                           close_parts=len(children))
-            if done and state=='MANAGING' and remaining:
-                result['phase']=interrupted or 'CLOSE_PARTITION_INCOMPLETE'
-                return commands._finish(body['command_id'],'FINAL_WITH_ERRORS',result)
+        if done and current and current.reserved >= remaining > 0:
+            # The child's outcome is known, but the session cannot close
+            # until the other reductions settle. Keep the receipt reconcilable.
+            result['phase']='OTHER_REDUCTION_PENDING'
+            return commands._finish(body['command_id'],'UNKNOWN',result)
         if op==REVERSE:
             next_plan(commands.store,body['request'],commands.owner)
             next_row=runner.service.show(p['next_plan_id'],p['next_version'])
@@ -660,6 +698,16 @@ def reconcile(commands,body,*,interrupted=None,details=None):
             filled=number(result['filled_quantity'])
             result['phase']='NO_FILL' if not filled else 'FULL_FILL' if filled==number(result['requested_quantity']) else 'PARTIAL_FILL'
             done=(state=='CLOSED' if remaining==0 else state=='MANAGING')
+            if op in (CLOSE, REDUCE) and not filled:
+                return commands._finish(body['command_id'],'FINAL_WITH_ERRORS',result)
+            if op in (CLOSE, REDUCE) and state != 'CLOSED':
+                from agentrader.bot.uncertainty import pending_entry_cancel
+                if pending_entry_cancel(commands.store, s, commands.account_ref):
+                    result['phase']='REDUCED_ENTRY_PENDING'
+                    done=op==REDUCE
+                elif op==CLOSE and remaining and done:
+                    result['phase']=interrupted or ('CLOSE_PARTITION_INCOMPLETE' if partitioned else 'POSITION_REMAINS')
+                    return commands._finish(body['command_id'],'FINAL_WITH_ERRORS',result)
         if op==INCREASE and number(actual['executedQty'])>0:
             result['price_bound_violation']=not number(p['price_floor'])<=number(actual['avgPrice'])<=number(p['price_ceiling'])
             if result['price_bound_violation']:done=False;result['phase']='PRICE_BOUND_REVIEW'

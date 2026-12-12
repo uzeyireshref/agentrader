@@ -482,6 +482,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     from .worker_readiness import WorkerReadiness
     readiness = WorkerReadiness()
     idle_job_budget = 12
+    close_cursor = ''
+    next_close_check = 0.0
     pending_completion = None
     worker_error = None
 
@@ -514,6 +516,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
         return idle_job_budget
 
     def observe(engine):
+        nonlocal close_cursor, next_close_check
+        started = time.monotonic()
         from agentrader.shared.mutation_deadline import monitor_entry_window
         window=readiness.deadline if readiness.account==engine.account_ref and not readiness.reasons else None
         with no_store_wait(engine.store):
@@ -537,6 +541,19 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                   AND NOT EXISTS (SELECT 1 FROM control WHERE name='bot_monitor_paused:'||s.session_id)
                 LIMIT 1
             """).fetchone() is not None if active else False
+            # Monitor all peers first. Spend only slack from this turn, never
+            # extend a protection window or compete with a due timer.
+            now = time.monotonic()
+            slack = min(remaining_budget(12), 12 - (now - started))
+            if completed and not protecting and not timers and not delayed and slack >= 3 and now >= next_close_check:
+                next_close_check = now + idle_job_budget
+                # A clean execution store may not have any reservations yet.
+                if engine.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='risk_reservations'").fetchone():
+                    command_id = engine.commands.pending_reduction(close_cursor)
+                    if command_id:
+                        close_cursor = command_id
+                        with request_budget(3):
+                            engine.commands.reconcile(command_id)
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
             return bool(active), single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
 

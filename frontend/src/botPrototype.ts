@@ -5,7 +5,11 @@ export const priceMatches=['OPPONENT','OPPONENT_5','OPPONENT_10','OPPONENT_20','
 export type LimitOptions={tif:'GTC'|'IOC'|'FOK'|'GTX'|'GTD';stp:''|'EXPIRE_MAKER'|'EXPIRE_TAKER'|'EXPIRE_BOTH';expires:string;priceMatch?:typeof priceMatches[number]|''};
 export type ExecutionDraft={leverage:string;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge';condition:'IMMEDIATE'|'MARK_AT_OR_BELOW'|'MARK_AT_OR_ABOVE';trigger:string;driftBps:string};
 export const defaultExecution:ExecutionDraft={leverage:'3',margin:'ISOLATED',positionMode:'hedge',condition:'IMMEDIATE',trigger:'90000',driftBps:'50'};
-export type BotDraft={entryWindowMinutes?:5|60;symbol:string;side:'Long'|'Short';kind:'SINGLE'|'GRID'|'NEUTRAL';entry:string;stop:string;target:string;stopEnabled?:boolean;targetEnabled?:boolean;amount:string;grid?:GridDraft;options?:LimitOptions;execution?:ExecutionDraft;orderType?:'LIMIT'|'MARKET';sizing?:'NOTIONAL'|'MARGIN'|'MAX_LOSS';targets?:{price:string;percent:string}[];breakEven?:string;response?:'ACK'|'RESULT';trailing?:{activation:string;distance:string;step:string;nativeStop:boolean};source?:{drawingId:string;revision:number;workspace:string}};
+export type BotDraft={keepRemainder?:boolean;entryWindowMinutes?:5|60;symbol:string;side:'Long'|'Short';kind:'SINGLE'|'GRID'|'NEUTRAL';entry:string;stop:string;target:string;stopEnabled?:boolean;targetEnabled?:boolean;amount:string;grid?:GridDraft;options?:LimitOptions;execution?:ExecutionDraft;orderType?:'LIMIT'|'MARKET';sizing?:'NOTIONAL'|'MARGIN'|'MAX_LOSS';targets?:{price:string;percent:string}[];breakEven?:string;response?:'ACK'|'RESULT';trailing?:{activation:string;distance:string;step:string;nativeStop:boolean};source?:{drawingId:string;revision:number;workspace:string}};
+export function canKeepRemainder(draft:BotDraft) {
+ return draft.kind==='SINGLE' && draft.orderType!=='MARKET' &&
+   ['GTC','GTD','GTX'].includes(draft.options?.tif ?? 'GTC');
+}
 export function requiresInitialStop(draft:BotDraft) {
  return draft.kind!=='SINGLE'||draft.sizing==='MAX_LOSS'||(draft.execution??defaultExecution).margin==='CROSSED'
   || Boolean(draft.trailing)||Boolean(draft.breakEven);

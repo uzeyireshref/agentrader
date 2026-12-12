@@ -5,12 +5,13 @@ import ExecutionTicket from './ExecutionTicket';
 import SingleManagement from './SingleManagement';
 import PlanTrailing from './PlanTrailing';
 import LimitTicketOptions from './LimitTicketOptions';
-import {defaultExecution,defaultGrid,draftError,effectiveProtectionDraft,requiresInitialStop,usesStop,usesTargets,updateBotDraft,type BotDraft} from './botPrototype';
+import {canKeepRemainder,defaultExecution,defaultGrid,draftError,effectiveProtectionDraft,requiresInitialStop,usesStop,usesTargets,updateBotDraft,type BotDraft} from './botPrototype';
 import {formatContractPrice,botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
 
 import type {BotAccountSettings,CommandInput} from './botApi';
 import {reportFormFailure} from './clientDiagnostics';
 
+import { gradualLimitPolicy, partialLimitPolicy } from './botOutcome';
 export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,marketPrice,priceTick,priceFilter,marketPending,accountSettings,onSettingPreview,commandDisabled}:{draft:BotDraft;onDraft:(d:BotDraft)=>void;onPreview:(mode:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION'|undefined, draft:BotDraft)=>void;symbols?:string[];pending?:boolean;canPreview?:boolean;canSave?:boolean;children?:ReactNode;marketPrice?:string;priceTick?:string;priceFilter?:OrderPriceFilter;marketPending?:boolean;accountSettings?:BotAccountSettings|null;onSettingPreview?:(command:CommandInput)=>void;commandDisabled?:(op:string)=>boolean}){
  const [submitted,setSubmitted]=useState(false);
  const formRef=useRef<HTMLFormElement>(null),errorId=useId();
@@ -115,6 +116,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        {stopEnabled&&field('stop','Stop fiyatı · USDT')}
        {targetEnabled&&field('target','İlk hedef · USDT')}
       </div>
+      {single&&(stopEnabled||targetEnabled)&&<p className="bot-note">Pozisyon açıkken bot, borsada iptal edilen veya sona eren koruma emirlerini plana göre yeniden kurabilir.</p>}
       {stopRequired&&<p className="bot-note">{draft.sizing==='MAX_LOSS'?'Azami kayıp hesabı stop fiyatını gerektirir.':execution.margin==='CROSSED'?'AgentTrader, Cross modunda ortak teminattan karşılanacak kaybı bütçelemek için stop gerektirir.':'Seçilen stop yönetimi başlangıç stopu gerektirir.'}</p>}
       {!stopEnabled&&<p className="bot-note">Stop Loss kapalı. Risk hesabı izole teminatı ve masraf rezervini kullanır.</p>}
       <PlanTrailing draft={effectiveDraft} onChange={update} errors={errors} errorId={errorId}/>
@@ -129,7 +131,12 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
       <label>Yeni giriş süresi<select value={draft.entryWindowMinutes??5} onChange={e=>update({entryWindowMinutes:e.target.value==='60'?60:5})}>
        <option value={5}>5 dakika</option><option value={60}>60 dakika</option>
       </select></label>
-      {single && !market && <small>Bekleyen limit emri plan süresi dolunca iptal edilir. Süre plan oluşturulduğunda başlar.</small>}
+      {canKeepRemainder(draft) && <>
+        <label className="bot-check"><input type="checkbox" name="keep-remainder"
+          checked={draft.keepRemainder ?? true} onChange={e=>update({keepRemainder:e.target.checked})}/>
+          Kademeli dolum</label>
+        <small>{draft.keepRemainder === false ? partialLimitPolicy : gradualLimitPolicy} Giriş süresi plan oluşturulduğunda başlar.</small>
+      </>}
       {single&&<label>Emir yanıt tercihi<select value={draft.response??''} onChange={e=>update({response:(e.target.value||undefined) as BotDraft['response']})}>
        <option value="">Varsayılan</option><option>ACK</option><option>RESULT</option>
       </select></label>}

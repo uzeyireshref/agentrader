@@ -58,6 +58,11 @@ def execution_status(database, owner, clock=time.time):
                         item['monitor'] = {'health': monitor_health(health,clock()),
                                            'observed_at': health['observed_at'], 'state': health['state'],
                                            'last_success_at': health.get('last_success_at', health['observed_at'] if health['state'] in SUCCESS_STATES else None)}
+                        last = health.get('last_position')
+                        if (owner_row and item['engine'] == 'v2' and isinstance(last, dict)
+                                and isinstance(last.get('amount'), str)
+                                and isinstance(last.get('observed_at'), (int, float))):
+                            item['monitor']['last_position'] = {k: last[k] for k in ('amount', 'observed_at')}
                         diagnostic = health.get('diagnostic')
                         if owner_row and isinstance(diagnostic, dict) and diagnostic.get('category')=='TRADE_HISTORY_COVERAGE':
                             affected = diagnostic.get('affected_session_id')
@@ -65,6 +70,9 @@ def execution_status(database, owner, clock=time.time):
                                 item['trade_history_review'] = _history_review(db, tables, affected, diagnostic)
                     else:
                         item['monitor'] = {'health': 'NOT_OBSERVED'}
+                        started = body.get('started_ms')
+                        if type(started) is int and started > 0:
+                            item['monitor']['started_ms'] = started
                     sessions.append(item)
             proof = db.execute("SELECT value FROM control WHERE name='worker_readiness'").fetchone()
             from agentrader.shared.restore_fence import review_required

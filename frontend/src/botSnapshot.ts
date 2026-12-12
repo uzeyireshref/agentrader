@@ -69,6 +69,9 @@ const diagnostic = (value: unknown): boolean => record(value) && optional(value.
 function session(value: unknown): boolean {
   return record(value) && identity(value.session_id) && identity(value.symbol) && identity(value.engine) &&
     identity(value.state) && plan(value.plan) &&
+    optional(value.entry_observation, entry => record(entry) && identity(entry.status) &&
+      decimal(entry.quantity) && decimal(entry.filled) && decimal(entry.unfilled) && finite(entry.observed_ms) &&
+      optional(entry.cancel_reason, identity) && optional(entry.cancel_pending, pending => typeof pending === 'boolean')) &&
     optional(value.monitor_paused, paused => typeof paused === 'boolean') &&
     optional(value.monitor_pause, pause => record(pause) && optional(pause.reason,text) &&
       optional(pause.diagnostic,diagnostic)) &&
@@ -80,6 +83,7 @@ function session(value: unknown): boolean {
 
 export function validSnapshotCommand(value: unknown): value is CommandResult {
   return record(value) && identity(value.command_id) && identity(value.state) &&
+    optional(value.confirmation_id,identity) && optional(value.close_phase,text) && optional(value.source_plan_state,text) &&
     optional(value.result_loaded, loaded => typeof loaded === 'boolean') &&
     optional(value.operation,identity) &&
     (identity(value.operation) || (record(value.request) && identity(value.request.operation)));
@@ -101,7 +105,9 @@ export function parseBotSnapshot(value: unknown, symbol: string): BotSnapshot {
     list(value.plans, row => record(row) && identity(row.state) && identity(row.digest) &&
       optional(row.approval_until,finite) && optional(row.released_session_id,identity) &&
       optional(row.canceled_entry, e => record(e) && decimal(e.quantity) && decimal(e.filled) &&
-        integer(e.observed_ms) && optional(e.reason, identity)) && plan(row.plan)) &&
+        integer(e.observed_ms) && optional(e.reason, identity)) &&
+      optional(row.stop_triggered, flag => typeof flag === 'boolean') &&
+      optional(row.stop_without_fill, flag => typeof flag === 'boolean') && plan(row.plan)) &&
     list(value.commands,validSnapshotCommand) &&
     optional(value.settings, settings => record(settings) && integer(settings.leverage) &&
       Number(settings.leverage) > 0 && ['ISOLATED','CROSSED'].includes(String(settings.margin)) &&
