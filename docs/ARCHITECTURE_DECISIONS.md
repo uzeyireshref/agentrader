@@ -1,5 +1,13 @@
 # Mimari kararlar ve mühendislik invariantları
 
+## Dağıtım ve oturum devri
+
+13 Aralık 2026 tarihli kısa Demo testinde kullanıcı açık pozisyonla kontrollü sürüm geçişine izin verdi. Bu izin o güncellemeye özeldir. Kilit altında otomatik aktarım yalnız paketi hazırlar. Aşağıdaki yollar gelecekte uygulanacak ve sınanacak.
+
+1. Yalnız arayüz değiştiğinde API uyumunu doğrula ve botu yeniden başlatmadan arayüzü güncelle.
+2. Bot değiştiğinde yeni girişleri duraklat. Borsada pozisyon ve emir, yerelde aktif oturum, bekleyen iş ve belirsiz gönderim yoksa kontrollü geçiş yap ve sağlığı doğrula.
+3. Uzun süreli Demo veya gerçek hesapta açık pozisyon varsa tek yazıcıyı, emir kimliklerini, dolumları, rezervi ve korumaları devreden bir geçişi önce sentetik deneyle doğrula. Geçiş sırasında ek dolum ve kayıp yanıtı da sına. Güvenli devir sağlanamıyorsa çalışan yönetimi koru, bekleme nedenini göster ve koşulları yeniden değerlendir. Yeniden başlatma sonrası borsa mutabakatı tamamlanmadan yeni girişleri açma.
+
 ## İşlem bileti için veri ve koruma sözleşmesi
 
 - Oturum izleme sağlığı backend'in mevcut `monitor_health` değerlendirmesinden beslenir. Hesap önbelleğinin yaşı, worker heartbeat'i ve operasyon projeksiyonu kendi anlamlarını korur.

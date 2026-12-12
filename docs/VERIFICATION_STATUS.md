@@ -1,5 +1,9 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · Demo VPS
+
+GitHub Actions 49017464027 paketi kilit altında hazırladı. Kullanıcı onaylı manuel geçişle 757ca8e yerine 6a514b5 etkinleşti. İlk yerel HTTP denetimi INVALID_HOST döndürdü. Yapılandırılmış alan adıyla tekrarlandı. Geçiş sonrası aynı aktif oturum, rezerv ve Demo pozisyonu doğrulandı. İzleme FRESH, işçi READY ve Guardian ARMED. Yeni emirle kademeli dolum bu geçişte sınanmadı. Uzun süreli Demo ve gerçek hesap için [oturum devri kararı](ARCHITECTURE_DECISIONS.md#dağıtım-ve-oturum-devri) geçerlidir.
+
 ## Mimari denetim başlangıcı · 11 Aralık 2026
 
 Kullanıcı onaylı Demo kapanışı borsa gerçekleşmeleriyle mutabık. Kapanış işi ilk turda SUCCEEDED ve komut UNKNOWN verdi. Aynı komut, oturumun yürütmesiz mutabakatı ardından APPLIED / FULL_FILL oldu. Oturum ve plan CLOSED, rezerv RELEASED. Hesap genelinde pozisyon, normal veya koşullu açık emir ve bekleyen iş kalmadı. Yerleşik recover kontrolü sıfır sorun ve sıfır borsa yazımıyla giriş kilidini kaldırdı.

@@ -1,5 +1,9 @@
 # Salt okunur demo otomatik dağıtımı
 
+## Dağıtımdan önce test kapsamını kontrol et
+
+Uzun süreli Demo testi veya gerçek Binance için açık pozisyonla doğrudan yeniden başlatma uygulama. Oturum devri kanıtlanana kadar paketi beklet. [Üç dağıtım yolu](../../docs/ARCHITECTURE_DECISIONS.md#dağıtım-ve-oturum-devri)
+
 Kabul matrisi: geçerli paket kabul; yanlış commit, finansal kapsam, bozuk hash,
 manifest dışı dosya, traversal ve sembolik bağ ret. Finansal worker, guardian,
 aktif oturum, belirsiz niyet, dolu kuyruk, HALT ve migration değişikliği otomatik

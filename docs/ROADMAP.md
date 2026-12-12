@@ -1,5 +1,9 @@
 # Yol haritası
 
+## Uzun süreli Demo veya gerçek Binance öncesi
+
+Kesintiye dayanıklı dağıtımı ilk uzun süreli Demo pozisyonundan ve gerçek hesap açılışından önce gözden geçir. Kısa Demo testinde açık pozisyonla manuel yeniden başlatma izni bu aşamalara taşınmaz. [Dağıtım kararı](ARCHITECTURE_DECISIONS.md#dağıtım-ve-oturum-devri)
+
 ## Bütünsel mimari denetim öncesi durum · 11 Aralık 2026
 
 Operasyonel başlangıç sürümü 2a127ce. Hesap düz, yerel oturum kapalı ve yeni işlem kabulü hazır. Sonraki denetimin girdileri işlem sonucunun gösterimi, yerel mutabakat, analiz kuyruğu ve bakım sırasında yürütücü devridir. [Doğrulama](VERIFICATION_STATUS.md)
