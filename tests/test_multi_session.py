@@ -199,11 +199,54 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),count)
 
+    def test_intentional_no_stop_blocks_peer_with_specific_reason(self):
+        from agentrader.bot.preflight_errors import PreflightRejection
+
+        original_get = self.x.get
+        def isolated_btc(path, params=None):
+            rows = original_get(path, params)
+            if path.endswith('/symbolConfig') and params['symbol'] == 'BTCUSDT':
+                rows[0].update(marginType='ISOLATED', isAutoAddMargin=False)
+            if path.endswith('/positionRisk'):
+                for row in rows:
+                    if row['symbol'] == 'BTCUSDT':
+                        row.update(entryPrice=self.x.prices['BTCUSDT'], isolatedWallet='4')
+            return rows
+        self.x.get = isolated_btc
+        plan = self.plan('BTCUSDT')
+        plan.update(stop=None, targets=[])
+        plan['execution']['margin_mode'] = 'ISOLATED'
+        created = self.service.create(plan, 'local:test')
+        self.service.authorize(plan['plan_id'], 1, created['authorization_token'], 'approve', 'local:test')
+        sid = self.runner.open(plan['plan_id'], 1, True)['session_id']
+        peer = self.authorize('ETHUSDT')
+        before = list(self.x.calls)
+        with self.assertRaises(PreflightRejection) as raised:
+            self.runner.open(peer['plan_id'], 1, True)
+        self.assertEqual(raised.exception.reason, 'SESSION_STOP_DISABLED')
+        self.assertEqual(self.x.calls, before)
+        self.assertNotEqual(self.runner.book.state(sid), 'RELEASED')
+        self.assertEqual(self.runner.manage(sid, True)['status'], 'without_stop')
+
     def test_unprotected_peer_cannot_admit_new_entry(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
         for a in self.x.algos.values():
             if a['type']=='STOP_MARKET':a['algoStatus']='CANCELED'
         with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
+        self.assertEqual(len(self.x.calls),count)
+
+    def test_newer_canceled_stop_is_not_an_intentional_opt_out(self):
+        from agentrader.bot.preflight_errors import PreflightRejection
+
+        self.open('BTCUSDT')
+        p = self.authorize('ETHUSDT')
+        count = len(self.x.calls)
+        for order in self.x.algos.values():
+            if order['type'] == 'STOP_MARKET':
+                order.update(algoStatus='CANCELED', updateTime=order['updateTime'] + 1)
+        with self.assertRaises(PreflightRejection) as raised:
+            self.runner.open(p['plan_id'],1,True)
+        self.assertEqual(raised.exception.reason, 'SESSION_PROTECTION_UNVERIFIED')
         self.assertEqual(len(self.x.calls),count)
 
     def test_two_pending_entries_reserve_capacity_even_with_no_fills(self):

@@ -90,7 +90,8 @@ class PublicSocket:
     def __init__(self, symbol, interval):
         import websocket
         self.timeout_error = websocket.WebSocketTimeoutException
-        self.connection = websocket.create_connection(WS_BASE + symbol.lower() + '@kline_' + interval,
+        stream = '@markPrice@1s' if interval is None else '@kline_' + interval
+        self.connection = websocket.create_connection(WS_BASE + symbol.lower() + stream,
                                                        timeout=10, redirect_limit=0, enable_multithread=True)
         self.connection.settimeout(1)
 

@@ -1,5 +1,15 @@
 # Mimari kararlar ve mühendislik invariantları
 
+## Hibrit hesap ve fiyat akışı · 13 Aralık 2026
+
+Amaç, bilet açıkken form değişikliklerinin ve geçen sürenin Binance hesap sorgusu üretmemesi. Açık pozisyon izleme ve Guardian bağımsız çalışır.
+
+1. Grafik ve işlem bileti aynı sunucudaki piyasa kanalını kullanır. USD-M Demo Mark akışı sembol başına paylaşılır. Mum kapanışı ve son işlem fiyatı Mark yerine kullanılamaz. Gizli sekme aboneliği bırakır. Otomatik referansta 15 saniyeyi aşan fiyat ön kontrole gidemez.
+2. Terminal açılışında ve sözleşme seçiminde güncel sembol önbelleği kullanılır veya bir hesap okuması yapılır. Kullanıcı yenilemesi, başarılı onay ve izlenen oturum ya da miktar değişimi yeni okuma ister. İşçi durumu ve iş günlüğü yerel veritabanından izlenir. Harici değişikliklerin anlık görülmesi garanti edilmez.
+3. SINGLE taslağında teorik tutar, teminat ve brüt sonuç tarayıcıda hesaplanır. Ayrıntılı senaryo ve GRID hesabı kullanıcı düğmesiyle istenir. Bu tahminler emir yetkisi vermez.
+4. Ön kontrol hesap ve sahiplik kanıtını yeniden toplar. Gönderim kendi mali kontrollerini korur. Aktif izleme turu sağlıklıysa ve koruma önceliği veya zamanlayıcı yoksa dört yürütmesiz okuma ve önizleme işi turdan kalan süreyi en fazla sekiz saniyeye kadar kullanabilir. Emir onayı ve yürütme süreleri bu değişikliğin dışındadır.
+5. Yayın sonrası ölçülecek değerler boşta SNAPSHOT ve ANALYZE_PLAN sayıları, ön kontrol gecikmesi, yerel kota hataları, Mark akışının kopma sayısı ve izleme sağlığıdır. Önceki ve sonraki VPS maliyeti ayrıca karşılaştırılmalıdır.
+
 ## Dağıtım ve oturum devri
 
 13 Aralık 2026 tarihli kısa Demo testinde kullanıcı açık pozisyonla kontrollü sürüm geçişine izin verdi. Bu izin o güncellemeye özeldir. Kilit altında otomatik aktarım yalnız paketi hazırlar. Aşağıdaki yollar gelecekte uygulanacak ve sınanacak.

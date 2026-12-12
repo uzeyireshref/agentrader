@@ -46,7 +46,7 @@ test('Market uses the latest mark without changing an explicitly entered referen
  const host=document.getElementById('root')!,root=createRoot(host);
  const submitted:string[]=[];
  const draft={...initialBotDraft,orderType:'MARKET' as const,entry:'',stop:'invalid',target:'invalid',stopEnabled:false,targetEnabled:false};
- const render=(entry:string, marketPrice:string)=>root.render(<BotPlanForm draft={{...draft,entry}} marketPrice={marketPrice}
+ const render=(entry:string, marketPrice:string,markExpiresAt?:number)=>root.render(<BotPlanForm draft={{...draft,entry}} marketPrice={marketPrice} markExpiresAt={markExpiresAt}
    onDraft={()=>assert.fail('market updates must not edit the draft')} onPreview={(_, effective)=>submitted.push(effective.entry)}/>);
  const submit=()=>host.querySelector('form')!.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
  try{
@@ -54,7 +54,18 @@ test('Market uses the latest mark without changing an explicitly entered referen
   assert.equal(host.querySelector('input[name=stop]'),null);
   assert.equal(host.querySelector('input[name=target]'),null);
   assert.match(host.textContent!,/Stop Loss kapalı · Take Profit kapalı/);
+  assert.match(host.textContent!,/başka bir sembolde yeni işlem açamazsınız/);
   await act(async()=>submit());
+  await act(async()=>render('',''));
+  await act(async()=>submit());
+  assert.equal(host.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled,true);
+  assert.equal(host.querySelector('[data-validation-summary]'),null);
+  assert.match(host.textContent!,/güncel Mark fiyatı bekleniyor/);
+  await act(async()=>render('','90051.01',Date.now()-1));
+  await act(async()=>submit());
+  assert.equal(host.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled,true);
+  await act(async()=>render('','90051.01'));
+  assert.equal(host.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled,false);
   await act(async()=>render('90020.02','90150.03'));
   await act(async()=>submit());
   assert.deepEqual(submitted,['90050.01','90020.02']);

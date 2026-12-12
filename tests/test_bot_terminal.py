@@ -1280,6 +1280,31 @@ class BotTerminalTests(unittest.TestCase):
                 self.assertEqual(self.x.calls,[])
                 self.assertEqual(self.store.sessions(),[])
 
+    def test_monitor_slack_is_for_verified_non_executing_reads_only(self):
+        from agentrader.application.bot_worker import active_job_budget
+        def budget(action='PREVIEW_PLAN', **kwargs):
+            options = dict(slack=10, ready=True, protecting=False, timers={}, timer_budget=None)
+            return active_job_budget(action, **(options | kwargs))
+        for action in ('SNAPSHOT', 'ANALYZE_PLAN', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION'):
+            self.assertEqual(budget(action), 8)
+        self.assertEqual(budget(slack=4.5), 4.5)
+        for action in ('CONFIRM', 'RECONCILE', 'PREVIEW_COMMAND'):
+            self.assertEqual(budget(action), 3)
+        self.assertEqual(budget(protecting=True), 3)
+        self.assertEqual(budget(ready=False), 3)
+        self.assertEqual(budget(timers={'timer':1}, timer_budget=1.5), 1.5)
+
+    def test_preview_explains_expired_read_budget_without_sending_orders(self):
+        from agentrader.shared.transport import RequestBudgetExpired
+        draft, _ = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft': draft}, 'preview-read-budget')
+        with patch.object(self.engine, 'perform', side_effect=RequestBudgetExpired('GET')):
+            result = self.process()
+        diagnostic = result['result']['diagnostic']
+        self.assertEqual(diagnostic['reason'], 'READ_BUDGET_EXPIRED')
+        self.assertEqual(diagnostic['delivery_status'], 'READ_FAILED')
+        self.assertEqual(self.x.calls, [])
+
     def test_rejection_diagnostics_never_expose_exception_text_or_relabel_confirmations(self):
         from agentrader.bot.preflight_errors import PreflightRejection
         draft,_=self.plan_fixture()

@@ -1,5 +1,17 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · Hibrit veri akışı (yerel)
+
+[Uygulama planı ve kararlar](ARCHITECTURE_DECISIONS.md#hibrit-hesap-ve-fiyat-akışı--13-aralık-2026). 762a963 tabanında önceki periyodik analiz kaldırıldı. Ubuntu 24.04 ağ izolasyonunda seçili 470 Python testi, 602 arayüz testi, arayüz derlemesi ve üç Chromium senaryosu geçti (gradual_manual, gradual_no_stop, no_fill). Bir dakikalık sanal beklemede ek hesap okuması oluşmadı. Pozisyon miktarı değişikliği ve elle yenileme birer okuma üretti. Eski periyodik okuma beklentisi güncellendi. Onay süresi ve finansal gönderim kontrolleri korunuyor. Demo Mark kanalından doğrudan bir olay okundu. Uygulamanın yeni sürümü VPS üzerinde etkinleştirilmedi. Canlı maliyet ve gecikme ölçümü yapılmadı.
+
+## 13 Aralık 2026 · Market referansı ve okuma süresi (yerel)
+
+Demo işçi kaydında plan ön kontrolü eş oturumun ayarlarını okurken RequestBudgetExpired ile durdu. İki ayrı arka plan sorgusu yerel istek sınırına takıldı. Güncel Mark aynı sözleşmenin hesap ve analiz çıktılarından alınır. Sonuçların hesap yetkisi paylaşılmaz. Otomatik referans 15 saniyeyi aşarsa ön kontrol yeni fiyatı bekler. İzole ortamda seçili 450 Python ve 601 arayüz testi ile arayüz derlemesi geçti. VPS gecikmesi ve kota altında kesintisiz güncelleme doğrulanmadı.
+
+## 13 Aralık 2026 · Stopsuz oturum açıklaması (yerel)
+
+762a963 tabanlı ürün ağacında izole sentetik test, planında stop kapalı BTC pozisyonu varken ETH girişinin yanlış gerekçeyle reddedildiğini gösterdi. Yeni ret kodu `SESSION_STOP_DISABLED`. İptal edilmiş stop ve eski zaman damgalı kanıt ayrı sınandı. İkinci giriş engeli ve ilk oturumun rezervi korunuyor. Seçili 449 Python ve 600 arayüz testi ile arayüz derlemesi geçti. Bu düzeltme VPS'de sınanmadı.
+
 ## 13 Aralık 2026 · Demo VPS
 
 GitHub Actions 49017464027 paketi kilit altında hazırladı. Kullanıcı onaylı manuel geçişle 757ca8e yerine 6a514b5 etkinleşti. İlk yerel HTTP denetimi INVALID_HOST döndürdü. Yapılandırılmış alan adıyla tekrarlandı. Geçiş sonrası aynı aktif oturum, rezerv ve Demo pozisyonu doğrulandı. İzleme FRESH, işçi READY ve Guardian ARMED. Yeni emirle kademeli dolum bu geçişte sınanmadı. Uzun süreli Demo ve gerçek hesap için [oturum devri kararı](ARCHITECTURE_DECISIONS.md#dağıtım-ve-oturum-devri) geçerlidir.

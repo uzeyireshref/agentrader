@@ -176,7 +176,7 @@ test('an unexpired review remains confirmable after the separate account snapsho
   await act(async()=>button('Hesabı yenile').click());await act(async()=>button('Yeni işlem').click());await act(async()=>button('Hesapta ön kontrol yap').click());
   const snapshotsBefore = writes.filter(action => action === 'SNAPSHOT').length;
   await act(async()=>{t.mock.timers.tick(20000);});
-  assert.ok(writes.filter(action => action === 'SNAPSHOT').length > snapshotsBefore);
+  assert.equal(writes.filter(action => action === 'SNAPSHOT').length,snapshotsBefore);
   await act(async()=>(host.querySelector('dialog input[type=checkbox]') as HTMLInputElement).click());
   assert.equal(button('Demo hesabında uygula').disabled,false);
   await act(async()=>{t.mock.timers.tick(41000);});
@@ -185,7 +185,7 @@ test('an unexpired review remains confirmable after the separate account snapsho
  }finally{t.mock.timers.reset();await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
 
-test('visible account refreshes replace stale data and stop while hidden',async(t)=>{
+test('account reads once on opening and waits for manual refresh while idle',async(t)=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;
  const descriptor=Object.getOwnPropertyDescriptor(document,'visibilityState');const actions:string[]=[];let requests=0;
  let cached:unknown=null;
@@ -198,7 +198,9 @@ test('visible account refreshes replace stale data and stop while hidden',async(
  const render=(active:boolean)=>root.render(<BotConnected active={active} draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>);
  try{t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});await act(async()=>render(false));assert.equal(requests,0);
   await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT']);assert.match(host.textContent!,/100/);
-  await act(async()=>{t.mock.timers.tick(15000);});assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT']);
+  await act(async()=>{t.mock.timers.tick(60000);});assert.deepEqual(actions,['SNAPSHOT']);
+  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Hesabı yenile')!.click());
+  assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT']);
   Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
   await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
   await act(async()=>render(false));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});

@@ -11,6 +11,14 @@ test('preflight reasons explain only explicit typed rejections and leave unknown
  for(const reason of ['UNKNOWN','__proto__','toString'])assert.equal(preflightDiagnosticMessage({category:'PREFLIGHT',reason}),null);
  assert.equal(preflightDiagnosticMessage({category:'EXCHANGE',reason:'DAILY_LOSS_LIMIT'}),null);
 });
+test('local quota and failed reads explain different causes',()=>{
+ const msg=(delivery_status:string,reason?:string)=>new BotApiError('BOT_EXCHANGE_UNAVAILABLE',{category:'EXCHANGE',delivery_status,reason}).message;
+ assert.match(msg('NOT_SENT','LOCAL_RATE_LIMIT'),/istek sınırına/);
+ assert.match(msg('READ_FAILED'),/verisi okunamadı/);
+ assert.match(msg('READ_FAILED','READ_BUDGET_EXPIRED'),/ayrılan sürede/);
+ assert.doesNotMatch(msg('UNKNOWN','LOCAL_RATE_LIMIT'),/istek sınırına/);
+});
+
 test('only a proven exchange rejection receives a specific explanation',()=>{
  for(const code of [-2019,-2027,-4061,-1111,-4164]){
   assert.ok(exchangeDiagnosticMessage({category:'EXCHANGE',delivery_status:'REJECTED',code}));
@@ -18,6 +26,14 @@ test('only a proven exchange rejection receives a specific explanation',()=>{
  }
  assert.equal(exchangeDiagnosticMessage({category:'EXCHANGE',delivery_status:'REJECTED',code:-1013}),null);
  assert.match(new BotApiError('BOT_EXCHANGE_UNAVAILABLE',{category:'EXCHANGE',delivery_status:'UNKNOWN',code:-2019}).message,/mevcut kimlikle/);
+});
+
+test('an intentionally disabled stop is distinct from missing protection',()=>{
+ const disabled=preflightDiagnosticMessage({category:'PREFLIGHT',reason:'SESSION_STOP_DISABLED'});
+ const missing=preflightDiagnosticMessage({category:'PREFLIGHT',reason:'SESSION_PROTECTION_UNVERIFIED'});
+ assert.match(disabled!,/planında Stop Loss kapalı/);
+ assert.match(disabled!,/başka bir sembolde/);
+ assert.match(missing!,/doğrulanamadı/);
 });
 
 test('exchange filter failures have specific public messages',()=>{

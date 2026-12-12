@@ -235,6 +235,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   ACCOUNT_SETTINGS_MISMATCH:'Planın kaldıraç veya teminat modu hesap ayarıyla uyuşmuyor. İşlem özetindeki ayar farkını inceleyip onaylayın veya hesaptaki ayarları taslağa aktarın.',
   ACCOUNT_NOT_FLAT:'Bu giriş için hesapta açık pozisyon veya emir bulunmamalı. Hesap ve Emirler sekmelerini inceleyin; mevcut işlemler otomatik kapatılmaz.',
   TARGET_SYMBOL_OCCUPIED:'Bu sembolde mevcut pozisyon, açık emir veya bot oturumu var. Yeni bağımsız giriş açılamaz. Hesap ve Emirler sekmelerinde mevcut işlemi inceleyin.',
+  SESSION_STOP_DISABLED:'Açık bir pozisyonun planında Stop Loss kapalı. Bu pozisyon stopsuz açık kaldığı sürece başka bir sembolde yeni işlem açılamaz. Hesap bölümünden oturumu inceleyin.',
   SESSION_PROTECTION_UNVERIFIED:'Mevcut bir oturumun stop koruması doğrulanamadı. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.',
   ISOLATED_AUTO_MARGIN_UNVERIFIED:'Stop Loss kapalıysa izole marjinde otomatik teminat eklemenin kapalı olduğu doğrulanmalı.',
   SNAPSHOT_STALE:'Hesap verisi ön kontrol sırasında eskidi. Hesabı yenileyip yeniden önizleyin.',
@@ -279,12 +280,16 @@ export function exchangeDiagnosticMessage(value:unknown):string|null{
 }
 
 function exchangeDeliveryMessage(value: unknown): string | null {
- const diagnostic = value as {category?: string; delivery_status?: string} | null;
+ const diagnostic = value as {category?: string; delivery_status?: string; reason?:string} | null;
  if (diagnostic?.category !== 'EXCHANGE') return null;
  switch (diagnostic.delivery_status) {
-  case 'NOT_SENT': return 'Borsaya gönderilmedi. Kayıtlı talebin ayrıntılarını inceleyin.';
+  case 'NOT_SENT': return diagnostic.reason==='LOCAL_RATE_LIMIT'
+    ? 'Botun istek sınırına ulaşıldı. Bu istek Binance’e gönderilmedi. Lütfen bir süre bekleyin.'
+    : 'Borsaya gönderilmedi. Kayıtlı talebin ayrıntılarını inceleyin.';
   case 'UNKNOWN': return messages.BOT_EXCHANGE_UNAVAILABLE;
-  case 'READ_FAILED': return 'Borsa sorgusu doğrulanamadı.';
+  case 'READ_FAILED': return diagnostic.reason==='READ_BUDGET_EXPIRED'
+    ? 'Binance Demo verileri ayrılan sürede okunamadı. Hesap ve açık oturumların durumunu kontrol edin.'
+    : 'Binance Demo verisi okunamadı. Hesap verileri güncellendiğinde tekrar kontrol edin.';
   case 'REJECTED': return 'Borsa talebi reddetti. Kayıtlı ayrıntıları inceleyin.';
   default: return null;
  }

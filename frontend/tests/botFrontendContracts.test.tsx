@@ -303,12 +303,13 @@ test('a pending account refresh leaves fresh controls usable and an invalid resu
   } finally { await ctx.cleanup(); }
 });
 
-test('account polling refreshes an expired view and allows an explicit read', async t=>{
+test('idle status polling does not refresh the account, position changes and manual reads do', async t=>{
   let jobs = 0;
   let cacheReads = 0;
+  let amount = '1';
   const ctx = await mount('Yönetim', async (url, init) => {
     if (url === '/api/session') return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
-    if (url === '/api/bot/status') return Response.json(healthy);
+    if (url === '/api/bot/status') return Response.json({...healthy,monitors:[{symbol:'BTCUSDT',session_id:'one',monitor:{health:'FRESH',last_position:{amount,observed_at:Date.now()/1000}}}]});
     if (String(url).startsWith('/api/bot/snapshot')) {
       cacheReads++;
       return Response.json({snapshot:null});
@@ -324,10 +325,13 @@ test('account polling refreshes an expired view and allows an explicit read', as
     t.mock.timers.enable({apis:['Date','setInterval']});
     await act(async()=>ctx.root.render(terminal));
     for (let i=0; i<12; i++) await act(async()=>t.mock.timers.tick(5000));
-    assert.ok(cacheReads >= 4 && cacheReads <= 5);
-    assert.equal(jobs, cacheReads);
+    assert.equal(cacheReads,1);
+    assert.equal(jobs,1);
+    amount='2';
+    for (let i=0;i<3;i++) await act(async()=>t.mock.timers.tick(5000));
+    assert.equal(jobs,2);
     await act(async()=>button(ctx.host,'Hesabı yenile').click());
-    assert.equal(jobs, cacheReads+1);
+    assert.equal(jobs,3);
   } finally { await ctx.cleanup(); t.mock.timers.reset(); }
 });
 

@@ -84,6 +84,7 @@ import "./botTerminal.css";
 import "./botConnectedLayout.css";
 import {createLiveBotDraft} from './botLiveDraft';
 import { initialBotDraft, type BotDraft } from "./botPrototype";
+import {ChartMark} from './markStream';
 const BotPrototype = lazy(() => import("./BotTerminal"));
 const BotConnected = lazy(() => import("./BotConnected"));
 const BotTerminal =
@@ -1450,6 +1451,7 @@ export default function App() {
             Seçili planı bota aktar
           </button>
         )}
+        {terminalView === 'chart' && !botPanel && <ChartMark symbol={symbol}/>}
         <small>USD-M · DEMO</small>
       </nav>
       {(terminalView === "bot" || terminalVisited) && (

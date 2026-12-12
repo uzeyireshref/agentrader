@@ -16,29 +16,29 @@ function constraintLabel(code:string):string{
  return Object.hasOwn(labels,code)?labels[code]:preflightDiagnosticMessage({category:'PREFLIGHT',reason:code})??'Bu senaryo işleme uygunluk onayı değildir. Borsa filtreleri ve risk koşulları ayrı ön kontrolde denetlenecek.';
 }
 
-export default function BotPlanAnalytics({draft,marketPrice,priceTick,active,enabled,owner,signal,readGate,onPending,onApplyAccountSettings}:{draft:BotDraft;marketPrice?:string;priceTick?:string;active:boolean;enabled:boolean;owner:string;signal:AbortSignal;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
+export default function BotPlanAnalytics({draft,marketPrice,priceTick,active,enabled,owner,signal,readGate,onPending,onQuote,onApplyAccountSettings}:{draft:BotDraft;marketPrice?:string;priceTick?:string;active:boolean;enabled:boolean;owner:string;signal:AbortSignal;readGate?:{current:boolean};onPending?:(pending:boolean)=>void;onQuote?:(data:BotAnalytics)=>void;onApplyAccountSettings?:(settings:BotAccountSettings)=>void}){
  const effectiveDraft=draft.orderType==='MARKET'&&!draft.entry&&marketPrice?{...draft,entry:marketPrice}:draft;
  const key=JSON.stringify(draftForServer(draft)),validation=draftError(effectiveDraft),valid=!validation;
- const latest=useRef(key),inFlight=useRef(false),next=useRef(0),mounted=useRef(true);
+ const latest=useRef(key),inFlight=useRef(false),mounted=useRef(true);
  latest.current=key;
  const [result,setResult]=useState<{key:string;data:BotAnalytics}|null>(null),[error,setError]=useState<{key:string;text:string}|null>(null),[pending,setPending]=useState(false),[now,setNow]=useState(Date.now());
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
- useEffect(()=>{next.current=Date.now()+1200;},[key,active,enabled]);
- useVisiblePolling(async()=>{
-  setNow(Date.now());
-  if(signal.aborted||inFlight.current||readGate?.current||Date.now()<next.current)return;
+ useVisiblePolling(async()=>setNow(Date.now()),()=>{},1000,active&&!!result);
+ async function calculate(){
+  if(!active||!enabled||!valid||signal.aborted||inFlight.current||readGate?.current)return;
   onPending?.(true);
-  const requested=key;inFlight.current=true;setPending(true);next.current=Date.now()+5000;
+  const requested=key;inFlight.current=true;setPending(true);
   try{
    const job=await runBotJob<BotAnalytics>('ANALYZE_PLAN',{draft:draftForServer(effectiveDraft)},undefined,signal,owner);
    if(mounted.current&&!signal.aborted&&latest.current===requested){
     if(job.state!=='SUCCEEDED'||!job.result)throw Error('Hesaplama tamamlanmadı; kayıtlı talebi inceleyin.');
+    if(job.result.symbol!==draft.symbol)throw Error('Hesaplama başka sözleşmeye ait.');
+    onQuote?.(job.result);
     setResult({key:requested,data:job.result});setError(null);setNow(Date.now());
-    next.current=Date.now()+5000;
    }
-  }catch(e){if(mounted.current&&!signal.aborted&&latest.current===requested){setError({key:requested,text:e instanceof Error?e.message:'Hesaplama doğrulanamadı.'});}next.current=Date.now()+30000;}
-  finally{if(latest.current!==requested)next.current=Date.now()+1200;inFlight.current=false;onPending?.(false);if(mounted.current)setPending(false);}
- },()=>{},1000,active&&enabled&&valid);
+  }catch(e){if(mounted.current&&!signal.aborted&&latest.current===requested){setError({key:requested,text:e instanceof Error?e.message:'Hesaplama doğrulanamadı.'});}}
+  finally{inFlight.current=false;onPending?.(false);if(mounted.current)setPending(false);}
+ }
  const data=result?.key===key?result.data:null;
  const age=data?Math.max(now,Date.now())/1000-Math.min(data.observed_at,(data.mark_local_time??data.mark_time)/1000):Infinity;
  const fresh=Boolean(data&&age>=0&&age<=15);
@@ -57,10 +57,11 @@ export default function BotPlanAnalytics({draft,marketPrice,priceTick,active,ena
   if(usesStop(draft)) facts.push(['Stop sonucu − rezerv · USDT',data?.stop_after_fee_reserve]);
   if(usesStop(draft)&&usesTargets(draft)) facts.push(['Getiri / risk',data?.reward_risk]);
  }
- return <section className="bot-plan-analytics" data-fresh={fresh&&enabled} aria-label="Canlı plan hesaplaması"><header><h3>Canlı hesaplama</h3><small>{pending?'Güncelleniyor…':data?.estimate_unavailable&&enabled?'Sayısal tahmin üretilemedi':fresh&&enabled?'Taslak senaryosu hesaplandı':available&&enabled?'Son hesap · güncel değil':'Güncel hesaplama bekleniyor'}</small></header>
- <TicketEstimate draft={draft} mark={marketPrice??(fresh&&enabled?data?.mark_price:undefined)}/>
- {!available&&<p className="bot-note">Masraf rezervi ve likidasyon için güncel hesap verisi ve sözleşme kuralları bekleniyor.</p>}
- {!valid?<p>{draft.orderType==='MARKET'&&!effectiveDraft.entry?'Market hesabı güncel Mark fiyatını bekliyor.':validation}</p>:!enabled?<p>Hesap bağlantısı hazır olduğunda hesaplama güncellenecek.</p>:data?.state==='WAITING_CONDITION'?<p>Başlatma koşulu henüz sağlanmadı; miktar ve risk sonucu hazır değil.</p>:<>
+ return <section className="bot-plan-analytics" data-fresh={fresh&&enabled} aria-label="Canlı plan hesaplaması"><header><h3>Canlı hesaplama</h3><small>{pending?'Güncelleniyor…':data?.estimate_unavailable&&enabled?'Sayısal tahmin üretilemedi':fresh&&enabled?'Hesap verisiyle tahmin':available&&enabled?'Son hesap · güncel değil':'Yerel tahmin'}</small></header>
+ <TicketEstimate draft={draft} mark={marketPrice}/>
+ <button type="button" disabled={!enabled||!valid||pending||readGate?.current} onClick={()=>void calculate()}>Hesap verisiyle hesapla</button>
+ {!available&&<p className="bot-note">Masraf ve likidasyon tahmini için hesap verisiyle hesaplayın. Ön kontrolde hesap yeniden doğrulanır.</p>}
+ {!valid?<p>{draft.orderType==='MARKET'&&!effectiveDraft.entry?'Market hesabı güncel Mark fiyatını bekliyor.':validation}</p>:!enabled?<p>Hesap bağlantısı hazır olduğunda hesaplama yapabilirsiniz.</p>:data?.state==='WAITING_CONDITION'?<p>Başlatma koşulu henüz sağlanmadı; miktar ve risk sonucu hazır değil.</p>:<>
  {error?.key===key&&<p role="status" className="bot-field-error">{error.text}</p>}
  {available&&!fresh&&enabled&&<p role="status" className="bot-warning">Son hesap {Math.floor(age)} saniye önce. Aşağıdaki değerler güncel piyasa fiyatı değildir; yeni veri bekleniyor.</p>}
  {accountSettings&&onApplyAccountSettings&&<div className="bot-note"><p>Hesaptaki ayarlar: {accountSettings.leverage}x · {accountSettings.margin} · {accountSettings.positionMode}. Hesap ayarı değiştirilmez.</p>{onApplyAccountSettings&&<button type="button" disabled={!fresh||!enabled||(draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge')} onClick={()=>onApplyAccountSettings(accountSettings)}>Hesaptaki ayarları taslağa aktar</button>}</div>}
@@ -74,5 +75,5 @@ export default function BotPlanAnalytics({draft,marketPrice,priceTick,active,ena
  {data?.pnl_unavailable&&<p>Risk ve getiri hesabı için açık limit fiyatı seçin.</p>}{data&&data.strategy!=='SINGLE'&&<p>Grid için teminat ve likidasyon tam envanter senaryosudur. Kâr ve miktar, hücrelerin dolum yoluna bağlıdır; tek bir hedef kârı gösterilmez.</p>}
  </>}
  {data&&<p className="bot-note">Hesap verisi: {new Date(data.observed_at*1000).toLocaleTimeString('tr-TR')} · Hesaplama: {new Date((data.calculated_at??data.observed_at)*1000).toLocaleTimeString('tr-TR')}</p>}
- <details><summary>Hesaplama varsayımları</summary><p className="bot-note">Yeni sonuçtan 5 saniye sonra tekrar hesaplanır. 15 saniyeyi aşan sonuç “güncel değil” olarak işaretlenir; 60 saniyeden eski sonuç kaldırılır. Bu hesap emir veya işlem onayı değildir. Likidasyon model tahminidir{data?.margin_mode==='CROSSED'?'; çapraz modda kullanılabilir teminatın tamamı hesaba katılır':''}. Masraf rezervi motorun %0,1 × iki yön varsayımıdır; gerçek komisyon ve funding sonucu değiştirebilir.</p></details></section>;
+ <details><summary>Hesaplama varsayımları</summary><p className="bot-note">Hesap verileri yalnızca isteğinizle bu hesaplamaya alınır. 15 saniyeyi aşan sonuç “güncel değil” olarak işaretlenir; 60 saniyeden eski sonuç kaldırılır. Bu hesap emir veya işlem onayı değildir. Likidasyon model tahminidir{data?.margin_mode==='CROSSED'?'; çapraz modda kullanılabilir teminatın tamamı hesaba katılır':''}. Masraf rezervi motorun %0,1 × iki yön varsayımıdır; gerçek komisyon ve funding sonucu değiştirebilir.</p></details></section>;
 }

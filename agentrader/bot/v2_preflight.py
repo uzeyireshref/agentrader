@@ -124,7 +124,10 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=time.time, *, ownershi
         proof=ownership.verify(positions=positions,normal=normal,algos=algos,account_positions=account['positions'])
         if not allow_target_owned and any(s['symbol']==symbol for s in proof['sessions']):
             raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut bot oturumu var.')
-        if not allow_target_owned and any(not s['protected'] for s in proof['sessions']):
+        unprotected = [leg for leg in proof['sessions'] if not leg['protected']]
+        if not allow_target_owned and unprotected:
+            if all(leg.get('stop_disabled') for leg in unprotected):
+                raise PreflightRejection('SESSION_STOP_DISABLED', 'Açık pozisyonun planında Stop Loss kapalı.')
             raise PreflightRejection('SESSION_PROTECTION_UNVERIFIED','Eş oturumların etkin stop koruması doğrulanmalı.')
         if allow_target_owned and (not any(s['symbol']==symbol and s['protected'] for s in proof['sessions']) or
                                    any(not s['protected'] for s in proof['sessions'])):

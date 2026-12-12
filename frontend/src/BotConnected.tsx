@@ -1,3 +1,4 @@
+import {useMarkStream} from './markStream';
 import BotPlanAnalytics from './BotPlanAnalytics';
 import { useVisiblePolling } from "./useVisiblePolling";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -15,6 +16,7 @@ import {
   type BotJob,
   type BotStatus,
   type BotSnapshot,
+  type BotAnalytics,
   type BotReviewResult,
   type CommandInput,
   type CommandResult,
@@ -78,6 +80,7 @@ export default function BotConnected({
     [sessionIssue, setSessionIssue] = useState(""),
     [status, setStatus] = useState<BotStatus | null>(null),
     [snapshot, setSnapshot] = useState<BotSnapshot | null>(null),
+    [ticketMark, setTicketMark] = useState<BotSnapshot['mark']>(null),
     [snapshotIssue, setSnapshotIssue] = useState<string | null>(null),
     [jobs, setJobs] = useState<BotJob[]>([]),
     [jobsIssue,setJobsIssue] = useState<string | null>(null),
@@ -124,9 +127,11 @@ export default function BotConnected({
     accountReading.current = false;
     needsNewAccountRead.current = false;
     analyticsReading.current = false;
-    nextAccountRead.current = 0;
+    initialRead.current = true;
+    positionKey.current = null;
     gate.current = false;
     setStatus(null);
+    setTicketMark(null);
     setSnapshot(null);
     setSnapshotIssue(null);
     setJobs([]);
@@ -156,7 +161,8 @@ export default function BotConnected({
   const autoAttempted = useRef(false);
   const accountReading = useRef(false);
   const analyticsReading = useRef(false);
-  const nextAccountRead = useRef(0);
+  const initialRead = useRef(true);
+  const positionKey = useRef<string | null>(null);
   const needsNewAccountRead = useRef(false);
   const accountSerial = useRef(0);
   const ticketOpen = compact || tab === "Yeni işlem";
@@ -164,7 +170,8 @@ export default function BotConnected({
     accountSerial.current++;
     accountReading.current = false;
     setRefreshing(false);
-    nextAccountRead.current=0;
+    initialRead.current=true;
+    setTicketMark(null);
     setSnapshot(null);
     setSnapshotIssue(null);
   },[draft.symbol]);
@@ -300,23 +307,38 @@ export default function BotConnected({
     if (!active || pairing) return;
     setNow(Date.now());
     await statusRefresh(showReadings, async st => {
-      if (workerCanRead(st) && !gate.current &&
-          Date.now() >= nextAccountRead.current && !analyticsReading.current) await refreshAccount();
+      if (Array.isArray(st.monitors)) {
+        const key = JSON.stringify(st.monitors.map(m => [m.session_id,m.monitor.last_position?.amount]).sort());
+        if (positionKey.current !== null && positionKey.current !== key) needsNewAccountRead.current = true;
+        positionKey.current = key;
+      }
+      if (workerCanRead(st) && !gate.current && !analyticsReading.current &&
+          (initialRead.current || needsNewAccountRead.current)) await refreshAccount();
     });
-  }, () => {}, 5000, active);
+  }, () => {}, status?.monitors?.length===0 && !busy && !review && !status.queue?.pending &&
+      !status.queue?.running && tab!=='Kayıtlar' ? 15000 : 5000, active);
 
+  // Only the quote is shared. Account readiness still requires its own evidence.
+  function rememberMark(mark: BotSnapshot['mark']) {
+    if (!mark || mark.symbol !== draft.symbol) return;
+    const age = Date.now()/1000 - mark.observed_at;
+    if (!(age >= 0 && age <= 15)) return;
+    setTicketMark(old => old?.symbol === mark.symbol && old.observed_at >= mark.observed_at ? old : mark);
+  }
   async function refreshAccount(force = false) {
     const work = sessionWork.current;
     if (!work || !currentWork(work) || accountReading.current || gate.current ||
         document.visibilityState === "hidden") return;
     accountReading.current = true;
     const generation = ++accountSerial.current;
-    nextAccountRead.current = Date.now() + 10000;
+    initialRead.current = false;
+    const skipCache = force || needsNewAccountRead.current;
+    needsNewAccountRead.current = false;
     if (force) setRefreshing(true);
     try {
       const current = () => currentWork(work) && generation === accountSerial.current;
       const path = '/api/bot/snapshot?symbol=' + encodeURIComponent(draft.symbol);
-      const response = force || needsNewAccountRead.current ? {snapshot:null} : await botRequest<unknown>(path,undefined,1500,work.signal, work.owner)
+      const response = skipCache ? {snapshot:null} : await botRequest<unknown>(path,undefined,1500,work.signal, work.owner)
         .catch((error:unknown) => {
           if (error instanceof BotApiError && (error.code === 'UNAUTHORIZED' || error.code === 'SESSION_CHANGED')) throw error;
           return {snapshot:null};
@@ -332,27 +354,26 @@ export default function BotConnected({
         const cachedSnapshot = cached;
         const age = Date.now()/1000 - cached.observed_at;
         if (age >= 0) {
+          rememberMark(cachedSnapshot.mark);
           setSnapshot(previous => previous && previous.observed_at >= cachedSnapshot.observed_at ? previous : cachedSnapshot);
           setSnapshotIssue(null);
           setNow(Date.now());
         }
-        const markAge = cached.mark?.symbol === draft.symbol ? Date.now()/1000 - cached.mark.observed_at : Infinity;
-        if (age >= 0 && age < 10 && (!ticketOpen || (markAge >= 0 && markAge < 15))) return;
+        if (age >= 0 && age < 10) return;
       }
       if (gate.current) return;
       setRefreshing(true);
       const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner, force);
       if (!current()) return;
-      if (job.state !== 'SUCCEEDED') throw Error('Hesap verisi alınamadı. Otomatik yenileme tekrar deneyecek.');
+      if (job.state !== 'SUCCEEDED') throw Error('Hesap verisi alınamadı. Hesabı yenile ile tekrar deneyin.');
       const verified = parseBotSnapshot(job.result,draft.symbol);
-      needsNewAccountRead.current = false;
+      rememberMark(verified.mark);
       setSnapshot(verified);
       setSnapshotIssue(null);
       setNow(Date.now());
     } catch (error) {
       if (currentWork(work) && generation === accountSerial.current && !handleSessionError(error, work)) {
-        nextAccountRead.current = Date.now() + 30000;
-        setSnapshot(null);
+        if (skipCache) setSnapshot(null);
         setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
       }
     } finally {
@@ -399,7 +420,11 @@ export default function BotConnected({
         setTimeout(() => { if (currentWork(work)) noticeRef.current?.focus(); }, 0);
       }
     } finally {
-      if (currentWork(work)) { gate.current = false; setBusy(false); }
+      if (currentWork(work)) {
+        gate.current = false;
+        setBusy(false);
+        if (needsNewAccountRead.current) void refreshAccount();
+      }
     }
   }
   async function checkConfirmation(reviewId: string) {
@@ -432,14 +457,22 @@ export default function BotConnected({
     );
   const read = (command: CommandInput) => task("READ_COMMAND", command);
   const snapshotAge=snapshot?now/1000-snapshot.observed_at:Infinity;
-  const stale = !snapshot || snapshotAge<0 || snapshotAge>15;
+  const stale = !snapshot || !!snapshotIssue || snapshotAge<0 || snapshotAge>15;
   const workerReady = session?.authenticated === true && workerCanRead(status);
   useEffect(() => {
-    if (ticketOpen && workerReady && (stale || snapshot?.symbol !== undefined && snapshot.symbol !== draft.symbol)
-        && !review && !analyticsReading.current) void refreshAccount();
-  }, [ticketOpen, draft.symbol, workerReady]);
-  const markAge = snapshot?.mark?.symbol === draft.symbol ? now/1000 - snapshot.mark.observed_at : Infinity;
-  const marketPrice = markAge >= 0 && markAge <= 15 ? snapshot?.mark?.price : undefined;
+    if (active && workerReady && initialRead.current && !review && !analyticsReading.current) void refreshAccount();
+  }, [active, draft.symbol, workerReady]);
+  const streamed = useMarkStream(draft.symbol,active && ticketOpen && session?.authenticated===true);
+  const quote = streamed && (!ticketMark || streamed.time >= ticketMark.time) ? streamed : ticketMark;
+  const markAge = quote?.symbol === draft.symbol ? Math.max(now,Date.now())/1000 - quote.observed_at : Infinity;
+  const marketPrice = markAge >= 0 && markAge <= 15 ? quote?.price : undefined;
+  function acceptAnalysisQuote(work: SessionWork, data: BotAnalytics) {
+    if (!currentWork(work) || data.symbol !== draft.symbol || data.execution_authorized !== false ||
+        data.order_sent !== false || !Number.isFinite(data.mark_local_time) || !Number.isFinite(data.mark_time) ||
+        typeof data.mark_price !== 'string' || !/^\d+(?:\.\d+)?$/.test(data.mark_price) ||
+        !(Number(data.mark_price)>0 && Number.isFinite(Number(data.mark_price)))) return;
+    rememberMark({symbol:data.symbol,price:data.mark_price,time:data.mark_time,observed_at:data.mark_local_time!/1000});
+  }
   const entryAvailable = !snapshotIssue && !snapshot?.entry_halted;
   const newRiskPreview = workerReady && entryAvailable && workerCanPreviewNewRisk(status);
   const canProtect = workerReady && workerCanExecute(status,true);
@@ -669,8 +702,8 @@ export default function BotConnected({
               </strong>
               <small>
                 {stale
-                  ? "Güncel hesap verisi gerekli"
-                  : "Seri anlık görüntü · atomik değil"}
+                  ? "Son kayıt · gerektiğinde yenileyin"
+                  : "Son hesap görüntüsü"}
               </small>
             </div>
           </div>
@@ -747,7 +780,7 @@ export default function BotConnected({
                     : refreshing
                       ? "Güncel hesap verileri alınıyor…"
                     : snapshotIssue
-                    ? "Hesap görünümü bekleniyor. Bağlantı hazır olduğunda otomatik yenilenecek."
+                    ? "Hesap görünümü doğrulanamadı. Hesabı yenile ile tekrar deneyin."
                     : !snapshot
                     ? "Hesap görünümü otomatik alınıyor."
                     : stale
@@ -1210,6 +1243,12 @@ export default function BotConnected({
               )}
             </div>
             {(compact || tab === "Yeni işlem") && (
+              <>
+              {snapshot?.sessions.filter(s => s.state === 'MANAGING_WITHOUT_STOP').map(s => (
+                <p key={s.session_id} className="bot-warning" role="status">
+                  {s.symbol} pozisyonunda Stop Loss kapalı. Bu pozisyon stopsuz açık kaldığı sürece başka bir sembolde yeni işlem açamazsınız.
+                </p>
+              ))}
               <BotPlanForm
                 draft={draft}
                 onDraft={onDraft}
@@ -1217,7 +1256,9 @@ export default function BotConnected({
                 priceFilter={priceFilter}
                 pending={busy}
                 marketPrice={marketPrice}
-                accountSettings={!stale&&snapshot?.symbol===draft.symbol ? snapshot.settings : undefined}
+                markExpiresAt={quote ? quote.observed_at*1000+15000 : undefined}
+                settingsStale={stale}
+                accountSettings={snapshot?.symbol===draft.symbol ? snapshot.settings : undefined}
                 commandDisabled={commandDisabled}
                 onSettingPreview={command=>{if(!commandDisabled(command.operation))void task<BotReviewResult>("PREVIEW_COMMAND",command,j=>setReview({job:j,value:j.result,opener:j.opener,ticketSetting:true}));}}
                 marketPending={refreshing}
@@ -1236,7 +1277,8 @@ export default function BotConnected({
                     },
                   );
                 }}
-              >{analyticsWork && <BotPlanAnalytics marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
+              >{analyticsWork && <BotPlanAnalytics onQuote={data=>acceptAnalysisQuote(analyticsWork,data)} marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!snapshotIssue&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
+              </>
             )}
           </div>
           {sourceChanged && (
@@ -1297,7 +1339,6 @@ export default function BotConnected({
                 accountReading.current=false;
                 needsNewAccountRead.current=true;
                 setRefreshing(false);
-                nextAccountRead.current=0;
                 setSnapshot(null);
                 setTab(review.ticketSetting ? "Yeni işlem" : "Kayıtlar");
               },

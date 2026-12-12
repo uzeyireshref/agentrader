@@ -367,7 +367,11 @@ class AccountOwnership:
                 for proof in proofs:
                     if proof['session_id'] == session['id']:
                         amount = number(proof['amount'])
-                        proof['protected'] = not amount or journal.classify(amount, details) == 'PROTECTED'
+                        if amount:
+                            status = journal.classify(amount, details)
+                            proof['protected'] = status == 'PROTECTED'
+                            if status == 'MANAGING_WITHOUT_STOP':
+                                proof['stop_disabled'] = True
         for o in normal:
             owned=normal_map.get((o['symbol'],o['clientOrderId']))
             if owned is not None:

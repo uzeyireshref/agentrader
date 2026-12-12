@@ -163,6 +163,8 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
                       'code':exc.code if type(exc.code) is int else None, 'delivery_status':delivery}
         if isinstance(exc, LocalRateLimit):
             diagnostic['reason'] = LocalRateLimit.reason
+        elif isinstance(exc, RequestBudgetExpired) and delivery == 'READ_FAILED':
+            diagnostic['reason'] = 'READ_BUDGET_EXPIRED'
         if attempt is not None:
             attempt.exchange(exc.code, exc.http_status, delivery)
             attempt.exception(exc, frames=True)
@@ -478,6 +480,15 @@ def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sle
         return _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records)
 
 
+def active_job_budget(action, *, slack, ready, protecting, timers, timer_budget):
+    # Only non-executing work can borrow unused time from the 12s monitor turn.
+    if timers or timer_budget is not None:
+        return min(3, timer_budget) if timer_budget is not None else 3
+    if ready and not protecting and action in ('SNAPSHOT', 'ANALYZE_PLAN', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION'):
+        return max(3, min(8, slack))
+    return 3
+
+
 def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records):
     from .worker_readiness import WorkerReadiness
     readiness = WorkerReadiness()
@@ -512,7 +523,9 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 if reviewed['payload']['kind']=='STOP_GRID' and reviewed['payload']['close_position']:
                     return max(0, command_deadline(reviewed, engine.clock).remaining())
         if active or timers:
-            return min(3, timer_budget) if timer_budget is not None else 3
+            return active_job_budget(job['action'], slack=started + 12 - time.monotonic() - interval,
+                                     ready=not readiness.reasons and worker_error is None,
+                                     protecting=protecting, timers=timers, timer_budget=timer_budget)
         return idle_job_budget
 
     def observe(engine):

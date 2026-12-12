@@ -119,6 +119,29 @@ class BetaBoundaryTests(unittest.TestCase):
             self.assertEqual(caught.exception.code, 1008)
         self.hub.acquire.assert_not_called()
 
+    def test_mark_stream_uses_authenticated_socket_and_accepts_only_fresh_mark(self):
+        import time
+        from agentrader.api.market import mark_packet
+        url = 'wss://beta.example.com/api/market-stream?symbol=ETHUSDT&price_type=MARK_PRICE'
+        headers = {'origin': self.settings.public_origin}
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect(url, headers=headers):
+                pass
+        self.client.post('/api/session', headers=self.auth)
+        now = int(time.time()*1000)
+        frame = dict(e='markPriceUpdate', s='ETHUSDT', E=now, p='1462.50')
+        for change in (dict(s='BTCUSDT'), dict(E=now-15001), dict(E=now+1), dict(e='kline'), dict(p='NaN'), dict(p='0')):
+            self.assertIsNone(mark_packet(frame | change, 'ETHUSDT', now, 0))
+        self.assertIsNone(mark_packet(frame, 'ETHUSDT', now, now))
+        with patch('agentrader.api.market.PublicSocket') as socket:
+            def receive():
+                time.sleep(.01)
+                return frame
+            socket.return_value.receive.side_effect = receive
+            with self.client.websocket_connect(url, headers=headers) as ws:
+                self.assertEqual(ws.receive_json(), dict(type='MARK_PRICE', symbol='ETHUSDT', price='1462.50', time=now))
+            socket.assert_called_once_with('ETHUSDT', None)
+
     def test_websocket_accepts_secure_session_through_loopback_proxy(self):
         self.client.post('/api/session', headers=self.auth)
         from agentrader.shared.market_feed import FeedUnavailable

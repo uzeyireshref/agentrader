@@ -2,11 +2,14 @@
 import asyncio
 import contextlib
 import logging
+import re
+import time
+from decimal import Decimal
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 
 from agentrader.chart.chart_market import InvalidMarket, MarketUnavailable
-from agentrader.shared.market_feed import FeedUnavailable
+from agentrader.shared.market_feed import FeedUnavailable, PublicSocket
 from agentrader.chart.higher_timeframe import higher_context
 from .boundary import boundary_error
 from .session import authentication_failure
@@ -15,7 +18,69 @@ from .session import authentication_failure
 logger = logging.getLogger('uvicorn.error.agentrader.market')
 
 
+def mark_packet(frame, symbol, now_ms, previous):
+    if not isinstance(frame, dict) or frame.get('e') != 'markPriceUpdate' or frame.get('s') != symbol:
+        return None
+    price, stamp = frame.get('p'), frame.get('E')
+    if (type(stamp) is not int or stamp <= previous or not 0 <= now_ms - stamp <= 15000
+            or not isinstance(price, str) or len(price) > 40 or not re.fullmatch(r'[0-9]+(?:\.[0-9]+)?', price)
+            or Decimal(price) <= 0):
+        return None
+    return dict(type='MARK_PRICE', symbol=symbol, price=price, time=stamp)
+
+
+class MarkStreams:
+    # One producer per symbol on the API event loop. Slow clients only need the last price.
+    def __init__(self):
+        self.feeds = {}
+
+    async def produce(self, symbol, subscribers):
+        socket = None
+        try:
+            socket = await asyncio.to_thread(PublicSocket, symbol, None)
+            last, received = 0, time.monotonic()
+            while subscribers and time.monotonic() - received < 15:
+                frame = await asyncio.to_thread(socket.receive)
+                packet = mark_packet(frame, symbol, int(time.time()*1000), last)
+                if packet:
+                    last, received = packet['time'], time.monotonic()
+                    self.publish(subscribers, packet)
+        except Exception as exc:
+            logger.info('mark_stream_closed reason=%s', type(exc).__name__)
+        finally:
+            self.feeds.pop(symbol, None)
+            self.publish(subscribers, None)
+            if socket:
+                await asyncio.to_thread(socket.close)
+
+    @staticmethod
+    def publish(subscribers, packet):
+        for queue in subscribers:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(packet)
+
+    async def send(self, ws, symbol):
+        if not re.fullmatch('[A-Z0-9]{2,20}USDT', symbol):
+            raise InvalidMarket('Invalid symbol')
+        if symbol not in self.feeds:
+            if len(self.feeds) >= 8:
+                raise FeedUnavailable()
+            subscribers = set()
+            self.feeds[symbol] = subscribers, asyncio.create_task(self.produce(symbol, subscribers))
+        subscribers, _ = self.feeds[symbol]
+        queue = asyncio.Queue(maxsize=1)
+        subscribers.add(queue)
+        try:
+            while (packet := await queue.get()) is not None:
+                await ws.send_json(packet)
+            raise FeedUnavailable()
+        finally:
+            subscribers.discard(queue)
+
+
 def market_router(market, hub, ui_policy=None, settings=None):
+    marks = MarkStreams()
     router = APIRouter()
 
     @router.get('/api/markets')
@@ -62,6 +127,8 @@ def market_router(market, hub, ui_policy=None, settings=None):
                 hub.release(acquisition.result())
 
         async def send():
+            if ws.query_params.get('price_type') == 'MARK_PRICE':
+                return await marks.send(ws, symbol)
             acquisition = asyncio.create_task(asyncio.to_thread(hub.acquire, symbol, interval))
             try:
                 feed = await asyncio.shield(acquisition)
