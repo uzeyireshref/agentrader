@@ -303,6 +303,64 @@ test('a pending account refresh leaves fresh controls usable and an invalid resu
   } finally { await ctx.cleanup(); }
 });
 
+test('position values use compact Turkish display while retaining exact source values',async()=>{
+  const position={symbol:'BTCUSDT',positionSide:'LONG',positionAmt:'0.0123',entryPrice:'41250.7',
+    markPrice:'41237.96079633',unRealizedProfit:'0.69808637',liquidationPrice:'31969.57437249',
+    analytics:{roe_percent:'0.5472273047450207806',liquidation_distance_percent:'33.17117998527'}};
+  const ctx=await mount('Hesap',async url=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json(healthy);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),positions:[position,
+      {...position,symbol:'TESTUSDT',markPrice:'0.0000123456',liquidationPrice:'0'}]}});
+    return Response.json({jobs:[]});
+  });
+  try{
+    await act(async()=>ctx.root.render(terminal));
+    const cells=[...ctx.host.querySelectorAll('tbody tr:first-child td')];
+    assert.deepEqual(cells.slice(2,9).map(cell=>cell.textContent),['0.0123','41.250,70','41.237,96','0,70','0,55','31.969,57','33,17']);
+    assert.equal(cells[6].querySelector('span')?.title,position.analytics.roe_percent);
+    assert.match(ctx.host.textContent!,/0,0000123456/);
+  }finally{await ctx.cleanup();}
+});
+
+test('manual mode stays local on reopen, symbol switches and monitor changes', async t=>{
+  let jobs=0,amount='1';
+  const ctx=await mount('Hesap',async(url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json({...healthy,monitors:[{session_id:'s',symbol:'BTCUSDT',monitor:{health:'FRESH',last_position:{amount,observed_at:Date.now()/1000}}}]});
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:String(url).includes('BTCUSDT')?{...snapshot(),observed_at:Date.now()/1000-600}:null});
+    if(init?.body){
+      const body=JSON.parse(String(init.body));
+      assert.equal(body.action,'SNAPSHOT');jobs++;
+      return Response.json(job('snapshot','SUCCEEDED',{result:{...snapshot(),symbol:body.payload.symbol}}));
+    }
+    return Response.json({jobs:[]});
+  });
+  try{
+    t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
+    await act(async()=>ctx.root.render(terminal));
+    assert.equal(jobs,0);
+    const checkbox=()=>[...ctx.host.querySelectorAll('label')].find(l=>l.textContent?.includes('Hesabı yalnızca elle yenile'))!.querySelector('input')!;
+    await act(async()=>checkbox().click());
+    await act(async()=>ctx.root.render(null));
+    await act(async()=>ctx.root.render(terminal));
+    assert.equal(checkbox().checked,true);
+    await act(async()=>ctx.root.render(<BotConnected draft={{...initialBotDraft,symbol:'ETHUSDT'}} onDraft={()=>{}} onChart={()=>{}}/>));
+    await act(async()=>t.mock.timers.tick(5000));
+    amount='2';
+    await act(async()=>t.mock.timers.tick(5000));
+    await act(async()=>button(ctx.host,'Yeni işlem').click());
+    await act(async()=>button(ctx.host,'Hesap').click());
+    assert.equal(jobs,0);
+    await act(async()=>button(ctx.host,'Hesabı yenile').click());
+    assert.equal(jobs,1);
+    amount='3';
+    for(let i=0;i<6;i++)await act(async()=>t.mock.timers.tick(5000));
+    assert.equal(jobs,1);
+    assert.match(ctx.host.textContent!,/Elle yenileme açık/);
+  }finally{await ctx.cleanup();t.mock.timers.reset();}
+});
+
 test('idle status polling does not refresh the account, position changes and manual reads do', async t=>{
   let jobs = 0;
   let cacheReads = 0;
@@ -327,6 +385,12 @@ test('idle status polling does not refresh the account, position changes and man
     for (let i=0; i<12; i++) await act(async()=>t.mock.timers.tick(5000));
     assert.equal(cacheReads,1);
     assert.equal(jobs,1);
+    assert.doesNotMatch(ctx.host.textContent!,/Güncel hesap görünümü bekleniyor|Yeni giriş onayı için güncel izleme gerekiyor/);
+    for(const temporary of ['1.0000','','1.00']) {
+      amount=temporary;
+      await act(async()=>t.mock.timers.tick(5000));
+      assert.equal(jobs,1);
+    }
     amount='2';
     for (let i=0;i<3;i++) await act(async()=>t.mock.timers.tick(5000));
     assert.equal(jobs,2);

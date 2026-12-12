@@ -149,6 +149,10 @@ test('Mark stream is display-only, isolates symbols and closes on hide',async()=
  const {useMarkStream,readMark}=await import('../src/markStream');
  const now=Date.now();
  const frame={type:'MARK_PRICE',symbol:'ETHUSDT',price:'1450.25',time:now};
+ const packet=JSON.stringify({...frame,time:now+1200,stream_started_at:now+1300});
+ assert.equal(readMark(packet,'ETHUSDT',now,now-200)?.observed_at,(now-300)/1000);
+ assert.equal(readMark(packet,'ETHUSDT',now+15000,now-200),null);
+ assert.equal(readMark(packet,'ETHUSDT',now,now+1),null);
  for(const delta of [{price:'0'},{symbol:'BTCUSDT'},{type:'kline'},{time:now-15001},{time:now+1}]){
   assert.equal(readMark(JSON.stringify({...frame,...delta}),'ETHUSDT',now),null);
  }
@@ -163,7 +167,10 @@ test('Mark stream is display-only, isolates symbols and closes on hide',async()=
   onmessage?: (e:{data:string})=>void;
   constructor(public url:string){clients.push(this);}
   close(){this.closed=true;}
-  sendFrame(){this.onmessage?.({data:JSON.stringify(frame)});}
+  sendFrame(){
+    const stamp=Date.now()+1200;
+    this.onmessage?.({data:JSON.stringify({...frame,time:stamp,stream_started_at:stamp+50})});
+  }
  }
  globalThis.WebSocket=Socket as unknown as typeof WebSocket;
  function View({symbol}:{symbol:string}){return <span>{useMarkStream(symbol,true)?.price??'waiting'}</span>;}

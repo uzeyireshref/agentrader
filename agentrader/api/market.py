@@ -69,11 +69,13 @@ class MarkStreams:
             subscribers = set()
             self.feeds[symbol] = subscribers, asyncio.create_task(self.produce(symbol, subscribers))
         subscribers, _ = self.feeds[symbol]
+        # Per client, even when it joins an existing symbol producer.
+        stream_started_at = int(time.time()*1000)
         queue = asyncio.Queue(maxsize=1)
         subscribers.add(queue)
         try:
             while (packet := await queue.get()) is not None:
-                await ws.send_json(packet)
+                await ws.send_json(dict(packet, stream_started_at=stream_started_at))
             raise FeedUnavailable()
         finally:
             subscribers.discard(queue)

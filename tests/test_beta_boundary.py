@@ -139,7 +139,9 @@ class BetaBoundaryTests(unittest.TestCase):
                 return frame
             socket.return_value.receive.side_effect = receive
             with self.client.websocket_connect(url, headers=headers) as ws:
-                self.assertEqual(ws.receive_json(), dict(type='MARK_PRICE', symbol='ETHUSDT', price='1462.50', time=now))
+                packet = ws.receive_json()
+                self.assertGreaterEqual(packet.pop('stream_started_at'), now)
+                self.assertEqual(packet, dict(type='MARK_PRICE', symbol='ETHUSDT', price='1462.50', time=now))
             socket.assert_called_once_with('ETHUSDT', None)
 
     def test_websocket_accepts_secure_session_through_loopback_proxy(self):

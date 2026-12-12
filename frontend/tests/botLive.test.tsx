@@ -205,7 +205,10 @@ test('account reads once on opening and waits for manual refresh while idle',asy
   await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
   await act(async()=>render(false));Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
   await act(async()=>{t.mock.timers.tick(30000);});assert.equal(actions.length,2);
-  await act(async()=>render(true));assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT','SNAPSHOT']);
+  await act(async()=>render(true));
+  assert.deepEqual(actions,['SNAPSHOT','SNAPSHOT']);
+  assert.match(host.textContent!,/Son kayıt/);
+  assert.match(host.textContent!,/100/);
   const section=[...host.querySelectorAll('button')].find(b=>b.textContent==='Yönetim')!;await act(async()=>section.click());assert.equal(new URLSearchParams(window.location.search).get('section'),'Yönetim');assert.equal(new URLSearchParams(window.location.search).get('view'),'bot');
  }finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;t.mock.timers.reset();if(descriptor)Object.defineProperty(document,'visibilityState',descriptor);else Reflect.deleteProperty(document,'visibilityState');}
 });

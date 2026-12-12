@@ -26,6 +26,33 @@ import { entryReceipt, firstMonitorPending, cancellationText, commandOutcome, jo
 import {isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue} from "./botConnection";
 import type {OrderPriceFilter} from "./botReferencePrice";
 import type { BotDraft } from "./botPrototype";
+const manualAccountKey = 'agentrader.account.manual';
+function manualAccountPreference() {
+  try { return window.localStorage.getItem(manualAccountKey)==='1'; }
+  catch { return false; }
+}
+
+// A missed observation is not a close. Compare decimal strings without losing precision.
+function trackedPositions(rows: NonNullable<BotStatus['monitors']>, previous: Map<string,string>|null) {
+  const current = new Map<string,string>();
+  for (const row of rows) {
+    const amount = row.monitor.last_position?.amount;
+    const valid = amount && /^-?\d+(?:\.\d+)?$/.test(amount);
+    const normalized = valid ? amount.replace(/^(-?)0+(?=\d)/, '$1').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/,'') : previous?.get(row.session_id) ?? '';
+    current.set(row.session_id, normalized==='-0'?'0':normalized);
+  }
+  return current;
+}
+
+const positionDecimals = new Intl.NumberFormat('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const smallDecimals = new Intl.NumberFormat('tr-TR',{maximumSignificantDigits:6});
+function PositionValue({value,price=false}:{value?:string|null;price?:boolean}) {
+  if (value==null||!Number.isFinite(Number(value))) return <>—</>;
+  const number=Number(value);
+  const format=number!==0&&Math.abs(number)<(price?100:0.01)?smallDecimals:positionDecimals;
+  return <span title={value}>{format.format(number)}</span>;
+}
+
 function pairIntentHeaders() {
   const intent = crypto.randomUUID().replaceAll('-', '');
   document.cookie = 'agentrader_pair_intent=' + intent + '; Path=/; SameSite=Strict; Max-Age=43260' + (location.protocol === 'https:' ? '; Secure' : '');
@@ -128,7 +155,7 @@ export default function BotConnected({
     needsNewAccountRead.current = false;
     analyticsReading.current = false;
     initialRead.current = true;
-    positionKey.current = null;
+    positionsSeen.current = null;
     gate.current = false;
     setStatus(null);
     setTicketMark(null);
@@ -162,7 +189,20 @@ export default function BotConnected({
   const accountReading = useRef(false);
   const analyticsReading = useRef(false);
   const initialRead = useRef(true);
-  const positionKey = useRef<string | null>(null);
+  const positionsSeen = useRef<Map<string,string>|null>(null);
+  const [manualAccount,setManualAccount] = useState(manualAccountPreference);
+  const manualOnly = useRef(manualAccount);
+  function accountMode(manual:boolean) {
+    manualOnly.current=manual;
+    setManualAccount(manual);
+  }
+  useLayoutEffect(()=>{
+    if(!active)return;
+    const sync=()=>accountMode(manualAccountPreference());
+    sync();
+    window.addEventListener('storage',sync);
+    return ()=>window.removeEventListener('storage',sync);
+  },[active]);
   const needsNewAccountRead = useRef(false);
   const accountSerial = useRef(0);
   const ticketOpen = compact || tab === "Yeni işlem";
@@ -308,9 +348,12 @@ export default function BotConnected({
     setNow(Date.now());
     await statusRefresh(showReadings, async st => {
       if (Array.isArray(st.monitors)) {
-        const key = JSON.stringify(st.monitors.map(m => [m.session_id,m.monitor.last_position?.amount]).sort());
-        if (positionKey.current !== null && positionKey.current !== key) needsNewAccountRead.current = true;
-        positionKey.current = key;
+        const before=positionsSeen.current;
+        const after=trackedPositions(st.monitors,before);
+        if (before && (before.size!==after.size || [...after].some(([id,amount])=>before.get(id)!==amount))) {
+          needsNewAccountRead.current=true;
+        }
+        positionsSeen.current=after;
       }
       if (workerCanRead(st) && !gate.current && !analyticsReading.current &&
           (initialRead.current || needsNewAccountRead.current)) await refreshAccount();
@@ -334,6 +377,11 @@ export default function BotConnected({
     initialRead.current = false;
     const skipCache = force || needsNewAccountRead.current;
     needsNewAccountRead.current = false;
+    if (skipCache && !force && manualOnly.current) {
+      accountReading.current=false;
+      setSnapshot(null);
+      return;
+    }
     if (force) setRefreshing(true);
     try {
       const current = () => currentWork(work) && generation === accountSerial.current;
@@ -359,9 +407,11 @@ export default function BotConnected({
           setSnapshotIssue(null);
           setNow(Date.now());
         }
-        if (age >= 0 && age < 10) return;
+        // Reopening the panel must not turn the age of a valid cache into a broker request.
+        // Stale data remains labelled and cannot authorize position-dependent actions.
+        if (age >= 0) return;
       }
-      if (gate.current) return;
+      if (gate.current || (!force && manualOnly.current)) return;
       setRefreshing(true);
       const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner, force);
       if (!current()) return;
@@ -587,7 +637,9 @@ export default function BotConnected({
             : status
               ? status.worker === "FRESH"
                 ? canIncrease
-                  ? "Demo işlemleri açık"
+                  ? snapshot?.sessions.some(s=>s.state==='MANAGING_WITHOUT_STOP')
+                    ? "Demo açık · Stopsuz pozisyon yeni girişi kısıtlıyor"
+                    : "Demo işlemleri açık"
                   : snapshotIssue
                     ? "Yeni risk beklemede · hesap görünümü doğrulanamadı"
                     : status.error_code === "WORKER_READINESS_STORAGE_UNAVAILABLE"
@@ -602,8 +654,7 @@ export default function BotConnected({
       </header>
       {session?.authenticated&&status?.queue&&status.queue.pending+status.queue.running>0&&<p className="bot-queue-status" role="status">Kuyrukta {status.queue.pending} talep · İşleniyor {status.queue.running}{(status.queue.oldest_pending_age_seconds??0)>30&&<> · En eski talep {status.queue.oldest_pending_age_seconds} saniyedir bekliyor</>}</p>}
       {status?.worker==='FRESH'&&status.progress&&now/1000-status.progress.updated_at>30&&<p role="alert" className="bot-live-notice">Worker bağlantısı canlı; {status.progress.phase==='MONITORING'?'oturum uzlaştırması':'mevcut iş'} {Math.floor(now/1000-status.progress.updated_at)} saniyedir tamamlanmadı. Talep yeniden gönderilmedi.</p>}
-      {status?.monitors?.filter(row => row.monitor_paused || row.monitor.health !== 'FRESH' ||
-        (row.monitor.last_position && (stale || snapshotIssue || !workerReady))).map(row => firstMonitorPending(row, now, status) ? (
+      {status?.monitors?.filter(row => row.monitor_paused || row.monitor.health !== 'FRESH').map(row => firstMonitorPending(row, now, status) ? (
         <p key={row.session_id} role="status" className="bot-queue-status">
           {row.symbol} · İlk izleme bekleniyor. Güncel sonuç gelene kadar yeni girişler kapalı.
         </p>
@@ -612,7 +663,6 @@ export default function BotConnected({
           {row.symbol} · {row.monitor_paused ? 'Otomatik takip duraklatılmış.'
             : row.monitor.health === 'STOPPED' ? 'Otomatik takip durmuş.'
             : row.monitor.health === 'NOT_OBSERVED' ? 'Başarılı izleme kaydı henüz oluşmadı.'
-            : row.monitor.health === 'FRESH' ? 'Güncel hesap görünümü bekleniyor.'
             : 'Son izleme turu güncel veya başarılı değil.'}
           {row.monitor.last_position && <span> {row.session_id} · Son bilinen net miktar {row.monitor.last_position.amount}
             {' · '}{new Date(row.monitor.last_position.observed_at*1000).toLocaleString('tr-TR')} (canlı değil).</span>}
@@ -694,14 +744,16 @@ export default function BotConnected({
               </div>
             ))}
             <div>
-              <small>Veri zamanı</small>
+              <small>{manualAccount ? "Veri zamanı · elle yenileme" : "Veri zamanı"}</small>
               <strong className="bot-data-time">
                 {snapshot
-                  ? new Date(snapshot.observed_at * 1000).toLocaleTimeString('tr-TR')
+                  ? new Date(snapshot.observed_at * 1000).toLocaleString('tr-TR')
                   : snapshotIssue ? "Doğrulanamadı" : "—"}
               </strong>
               <small>
-                {stale
+                {refreshing && snapshot
+                  ? "Yenileniyor · önceki değerler gösteriliyor"
+                  : stale
                   ? "Son kayıt · gerektiğinde yenileyin"
                   : "Son hesap görüntüsü"}
               </small>
@@ -782,7 +834,7 @@ export default function BotConnected({
                     : snapshotIssue
                     ? "Hesap görünümü doğrulanamadı. Hesabı yenile ile tekrar deneyin."
                     : !snapshot
-                    ? "Hesap görünümü otomatik alınıyor."
+                    ? manualAccount ? "Elle yenileme açık. Güncel veriler için Hesabı yenile düğmesini kullanın." : "Hesap görünümü bekleniyor."
                     : stale
                       ? "Son alınan hesap görünümü. Pozisyona bağlı işlemler için hesabı yenileyin."
                       : canProtect && !canIncrease
@@ -801,6 +853,17 @@ export default function BotConnected({
               {tab === "Geri bildirim" && <BotFeedback />}
               {tab === "Hesap" && (
                 <>
+                  <label className="bot-check">
+                    <input type="checkbox" checked={manualAccount} onChange={event=>{
+                      const manual=event.target.checked;
+                      accountMode(manual);
+                      try { window.localStorage.setItem(manualAccountKey,manual?'1':'0'); }
+                      catch { /* The preference remains valid for this view. */ }
+                      if(!manual && !snapshot && workerReady) void refreshAccount();
+                    }}/>
+                    Hesabı yalnızca elle yenile
+                  </label>
+                  <p className="bot-note">Bu tercih tüm bot sekmeleri ve grafik işlem paneli için geçerlidir. Canlı Mark, pozisyon takibi ve emir öncesi kontroller devam eder.</p>
                   <h2>
                     Açık pozisyonlar{" "}
                     <small>
@@ -840,11 +903,12 @@ export default function BotConnected({
                               </td>
                               <td>{p.positionSide}</td>
                               <td>{p.positionAmt}</td>
-                              <td>{p.entryPrice}</td>
-                              <td>{p.markPrice}</td>
-                              <td>
-                                {stale?'—':p.unRealizedProfit ?? p.unrealizedProfit}
-                              </td><td>{stale?'—':p.analytics?.roe_percent??'—'}</td><td>{stale||!p.liquidationPrice||Number(p.liquidationPrice)<=0?'—':p.liquidationPrice}</td><td>{stale?'—':p.analytics?.liquidation_distance_percent??'—'}</td>
+                              <td><PositionValue price value={p.entryPrice}/></td>
+                              <td><PositionValue price value={p.markPrice}/></td>
+                              <td><PositionValue value={stale?null:p.unRealizedProfit ?? p.unrealizedProfit}/></td>
+                              <td><PositionValue value={stale?null:p.analytics?.roe_percent}/></td>
+                              <td><PositionValue price value={stale||Number(p.liquidationPrice)<=0?null:p.liquidationPrice}/></td>
+                              <td><PositionValue value={stale?null:p.analytics?.liquidation_distance_percent}/></td>
                             </tr>
                           ))}
                       </tbody>
@@ -852,7 +916,7 @@ export default function BotConnected({
                   </div>
                   {!snapshot && (
                     <p>
-                      Worker hazır olduğunda gerçek hesap verisi otomatik yenilenir.
+                      Hesap verisi yok. Hesabı yenile düğmesiyle güncel verileri alabilirsiniz.
                     </p>
                   )}
                   {snapshot &&
@@ -887,7 +951,7 @@ export default function BotConnected({
                         Giriş gerçekleşmesi {s.entry_observation.filled} / {s.entry_observation.quantity}
                         {" · "}{s.entry_observation.status === 'CANCELED' ? 'Kalan giriş iptal edildi' : s.entry_observation.status}
                         {" · "}Dolmayan miktar {s.entry_observation.unfilled}{" · "}
-                        {new Date(s.entry_observation.observed_ms).toLocaleTimeString("tr-TR")}
+                        {new Date(s.entry_observation.observed_ms).toLocaleString("tr-TR")}
                       </p>}
                       {s.engine === 'v2' && !s.entry_observation && <p>Giriş miktarı henüz doğrulanmadı.</p>}
                       {s.entry_observation?.cancel_pending && <p role="alert">
@@ -932,7 +996,7 @@ export default function BotConnected({
                           Son izleme: {s.runtime_health.state} ·{" "}
                           {new Date(
                             s.runtime_health.observed_at * 1000,
-                          ).toLocaleTimeString()}
+                          ).toLocaleTimeString("tr-TR")}
                           {s.runtime_health.state==='EXIT_DELIVERY_PENDING'&&<><br/>Çıkış emrinin sonucu doğrulanıyor. Emir tekrar gönderilmeyecek. Güncel miktar doğrulanana kadar yeni azaltma bekliyor.</>}
                           {s.runtime_health.state==='CLEANUP_REQUIRED'&&s.runtime_health.net_position_amount==='0'&&<><br/>Son kontrolde pozisyon sıfır. Emirlerin son durumu doğrulanana kadar risk rezervi tutuluyor.</>}
                           {s.runtime_health.net_position_amount!=null&&<><br/>

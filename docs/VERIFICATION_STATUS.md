@@ -1,5 +1,13 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · Hesap yenileme tercihi (yerel)
+
+Otomatik yenileme varsayılanında eski ama doğrulanmış görünümle tekrar açılışın yeni bir istek üretmesini bekleyen eski test güncellendi. Elle yenileme testinde yeniden açma, sözleşme seçimi, sekme ve pozisyon değişiklikleri otomatik SNAPSHOT üretmedi. Kullanıcı düğmesi bir okuma üretti. Eksik miktar ve aynı miktarın farklı ondalık gösterimleri ek sorgu üretmedi. 604 arayüz testi, derleme ve üç izole Chromium senaryosu geçti. Gerçek sunucudaki geçmiş okumaların tetikleyicisi kayıtlardan belirlenemedi. Yeni tercih henüz VPS'de etkin değil.
+
+## 13 Aralık 2026 · Mark saat farkı ve izleme uyarısı (yerel)
+
+2e9c4cb üzerinde hesap görünümü eskidiğinde FRESH izlemeye uyarı veren ve 1,2 saniye gerideki istemcide Mark verisini reddeden iki durum önce başarısız oldu. Bağlantı başına sunucu başlangıç zamanı ve istemcinin isteği başlattığı an kullanılarak fiyat yaşı hesaplandı. 15 saniyelik sınır korunuyor. İzleme uyarısı duraklatma ve izleme sağlığını esas alıyor. İzole ortamda 602 arayüz ve seçili 470 Python testi geçti. Tarayıcının gerçek ağ koşullarındaki doğrulaması açık.
+
 ## 13 Aralık 2026 · Hibrit sürüm Demo VPS’de etkin
 
 [GitHub Actions 49026484054](https://github.com/uzeyireshref/agentrader/actions/runs/49026484054) test ve aktarım adımlarını tamamladı. Bot ve Guardian çalışırken araç paketi otomatik doğrulayıp bekletti (`STAGED_NOT_ACTIVE`). SHA-256 eşleşti. Yedek ve manuel bakım sonrasında etkin sürüm 6a514b5'ten 8186c3a'ya geçti. Aynı oturum ve pozisyon miktarı korundu. Yeni emir gönderilmedi. Son kontrolde işçi READY, izleme FRESH, Guardian ARMED. VPS içinden uygulamanın kimlik doğrulamalı Mark kanalında zaman damgası ilerleyen iki güncel veri alındı. Kullanıcının tarayıcısından bağlantı, gerçek yükte ön kontrol gecikmesi ve maliyet değişimi ölçülmedi.
