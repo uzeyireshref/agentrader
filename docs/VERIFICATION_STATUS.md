@@ -1,8 +1,14 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · aafa52f Demo VPS’de etkin
+
+[GitHub Actions](https://github.com/uzeyireshref/agentrader/actions/runs/49028523580) paketi doğrulayıp VPS’ye aktardı. Çalışan servislerin kilidi nedeniyle STAGED_NOT_ACTIVE sonrasında elle etkinleştirildi. İlk kontrolde EXECUTION_REVIEW_REQUIRED ve NOT_READY görüldü, kurucu API’yi durdurdu. API yeniden başlatıldı. İlk okumadaki LocalRateLimit sonrasında post ve finish geçti. Sürüm kaydı aafa52f, işçi READY, izleme FRESH, Guardian ARMED. Mevcut oturum ve pozisyon korundu. Sunucunun yerel WebSocket bağlantısında art arda iki güncel Mark iletisi doğrulandı. Dış tarayıcı bağlantısı sınanmadı.
+
+Ağdan yalıtılmış Ubuntu 24.04 üzerinde 19 plan ve portföy testi geçti. Ek SINGLE nominal taslak denemesinde ilk örnekte para birimi eksikti. USDT ile Cross stoplu ve Isolated stopsuz taslak kabul edildi, Cross stopsuz taslak reddedildi. Bu kontrol yalnızca plan doğrulamasını kapsar.
+
 ## 13 Aralık 2026 · Hesap yenileme tercihi (yerel)
 
-Otomatik yenileme varsayılanında eski ama doğrulanmış görünümle tekrar açılışın yeni bir istek üretmesini bekleyen eski test güncellendi. Elle yenileme testinde yeniden açma, sözleşme seçimi, sekme ve pozisyon değişiklikleri otomatik SNAPSHOT üretmedi. Kullanıcı düğmesi bir okuma üretti. Eksik miktar ve aynı miktarın farklı ondalık gösterimleri ek sorgu üretmedi. 604 arayüz testi, derleme ve üç izole Chromium senaryosu geçti. Gerçek sunucudaki geçmiş okumaların tetikleyicisi kayıtlardan belirlenemedi. Yeni tercih henüz VPS'de etkin değil.
+Otomatik yenileme varsayılanında eski ama doğrulanmış görünümle tekrar açılışın yeni bir istek üretmesini bekleyen eski test güncellendi. Elle yenileme testinde yeniden açma, sözleşme seçimi, sekme ve pozisyon değişiklikleri otomatik SNAPSHOT üretmedi. Kullanıcı düğmesi bir okuma üretti. Eksik miktar ve aynı miktarın farklı ondalık gösterimleri ek sorgu üretmedi. 604 arayüz testi, derleme ve üç izole Chromium senaryosu geçti. Gerçek sunucudaki geçmiş okumaların tetikleyicisi kayıtlardan belirlenemedi. Elle yenileme tercihi aafa52f ile VPS’de kullanılabilir.
 
 ## 13 Aralık 2026 · Mark saat farkı ve izleme uyarısı (yerel)
 
