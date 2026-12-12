@@ -22,6 +22,78 @@ spec.loader.exec_module(deploy)
 COMMIT = 'a' * 40
 
 
+class StagingBoundary(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.root = root
+        self.incoming = root / 'incoming.tgz'
+        self.pending = root / 'pending-release.tgz'
+        self.pending.write_bytes(b'previous')
+        (root / 'current/.venv/lib/python3.12/site-packages').mkdir(parents=True)
+        self.enterContext(patch.object(deploy, 'BASE', root))
+        self.enterContext(patch.object(deploy, 'INCOMING', self.incoming))
+        self.activate = self.enterContext(patch.object(deploy, 'deploy', side_effect=AssertionError))
+        self.enterContext(patch.object(deploy, 'run', side_effect=AssertionError))
+        self.held = self.enterContext((root / 'lock').open('wb'))
+        self.other = self.enterContext((root / 'lock').open('rb'))
+        fcntl.flock(self.held, fcntl.LOCK_SH)
+        wheel = io.BytesIO()
+        with zipfile.ZipFile(wheel, 'w') as archive:
+            archive.writestr('agentrader/__init__.py', 'raise AssertionError')
+        self.payload = wheel.getvalue()
+
+    def package(self, corrupt=False):
+        name = 'agentrader-fixture.whl'
+        manifest = dict(schema='github-readonly-deploy/1', commit=COMMIT,
+                        financial_execution=False, files={name: hashlib.sha256(self.payload).hexdigest()})
+        with tarfile.open(self.incoming, 'w:gz') as out:
+            for key, content in [('manifest.json', json.dumps(manifest).encode()),
+                                 (name, b'corrupt' if corrupt else self.payload)]:
+                item = tarfile.TarInfo(key)
+                item.size = len(content)
+                out.addfile(item, io.BytesIO(content))
+
+    def test_shared_only_stages_repeatedly(self):
+        self.package()
+        for _ in range(2):
+            with (self.root / 'lock').open('rb') as fd:
+                deploy.with_lock(fd, COMMIT)
+            self.assertEqual(self.pending.read_bytes(), self.incoming.read_bytes())
+            self.assertEqual(self.pending.stat().st_mode & 0o777, 0o600)
+        self.assertTrue((self.root / 'current/.venv').is_dir())
+        self.activate.assert_not_called()
+        with self.assertRaises(BlockingIOError):
+            fcntl.flock(self.other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_exclusive_never_stages(self):
+        fcntl.flock(self.held, fcntl.LOCK_EX)
+        with self.assertRaisesRegex(SystemExit, 'DEPLOYMENT_IN_PROGRESS'):
+            deploy.with_lock(self.other, COMMIT)
+        self.assertEqual(self.pending.read_bytes(), b'previous')
+
+    def test_competing_stage_never_replaces_package(self):
+        with (self.root / '.stage.lock').open('a') as fd:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(SystemExit, 'STAGING_IN_PROGRESS'):
+                deploy.with_lock(self.other, COMMIT)
+        self.assertEqual(self.pending.read_bytes(), b'previous')
+
+    def test_invalid_package_cannot_replace_valid_one(self):
+        for corrupt, commit in [(True, COMMIT), (False, 'b'*40)]:
+            self.package(corrupt)
+            with self.assertRaises(ValueError):
+                deploy.with_lock(self.other, commit)
+            self.assertEqual(self.pending.read_bytes(), b'previous')
+
+    def test_unlocked_dispatch_preserves_deploy_checks(self):
+        fcntl.flock(self.held, fcntl.LOCK_UN)
+        with patch('grp.getgrnam', return_value=Mock(gr_gid=0)), patch('os.fchown'), patch('os.fchmod'):
+            with patch.object(deploy, 'deploy') as activate:
+                deploy.with_lock(self.other, COMMIT)
+                activate.assert_called_once_with(COMMIT)
+        self.assertEqual(self.pending.read_bytes(), b'previous')
+
+
 class PackageBoundary(unittest.TestCase):
     def check(self, *, member='beta_ops.py', corrupt=False, extra=False, commit=COMMIT,
               financial=False, symlink=False):

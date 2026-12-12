@@ -285,6 +285,54 @@ def rollback_release(current, manifest, schemas, configuration, env):
     return True
 
 
+def checked_content(staging, current, commit):
+    content = staging / 'content'
+    content.mkdir()
+    manifest = validate_archive(staging / 'package.tgz', content, commit)
+    wheels = list(content.glob('agentrader-*.whl'))
+    if len(wheels) != 1:
+        raise ValueError('ONE_APPLICATION_WHEEL_REQUIRED')
+    previous_packages = installed_packages(current)
+    old_migrations = {path.relative_to(previous_packages).as_posix(): sha(path)
+                      for path in (previous_packages / 'agentrader/migrations').rglob('*.py')}
+    if package_migrations(wheels[0]) != old_migrations:
+        raise ValueError('MIGRATION_CHANGE_REQUIRES_MANUAL_DEPLOY')
+    if 'data_contract' in manifest and manifest['data_contract'] != data_contract(wheels[0], content):
+        raise ValueError('DEPLOY_DATA_CONTRACT_MISMATCH')
+    return content, wheels[0], manifest
+
+
+INCOMING = Path('/home/ghdeploy/incoming/release.tgz')
+
+
+def stage_only(commit):
+    # One bounded, root-owned pending package. Never run package code here.
+    current = (BASE / 'current').resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix='stage-', dir=BASE) as folder:
+        staging = Path(folder)
+        archive = staging / 'package.tgz'
+        limit = 150 * 1024 * 1024
+        with os.fdopen(os.open(INCOMING, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as src:
+            metadata = os.fstat(src.fileno())
+            if not stat.S_ISREG(metadata.st_mode) or not 0 < metadata.st_size <= limit:
+                raise ValueError('INVALID_INCOMING_PACKAGE')
+            with archive.open('xb') as out:
+                os.fchmod(out.fileno(), 0o600)
+                remaining = metadata.st_size
+                while remaining:
+                    block = src.read(min(remaining, 1024 * 1024))
+                    if not block:
+                        raise ValueError('INCOMPLETE_UPLOAD')
+                    out.write(block)
+                    remaining -= len(block)
+                if src.read(1):
+                    raise ValueError('UPLOAD_CHANGED')
+        checked_content(staging, current, commit)
+        digest = sha(archive)
+        os.replace(archive, BASE / 'pending-release.tgz')
+        print('STAGED_NOT_ACTIVE', commit, digest)
+
+
 def deploy(commit):
     if not re.fullmatch('[0-9a-f]{40}', commit):
         raise ValueError('INVALID_COMMIT')
@@ -303,26 +351,14 @@ def deploy(commit):
     configuration = service_configuration()
     with tempfile.TemporaryDirectory(prefix='agentrader-deploy-', dir='/opt/agentrader') as folder:
         staging = Path(folder)
-        shutil.copyfile('/home/ghdeploy/incoming/release.tgz', staging / 'package.tgz')
-        content = staging / 'content'
-        content.mkdir()
-        manifest = validate_archive(staging / 'package.tgz', content, commit)
-        wheels = list(content.glob('agentrader-*.whl'))
-        if len(wheels) != 1:
-            raise ValueError('ONE_APPLICATION_WHEEL_REQUIRED')
-        previous_packages = installed_packages(current)
-        old_migrations = {path.relative_to(previous_packages).as_posix(): sha(path)
-                          for path in (previous_packages / 'agentrader/migrations').rglob('*.py')}
-        if package_migrations(wheels[0]) != old_migrations:
-            raise ValueError('MIGRATION_CHANGE_REQUIRES_MANUAL_DEPLOY')
-        if 'data_contract' in manifest and manifest['data_contract'] != data_contract(wheels[0], content):
-            raise ValueError('DEPLOY_DATA_CONTRACT_MISMATCH')
+        shutil.copyfile(INCOMING, staging / 'package.tgz')
+        content, wheel, manifest = checked_content(staging, current, commit)
         target.mkdir(mode=0o755)
         run('/usr/bin/python3', '-m', 'venv', str(target / '.venv'))
         py = target / '.venv/bin/python'
         run(str(py), '-m', 'pip', 'install', '--no-index', '--find-links', str(content / 'wheelhouse'),
             '-r', str(content / 'requirements-linux.lock'), stdout=subprocess.DEVNULL)
-        run(str(py), '-m', 'pip', 'install', '--no-index', '--no-deps', str(wheels[0]), stdout=subprocess.DEVNULL)
+        run(str(py), '-m', 'pip', 'install', '--no-index', '--no-deps', str(wheel), stdout=subprocess.DEVNULL)
         run(str(py), '-m', 'pip', 'check')
         maintenance = target / 'scripts/maintenance'
         maintenance.mkdir(parents=True)
@@ -373,8 +409,9 @@ def deploy(commit):
     print('DEPLOYED_READ_ONLY', commit)
 
 
-if __name__ == '__main__':
-    from grp import getgrnam
+def dispatch(commit):
+    if not re.fullmatch('[0-9a-f]{40}', commit):
+        raise ValueError('INVALID_COMMIT')
 
     fd = os.open(DEPLOY_LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     with os.fdopen(fd, 'r+b') as lock:
@@ -382,7 +419,31 @@ if __name__ == '__main__':
         if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0
                 or metadata.st_nlink != 1 or metadata.st_mode & 0o022):
             raise ValueError('DEPLOY_LOCK_INVALID')
+        with_lock(lock, commit)
+
+
+def with_lock(lock, commit):
+    from grp import getgrnam
+    try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        os.fchown(fd, 0, getgrnam('agentrader').gr_gid)
-        os.fchmod(fd, 0o640)
-        deploy(sys.argv[1])
+    except BlockingIOError:
+        # Readers keep their locks during staging. A concurrent activation
+        # has an exclusive lock, so even staging must wait for it to finish.
+        try:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit('DEPLOYMENT_IN_PROGRESS') from None
+        with (BASE / '.stage.lock').open('a') as writer:
+            try:
+                fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise SystemExit('STAGING_IN_PROGRESS') from None
+            return stage_only(commit)
+    fd = lock.fileno()
+    os.fchown(fd, 0, getgrnam('agentrader').gr_gid)
+    os.fchmod(fd, 0o640)
+    deploy(commit)
+
+
+if __name__ == '__main__':
+    dispatch(sys.argv[1])

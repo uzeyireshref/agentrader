@@ -25,3 +25,15 @@ root sahipliğinde, kalıcı veriler ve `/etc/agentrader` ayrı kalır.
 
 Offline sınır testi: `python3 deploy/github/test_deploy.py` (Linux).
 Bu otomasyon yeni broker veya gerçek Binance kabulü yerine geçmez.
+
+## Finansal servisler kilidi tutarken
+
+Bot veya Guardian paylaşımlı kilit tutuyorsa araç paketi doğrular ve
+`/opt/agentrader/pending-release.tgz` dosyasını atomik olarak değiştirir.
+Yalnızca son doğrulanan paket saklanır. Araç servisleri durdurmaz, veritabanına
+dokunmaz ve bekleyen paketi kendiliğinden etkinleştirmez. Etkinleştirme için
+ayrı bir bakım işlemi gerekir. Eşzamanlı kurulum veya ikinci paket yazımı reddedilir.
+
+GitHub Actions, `STAGED_NOT_ACTIVE` yanıtındaki commit ve SHA-256 değerlerini
+denetler ve iş özetinde manuel etkinleştirme gerektiğini bildirir. Etkin sürümü
+`readlink /opt/agentrader/current` ile kontrol edin.

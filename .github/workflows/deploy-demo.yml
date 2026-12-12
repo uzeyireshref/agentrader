@@ -1,4 +1,4 @@
-name: Test and deploy read-only demo
+name: Test and deliver demo package
 on:
   push:
     branches: [main]
@@ -45,7 +45,7 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
-      - name: Transfer and activate tested release
+      - name: Transfer release and report activation status
         env:
           DEPLOY_KEY: ${{ secrets.DEMO_SSH_KEY }}
         shell: bash
@@ -65,4 +65,17 @@ jobs:
             sleep 2
           done
           scp -P 22022 -i ~/.ssh/demo -o BatchMode=yes -o StrictHostKeyChecking=yes release.tgz ghdeploy@127.0.0.1:incoming/release.tgz
-          ssh -p 22022 -i ~/.ssh/demo -o BatchMode=yes -o StrictHostKeyChecking=yes ghdeploy@127.0.0.1 "sudo /usr/local/sbin/agentrader-deploy $GITHUB_SHA"
+          result=$(ssh -p 22022 -i ~/.ssh/demo -o BatchMode=yes -o StrictHostKeyChecking=yes ghdeploy@127.0.0.1 "sudo /usr/local/sbin/agentrader-deploy $GITHUB_SHA")
+          printf '%s\n' "$result"
+          case "$(tail -n 1 <<< "$result")" in
+            "STAGED_NOT_ACTIVE $GITHUB_SHA "*)
+              digest=${result##* }
+              [[ "$digest" == "$(sha256sum release.tgz | cut -d' ' -f1)" ]] || exit 1
+              echo "::warning::Paket doğrulandı. Etkin sürüm değişmedi."
+              echo "### Manuel etkinleştirme bekleniyor · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            "DEPLOYED_READ_ONLY $GITHUB_SHA"|"ALREADY_DEPLOYED $GITHUB_SHA")
+              echo "### Etkin salt okunur sürüm · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *) echo "::error::Unrecognized deployment receipt"; exit 1 ;;
+          esac
