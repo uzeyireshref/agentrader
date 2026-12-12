@@ -642,15 +642,33 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.x.orders[s['entry_id']]['status'],'CANCELED')
         self.assertEqual(self.store.halt_reason(),'halt')
 
+    def test_limit_cannot_be_sent_after_first_approval_expires(self):
+        self.limit_plan()
+        with self.store.db:
+            self.store.db.execute('UPDATE plan_versions SET approval_until=?',(time.time()-1,))
+        with self.assertRaises(ValueError):
+            self.open()
+        self.assertEqual(self.x.calls, [])
+        self.assertFalse(self.x.orders)
+
     def test_limit_expiry_cancels_without_opening_position(self):
         self.limit_plan();sid=self.open()['session_id']
         with self.store.db:
             self.store.db.execute('UPDATE plan_versions SET approval_until=?',(time.time()-1,))
+        # Initial send approval has expired, but the accepted order belongs to the plan.
+        for execute in (False, True):
+            self.assertEqual(self.runner.manage(sid,execute)['state'],'ENTRY_PENDING')
+        self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.x.orders[self.store.active_session(sid)['entry_id']]['status'],'NEW')
+        with self.store.db:
+            self.store.db.execute("UPDATE control SET value=json_set(value,'$[2]',json_extract(value,'$[1]')) WHERE name LIKE 'plan_clock:plan:%'")
         self.assertEqual(self.runner.manage(sid,False)['state'],'ENTRY_CANCEL_REQUIRED')
         self.assertEqual(len(self.x.calls),1)
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
         self.assertEqual(self.x.amount,0)
         self.assertEqual(self.x.calls[-1][0],'DELETE')
+        self.assertEqual(self.store.db.execute(
+            "SELECT value FROM control WHERE name LIKE 'entry_cancel_reason:%'").fetchone()[0], 'DEADLINE')
 
     def test_limit_partial_fill_cancels_remainder_and_protects(self):
         self.plan['entry'].update(condition='LIMIT',trigger_price='79900')

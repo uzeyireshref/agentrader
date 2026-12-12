@@ -550,7 +550,7 @@ class V2Runner:
             record(state, result)
         return result
 
-    def _cancel(self, path, params, *, deadline=None, _on_state=None, session=None, reason="safe-cancel", command_id=None):
+    def _cancel(self, path, params, *, deadline=None, _on_state=None, session=None, reason="safe-cancel", command_id=None, entry_reason=None):
         from agentrader.shared.mutation_deadline import MutationDeadlineExpired, send_mutation
         body = json.dumps([path, params], sort_keys=True)
         cid = digest(body)
@@ -567,6 +567,9 @@ class V2Runner:
                 self.store.db.execute('INSERT INTO v2_cancellations VALUES (?,?,?)', (cid, body, 'SUBMITTING'))
             self.store.db.execute('INSERT OR IGNORE INTO control VALUES (?,?)',
                                   ('cancel_account:'+cid,self.account_ref))
+            if entry_reason and session and params.get('origClientOrderId') == session['entry_id']:
+                self.store.db.execute('INSERT OR REPLACE INTO control VALUES (?,?)',
+                                      ('entry_cancel_reason:'+session['entry_id'], entry_reason))
             if _on_state is not None:
                 _on_state(self.store.db, cid, 'SUBMITTING')
         try:
@@ -1707,6 +1710,7 @@ class V2Runner:
             if entry['status'] not in NORMAL_TERMINAL or entry['orderId'] != params['orderId']:
                 raise RestoreReviewRequired()
         if entry['status'] not in NORMAL_TERMINAL:
+            entry_reason = 'PARTIAL' if number(entry['executedQty']) else None
             if s['prepared']['entry']['params']['type'] == 'LIMIT' and number(entry['executedQty']) == 0:
                 row = self._scope(s)
                 observed_mark = self._read_strategy_mark(s)
@@ -1735,14 +1739,17 @@ class V2Runner:
                                 self.store.db.execute('INSERT OR REPLACE INTO control VALUES (?,?)',
                                                       ('entry_revoked:'+s['entry_id'], 'true'))
                             self.store.event('chart_entry_source_revoked', {'session_id': sid})
-                if in_range and not revoked and self.service.entry_deadline(row).remaining() > 0:
+                # The broker already owns this order. Only the plan window governs
+                # its remaining lifetime. Initial submission still needs both proofs.
+                if in_range and not revoked and self.service.entry_deadline(row, first=False).remaining() > 0:
                     # Persisted entry owns the reserved budget; never place another entry.
                     self._owned(s, entry, {})
                     return {'state': 'ENTRY_PENDING', 'executed': execute, 'session_id': sid}
+                entry_reason = 'OUT_OF_RANGE' if not in_range else 'REVOKED' if revoked else 'DEADLINE'
             if not execute:
                 return {'state': 'ENTRY_CANCEL_REQUIRED', 'executed': False, 'session_id': sid}
             try:
-                self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']}, session=s)
+                self._cancel('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']}, session=s, entry_reason=entry_reason)
             except ExchangeError as error:
                 if error.code != -2011 or error.delivery_status != 'REJECTED':
                     raise

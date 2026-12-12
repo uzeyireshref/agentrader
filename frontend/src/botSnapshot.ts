@@ -99,7 +99,9 @@ export function parseBotSnapshot(value: unknown, symbol: string): BotSnapshot {
     account(value.account) && list(value.positions,position) && list(value.orders,order) &&
     list(value.algo_orders,order) && list(value.sessions,session) &&
     list(value.plans, row => record(row) && identity(row.state) && identity(row.digest) &&
-      optional(row.approval_until,finite) && plan(row.plan)) &&
+      optional(row.approval_until,finite) && optional(row.released_session_id,identity) &&
+      optional(row.canceled_entry, e => record(e) && decimal(e.quantity) && decimal(e.filled) &&
+        integer(e.observed_ms) && optional(e.reason, identity)) && plan(row.plan)) &&
     list(value.commands,validSnapshotCommand) &&
     optional(value.settings, settings => record(settings) && integer(settings.leverage) &&
       Number(settings.leverage) > 0 && ['ISOLATED','CROSSED'].includes(String(settings.margin)) &&

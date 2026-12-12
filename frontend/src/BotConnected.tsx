@@ -20,7 +20,7 @@ import {
   type CommandResult,
 } from "./botApi";
 import { parseBotSnapshot, parseCachedBotSnapshot, validSnapshotCommand } from "./botSnapshot";
-import { commandOutcome, jobOutcome } from "./botOutcome";
+import { cancellationText, commandOutcome, jobOutcome } from "./botOutcome";
 import {isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue} from "./botConnection";
 import type {OrderPriceFilter} from "./botReferencePrice";
 import type { BotDraft } from "./botPrototype";
@@ -1053,16 +1053,23 @@ export default function BotConnected({
                   {jobsIssue && <p role="alert">{jobsIssue}</p>}
                   {!jobsIssue&&!jobsReady&&<p role="status">İş kayıtları okunuyor…</p>}
                   {jobsReady&&jobs.length===0&&<p className="bot-empty">Bu filtrede henüz işlem kaydı yok.</p>}
-                  {jobs.map((j) => (
-                    <article className="bot-live-session" key={j.job_id}>
+                  {jobs.map((j) => {
+                    const sid = j.receipt_session_id ?? (j.result as {session_id?:string}|null)?.session_id;
+                    const submitted = j.action === 'CONFIRM' && j.state === 'SUCCEEDED' &&
+                      (j.result_state ?? (j.result as {state?:string}|null)?.state) === 'ENTRY_SUBMITTED';
+                    const closed = submitted && sid
+                      ? snapshot?.plans.find(p => p.released_session_id === sid && p.state === 'CLOSED') : undefined;
+                    const cancellation = closed && cancellationText(closed);
+                    return <article className="bot-live-session" key={j.job_id}>
                       <strong>{names[j.action] ?? j.action}</strong>
-                      <span className="bot-job-state" data-state={j.state}>
-                        {jobOutcome(j)}
-                      </span>
+                      {cancellation ? <p role="status"><strong>{closed?.plan.symbol}</strong> · {cancellation}</p> :
+                        <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
+                          {submitted ? 'İlk yanıt alındı. Giriş emri gönderildi, gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
+                        </span>}
                       <time>
                         {new Date(j.updated_at * 1000).toLocaleString("tr-TR")}
                       </time>
-                      {j.error_code && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic ?? (j.delivery_status ? {category:"EXCHANGE", delivery_status:j.delivery_status} : undefined)).message}</p>}
+                      {j.error_code && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic ?? (j.preflight_reason ? {category:"PREFLIGHT", reason:j.preflight_reason} : j.delivery_status ? {category:"EXCHANGE", delivery_status:j.delivery_status} : undefined)).message}</p>}
                       {j.timing&&<small>Kuyruk: {j.timing.queue_seconds.toFixed(1)} sn · Yürütme: {j.timing.run_seconds.toFixed(1)} sn</small>}
                       <details>
                         <summary
@@ -1091,7 +1098,7 @@ export default function BotConnected({
                         <pre>{JSON.stringify(j.result, null, 2)}</pre>
                       </details>
                     </article>
-                  ))}
+                  })}
                   <h2>Borsa komutları</h2>
                   {snapshot?.commands.map((c) => (
                     <article className="bot-live-session" key={c.command_id}>

@@ -11,6 +11,8 @@ export type BotJob<T = unknown> = {
   automatic_resend: false;
   result_loaded?: boolean;
   result_state?: string | null;
+  receipt_session_id?: string;
+  preflight_reason?: string;
   delivery_status?: string | null;
   timing?:null|{started_at:number;finished_at:number|null;queue_seconds:number;run_seconds:number};
 };
@@ -33,6 +35,8 @@ export type CommandInput = {
   parameters: Record<string, unknown>;
 };
 export type PlanRow = {
+  canceled_entry?: {quantity:string; filled:string; observed_ms:number; reason:string|null};
+  released_session_id?: string;
   state: string;
   approval_until?: number | null;
   digest: string;

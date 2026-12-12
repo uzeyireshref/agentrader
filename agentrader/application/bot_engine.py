@@ -189,6 +189,30 @@ class BotEngine:
             pause_data={k:v for k,v in pause_data.items() if k in ('reason','observed_at','diagnostic')} if isinstance(pause_data,dict) else None
             sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=projected_status(self.store.db,s),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
         plans=self.plans.recent()
+        has_projection = self.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='order_projection'").fetchone()
+        closed = [plan for plan in plans if plan['state'] == 'CLOSED' and plan.get('session_id')
+                  and plan['plan'].get('execution', {}).get('strategy') == 'SINGLE']
+        if closed and self.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='risk_reservations'").fetchone():
+            from agentrader.bot.native_trailing import bound_session
+            for plan in closed:
+                sid = plan['session_id']
+                released = self.store.db.execute("""
+                    SELECT 1 FROM risk_reservations r JOIN managed_sessions s ON s.session_id=r.reservation_id
+                    WHERE r.reservation_id=? AND r.account_ref=? AND r.state='RELEASED' AND s.active=0
+                """, (sid, self.account_ref)).fetchone()
+                if released:
+                    session = bound_session(self.store, sid, self.account_ref, self.settings.owner)
+                    if session['status'] == 'CLOSED' and session['plan_ref']['digest'] == plan['digest']:
+                        plan['released_session_id'] = sid
+                        if has_projection and session.get('entry_id') and session['entry_id'] == plan.get('action_id'):
+                            canceled = self.store.db.execute("""
+                                SELECT quantity, filled, observed_ms FROM order_projection
+                                WHERE owner=? AND symbol=? AND client_id=? AND status='CANCELED'
+                            """, (sid, session['symbol'], session['entry_id'])).fetchone()
+                            if canceled and 0 <= number(canceled['filled']) < number(canceled['quantity']):
+                                reason = self.store.db.execute('SELECT value FROM control WHERE name=?',
+                                    ('entry_cancel_reason:'+session['entry_id'],)).fetchone()
+                                plan['canceled_entry'] = dict(canceled, reason=reason[0] if reason else None)
         return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,finished_at=self.clock(),atomic_snapshot=False,symbol=symbol,
                     account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,settings=settings,
                     commands=self.commands.list(summary=True)['commands'],entry_halted=bool(self.store.halt_reason()),risk_limits=self.risk())

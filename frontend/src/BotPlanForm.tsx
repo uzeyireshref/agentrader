@@ -129,6 +129,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
       <label>Yeni giriş süresi<select value={draft.entryWindowMinutes??5} onChange={e=>update({entryWindowMinutes:e.target.value==='60'?60:5})}>
        <option value={5}>5 dakika</option><option value={60}>60 dakika</option>
       </select></label>
+      {single && !market && <small>Bekleyen limit emri plan süresi dolunca iptal edilir. Süre plan oluşturulduğunda başlar.</small>}
       {single&&<label>Emir yanıt tercihi<select value={draft.response??''} onChange={e=>update({response:(e.target.value||undefined) as BotDraft['response']})}>
        <option value="">Varsayılan</option><option>ACK</option><option>RESULT</option>
       </select></label>}

@@ -132,6 +132,15 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(anonymous.get(status_path, headers=stale_headers).status_code, 401)
         self.assertEqual(anonymous.get(status_path, headers=bearer).status_code, 200)
 
+    def test_summary_keeps_preflight_reason(self):
+        row = self.job('PREVIEW_PLAN', {'draft': self.plan_fixture()[0]})
+        self.assertEqual(self.inbox.claim()['job_id'], row['job_id'])
+        self.inbox.finish(row['job_id'], {'diagnostic': {'category': 'PREFLIGHT', 'reason': 'PRICE_DRIFT_EXCEEDED'}},
+                          error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED')
+        summary = self.inbox.recent(summary=True)[0]
+        self.assertEqual(summary['preflight_reason'], 'PRICE_DRIFT_EXCEEDED')
+        self.assertIsNone(summary['result'])
+
     def test_job_summary_projects_only_verified_exchange_delivery(self):
         deliveries = ('UNKNOWN', 'NOT_SENT', 'REJECTED', 'READ_FAILED')
         for delivery in deliveries:
@@ -424,6 +433,8 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(p['state'],'SUCCEEDED',p);self.assertEqual(self.x.calls,[])
         self.assertNotIn('authorization_token',json.dumps(p));self.assertNotIn('token_hash',json.dumps(p))
         self.consent(p);result=self.process(True);self.assertEqual(result['state'],'SUCCEEDED',result)
+        summary = next(x for x in self.inbox.recent(summary=True) if x['job_id'] == result['job_id'])
+        self.assertEqual(summary['receipt_session_id'], result['result']['session_id'])
         self.assertTrue(self.store.sessions());count=len(self.x.calls)
         self.consent(p,'other-tab');self.assertIsNone(self.process(True));self.assertEqual(len(self.x.calls),count)
 

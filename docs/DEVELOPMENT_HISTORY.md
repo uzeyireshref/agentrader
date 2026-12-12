@@ -340,3 +340,7 @@ GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tek
 # 10 Aralık 2026 · Oturum açıldıktan sonra başarısız GRID onayı
 
 277a8a10 üzerinde son SEED kontrolündeki GET bütçe hatasından sonra başarısız iş, oluşturulmuş oturumu göstermedi. Normal GRID izleyicisi sıfır dolum görünümünü kalıcı ret kanıtının üzerine yazdı. Worker artık tüketilmiş onayın plan sürümü, digest ve giriş eylemiyle eşleşen oturumu hata sonucuna ekler. GRID hücre projeksiyonu özgün reddi korur. REVIEW_ENTRY_HALT tek SEED için özgün teslimi, rezervi ve broker hesabını yeniden denetler. Eski biçimde son claim, özgün kimliğin yokluğu ve oturumdan itibaren boş normal emir ve dolum geçmişi aranır. [Kabul raporu](../.tmp/R/grid-claim-recovery/REPORT.md)
+
+## SINGLE limit emrinin bekleme süresi · 12 Aralık 2026
+
+SINGLE limit emrini izlerken ilk gönderim onayının süresi yeniden uygulanıyordu. Borsada kabul edilmiş sıfır dolumlu emir artık yalnız plan süresi ve plan saat kanıtıyla bekler. İlk gönderim iki yetkiyi de gerektirir. Fiyat sınırı, GTD, yetki iptali, HALT ve kısmi dolum kontrolleri korunur. Kayıtlar aynı oturumun serbest bırakılmış rezervi ve terminal emriyle eşleştirilir. Gerekçe yoksa süre gözlemi kesin neden sayılmaz.

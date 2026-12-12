@@ -297,3 +297,7 @@ VPS Demo kabulünde web girişi, brokerda etkin SL/TP, iki ayrı MANAGING turu v
 GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tekrar doğrular. Risk hesap okumaları sınırlı paralel yürür. Onaylı pozisyon kapanışı gönderilince belirsiz finansal komut yoksa STOPPING oturumu worker takibine geri döner. Hesap giriş HALT’ı korunur. İlgili 217 ağsız kontrol geçti.
 
 26a0232 Demo girişinde iki koruma etkinleşti. Worker koşullu detay GET -2013 ile durdu. Tek STOP_GRID web onayı ve otomatik worker uzlaştırmasıyla CLOSED ve RELEASED doğrulandı. Yeni aday, kayıtlı borsa kimliği bulunan koşullu emri istemci kimliği sorgusunda -2013 alırsa aynı detay endpoint’inde algoId ile okur ve iki kimliği eşleştirir.
+
+## SINGLE limit emrinin bekleme süresi · 12 Aralık 2026
+
+04c406a tabanındaki dar kapsamlı düzeltme. Ubuntu 24.04 ağ izolasyonunda ilk koşuda 567 Python testi geçti. Son koşuda ek ilk gönderim testi dahil 566 geçti, önceki koşuda geçen iki NEUTRAL süre deneyi tekrarlanmadı. Derleme ve 596 arayüz testi geçti. Sentetik tarayıcı deneyinde ilk izin gerçekten dolduktan sonra aynı emir açık kaldı. Plan saat kanıtı sona erdirilince tek iptal, sıfır pozisyon ve yenilemeden sonra aynı onayda gerekçe görüldü. VPS aktivasyonu ayrı doğrulanır. 674-delivery kabulü değişmedi.
