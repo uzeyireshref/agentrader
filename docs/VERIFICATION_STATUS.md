@@ -1,5 +1,9 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · Hibrit sürüm Demo VPS’de etkin
+
+[GitHub Actions 49026484054](https://github.com/uzeyireshref/agentrader/actions/runs/49026484054) test ve aktarım adımlarını tamamladı. Bot ve Guardian çalışırken araç paketi otomatik doğrulayıp bekletti (`STAGED_NOT_ACTIVE`). SHA-256 eşleşti. Yedek ve manuel bakım sonrasında etkin sürüm 6a514b5'ten 8186c3a'ya geçti. Aynı oturum ve pozisyon miktarı korundu. Yeni emir gönderilmedi. Son kontrolde işçi READY, izleme FRESH, Guardian ARMED. VPS içinden uygulamanın kimlik doğrulamalı Mark kanalında zaman damgası ilerleyen iki güncel veri alındı. Kullanıcının tarayıcısından bağlantı, gerçek yükte ön kontrol gecikmesi ve maliyet değişimi ölçülmedi.
+
 ## 13 Aralık 2026 · Hibrit veri akışı (yerel)
 
 [Uygulama planı ve kararlar](ARCHITECTURE_DECISIONS.md#hibrit-hesap-ve-fiyat-akışı--13-aralık-2026). 762a963 tabanında önceki periyodik analiz kaldırıldı. Ubuntu 24.04 ağ izolasyonunda seçili 470 Python testi, 602 arayüz testi, arayüz derlemesi ve üç Chromium senaryosu geçti (gradual_manual, gradual_no_stop, no_fill). Bir dakikalık sanal beklemede ek hesap okuması oluşmadı. Pozisyon miktarı değişikliği ve elle yenileme birer okuma üretti. Eski periyodik okuma beklentisi güncellendi. Onay süresi ve finansal gönderim kontrolleri korunuyor. Demo Mark kanalından doğrudan bir olay okundu. Uygulamanın yeni sürümü VPS üzerinde etkinleştirilmedi. Canlı maliyet ve gecikme ölçümü yapılmadı.
