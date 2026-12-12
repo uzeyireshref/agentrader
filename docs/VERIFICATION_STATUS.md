@@ -301,3 +301,5 @@ GRID toplu emir rezervi taze sahiplik kanıtını kullanır, son gönderimde tek
 ## SINGLE limit emrinin bekleme süresi · 12 Aralık 2026
 
 04c406a tabanındaki dar kapsamlı düzeltme. Ubuntu 24.04 ağ izolasyonunda ilk koşuda 567 Python testi geçti. Son koşuda ek ilk gönderim testi dahil 566 geçti, önceki koşuda geçen iki NEUTRAL süre deneyi tekrarlanmadı. Derleme ve 596 arayüz testi geçti. Sentetik tarayıcı deneyinde ilk izin gerçekten dolduktan sonra aynı emir açık kaldı. Plan saat kanıtı sona erdirilince tek iptal, sıfır pozisyon ve yenilemeden sonra aynı onayda gerekçe görüldü. VPS aktivasyonu ayrı doğrulanır. 674-delivery kabulü değişmedi.
+
+İlk GitHub koşusu 49005890639 Python kabulünde durdu. Yerel tam koşuda eksik üretilmiş iki replay raporu kontrolü ve iş özeti sorgusunun ilgisiz hata sonucunu okuması başarısız oldu. Replay raporu dağıtım sırasıyla üretildi. Ön kontrol gerekçesini okuyan sorgu yalnız plan önizlemeleriyle sınırlandı. Test beklentileri korunarak 2.680 Python testi, 596 arayüz testi, derleme ve gerçek onay süresini bekleyen sentetik tarayıcı deneyi geçti.

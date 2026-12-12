@@ -278,7 +278,12 @@ class BotInbox:
         columns = 'j.job_id,j.action,j.state,j.created_at,j.updated_at,j.error_code,o.result_state,t.started_at,t.finished_at' if summary else 'j.*'
         if summary:
             # Only bounded diagnostics and confirmation receipts can enrich the summary.
-            diagnostic = "((j.state='FAILED' AND j.error_code IN ('BOT_EXCHANGE_UNAVAILABLE','BOT_VALIDATION_OR_PREFLIGHT_REJECTED')) OR (j.action='CONFIRM' AND j.state='SUCCEEDED')) AND length(j.result)<=4096"
+            diagnostic = (
+                "((j.state='FAILED' AND j.error_code='BOT_EXCHANGE_UNAVAILABLE')"
+                " OR (j.state='FAILED' AND j.action IN ('PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION')"
+                " AND j.error_code='BOT_VALIDATION_OR_PREFLIGHT_REJECTED')"
+                " OR (j.action='CONFIRM' AND j.state='SUCCEEDED')) AND length(j.result)<=4096"
+            )
             columns += f", CASE WHEN {diagnostic} THEN j.result END AS exchange_result"
             columns += f", CASE WHEN {diagnostic} THEN j.result_hash END AS exchange_result_hash"
         join = 'LEFT JOIN app_bot_job_outcomes o ON o.job_id=j.job_id LEFT JOIN app_bot_job_timing t ON t.job_id=j.job_id' if summary else ''
@@ -304,11 +309,13 @@ class BotInbox:
                         if row['action'] == 'CONFIRM' and isinstance(sid, str) and 0 < len(sid) <= 128:
                             extra['receipt_session_id'] = sid
                         diagnostic = receipt.get('diagnostic')
-                        if isinstance(diagnostic, dict) and diagnostic.get('category') == 'PREFLIGHT':
+                        if (row['error_code'] == 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED'
+                                and isinstance(diagnostic, dict) and diagnostic.get('category') == 'PREFLIGHT'):
                             reason = diagnostic.get('reason')
                             if isinstance(reason, str) and len(reason) <= 64 and reason.replace('_', '').isalnum():
                                 extra['preflight_reason'] = reason
-                        if isinstance(diagnostic, dict) and diagnostic.get('category') == 'EXCHANGE':
+                        if (row['error_code'] == 'BOT_EXCHANGE_UNAVAILABLE'
+                                and isinstance(diagnostic, dict) and diagnostic.get('category') == 'EXCHANGE'):
                             status = diagnostic.get('delivery_status')
                             if isinstance(status, str) and len(status) <= 64:
                                 delivery = status
