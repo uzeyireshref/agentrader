@@ -53,12 +53,6 @@ def assert_entry_allowed(store,symbol,account_ref=None):
     if store.db.execute(query,values).fetchone():raise ValueError('Timer devre dışı ACK ile doğrulanmadan bu sembolde yeni giriş açılamaz.')
 
 
-def is_opening(params):
-    if str(params.get('closePosition',False)).lower()=='true' or str(params.get('reduceOnly',False)).lower()=='true':return False
-    ps=params.get('positionSide','BOTH')
-    return ps=='BOTH' or (ps=='LONG' and params.get('side')=='BUY') or (ps=='SHORT' and params.get('side')=='SELL')
-
-
 def _safe(commands,symbol):
     # Do not assume countdown excludes protective/algo orders after migrations.
     started=time.time()

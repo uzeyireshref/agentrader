@@ -15,6 +15,7 @@ from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.grid_runner import GridRunner
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.shared.state import StateStore
 from agentrader.bot.v2_runner import V2Runner
 from test_orders import SYMBOL
@@ -34,14 +35,15 @@ class MultiExchange:
     def sync_time(self):pass
     def get(self,path,params=None):
         params=params or {};symbol=params.get('symbol')
-        if path.endswith('/accountConfig'):return {'canTrade':True,'multiAssetsMargin':False}
+        if path.endswith('/accountConfig'):return {'canTrade':True,'dualSidePosition':False,'multiAssetsMargin':False}
         if path.endswith('/dual'):return {'dualSidePosition':False}
         if path.endswith('/account'):
             return {'availableBalance':self.available,'assets':[{'asset':'USDT','availableBalance':self.available,'unrealizedProfit':self.unrealized}],
                     'positions':[{'symbol':s,'positionSide':'BOTH','positionAmt':str(q)} for s,q in self.amounts.items()]}
         if path.endswith('/positionRisk'):
             return [{'symbol':s,'positionSide':'BOTH','positionAmt':str(q)} for s,q in self.amounts.items() if symbol is None or s==symbol]
-        if path.endswith('/symbolConfig'):return [{'symbol':symbol,'leverage':20,'marginType':'CROSSED'}]
+        if path.endswith('/symbolConfig'):return [{'symbol':s,'leverage':20,'marginType':'CROSSED'}
+                                                 for s in self.prices if symbol is None or s==symbol]
         if path.endswith('/leverageBracket'):
             return [{'symbol':symbol,'brackets':[{'notionalFloor':0,'notionalCap':100000,'initialLeverage':self.caps[symbol],'maintMarginRatio':'.004','cum':'0'}]}]
         if path.endswith('/exchangeInfo'):return {'symbols':[dict(copy.deepcopy(SYMBOL),symbol=s) for s in self.prices]}
@@ -91,9 +93,12 @@ class MultiExchange:
             self.lost=False
             raise ExchangeError('lost',delivery_status='UNKNOWN')
         return copy.deepcopy(self.orders[cid])
-    def fill(self,cid):
-        o=self.orders[cid];delta=number(o['origQty'])-number(o['executedQty']);symbol=o['symbol']
-        o.update(status='FILLED',executedQty=o['origQty'],avgPrice=self.prices[symbol],updateTime=int(time.time()*1000))
+    def fill(self,cid,*,cumulative=None):
+        o=self.orders[cid];symbol=o['symbol']
+        filled = cumulative or o['origQty']
+        delta=number(filled)-number(o['executedQty'])
+        o.update(status='FILLED' if number(filled)==number(o['origQty']) else 'PARTIALLY_FILLED',
+                 executedQty=filled,avgPrice=self.prices[symbol],updateTime=int(time.time()*1000))
         self.amounts[symbol]+=delta*(1 if o['side']=='BUY' else -1)
         if delta:self.trades.append({'symbol':symbol,'id':1+sum(t['symbol']==symbol for t in self.trades),
             'orderId':o['orderId'],'time':int(time.time()*1000),'side':o['side'],'positionSide':o['positionSide'],'qty':str(delta)})
@@ -120,18 +125,59 @@ class MultiSessionTests(unittest.TestCase):
             p['management'].update(allow_scale_in=True,allow_reentry=True)
             p['sizing']['amount']='120'
         return p
-    def authorize(self,symbol,grid=False):
-        p=self.plan(symbol,grid);created=self.service.create(p,'local:test')
+    def authorize(self,symbol=None,grid=False,*,plan=None):
+        p=self.plan(symbol,grid) if plan is None else plan
+        created=self.service.create(p,'local:test')
         self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
         return p
     def open(self,symbol):
         p=self.authorize(symbol)
         return self.runner.open(p['plan_id'],1,True)['session_id']
 
+    def test_web_preview_checks_existing_reservation_before_consent_without_income(self):
+        from types import SimpleNamespace
+        from agentrader.application.bot_engine import BotEngine
+        sid = self.open('BTCUSDT')
+        before = list(self.x.calls)
+        reads = []
+        original = self.x.get
+        def read(path, params=None):
+            reads.append(path)
+            if path.endswith('/income'):
+                raise AssertionError('unused history')
+            return original(path, params)
+        self.x.get = read
+        draft = dict(symbol='ETHUSDT',kind='SINGLE',side='Long',entry='80000',stop='78000',
+                     target='84000',amount='60',orderType='LIMIT',
+                     execution=dict(leverage='20',margin='CROSSED',positionMode='one-way',
+                                    condition='IMMEDIATE',trigger='80000',driftBps='50'))
+        engine = BotEngine(SimpleNamespace(owner='local:test'), self.x, self.store,
+                           replace(self.limits, max_positions=1))
+        with self.assertRaises(PreflightRejection) as caught:
+            engine.prepare_plan(draft, 'a'*32)
+        self.assertEqual(caught.exception.reason, 'POSITION_COUNT_LIMIT')
+        engine.limits = self.limits
+        review = engine.prepare_plan(draft, 'b'*32)
+        self.assertEqual(review['data']['preflight']['state'], 'READY')
+        self.assertNotIn('/fapi/v1/income', reads)
+        self.assertEqual(reads.count('/fapi/v1/leverageBracket'), 2)
+        self.assertEqual(reads.count('/fapi/v1/accountConfig'), 2)
+        self.assertNotIn('/fapi/v1/positionSide/dual', reads)
+        self.assertEqual(self.x.calls, before)
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+
     def test_two_symbols_open_and_manage_without_adopting_each_others_orders(self):
         btc=self.open('BTCUSDT');eth=self.open('ETHUSDT')
-        self.assertEqual(self.runner.manage(btc,True)['state'],'MANAGING')
-        self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
+        reads=[]
+        get=self.x.get
+        def read(path,params=None):
+            if path.endswith(('/symbolConfig','/order')):reads.append((path,(params or {}).get('symbol')))
+            return get(path,params)
+        self.x.get=read
+        for sid in (btc,eth):
+            reads.clear()
+            self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
+            self.assertCountEqual(reads,[('/fapi/v1/symbolConfig',None),('/fapi/v1/order','BTCUSDT'),('/fapi/v1/order','ETHUSDT')])
         self.assertEqual(len(self.store.sessions()),2)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST']),6)
         proof=AccountOwnership(self.runner).verify()
@@ -139,40 +185,61 @@ class MultiSessionTests(unittest.TestCase):
         # Order IDs are scoped by symbol, not globally unique.
         self.assertEqual({o['orderId'] for o in self.x.orders.values()},{1})
 
-    def test_explicit_position_limit_still_blocks_second_before_post(self):
-        self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
-        other=V2Runner(self.service,self.x,RiskLimits(max_positions=1))
-        with self.assertRaises(ValueError):other.open(p['plan_id'],1,True)
-        self.assertEqual(len(self.x.calls),count)
-        self.assertEqual(self.service.show(p['plan_id'],1)['state'],'AUTHORIZED')
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.bot_worker import monitor
+        engine=BotEngine(SimpleNamespace(owner='local:test'),self.x,self.store,self.limits)
+        # Give priority to the session that would otherwise run second, once.
+        first,second=sorted((btc,eth))
+        with patch.object(engine,'owned_session',wraps=engine.owned_session) as observed:
+            monitor(engine,{},first_session=second)
+            monitor(engine,{})
+            self.assertEqual([call.args[0] for call in observed.call_args_list],[second,first,first,second])
+        self.assertEqual(len(self.x.calls),6)
 
-    def test_default_position_limit_still_blocks_second_before_post(self):
-        """Replay the historical test with its former, now opt-in limits."""
-        from agentrader.bot.preflight_errors import PreflightRejection
-
+    def assert_second_rejected(self, limits, reason, *, first_limits=None):
+        self.runner = V2Runner(self.service,self.x,first_limits or limits)
         self.open('BTCUSDT')
         plan = self.authorize('ETHUSDT')
         before = list(self.x.calls)
-        limits = RiskLimits(max_positions=1, max_notional=Decimal('100'), max_trade_loss=Decimal('5'),
-                            max_total_loss=Decimal('10'), max_daily_loss=Decimal('25'))
         with self.assertRaises(PreflightRejection) as raised:
             V2Runner(self.service, self.x, limits).open(plan['plan_id'], 1, True)
-        self.assertEqual(raised.exception.reason, 'NOTIONAL_LIMIT')
+        self.assertEqual(raised.exception.reason, reason)
         self.assertEqual(self.x.calls, before)
         self.assertEqual(self.service.show(plan['plan_id'], 1)['state'], 'AUTHORIZED')
 
+    def test_explicit_position_limit_still_blocks_second_before_post(self):
+        self.assert_second_rejected(RiskLimits(max_positions=1),'POSITION_COUNT_LIMIT',first_limits=self.limits)
+
+    def test_default_position_limit_still_blocks_second_before_post(self):
+        """The historical profile hits notional before position count."""
+        limits = RiskLimits(max_positions=1, max_notional=Decimal('100'), max_trade_loss=Decimal('5'),
+                            max_total_loss=Decimal('10'), max_daily_loss=Decimal('25'))
+        self.assert_second_rejected(limits,'NOTIONAL_LIMIT',first_limits=self.limits)
+
     def test_individually_valid_plans_cannot_exceed_shared_notional(self):
-        self.runner=V2Runner(self.service,self.x,replace(self.limits,max_notional=Decimal('100')))
-        self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
-        with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
-        self.assertEqual(len(self.x.calls),count)
+        self.assert_second_rejected(replace(self.limits,max_notional=Decimal('100')),'NOTIONAL_LIMIT')
 
     def test_closing_one_session_preserves_peer_protections_and_reservation(self):
         btc=self.open('BTCUSDT');eth=self.open('ETHUSDT')
         peer={cid:copy.deepcopy(a) for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'}
         self.x.prices['BTCUSDT']='82000'
         self.assertEqual(self.runner.manage(btc,True)['state'],'EXIT_SUBMITTED')
+        from agentrader.shared.transport import RequestBudgetExpired
+        original=self.x.get
+        def timeout(path,params=None):
+            if path.endswith('/positionRisk') and any(m=='DELETE' for m,_,_ in self.x.calls):
+                raise RequestBudgetExpired('GET')
+            return original(path,params)
+        self.x.get=timeout
+        self.assertEqual(self.runner.manage(btc,True)['state'],'CLEANUP_REQUIRED')
+        self.assertEqual(self.runner.book.state(btc),'COMMITTED')
+        self.assertIsNone(self.store.halt_reason())
+        self.x.get=original
+        writes=list(self.x.calls)
         self.assertEqual(self.runner.manage(btc,True)['state'],'CLOSED')
+        self.assertEqual(self.x.calls,writes)
         self.assertEqual(self.runner.book.state(btc),'RELEASED')
         self.assertEqual(self.runner.book.state(eth),'COMMITTED')
         self.assertEqual({cid:a for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'},peer)
@@ -182,7 +249,8 @@ class MultiSessionTests(unittest.TestCase):
         self.open('BTCUSDT');eth=self.open('ETHUSDT');count=len(self.x.calls)
         self.x.orders['manual']=dict(symbol='XRPUSDT',clientOrderId='manual',orderId=1,status='NEW',
                                     side='BUY',positionSide='BOTH',type='LIMIT',origQty='1',executedQty='0',price='1')
-        with self.assertRaises(ValueError):self.runner.manage(eth,True)
+        with self.assertRaises(PreflightRejection) as caught:self.runner.manage(eth,True)
+        self.assertEqual(caught.exception.reason,'ORDER_OWNERSHIP_UNVERIFIED')
         self.assertEqual(len(self.x.calls),count)
 
     def test_foreign_position_or_mismatched_peer_fill_blocks_management(self):
@@ -199,34 +267,49 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),count)
 
-    def test_intentional_no_stop_blocks_peer_with_specific_reason(self):
-        from agentrader.bot.preflight_errors import PreflightRejection
-
-        original_get = self.x.get
-        def isolated_btc(path, params=None):
-            rows = original_get(path, params)
-            if path.endswith('/symbolConfig') and params['symbol'] == 'BTCUSDT':
-                rows[0].update(marginType='ISOLATED', isAutoAddMargin=False)
-            if path.endswith('/positionRisk'):
+    def test_isolated_no_stop_peer_requires_a_bound_wallet_and_terminal_entry(self):
+        original = self.x.get
+        auto, wallet = False, '1.19'
+        mismatch=False
+        def read(path, params=None):
+            rows = original(path, params)
+            if path.endswith('/symbolConfig'):
                 for row in rows:
-                    if row['symbol'] == 'BTCUSDT':
-                        row.update(entryPrice=self.x.prices['BTCUSDT'], isolatedWallet='4')
+                    if row['symbol']=='BTCUSDT':row.update(marginType='ISOLATED', isAutoAddMargin=auto)
+            if path.endswith(('/positionRisk','/account')):
+                for row in rows['positions'] if path.endswith('/account') else rows:
+                    if row['symbol']=='BTCUSDT':
+                        row.update(entryPrice='80000', isolatedWallet='1.18' if mismatch and path.endswith('/account') else wallet, positionInitialMargin='1.2',
+                                   unRealizedProfit='0.02', marginAsset='USDT')
             return rows
-        self.x.get = isolated_btc
-        plan = self.plan('BTCUSDT')
-        plan.update(stop=None, targets=[])
-        plan['execution']['margin_mode'] = 'ISOLATED'
-        created = self.service.create(plan, 'local:test')
-        self.service.authorize(plan['plan_id'], 1, created['authorization_token'], 'approve', 'local:test')
-        sid = self.runner.open(plan['plan_id'], 1, True)['session_id']
-        peer = self.authorize('ETHUSDT')
-        before = list(self.x.calls)
-        with self.assertRaises(PreflightRejection) as raised:
-            self.runner.open(peer['plan_id'], 1, True)
-        self.assertEqual(raised.exception.reason, 'SESSION_STOP_DISABLED')
-        self.assertEqual(self.x.calls, before)
-        self.assertNotEqual(self.runner.book.state(sid), 'RELEASED')
-        self.assertEqual(self.runner.manage(sid, True)['status'], 'without_stop')
+        self.x.get=read
+        runner=V2Runner(self.service,self.x,self.limits,decision_only=True)
+        plan=self.plan('BTCUSDT')
+        plan.update(stop=None,targets=[])
+        plan['execution']['margin_mode']='ISOLATED'
+        plan['entry'].update(condition='LIMIT',trigger_price='80000',partial_fill='KEEP')
+        self.x.limit_pending=True
+        sid=runner.open(self.authorize(plan=plan)['plan_id'],1,True)['session_id']
+        cid,=self.x.orders
+        self.x.fill(cid,cumulative='0.0003')
+        target=self.authorize('ETHUSDT')['plan_id']
+        before=list(self.x.calls)
+        for status,auto,wallet,mismatch in [('PARTIALLY_FILLED',False,'1.2',False),('CANCELED',True,'1.2',False),
+                ('CANCELED',False,'4',False),('CANCELED',False,'1.17',False),('CANCELED',False,'1.19',True)]:
+            self.x.orders[cid]['status']=status
+            with self.assertRaises(PreflightRejection) as raised:runner.open(target,1,True)
+            self.assertEqual(raised.exception.reason,'SESSION_STOP_DISABLED')
+            self.assertEqual(self.x.calls,before)
+        wallet,mismatch='1.19',False
+        runner.limits=replace(self.limits,max_positions=1)
+        with self.assertRaises(PreflightRejection) as raised:runner.open(target,1,True)
+        self.assertEqual(raised.exception.reason,'POSITION_COUNT_LIMIT')
+        self.assertEqual(self.x.calls,before)
+        runner.limits=self.limits
+        self.assertEqual(runner.open(target,1,True)['status'],'protected')
+        self.assertEqual(runner.book.state(sid),'COMMITTED')
+        self.assertEqual(runner.manage(sid,True)['status'],'without_stop')
+        self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0003'))
 
     def test_unprotected_peer_cannot_admit_new_entry(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
@@ -235,8 +318,43 @@ class MultiSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
         self.assertEqual(len(self.x.calls),count)
 
+    def test_account_settings_must_cover_each_active_symbol_exactly_once(self):
+        self.open('BTCUSDT')
+        eth=self.open('ETHUSDT')
+        original=self.x.get
+        before=list(self.x.calls)
+        for copies in (0,2):
+            def read(path,params=None):
+                rows=original(path,params)
+                if path.endswith('/symbolConfig') and not params:
+                    return [row for row in rows for _ in range(copies if row['symbol']=='BTCUSDT' else 1)]
+                return rows
+            self.x.get=read
+            with self.assertRaises(PreflightRejection) as caught:
+                self.runner.manage(eth,False)
+            self.assertEqual(caught.exception.reason,'PEER_SETTINGS_UNVERIFIED')
+        self.assertEqual(self.x.calls,before)
+
+    def test_peer_conflict_at_final_check_releases_only_unsent_entry(self):
+        btc=self.open('BTCUSDT')
+        plan=self.authorize('ETHUSDT')
+        runner=V2Runner(self.service,self.x,self.limits,decision_only=True)
+        original=self.x.get
+        def read(path,params=None):
+            row=original(path,params)
+            if path.endswith('/algoOrder') and row['type']=='STOP_MARKET' and len(self.store.sessions())==2:
+                row['triggerPrice']='70000'
+            return row
+        self.x.get=read
+        before=list(self.x.calls)
+        with self.assertRaises(PreflightRejection) as caught:runner.open(plan['plan_id'],1,True)
+        self.assertEqual(caught.exception.reason,'SESSION_PROTECTION_UNVERIFIED')
+        eth=next(s for s in self.store.sessions() if s['symbol']=='ETHUSDT')
+        self.assertEqual(runner.manage(eth['id'],True)['state'],'CLOSED')
+        self.assertEqual((runner.book.state(btc),runner.book.state(eth['id'])),('COMMITTED','RELEASED'))
+        self.assertEqual(self.x.calls,before)
+
     def test_newer_canceled_stop_is_not_an_intentional_opt_out(self):
-        from agentrader.bot.preflight_errors import PreflightRejection
 
         self.open('BTCUSDT')
         p = self.authorize('ETHUSDT')
@@ -253,8 +371,7 @@ class MultiSessionTests(unittest.TestCase):
         self.x.limit_pending=True
         for symbol in ('BTCUSDT','ETHUSDT'):
             p=self.plan(symbol);p['entry'].update(condition='LIMIT',trigger_price='79900')
-            created=self.service.create(p,'local:test')
-            self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
+            self.authorize(plan=p)
             self.runner.open(p['plan_id'],1,True)
         self.assertTrue(all(q==0 for q in self.x.amounts.values()))
         self.assertEqual(len(self.store.sessions()),2)
@@ -384,17 +501,11 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls),before)
 
     def test_joint_stop_loss_and_daily_loss_are_account_wide(self):
-        self.runner=V2Runner(self.service,self.x,replace(self.limits,max_total_loss=Decimal('2')))
-        self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
-        with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
-        self.assertEqual(len(self.x.calls),count)
+        self.assert_second_rejected(replace(self.limits,max_total_loss=Decimal('2')),'TOTAL_RISK_LIMIT')
 
     def test_daily_income_is_counted_once_against_combined_exposure(self):
-        self.runner=V2Runner(self.service,self.x,replace(self.limits,max_daily_loss=Decimal('25')))
         self.x.incomes=[{'asset':'USDT','incomeType':'REALIZED_PNL','income':'-23'}]
-        self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
-        with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
-        self.assertEqual(len(self.x.calls),count)
+        self.assert_second_rejected(replace(self.limits,max_daily_loss=Decimal('25')),'DAILY_LOSS_LIMIT')
 
     def test_pre_claim_crash_can_release_unused_budget_and_cancel_plan_atomically(self):
         from agentrader.bot.v2_preflight import prepare_single
@@ -429,6 +540,7 @@ class MultiSessionTests(unittest.TestCase):
         def get(path,params=None):
             if path.endswith('/dual'):return {'dualSidePosition':True}
             result=original(path,params)
+            if path.endswith('/accountConfig'):result['dualSidePosition']=True
             if path.endswith('/positionRisk'):
                 for p in result:p['positionSide']='LONG' if p['symbol']=='BTCUSDT' else 'SHORT'
             if path.endswith('/account'):
@@ -439,8 +551,7 @@ class MultiSessionTests(unittest.TestCase):
         for symbol in ('BTCUSDT','ETHUSDT'):
             p=self.plan(symbol);p['position_mode']='hedge'
             if symbol=='ETHUSDT':p.update(direction='SHORT',stop='81600',targets=[{'price':'78400','fraction':'1'}])
-            created=self.service.create(p,'local:test')
-            self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
+            self.authorize(plan=p)
             sessions.append(self.runner.open(p['plan_id'],1,True)['session_id'])
         self.assertGreater(self.x.amounts['BTCUSDT'],0);self.assertLess(self.x.amounts['ETHUSDT'],0)
         for sid in sessions:self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
@@ -472,6 +583,178 @@ class MultiSessionTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
         self.assertEqual(len(self.x.calls),before)
 
+    def test_cross_peer_requires_reconciled_wallet(self):
+        self._cross_peer_entry()
+
+    def test_cross_peer_profit_cannot_fund_fees(self):
+        self._cross_peer_entry(profit=Decimal('0.01'))
+
+    def test_cross_peer_missing_final_evidence_blocks_send(self):
+        self._cross_peer_entry(final_loss=True)
+
+    def test_canceled_partial_peer_counts_posted_margin_and_late_fill(self):
+        self._cross_peer_entry(partial='canceled')
+
+    def test_unfilled_limit_keeps_full_reservation_without_double_charge(self):
+        self._cross_peer_entry(partial='new')
+
+    def test_open_partial_peer_keeps_full_reservation_without_double_charge(self):
+        self._cross_peer_entry(partial='open',profit=Decimal('0.01'))
+
+    def test_open_partial_peer_loses_margin_proof_before_send(self):
+        self._cross_peer_entry(partial='open',final_loss=True)
+
+    def test_conflicting_entry_does_not_stop_healthy_peer_management(self):
+        self._partial_peer(self.runner,'canceled')
+        eth=self.open('ETHUSDT')
+        next(iter(self.x.orders.values()))['status']='PARTIALLY_FILLED'
+        self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
+        self.assertEqual(len(self.x.calls),6)
+
+    def _partial_peer(self,runner,partial):
+        self.x.limit_pending=True
+        plan=self.plan('BTCUSDT')
+        plan['entry'].update(condition='LIMIT',trigger_price='80000',partial_fill='KEEP')
+        prior=runner.open(self.authorize(plan=plan)['plan_id'],1,True)['session_id']
+        if partial=='new':return prior
+        cid,=self.x.orders
+        self.x.fill(cid,cumulative='0.0003')
+        runner.manage(prior,True)
+        if partial=='canceled':
+            self.x.orders[cid]['status']='CANCELED'
+            runner.manage(prior,True)
+        return prior
+
+    def _cross_peer_entry(self, final_loss=False, partial=None, profit=Decimal(0)):
+        runner = V2Runner(self.service,self.x,self.limits,decision_only=True)
+        prior = self._partial_peer(runner,partial) if partial else self.open('BTCUSDT')
+        target = self.authorize('ETHUSDT')['plan_id']
+        before = list(self.x.calls)
+        original = self.x.get
+        # One LIMIT or MARKET peer and a new MARKET, 20x and two fees.
+        position = '0' if partial=='new' else '1.2' if partial else '2.8'
+        pending = {'new':'2.8','open':'1.6'}.get(partial,'0')
+        posted = Decimal(position) + Decimal(pending)
+        market = Decimal('0.0007') * 80802
+        peer = Decimal('0.0003' if partial=='canceled' else '0.0007') * 80400 if partial else market
+        required = (market + peer) * Decimal('0.052')
+        reads = []
+        def read(path, params=None):
+            result = original(path,params)
+            if path.endswith(('/account','/positionRisk')):
+                account = path.endswith('/account')
+                if account:
+                    reads.append(len(self.x.calls))
+                    asset = result['assets'][0]
+                    wallet = required - (Decimal('0.00000001') if fault=='below' else 0)
+                    asset.update(crossWalletBalance=str(wallet), crossUnPnl=str(profit), unrealizedProfit=str(profit),
+                                 positionInitialMargin=position,openOrderInitialMargin=pending)
+                    if fault == 'order':
+                        asset['openOrderInitialMargin']='0.1'
+                    if fault == 'total':
+                        asset['initialMargin']='3'
+                    if fault == 'wallet':
+                        asset['crossWalletBalance']=str(required - Decimal('0.01'))
+                    if fault == 'final' and len(reads)==2:
+                        del asset['positionInitialMargin']
+                    if fault == 'missing':
+                        result['positions'] = []
+                for row in result['positions'] if account else result:
+                    if row['symbol']=='BTCUSDT':
+                        row.update(initialMargin=str(posted),isolatedWallet='0')
+                        if account:
+                            row.update(unrealizedProfit=str(profit))
+                        else:
+                            row.update(unRealizedProfit=str(profit),marginAsset='USDT',openOrderInitialMargin=pending,
+                                       positionInitialMargin='2.7' if fault=='position' else position)
+            return result
+        self.x.get = read
+        faults = ('order','wallet','position','total','below') + (('missing',) if partial=='new' else ())
+        for fault in (('final',) if final_loss else faults):
+            self.x.available = str(required + profit - posted - (Decimal('0.00000001') if fault=='below' else 0))
+            reads.clear()
+            with self.subTest(fault=fault), self.assertRaises(PreflightRejection) as caught:
+                runner.open(target,1,True)
+            self.assertEqual(caught.exception.reason,'COLLATERAL_INSUFFICIENT')
+            self.assertEqual(self.x.calls,before)
+            if fault=='final':
+                self.assertEqual(reads,[len(before)]*2)
+                self.assertEqual(runner.book.state(prior),'COMMITTED')
+                return
+        self.x.available = str(required + profit - posted)
+        fault = None
+        reads.clear()
+        if partial in ('new','open'):
+            with self.assertRaises(PreflightRejection) as caught:
+                V2Runner(self.service,self.x,replace(self.limits,max_notional=Decimal('100')),decision_only=True).open(target,1,False)
+            self.assertEqual(caught.exception.reason,'NOTIONAL_LIMIT')
+            reads.clear()
+        if partial=='canceled':
+            runner.limits=replace(self.limits,max_notional=Decimal('100'))
+            self.assertEqual(runner.open(target,1,False)['state'],'READY')
+            self.x.get=original
+            self.x.available='20'
+            entry = next(iter(self.x.orders.values()))
+            entry['status']='PARTIALLY_FILLED'
+            with self.assertRaises(PreflightRejection) as conflict:
+                runner.open(target,1,False)
+            self.assertEqual(conflict.exception.reason,'SESSION_ENTRY_CONFLICT')
+            self.x.fill(next(iter(self.x.orders)))
+            with self.assertRaises(PreflightRejection) as caught:
+                runner.open(target,1,True)
+            self.assertEqual(caught.exception.reason,'NOTIONAL_LIMIT')
+            self.assertEqual(self.x.calls,before)
+            return
+        self.assertEqual(runner.open(target,1,True)['status'],'protected')
+        self.assertEqual(reads[:2],[len(before)]*2)
+        self.assertEqual(runner.book.state(prior),'COMMITTED')
+        self.assertEqual(len(self.x.calls),len(before)+3)
+        if partial in ('new','open'):
+            self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0003') if partial=='open' else 0)
+            self.assertEqual(self.x.amounts['ETHUSDT'],Decimal('0.0007'))
+            self.assertEqual(next(iter(self.x.orders.values()))['status'],'PARTIALLY_FILLED' if partial=='open' else 'NEW')
+
+    def test_only_matching_fully_funded_isolated_peer_offsets_its_own_margin(self):
+        original = self.x.get
+        wallet = {'account':'2.8', 'positionRisk':'2.8'}
+        def read(path, params=None):
+            rows = original(path, params)
+            if path.endswith('/symbolConfig'):
+                for row in rows:row.update(marginType='ISOLATED', isAutoAddMargin=False)
+            if path.endswith(('/account','/positionRisk')):
+                source = path.split('/')[-1]
+                for row in rows['positions'] if source=='account' else rows:
+                    if number(row['positionAmt']):
+                        row.update(entryPrice='80000', isolatedWallet=wallet[source] if row['symbol']=='BTCUSDT' else '2.8',
+                                   initialMargin='2.8', isolatedMargin='2.8')
+                        row['unrealizedProfit' if source=='account' else 'unRealizedProfit']='0'
+            return rows
+        self.x.get = read
+        def authorize(symbol):
+            plan = self.plan(symbol)
+            plan['execution']['margin_mode']='ISOLATED'
+            self.authorize(plan=plan)
+            return plan['plan_id']
+        runner = V2Runner(self.service,self.x,self.limits,decision_only=True)
+        prior = runner.open(authorize('BTCUSDT'),1,True)['session_id']
+        self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0007'))
+        target = authorize('ETHUSDT')
+        before = list(self.x.calls)
+        for available, observed in [('3.5','0'), ('3.5','2.9'), ('2.9','2.8')]:
+            self.x.available, wallet['account'] = available, observed
+            with self.assertRaises(PreflightRejection) as failed:
+                runner.open(target,1,True)
+            self.assertEqual(failed.exception.reason,'COLLATERAL_INSUFFICIENT')
+            self.assertEqual(self.x.calls,before)
+        self.x.available = '3.5'
+        with self.assertRaises(PreflightRejection) as blocked:
+            V2Runner(self.service,self.x,replace(self.limits,max_positions=1),decision_only=True).open(target,1,True)
+        self.assertEqual(blocked.exception.reason, 'POSITION_COUNT_LIMIT')
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual(runner.open(target,1,True)['status'],'protected')
+        self.assertEqual(runner.book.state(prior),'COMMITTED')
+        self.assertEqual(len(self.x.calls)-len(before),3)
+
     def test_isolated_peers_require_real_wallet_coverage(self):
         original=self.x.get;wallet={'BTCUSDT':'20','ETHUSDT':'20'}
         def get(path,params=None):
@@ -485,8 +768,7 @@ class MultiSessionTests(unittest.TestCase):
         sessions=[]
         for symbol in ('BTCUSDT','ETHUSDT'):
             p=self.plan(symbol);p['execution']['margin_mode']='ISOLATED'
-            created=self.service.create(p,'local:test')
-            self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
+            self.authorize(plan=p)
             sessions.append(self.runner.open(p['plan_id'],1,True)['session_id'])
         before=len(self.x.calls);wallet['BTCUSDT']='0.01'
         with self.assertRaises(ValueError):self.runner.manage(sessions[1],True)
@@ -494,8 +776,7 @@ class MultiSessionTests(unittest.TestCase):
 
     def test_condition_change_after_bundle_preflight_does_not_start_later_plan(self):
         p=self.plan('BTCUSDT');p['entry'].update(condition='MARK_AT_OR_BELOW',trigger_price='80000')
-        created=self.service.create(p,'local:test')
-        self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
+        self.authorize(plan=p)
         self.authorize('ETHUSDT');original=self.x.get;reads=0
         def get(path,params=None):
             nonlocal reads

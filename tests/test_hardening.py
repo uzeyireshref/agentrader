@@ -248,7 +248,7 @@ class HardeningTests(unittest.TestCase):
         from agentrader.shared.locking import execution_lock
         sequence=[]
         with patch('agentrader.application.bot_worker.execution_lock',side_effect=lambda path=None:execution_lock(path or self.f.root/'runtime.lock')):
-            with patch('agentrader.application.bot_worker.monitor',side_effect=lambda *args:sequence.append('monitor')):
+            with patch('agentrader.application.bot_worker.monitor',side_effect=lambda *args,**kwargs:sequence.append('monitor')):
                 with patch('agentrader.application.bot_worker.process_bot_once',side_effect=lambda *args,**kwargs:sequence.append('job') or {'job_id':'test','state':'SUCCEEDED','error_code':None}):
                     run_bot_worker(self.f.settings,execute=True,once=True,factory=self.f.factory)
         self.assertEqual(sequence,['monitor','job','monitor'])

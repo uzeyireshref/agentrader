@@ -16,7 +16,7 @@ class ManagedExchange(fixtures.ExecutionExchange):
     def get(self,path,params=None):
         if path.endswith('/symbolConfig'):
             return [{'symbol':'BTCUSDT','leverage':20,'marginType':'ISOLATED'}]
-        if path.endswith('/accountConfig'):return {'canTrade':True,'multiAssetsMargin':False}
+        if path.endswith('/accountConfig'):return {'canTrade':True,'dualSidePosition':False,'multiAssetsMargin':False}
         if path.endswith('/account'):return {'assets':[{'asset':'USDT','availableBalance':'5000'}]}
         if path.endswith('/positionRisk'):
             return [{'symbol':'BTCUSDT','positionSide':'BOTH','positionAmt':str(self.amount),

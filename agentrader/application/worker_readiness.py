@@ -59,7 +59,8 @@ class WorkerReadiness:
         # A ready turn must leave time for the job's bounded preflight.
         if not reasons and (account != engine.account_ref or account_until-time.monotonic() <= job_budget):
             try:
-                engine.x.sync_time()
+                from agentrader.shared.exchange import sync_for_reads
+                sync_for_reads(engine.x)
                 if engine.x.get('/fapi/v1/accountConfig').get('canTrade') is not True:
                     raise ValueError('ACCOUNT_NOT_READY')
                 account = engine.account_ref

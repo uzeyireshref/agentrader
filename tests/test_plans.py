@@ -120,8 +120,10 @@ class PlansTests(unittest.TestCase):
     def test_conflicting_authorized_plans_rejected(self):
         self.authorize()
         request = self.create(name='conflict')
-        with self.assertRaisesRegex(ValueError, 'başka etkin'):
+        from agentrader.bot.preflight_errors import PreflightRejection
+        with self.assertRaisesRegex(PreflightRejection, 'başka etkin') as caught:
             self.service.authorize('conflict', 1, request['authorization_token'], 'approve', 'owner')
+        self.assertEqual(caught.exception.reason,'SYMBOL_PLAN_ACTIVE')
 
     def test_condition_not_met_does_not_consume_authorization(self):
         self.plan['entry']['trigger_price'] = '79900'

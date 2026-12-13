@@ -1,5 +1,6 @@
 """Sürümlü demo planları ve tek kullanımlık, kapsamı belirli yerel yetkilendirme."""
 from agentrader.shared.restore_fence import require_reviewed
+from agentrader.bot.preflight_errors import PreflightRejection
 
 import hashlib
 import hmac
@@ -302,9 +303,8 @@ class PlanService:
                 return {'state': 'AUTHORIZED', 'duplicate': True, 'approval_until': row['approval_until']}
             if row['state'] not in PENDING or not self.authority_valid(row, first=False):
                 raise ValueError('Plan bu durumda yetkilendirilemez: ' + row['state'])
-            conflict = db.execute('SELECT * FROM plan_slots WHERE symbol=?', (row['plan']['symbol'],)).fetchone()
-            if conflict:
-                raise ValueError('Aynı sembolde başka etkin/onaylı plan var.')
+            if db.execute('SELECT 1 FROM plan_slots WHERE symbol=?', (row['plan']['symbol'],)).fetchone():
+                raise PreflightRejection('SYMBOL_PLAN_ACTIVE','Aynı sembolde başka etkin/onaylı plan var.')
             sessions=self.store.sessions()
             if sessions and (row['plan']['schema_version']!=2 or any(
                     s.get('engine') not in ('v2','grid-v2','neutral-v2') or s['symbol']==row['plan']['symbol'] or

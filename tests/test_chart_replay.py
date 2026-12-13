@@ -58,6 +58,7 @@ class ReplayAdditionalTests(unittest.TestCase):
     else:self.assertFalse(r['created'],(kind,q,r))
     coverage.append(dict(target=key,operation=q['operation'],output=q['output'],output_type=q['output_type'],outcome=r['outcome'],created=r['created'],passed=True));count+=1
   self.assertGreater(count,40)
+  (ROOT/'reports').mkdir(exist_ok=True)
   (ROOT/'reports/chart-p7-tool-coverage-20261113.json').write_text(json.dumps(dict(passed=True,target_kinds=len(catalog()['targets']),query_cases=count,checks=coverage),indent=2)+'\n',encoding='utf-8')
 
 class ReplayReportTests(unittest.TestCase):

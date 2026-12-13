@@ -78,6 +78,9 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        {!market&&marketPrice&&<button type="button" disabled={!referencePrice} onClick={()=>{if(referencePrice)update({entry:referencePrice});}}>Referans fiyatına aktar</button>}
       </div>
      </div>
+     {single&&!market&&<p className="bot-note">{draft.options?.tif==='GTX'&&!draft.options.priceMatch
+       ? 'GTX yalnız deftere yazılır. Mark’ın altında alış veya üstünde satış için fiyat mesafesi sapma sınırına takılmaz. Stop, hedef ve borsa filtreleri geçerlidir.'
+       : 'Mark ile limit fiyatı arasındaki izin verilen fark '+execution.driftBps+' baz puan. Uzakta bekleyen emir için GTX seçeneğini inceleyin.'}</p>}
     </section>
     <section className="bot-plan-step" aria-label="Yön ve ayarlar">
       {draft.kind!=='NEUTRAL'&&<div className="bot-direction" role="group" aria-label="Demo işlem yönü">
@@ -121,7 +124,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
       </div>
       {single&&(stopEnabled||targetEnabled)&&<p className="bot-note">Pozisyon açıkken bot, borsada iptal edilen veya sona eren koruma emirlerini plana göre yeniden kurabilir.</p>}
       {stopRequired&&<p className="bot-note">{draft.sizing==='MAX_LOSS'?'Azami kayıp hesabı stop fiyatını gerektirir.':execution.margin==='CROSSED'?'AgentTrader, Cross modunda ortak teminattan karşılanacak kaybı bütçelemek için stop gerektirir.':'Seçilen stop yönetimi başlangıç stopu gerektirir.'}</p>}
-      {!stopEnabled&&<p className="bot-note">Stop Loss kapalı. Risk hesabı izole teminatı ve masraf rezervini kullanır. Bu pozisyon stopsuz açık kaldığı sürece başka bir sembolde yeni işlem açamazsınız.</p>}
+      {single&&!stopEnabled&&!stopRequired&&<p className="bot-note">Stop Loss kapalı. İzole teminat ve masraflar risk hesabına katılır. Otomatik teminat ekleme kapalı olmalıdır. Başka bir sembolde giriş için açık pozisyonun riski doğrulanır.</p>}
       <PlanTrailing draft={effectiveDraft} onChange={update} errors={errors} errorId={errorId}/>
       {targetEnabled&&<SingleManagement draft={draft} onChange={update} errors={errors} errorId={errorId}/>}
      </fieldset>

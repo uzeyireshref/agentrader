@@ -24,8 +24,16 @@ import test_bot_terminal as terminal
 
 @pytest.mark.parametrize('exit_path', ['entry_loss', 'outage', 'lost', 'pending', 'pending_close', 'pending_reduce',
                                        'gradual_manual', 'gradual_native', 'gradual', 'gradual_no_stop', 'partial_log', 'partial_log_no_stop', 'cancel_log', 'interrupted', 'advancing', 'manual', 'native', 'expired_child', 'overlap', 'overlap_manual',
-                                       'overlap_close', 'overlap_gap', 'overlap_expired', 'pending_late', 'no_fill'])
+                                       'overlap_close', 'overlap_gap', 'overlap_expired', 'pending_late', 'no_fill',
+                                       'pending_close_offline', 'gradual_restart', 'cancel_restart','gradual_storage'])
 def test_browser_single(tmp_path, exit_path):
+    lost_result = exit_path.endswith(('_restart','_storage'))
+    storage = exit_path == 'gradual_storage'
+    if lost_result:
+        exit_path = 'cancel_log' if exit_path == 'cancel_restart' else 'gradual'
+    offline_close = exit_path == 'pending_close_offline'
+    if offline_close:
+        exit_path = 'pending_close'
     assert {name for _, name in socket.if_nameindex()} == {'lo'}
     case = terminal.BotTerminalTests()
     case.setUp()
@@ -42,6 +50,19 @@ def test_browser_single(tmp_path, exit_path):
     case.x.limit_pending = advancing or exit_path == "cancel_log"
     deferred = []
     progress = []
+    if lost_result:
+        perform = BotEngine.perform
+        def interrupt_entry(engine, inbox, job, execute):
+            result = perform(engine,inbox,job,execute)
+            if isinstance(result,dict) and result.get('state')=='ENTRY_SUBMITTED':
+                deferred.append(job['job_id'])
+                if storage:
+                    raise OSError('synthetic result loss')
+                raise SystemExit()
+            return result
+        mock = patch.object(BotEngine,'perform',interrupt_entry)
+        mock.start()
+        case.addCleanup(mock.stop)
     if advancing:
         from agentrader.bot.exchange_commands import ExchangeCommands
         finish = ExchangeCommands._finish
@@ -94,8 +115,6 @@ def test_browser_single(tmp_path, exit_path):
             raise ExchangeError('connection unavailable', delivery_status='READ_FAILED', retryable=True)
         if path == '/fapi/v3/account':
             return dict(totalWalletBalance='1000', availableBalance='1000', assets=[], positions=[])
-        if path == '/fapi/v1/accountConfig':
-            return {'canTrade':True}
         if advancing and case.x.orders and not progress and path.endswith('/userTrades'):
             order = next(iter(case.x.orders.values()))
             def advance(n):
@@ -191,11 +210,27 @@ def test_browser_single(tmp_path, exit_path):
         if exit_path.startswith('partial_log'):
             wait("document.querySelector('dialog[open]')?.innerText.includes('Limit emri kısmen gerçekleşirse')")
         confirm()
+        if lost_result:
+            if storage:
+                click('Talebi Kayıtlar bölümünde incele')
+            else:
+                thread.join(10)
+                assert not thread.is_alive() and case.inbox.show(deferred[0])['state']=='RUNNING'
+                thread = threading.Thread(target=worker,daemon=True)
+                thread.start()
+            cdp('Page.reload')
+            time.sleep(1)
+            click('Kayıtlar')
+            wait("Array.from(document.querySelectorAll('article')).some(a=>a.innerText.includes('Kullanıcı onayı') && a.innerText.includes('Bekleyen miktar'))")
+            assert case.inbox.show(deferred[0])['error_code']==('BOT_STORAGE_UNAVAILABLE' if storage else 'WORKER_INTERRUPTED')
+            assert js("document.body.innerText.includes('Hesap bölümünde emirleri')" if storage else "document.body.innerText.includes('Talep yeniden gönderilmedi')")
+            assert js("document.body.innerText.includes('inceleme bekleyen')")
         if exit_path == 'entry_loss':
-            wait("document.body.innerText.includes('NEEDS_REVIEW')")
+            wait("document.querySelector('dialog[open]')?.innerText.includes('Borsa yanıtı doğrulanamadı')")
+            assert [j['state'] for j in case.inbox.recent() if j['action']=='CONFIRM'] == ['NEEDS_REVIEW']
             click('Talebi Kayıtlar bölümünde incele')
         wait("document.body.innerText.includes('Kalıcı iş günlüğü')")
-        if exit_path in ('gradual','gradual_no_stop'):
+        if exit_path in ('gradual','gradual_no_stop','gradual_restart'):
             wait("document.body.innerText.includes('Bekleyen miktar')")
             order = next(iter(case.x.orders.values()))
             assert order['status']=='PARTIALLY_FILLED' and 0 < case.x.amount < Decimal(order['origQty'])
@@ -217,6 +252,9 @@ def test_browser_single(tmp_path, exit_path):
             thread = threading.Thread(target=worker,daemon=True)
             thread.start()
             wait("document.body.innerText.includes('Giriş tamamen gerçekleşti')")
+            if lost_result:
+                wait("Array.from(document.querySelectorAll('article')).some(a=>a.innerText.includes('Kullanıcı onayı') && a.innerText.includes('Giriş tamamen gerçekleşti')) && !document.body.innerText.includes('inceleme bekleyen')")
+                assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
             assert sum(path.endswith('/order') and m in ('POST','DELETE') for m,path,_ in case.x.calls)==1
             return
         if exit_path.startswith('partial_log'):
@@ -248,6 +286,10 @@ def test_browser_single(tmp_path, exit_path):
             time.sleep(1)
             wait(check)
             assert case.x.amount == 0
+            if lost_result:
+                assert not js("document.body.innerText.includes('inceleme bekleyen')")
+                assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='RELEASED'
+                assert len(case.x.orders)==1
             assert sum(m == "DELETE" and path.endswith("/order") for m,path,_ in case.x.calls) == 1
             return
         click('Hesap')
@@ -289,6 +331,9 @@ def test_browser_single(tmp_path, exit_path):
             cdp('Page.reload')
             time.sleep(1)
             click('Hesap')
+            # The position changed while the worker was offline. A page reload
+            # may restore a cached snapshot, so request a fresh account read.
+            click('Hesabı yenile')
             if exit_path=='overlap':
                 wait("document.body.innerText.includes('0.0009 / 0.0009') && document.body.innerText.includes('dolmayan toplamı 0.0002')")
                 assert case.x.amount == Decimal('0.0002')
@@ -463,6 +508,10 @@ def test_browser_single(tmp_path, exit_path):
             assert case.x.amount == 0 and case.store.active_session(sid)
             assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
             assert len(cancels)==1
+            if offline_close:
+                [(cid,)] = case.store.db.execute("select command_id from exchange_commands where operation='CLOSE_POSITION'")
+                deferred.append(cid)
+                cdp('Network.emulateNetworkConditions',offline=True,latency=0,downloadThroughput=-1,uploadThroughput=-1)
             order.update(status='CANCELED', updateTime=order['updateTime']+1)
         if exit_path == 'interrupted':
             thread.join(8)
@@ -470,10 +519,13 @@ def test_browser_single(tmp_path, exit_path):
             cdp('Network.emulateNetworkConditions',offline=True,latency=0,downloadThroughput=-1,uploadThroughput=-1)
             thread = threading.Thread(target=worker,daemon=True)
             thread.start()
+        if exit_path == 'interrupted' or offline_close:
             for _ in range(100):
                 if case.store.db.execute('select state from exchange_commands where command_id=?',deferred).fetchone()[0]=='APPLIED':
                     break
                 time.sleep(.1)
+            else:
+                pytest.fail('Close did not settle while the browser was offline')
             cdp('Network.emulateNetworkConditions',offline=False,latency=0,downloadThroughput=-1,uploadThroughput=-1)
             cdp('Page.reload')
             time.sleep(1)

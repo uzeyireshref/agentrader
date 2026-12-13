@@ -22,12 +22,9 @@ class EndTurns(Exception):
 
 
 @pytest.fixture
-def terminal(monkeypatch):
+def terminal():
     case = terminal_fixtures.BotTerminalTests()
     case.setUp()
-    original = case.x.get
-    monkeypatch.setattr(case.x, 'get', lambda path, params=None: {'canTrade': True}
-                        if path == '/fapi/v1/accountConfig' else original(path, params))
     try:
         yield case
     finally:

@@ -5,7 +5,7 @@ import secrets
 import re
 import sqlite3
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +66,8 @@ def make_plan(draft,identity,now):
             if type(o.get('expires_ms')) is not int:raise BotError('GTD_UTC_REQUIRED')
             opts['good_till_date']=o['expires_ms']
         entry['order_options']=opts
+        if o['tif']=='GTX' and not o.get('priceMatch'):
+            entry['resting_price'] = True
     elif single and order=='MARKET' and draft.get('options'):raise BotError('MARKET_LIMIT_OPTIONS_FORBIDDEN')
     g=draft.get('grid') or {}
     if not single and not isinstance(g, dict):
@@ -173,7 +175,7 @@ class BotEngine:
         settings = None
         try:
             configs, mode = read_many(self.x, (
-                ('/fapi/v1/symbolConfig', {'symbol': symbol}), ('/fapi/v1/positionSide/dual', None)))
+                ('/fapi/v1/symbolConfig', {'symbol': symbol}), ('/fapi/v1/accountConfig', None)))
             selected = [row for row in configs if row['symbol'] == symbol]
             if (len(selected) == 1 and type(selected[0]['leverage']) is int and selected[0]['leverage'] > 0
                     and selected[0]['marginType'] in ('ISOLATED', 'CROSSED')
@@ -196,6 +198,8 @@ class BotEngine:
             pause_data={k:v for k,v in pause_data.items() if k in ('reason','observed_at','diagnostic')} if isinstance(pause_data,dict) else None
             sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=projected_status(self.store.db,s),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
             if s.get('engine') == 'v2' and has_projection and row['session_id'] == s['id'] and row['action_id'] == s.get('entry_id'):
+                if s.get('confirmation_id'):
+                    sessions[-1]['confirmation_id'] = s['confirmation_id']
                 entry = self.store.db.execute("""
                     SELECT status, quantity, filled, observed_ms,
                            (SELECT value FROM control WHERE name='entry_cancel_reason:' || client_id) AS cancel_reason
@@ -222,6 +226,8 @@ class BotEngine:
                     session = bound_session(self.store, sid, self.account_ref, self.settings.owner)
                     if session['status'] == 'CLOSED' and session['plan_ref']['digest'] == plan['digest']:
                         plan['released_session_id'] = sid
+                        if session.get('confirmation_id'):
+                            plan['confirmation_id'] = session['confirmation_id']
                         if has_projection and session.get('entry_id') and session['entry_id'] == plan.get('action_id'):
                             canceled = self.store.db.execute("""
                                 SELECT quantity, filled, observed_ms FROM order_projection
@@ -239,8 +245,11 @@ class BotEngine:
                                     continue
                                 plan['stop_triggered'] = True
                                 child = order.get('terminal_child', {})
-                                if str(child.get('id')) == str(order['child_id']) and child.get('filled') is False:
-                                    plan['stop_without_fill'] = True
+                                if str(child.get('id')) == str(order['child_id']):
+                                    if child.get('filled') is False:
+                                        plan['stop_without_fill'] = True
+                                    elif child.get('filled') is True:
+                                        plan['stop_with_fill'] = True
         commands = [self._web_command(command) for command in self.commands.list(summary=True)['commands']]
         return dict(environment='demo',product='USD-M',account_ref=self.account_ref,observed_at=started,finished_at=self.clock(),atomic_snapshot=False,symbol=symbol,
                     account=account,positions=positions,orders=orders,algo_orders=algos,sessions=sessions,plans=plans,mark=mark,settings=settings,
@@ -275,9 +284,16 @@ class BotEngine:
 
     def prepare_plan(self,draft,jid,authorize_only=False):
         self.check_source(draft);plan=make_plan(draft,jid,self.clock())
-        runner = plan_runner(self.plans, self.x, self.limits, plan)
+        runner = plan_runner(self.plans, self.x, self.limits, plan, decision_only=True)
         snapshot = runner._snapshot(plan['symbol'])
         compiled = compile_plan(plan, snapshot, self.limits)
+        if (plan['execution']['strategy'] == 'SINGLE' and compiled['state'] == 'READY'
+                and snapshot.get('ownership_verified')):
+            # Fail before consent if known peers already consume the budget.
+            # The atomic reservation and final check still handle concurrent changes.
+            from agentrader.bot.portfolio import Exposure
+            runner.book.evaluate(snapshot, self.limits,
+                                 extra_exposures=[Exposure(**e) for e in compiled['exposures']])
         data = dict(plan=plan, preflight=compiled, fingerprint=fingerprint(compiled))
         if plan['execution']['strategy'] == 'SINGLE':
             data['preflight_mark'] = snapshot['mark']['markPrice']
@@ -821,12 +837,12 @@ class BotEngine:
         row=self.plans.show(payload['plan_id'],payload['version']);plan=row['plan']
         if row['digest']!=payload['plan_digest'] or row['state']!='PENDING_APPROVAL':raise BotError('PLAN_AUTHORITY_CHANGED',409)
         from agentrader.bot.preflight_identity import PreflightChanged
-        runner=plan_runner(self.plans,self.x,self.limits,plan)
+        runner=plan_runner(self.plans,self.x,self.limits,plan,decision_only=True)
 
-        def authorize():
+        def authorize(_db=None):
             token=secrets.token_urlsafe(32)
             try:
-                with transaction(self.store) as db:
+                with (transaction(self.store) if _db is None else nullcontext(_db)) as db:
                     deadline.check()
                     current=self.plans.row(db,plan['plan_id'],plan['version'])
                     if current['state']!='PENDING_APPROVAL' or current['digest']!=row['digest']:raise BotError('PLAN_AUTHORITY_CHANGED',409)
@@ -852,7 +868,7 @@ class BotEngine:
             try:
                 return runner.open(plan['plan_id'],plan['version'],execute=True,
                                    expected_preflight=r['data']['fingerprint'],entry_deadline=deadline,_authorize=authorize,
-                                   defer_entry_management=review_gate is not None)
+                                   defer_entry_management=review_gate is not None, confirmation_id=inbox.confirmation_id(p['review_id']))
             except PreflightChanged:
                 raise BotError('PLAN_PREFLIGHT_CHANGED',409) from None
 

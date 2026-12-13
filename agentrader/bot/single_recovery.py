@@ -510,10 +510,10 @@ def confirmed_sl_rejection(proposal, evidence):
     return None
 
 
-def require_absent_after_sync_reject(store, exchange, proposal, *, journal=None):
+def require_absent_after_sync_reject(journal, exchange, proposal):
     """Corroborate a separately verified rejection using the original algo ID."""
     cid = proposal['params']['clientAlgoId']
-    intent = intent_for(store, proposal, observe_conflict=True)
+    intent = intent_for(journal.store, proposal, observe_conflict=True)
     evidence = json.loads(intent['response'] or 'null') if intent else None
     if not isinstance(evidence, dict) or evidence.get('broker_rejected_sync') is not True:
         raise ValueError('SINGLE senkron stop reddi doğrulanmadı.')
@@ -529,21 +529,15 @@ def require_absent_after_sync_reject(store, exchange, proposal, *, journal=None)
     try:
         listed = exchange.get('/fapi/v1/openAlgoOrders', {'symbol': proposal['params']['symbol']})
     except (ValueError, ExchangeError, OSError):
-        if journal is not None and detail is not None:
+        if detail is not None:
             journal.observe(proposal, detail, None, expected_absent=True)
         raise
-    bound = journal.order(cid).get('algo_id') if journal is not None else None
-    observed = [row for row in listed if row.get('clientAlgoId') == cid or
-                bound is not None and str(row.get('algoId')) == str(bound)]
+    bound = journal.order(cid).get('algo_id')
+    observed = any(row.get('clientAlgoId') == cid or
+                   bound is not None and str(row.get('algoId')) == str(bound) for row in listed)
     if detail is None and not observed and not conflicted:
-        return journal.record_rejection_absence(proposal, evidence) if journal is not None else None
-    if journal is not None:
-        journal.observe(proposal, detail, listed, expected_absent=True)
-    elif detail is not None or observed:
-        timestamps = [row['updateTime'] for row in [detail, *observed]
-                      if row and type(row.get('updateTime')) is int]
-        floor = max([evidence.get('sl_conflict_update_ms', 0), *timestamps])
-        store.update(cid, 'UNKNOWN', evidence | {'broker_observed': True, 'sl_conflict_update_ms': floor})
+        return journal.record_rejection_absence(proposal, evidence)
+    journal.observe(proposal, detail, listed, expected_absent=True)
     raise ValueError('Reddedilen SINGLE stop kimliği borsada görünüyor.')
 
 

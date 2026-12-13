@@ -17,12 +17,13 @@ export type BotJob<T = unknown> = {
   timing?:null|{started_at:number;finished_at:number|null;queue_seconds:number;run_seconds:number};
 };
 export type BotStatus = {
+  settled_reductions?: string[];
   progress?:{phase:string;updated_at:number}|null;
   enabled: boolean;
   worker: string;
   execution_enabled: boolean;
   protection_enabled?: boolean;
-  monitors?: {session_id:string;symbol:string;monitor_paused:boolean;monitor:{started_ms?:number;health:'FRESH'|'STALE'|'STOPPED'|'NOT_OBSERVED';state?:string;last_success_at?:number|null;last_position?:{amount:string;observed_at:number}}}[] | null;
+  monitors?: {session_id:string;symbol:string;monitor_paused:boolean;terminal_entry?:string;monitor:{started_ms?:number;health:'FRESH'|'STALE'|'STOPPED'|'NOT_OBSERVED';state?:string;last_success_at?:number|null;last_position?:{amount:string;observed_at:number}}}[] | null;
   readiness?: {state:string;reasons:string[];progressing:boolean;live:boolean};
   error_code: string | null;
   environment: string;
@@ -35,10 +36,12 @@ export type CommandInput = {
   parameters: Record<string, unknown>;
 };
 export type PlanRow = {
+  confirmation_id?: string;
   canceled_entry?: {quantity:string; filled:string; observed_ms:number; reason:string|null};
   released_session_id?: string;
   stop_triggered?: boolean;
   stop_without_fill?: boolean;
+  stop_with_fill?: boolean;
   state: string;
   approval_until?: number | null;
   digest: string;
@@ -77,6 +80,7 @@ export type CloseStatus = {
   reservation_state:string|null;
 };
 export type LiveSession = {
+  confirmation_id?: string;
   entry_observation?: {status:string; quantity:string; filled:string; unfilled:string; observed_ms:number; cancel_reason?:string|null; cancel_pending?:boolean};
   session_id: string;
   symbol: string;
@@ -212,33 +216,56 @@ const messages: Record<string, string> = {
     "Önizlemenin süresi doldu veya risk profili değişti. Yeniden önizleyin.",
   PLAN_PREFLIGHT_CHANGED:
     "Ön kontrol sonucu değişti. Güncel planı yeniden önizleyin.",
-  WORKER_INTERRUPTED:
-    "Worker kesildi. Bu iş yeniden gönderilmedi; kayıtlı komut/plan sonucunu kontrol edin.",
+  WORKER_INTERRUPTED: "İşlem sırasında bot durdu. Talep yeniden gönderilmedi. Yeni onay vermeden önce Hesap bölümünü kontrol edin.",
+  BOT_STORAGE_UNAVAILABLE: "Bot işlem kayıtlarına erişemedi. Yeni emir vermeden önce Hesap bölümünde emirleri ve pozisyonları kontrol edin.",
+  BOT_RESULT_UNAVAILABLE: "İlk işlem sonucu kaydedilemedi. Yeniden onaylamadan önce Hesap bölümünde emirleri ve pozisyonları kontrol edin.",
 };
 export class BotApiError extends Error {
   constructor(public code: string,diagnostic?:unknown) {
     super((code==='BOT_VALIDATION_OR_PREFLIGHT_REJECTED'?preflightDiagnosticMessage(diagnostic):null) ?? exchangeDiagnosticMessage(diagnostic) ?? exchangeDeliveryMessage(diagnostic) ?? messages[code] ?? "İşlem tamamlanamadı: " + code);
   }
 }
+export function jobProblem(job:BotJob):string|null {
+ const result=job.result as {diagnostic?:unknown;state?:string;reason?:string;delivery_status?:string}|null;
+ const reason=job.preflight_reason;
+ if(job.action==='CONFIRM' && job.state==='SUCCEEDED' && (result?.state??job.result_state)==='NOT_SENT')
+  return preflightDiagnosticMessage({category:'PREFLIGHT',reason:result?.delivery_status==='NOT_SENT'?result.reason:reason});
+ if(!job.error_code && job.state!=='FAILED')return null;
+ const diagnostic=result?.diagnostic??(reason?{category:'PREFLIGHT',reason}:{category:'EXCHANGE',delivery_status:job.delivery_status});
+ return new BotApiError(job.error_code??'BOT_JOB_FAILED',diagnostic).message;
+}
 export function preflightDiagnosticMessage(value:unknown):string|null{
  if(!value||typeof value!=='object')return null;
  const d=value as Record<string,unknown>;
  if(d.category!=='PREFLIGHT'||typeof d.reason!=='string')return null;
  const reasons:Record<string,string>={
+  ENTRY_PRICE_DEFERRED:'Son kontrolde fiyat veya bütçe koşulu değişti. Güncel fiyatla önizlemeyi yenileyin.',
+  REQUEST_BUDGET_PRE_DISPATCH:'Gönderim öncesi kontroller için ayrılan süre doldu. İşlem kayıtlarını ve hesap durumunu kontrol edin.',
+  ENTRY_PREFLIGHT_READ_FAILED:'Gönderim öncesi borsa verileri okunamadı. Hesap görünümünü yenileyin.',
   SETTING_LEVERAGE_LIMIT:'Seçilen kaldıraç sözleşmenin bu hesap için izin verdiği en yüksek kaldıracı aşıyor. Daha düşük kaldıraç seçin.',
   SETTING_ACTIVE_SESSION:'Bot açık bir oturumu yönetiyor. Hesap ayarını değiştirmeden önce oturumun durumunu inceleyin.',
   SETTING_SCOPE_UNVERIFIED:'Ayarın etkilediği pozisyonlar okunamadı. Hesabı yenileyip tekrar inceleyin.',
   SETTING_OPEN_POSITION:'Ayarın etkilediği kapsamda açık pozisyon var. Sembol ayarları için sözleşmeyi, pozisyon modu için USD-M ve COIN-M hesaplarını inceleyin.',
   SETTING_OPEN_ORDER:'Ayarın etkilediği kapsamda açık emir var. Normal ve koşullu emirleri inceleyin. Pozisyon modu iki vadeli ürün hesabını etkiler.',
+  ACCOUNT_MODE_UNVERIFIED:'Borsadan Tek yön / Hedge bilgisi alınamadı. Hesabı yenileyip pozisyon modunu kontrol edin.',
   ACCOUNT_NOT_ELIGIBLE:'Hesabın işlem yetkisi doğrulanamadı. Demo hesap ve API işlem izinlerini kontrol edin.',
   ACCOUNT_MODE_MISMATCH:'Planın Tek yön / Hedge seçimi hesapla uyuşmuyor. Hesap modunu kontrol edip plan ayarını düzeltin; hesap modu otomatik değiştirilmez.',
   ACCOUNT_SETTINGS_MISMATCH:'Planın kaldıraç veya teminat modu hesap ayarıyla uyuşmuyor. İşlem özetindeki ayar farkını inceleyip onaylayın veya hesaptaki ayarları taslağa aktarın.',
   ACCOUNT_NOT_FLAT:'Bu giriş için hesapta açık pozisyon veya emir bulunmamalı. Hesap ve Emirler sekmelerini inceleyin; mevcut işlemler otomatik kapatılmaz.',
+  POSITION_OWNERSHIP_UNVERIFIED:'Hesaptaki açık bir pozisyon bot oturumuyla eşleştirilemedi. Hesap bölümünde diğer semboller dahil açık pozisyonları ve etkin oturumları karşılaştırın.',
+  ORDER_OWNERSHIP_UNVERIFIED:'Açık bir normal emir bot oturumuyla eşleştirilemedi. Emirler bölümünde diğer semboller dahil açık emirleri kontrol edin.',
+  ALGO_OWNERSHIP_UNVERIFIED:'Açık bir koşullu emir bot oturumuyla eşleştirilemedi. Emirler bölümünde diğer semboller dahil stop ve hedef emirlerini kontrol edin.',
+  SYMBOL_PLAN_ACTIVE:'Bu sembolde başka bir plan zaten onaylanmış veya etkin. Yeni girişten önce mevcut planın durumunu kontrol edin.',
   TARGET_SYMBOL_OCCUPIED:'Bu sembolde mevcut pozisyon, açık emir veya bot oturumu var. Yeni bağımsız giriş açılamaz. Hesap ve Emirler sekmelerinde mevcut işlemi inceleyin.',
-  SESSION_STOP_DISABLED:'Açık bir pozisyonun planında Stop Loss kapalı. Bu pozisyon stopsuz açık kaldığı sürece başka bir sembolde yeni işlem açılamaz. Hesap bölümünden oturumu inceleyin.',
-  SESSION_PROTECTION_UNVERIFIED:'Mevcut bir oturumun stop koruması doğrulanamadı. Hesap bölümünde oturumu ve koruma emirlerini inceleyin.',
+  SESSION_STOP_DISABLED:'Açık pozisyonun planında Stop Loss kapalı. Bot başka bir sembolde giriş için riski doğrulayamadı. Hesap bölümünde bekleyen girişi, izole teminatı ve otomatik teminat ekleme ayarını kontrol edin.',
+  SESSION_PROTECTION_UNVERIFIED:'Mevcut bir oturumun koruma emirleri doğrulanamadı. Hesap bölümünde stop ve hedef emirlerini kontrol edin.',
+  SESSION_ENTRY_CONFLICT:'Botta kapanmış görünen bir giriş emri borsada hâlâ açık. Yeni emir vermeden önce Hesap bölümünde açık emirleri ve gerçekleşen miktarı kontrol edin.',
   ISOLATED_AUTO_MARGIN_UNVERIFIED:'Stop Loss kapalıysa izole marjinde otomatik teminat eklemenin kapalı olduğu doğrulanmalı.',
-  SNAPSHOT_STALE:'Hesap verisi ön kontrol sırasında eskidi. Hesabı yenileyip yeniden önizleyin.',
+  SNAPSHOT_STALE:'Güncel hesap veya fiyat verisi doğrulanamadı. Hesabı yenileyip yeniden önizleyin.',
+  PEER_SETTINGS_UNVERIFIED:'Açık oturumun ayarları doğrulanamadı. Pozisyon modunu, kaldıracı ve teminat türünü kontrol edin.',
+  SYMBOL_RISK_RESTRICTED:'Borsanın bu sözleşmedeki risk kısıtlaması nedeniyle yeni pozisyon açılamıyor.',
+  SYMBOL_ORDER_LIMIT:'Bu sözleşmenin açık emir sınırı aşılacak. Normal ve koşullu emirleri kontrol edin.',
+  ORDER_COUNT_UNVERIFIED:'Borsadan gelen açık emir listesi doğrulanamadı. Normal ve koşullu emirleri yenileyip tekrar önizleyin.',
   COLLATERAL_INSUFFICIENT:'Doğrulanmış kullanılabilir USDT teminatı, işlem ve masraf rezervini karşılamıyor. Bütçeyi ve açık işlemlerin teminatını inceleyin.',
   BUDGET_TOO_SMALL:'Bütçe, sözleşmenin miktar adımına uygun pozitif miktar üretmiyor. Bütçeyi ve sözleşme limitlerini inceleyin.',
   GRID_BUDGET_TOO_SMALL:'Toplam grid bütçesi, her hücrenin asgari emir tutarı veya miktar adımını karşılamıyor. Grid bütçesini, aralık sayısını ve sözleşme limitlerini kontrol edin; bütçe otomatik artırılmaz.',
@@ -394,6 +421,7 @@ function validJobSummaryRow(value: unknown): value is BotJob {
   (row.error_code === null || typeof row.error_code === 'string') &&
   (row.result_loaded === undefined || typeof row.result_loaded === 'boolean') &&
   (row.result_state == null || typeof row.result_state === 'string') &&
+  (row.preflight_reason == null || typeof row.preflight_reason === 'string') &&
   (row.delivery_status == null || typeof row.delivery_status === 'string') &&
   (timing == null || (Number.isFinite(timing.started_at) && Number.isFinite(timing.queue_seconds) &&
    Number.isFinite(timing.run_seconds) && (timing.finished_at === null || Number.isFinite(timing.finished_at))));

@@ -53,6 +53,7 @@ class NeutralExchange(MultiExchange):
     def get(self,path,params=None):
         params=params or {}
         if path.endswith('/dual'):return {'dualSidePosition':True}
+        if path.endswith('/accountConfig'):return dict(super().get(path,params),dualSidePosition=True)
         if path.endswith('/positionRisk'):
             return [{'symbol':sym,'positionSide':side,'positionAmt':str(q),'entryPrice':'80000','isolatedWallet':'50'}
                     for (sym,side),q in self.legs.items() if not params.get('symbol') or params['symbol']==sym]
@@ -687,7 +688,7 @@ class NeutralTests(unittest.TestCase):
 
     def test_actual_one_way_account_is_not_automatically_switched_to_hedge(self):
         self.authorize();original=self.x.get
-        self.x.get=lambda path,params=None: {'dualSidePosition':False} if path.endswith('/dual') else original(path,params)
+        self.x.get=lambda path,params=None: {'dualSidePosition':False} if path.endswith(('/dual','/accountConfig')) else original(path,params)
         with self.assertRaises(ValueError):self.runner.open(self.plan['plan_id'],1,True)
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
 

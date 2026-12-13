@@ -149,7 +149,7 @@ def test_real_preflight_mismatch_preserves_compared_values_without_sending(termi
         draft['execution']['positionMode'] = 'hedge'
         snapshot['position_mode'] = 'hedge'
     original = terminal.job('PREVIEW_PLAN', {'draft': draft})
-    with patch('agentrader.bot.grid_runner.collect_flat_snapshot', side_effect=lambda *a, **k: copy.deepcopy(snapshot)):
+    with patch('agentrader.bot.v2_runner.collect_flat_snapshot', side_effect=lambda *a, **k: copy.deepcopy(snapshot)):
         result = process_bot_once(terminal.inbox, factory=terminal.factory, error_records=sink)
     assert result['state'] == 'FAILED' and result['result']['diagnostic']['reason'] == 'ACCOUNT_SETTINGS_MISMATCH', result
     assert terminal.x.calls == [] and not terminal.store.sessions()

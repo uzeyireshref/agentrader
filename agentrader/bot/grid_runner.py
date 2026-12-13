@@ -4,9 +4,9 @@ One new cell order per management turn limits bursts. No order is resent after a
 uncertain delivery. Exchange stops do not cancel normal grid orders by themselves;
 the monitor must remain running to perform stop cleanup and handle late fills.
 """
-from agentrader.bot.history import (PendingTradeHistory, checked_session_trades, conditional_child, income_history,
+from agentrader.bot.history import (PendingTradeHistory, checked_session_trades, conditional_child, trading_income_usdt,
                                    record_closed_trade_proof, save_trade_checkpoints)
-from agentrader.bot.brackets import select_bracket
+from agentrader.bot.brackets import select_bracket, symbol_brackets
 import json
 import time
 from datetime import datetime, timezone
@@ -24,9 +24,8 @@ from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest, timestamp
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio
 from agentrader.bot.recovery_guardian import guardian_required, require_guardian
-from agentrader.bot.reservations import ReservationBook
 from agentrader.bot.risk import number
-from agentrader.bot.v2_preflight import collect_flat_snapshot, collateral_usdt,current_collateral, fresh, read_many
+from agentrader.bot.v2_preflight import current_collateral, fresh, read_many
 from agentrader.bot.v2_runner import V2Runner, NORMAL_TERMINAL, ALGO_ACTIVE, ALGO_TERMINAL
 
 
@@ -36,10 +35,6 @@ GRID_OPEN_HALT = 'Grid başlangıcı uzlaştırılmalı; aynı giriş tekrar gö
 class GridRunner(V2Runner):
     def __init__(self, service, exchange, limits):
         super().__init__(service, exchange, limits)
-        self.book = ReservationBook(self.store, self.account_ref)
-
-    def _collect_snapshot(self,symbol,**options):
-        return collect_flat_snapshot(self.x,symbol,self.limits,**options)
 
     def _scope(self, s, entry=False):
         row = self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])
@@ -141,7 +136,7 @@ class GridRunner(V2Runner):
             if compiled['state']!='READY' or preflight_fingerprint(compiled)!=expected_preflight:
                 raise PreflightChanged('Reviewed grid changed before reservation')
         if not execute or compiled['state']!='READY':
-            if compiled['state']=='READY':compiled['portfolio_risk']=self._joint_risk(snap,[Exposure(**e) for e in compiled['exposures']])
+            self._preview_risk(snap,compiled)
             return compiled|{'executed':False}
         if guardian_required(self.store.path, row['plan']):
             require_guardian(self.store.path, self.service.owner, self.x, self.limits)
@@ -242,7 +237,7 @@ class GridRunner(V2Runner):
                 check=compile_grid(s['plan'],before_send,self.limits)
                 if check.get('compiled_digest')!=s['compiled']['compiled_digest']:
                     raise ValueError('Grid başlangıç hesabı/fiyatı değişti; tekrar giriş gönderilmedi.')
-                self._joint_risk(before_send)
+                self.book.evaluate(before_send,self.limits,exchange=self.x)
             if s['orders']:
                 algos=self._algos(s)
                 if self._bad_grid_algos(s,algos):
@@ -448,9 +443,9 @@ class GridRunner(V2Runner):
 
     def _owned_grid(self,s,results,algos,*,verified_trades=None):
         observed=time.time()
-        mode, settings = read_many(self.x, (('/fapi/v1/positionSide/dual', None),
+        mode, settings = read_many(self.x, (('/fapi/v1/accountConfig', None),
                                             ('/fapi/v1/symbolConfig', {'symbol':s['symbol']})))
-        if mode['dualSidePosition']!=(s['plan']['position_mode']=='hedge'):
+        if mode.get('dualSidePosition') is not (s['plan']['position_mode']=='hedge'):
             raise ValueError('Grid pozisyon modu değişti.')
         setting=next((r for r in settings if r['symbol']==s['symbol']),None)
         if setting is None or int(setting['leverage'])!=s['plan']['execution']['leverage'] or setting['marginType']!=s['plan']['execution']['margin_mode']:
@@ -498,7 +493,7 @@ class GridRunner(V2Runner):
             raise ValueError('Grid pozisyon/envanter sınırı uyuşmuyor.')
         if multi:
             from agentrader.bot.account_ownership import AccountOwnership
-            AccountOwnership(self,session_views={s['id']:s}).verify(positions=positions)
+            AccountOwnership(self,session_views={s['id']:s}).verify(positions=positions,snapshot_mode=mode['dualSidePosition'])
             if not 0<=time.time()-observed<=self.limits.max_age_seconds:
                 raise ValueError('Çoklu grid sahiplik görünümü eskidi.')
             if verified_trades is not None:verified_trades.extend(trades)
@@ -531,27 +526,21 @@ class GridRunner(V2Runner):
         index=self.x.get('/fapi/v1/assetIndex',{'symbol':'USDTUSD'})if config['multiAssetsMargin']else None
         if index is not None:fresh(index,'USDTUSD',int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
         collateral=current_collateral(self.x,account,config,index)
-        published=[published] if isinstance(published,dict) else published
-        selected=[r for r in published if r.get('symbol')==s['symbol']]
-        if len(selected)!=1 or number(selected[0].get('notionalCoef',1))!=1:
-            raise ValueError('Grid güncel kaldıraç basamakları doğrulanamadı.')
-        tier=select_bracket(selected[0]['brackets'],s['compiled']['notional_ceiling'],s['plan']['execution']['leverage'])
+        ladder=symbol_brackets(published,s['symbol'])
+        tier=select_bracket(ladder,s['compiled']['notional_ceiling'],s['plan']['execution']['leverage'])
         midnight=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
-        incomes=income_history(self.x,int(midnight.timestamp()*1000))
-        relevant=[r for r in incomes if r['incomeType']in('REALIZED_PNL','COMMISSION','FUNDING_FEE')]
-        if any(r['asset']!='USDT'for r in relevant):raise ValueError('Grid günlük varlık dönüşümü gerekli.')
-        pnl=sum((number(r['income'])for r in relevant),number(0))
+        pnl=trading_income_usdt(self.x,int(midnight.timestamp()*1000))
         pnl+=min(number(next(a for a in account['assets']if a['asset']=='USDT').get('unrealizedProfit',0)),number(0))
         if datetime.now(timezone.utc).date()!=midnight.date():raise ValueError('Grid günlük sonuç görünümü yenilenmeli.')
         isolated=s['plan']['execution']['margin_mode']=='ISOLATED'
         exposures=[Exposure(**(e|{'maintenance_ratio':str(tier['maintMarginRatio']),
                                  'maintenance_deduction':str(tier.get('cum', 0)) if isolated else '0',
-                                 'maintenance_brackets':selected[0]['brackets'] if isolated else None}))
+                                 'maintenance_brackets':ladder if isolated else None}))
                    for e in s['compiled']['exposures']]
-        evaluate_portfolio(exposures,collateral,max(-pnl,number(0)),
-                           start,time.time(),self.limits,collateral_valuation_verified=True)
-        self._joint_risk({'collateral':str(collateral),'daily_loss':str(max(-pnl,number(0))),
-                          'observed_at':start})
+        loss=max(-pnl,number(0))
+        evaluate_portfolio(exposures,collateral,loss,start,time.time(),self.limits,collateral_valuation_verified=True)
+        self.book.evaluate({'collateral':collateral,'daily_loss':loss, 'observed_at':start,
+                            'symbol_info':{'symbol':s['symbol']},'brackets':ladder},self.limits,exchange=self.x)
 
     def _protect_grid(self,s,amount,mark,info,execute,algos):
         if not amount:return True

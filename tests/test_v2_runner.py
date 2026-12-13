@@ -14,7 +14,7 @@ from agentrader.shared.state import StateStore
 from agentrader.bot.v2_runner import V2Runner
 from helpers.atomic_opening import assert_atomic_opening
 from test_plan_v2 import plan_v2
-from test_v2_preflight import snapshot
+from test_v2_preflight import SnapshotExchange, snapshot
 
 
 class ExecutionExchange:
@@ -46,6 +46,8 @@ class ExecutionExchange:
             if params['clientAlgoId'] not in self.algos:
                 raise ExchangeError('missing', -2013)
             return copy.deepcopy(self.algos[params['clientAlgoId']])
+        if path == '/fapi/v1/accountConfig':
+            return {'canTrade':True,'multiAssetsMargin':True,'dualSidePosition':self.hedge}
         if path == '/fapi/v1/positionSide/dual':
             return {'dualSidePosition':self.hedge}
         if path == '/fapi/v1/symbolConfig':
@@ -56,6 +58,8 @@ class ExecutionExchange:
             position_side = ('SHORT' if self.short else 'LONG') if self.hedge else 'BOTH'
             return [dict({'positionSide':position_side}, **row, symbol=params['symbol'], id=i+1, time=params['endTime'])
                     for i,row in enumerate(self.trades) if float(row['qty']) > 0]
+        if path == '/fapi/v3/account':
+            return dict(SnapshotExchange().get(path,params),positions=self.get('/fapi/v3/positionRisk'))
         if path == '/fapi/v3/positionRisk':
             return [{'symbol':'BTCUSDT','positionSide':('SHORT' if self.short else 'LONG') if self.hedge else 'BOTH',
                      'positionAmt':str(self.amount)}]
@@ -270,6 +274,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.x.calls,[])
         intent=self.store.intent(self.store.sessions()[0]['entry_id'])
         self.assertEqual(intent['state'],'REJECTED')
+        self.assertIsNone(self.store.halt_reason())
 
     def test_stale_send_reference_blocks_first_post_after_valid_preflight(self):
         original_get=self.x.get
@@ -281,6 +286,8 @@ class V2RunnerTests(unittest.TestCase):
         self.authorize()
         with self.assertRaisesRegex(ValueError,'eskidi'):self.open()
         self.assertEqual(self.x.calls,[])
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.runner.manage(self.store.sessions()[0]['id'],False)['state'],'CLOSED')
 
     def test_send_guard_read_failure_is_proven_unsent_not_unknown_delivery(self):
         import json
@@ -507,7 +514,12 @@ class V2RunnerTests(unittest.TestCase):
         with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=[self.snap,changed]):
             with self.assertRaises(ValueError):self.open()
         sid=self.store.sessions()[0]['id']
+        self.x.amount=number('0.001')
+        with self.assertRaisesRegex(ValueError,'Hedef sembolde'):self.runner.manage(sid,False)
+        self.assertEqual(self.runner.book.state(sid),'RESERVED')
+        self.x.amount=number(0)
         self.assertEqual(self.runner.manage(sid,False)['state'],'CLOSED')
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
         self.assertEqual(self.x.calls,[])
 
     def test_lost_cancel_response_is_reconciled_without_second_delete(self):
@@ -520,9 +532,7 @@ class V2RunnerTests(unittest.TestCase):
     def test_limit_fill_racing_cancel_protects_and_reconciles_terminal_entry(self):
         from agentrader.bot.uncertainty import uncertain_financial
 
-        self.limit_plan()
-        self.x.limit_pending=False
-        self.x.partial=True
+        self.limit_plan(partial=True)
         send=self.x.request
 
         def complete_while_canceling(method,path,params):
@@ -624,9 +634,10 @@ class V2RunnerTests(unittest.TestCase):
         with self.assertRaises(ExchangeError):self.runner.manage(sid,False)
         self.assertEqual(len(self.store.sessions()),1)
 
-    def limit_plan(self):
+    def limit_plan(self, *, partial=False):
         self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
-        self.x.limit_pending=True
+        self.x.limit_pending=not partial
+        self.x.partial=partial
         self.authorize()
 
     def test_limit_pending_restart_does_not_cancel_or_reenter(self):
@@ -674,10 +685,12 @@ class V2RunnerTests(unittest.TestCase):
             "SELECT value FROM control WHERE name LIKE 'entry_cancel_reason:%'").fetchone()[0], 'DEADLINE')
 
     def test_limit_partial_fill_cancels_remainder_and_protects(self):
-        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
-        self.x.partial=True
-        self.authorize();r=self.open()
+        self.limit_plan(partial=True)
+        r=self.open()
         self.assertEqual(r['state'],'MANAGING')
+        cap=self.store.db.execute("SELECT json_extract(body, '$.confirmed_filled') FROM single_reservation_caps WHERE reservation_id=?",
+                                  (r['session_id'],)).fetchone()
+        self.assertEqual(number(cap[0]),abs(self.x.amount))
         self.assertEqual([p.get('type',m) for m,_,p in self.x.calls],
                          ['LIMIT','STOP_MARKET','DELETE','TAKE_PROFIT_MARKET'])
         self.assertEqual(len(self.x.algos),2)
@@ -812,9 +825,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(sum(m=='DELETE' for m,_,_ in self.x.calls),1)
 
     def _advance_before_stop(self, cross):
-        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
-        self.x.partial=True
-        self.authorize()
+        self.limit_plan(partial=True)
         post=self.runner._post
         def advance(s, proposal, **kwargs):
             if proposal['params']['type']=='STOP_MARKET':
@@ -847,9 +858,7 @@ class V2RunnerTests(unittest.TestCase):
 
     def _fast_stop(self, lose_reply):
         self.x.algo_timeout = lose_reply
-        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
-        self.x.partial=True
-        self.authorize()
+        self.limit_plan(partial=True)
         send=self.x.request
         def dispatch(method,path,params):
             if method=='DELETE' and path.endswith('/order'):
@@ -900,9 +909,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')
 
     def _overlapping_stop_fill(self):
-        self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
-        self.x.partial=True
-        self.authorize()
+        self.limit_plan(partial=True)
         send=self.x.request
         deletes=[]
         def dispatch(method,path,params):
@@ -1029,6 +1036,12 @@ class V2RunnerTests(unittest.TestCase):
         except ExchangeError as error:
             self.assertEqual(error.delivery_status, 'UNKNOWN')
         runner = V2Runner(self.service, self.x, self.runner.limits)
+        # The worker will not call manage while delivery is unresolved.
+        from agentrader.bot.uncertainty import uncertain_financial
+        self.assertTrue(uncertain_financial(self.store))
+        runner.observe_uncertain_entry(runner._session(sid))
+        self.assertFalse(uncertain_financial(self.store))
+        self.assertEqual(len(self.x.calls), before + 1)
         self.assertEqual(runner.manage(sid, True)['status'], 'protected')
         post, = self.x.calls[before:]
         replacement = post[2]['clientAlgoId']

@@ -60,7 +60,7 @@ class RecoveryProcessTests(unittest.TestCase):
                     try:
                         with mutex:
                             if data['method']=='GET':
-                                try:result={'canTrade':True,'multiAssetsMargin':True} if data['path']=='/fapi/v1/accountConfig' else x.get(data['path'],data['params'])
+                                try:result=x.get(data['path'],data['params'])
                                 except AssertionError:
                                     flat.data['/fapi/v1/assetIndex']['time']=int(time.time()*1000)
                                     result=flat.get(data['path'],data['params'])

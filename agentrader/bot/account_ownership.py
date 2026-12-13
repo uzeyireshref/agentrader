@@ -10,12 +10,22 @@ from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_trades_after_
                                    save_trade_checkpoints)
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import digest
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import number
 from agentrader.bot.single_evidence import SingleProtectionEvidence, declared_protections
 from agentrader.bot.single_recovery import (OrderEvidence, ProtectionEvidenceError, broker_id, definitely_unsent, raw_order,
                                             require_absent, verify_normal_views, verify_protection_views)
 
 from agentrader.shared.errors import ExchangeError
+
+
+def session_setting(session, rows):
+    matches = [r for r in rows if r['symbol']==session['symbol']]
+    expected = session['plan']['execution']
+    if (len(matches)!=1 or int(matches[0]['leverage'])!=expected['leverage']
+            or matches[0]['marginType']!=expected['margin_mode']):
+        raise PreflightRejection('PEER_SETTINGS_UNVERIFIED','Oturum kaldıraç veya teminat modu doğrulanamadı.')
+    return matches[0]
 
 
 def _normal_reduce_only_matches(params, reply):
@@ -56,7 +66,8 @@ class AccountOwnership:
         self.session_views=session_views or {}
 
     def verify(self,*,positions=None,normal=None,algos=None,account_positions=None,verified_trades=None,
-               closing_session=None, operator_orders=(), neutral_evidence=None):
+               closing_session=None, operator_orders=(), neutral_evidence=None, snapshot_mode=None, snapshot_settings=None,
+               filled_entry=None, strategy_marks=None):
         observed_trades={}
         checkpoints=[]
         terminal_intents=[]
@@ -64,10 +75,12 @@ class AccountOwnership:
         from agentrader.bot.v2_runner import V2Runner
         from agentrader.bot.grid_runner import GridRunner
         from agentrader.bot.neutral_runner import NeutralGridRunner
-        from agentrader.bot.v2_preflight import read_many
+        from agentrader.bot.v2_preflight import read_many, read_results, single_details
         sessions=[s for s in self.store.sessions() if s['id']!=self.exclude_session]
-        symbols=set();normal_ids=set();algo_clients=set();broker_ids=set();expected={}
+        symbols=set();expected={}
         proofs=[];normal_map={};algo_map={};child_ids=set();isolated={};opening_fees={}
+        funded_candidates = {}
+        stopless_limits = {}
         single_symbols = {s['symbol'] for s in sessions if s['engine'] == 'v2'}
         from agentrader.bot.native_trailing import read as read_native, session_proposals
 
@@ -92,6 +105,9 @@ class AccountOwnership:
                     failure = failure or error
             if failure is not None:
                 raise failure
+        scoped = []
+        groups = []
+        listed = {o.get('clientAlgoId') for o in opened if isinstance(o,dict)} if single_symbols else set()
         for s in sessions:
             if (s.get('engine') not in ('v2','grid-v2','neutral-v2') or s.get('account_ref')!=self.runner.account_ref
                     or s['symbol'] in symbols):
@@ -102,17 +118,21 @@ class AccountOwnership:
             if s['id'] in self.session_views:
                 s=self.session_views[s['id']]
                 peer._scope(s)
-            mode_row, settings = read_many(self.x, (('/fapi/v1/positionSide/dual', None),
-                                                    ('/fapi/v1/symbolConfig', {'symbol':s['symbol']})))
-            mode = mode_row.get('dualSidePosition')
-            setting=[r for r in settings if r['symbol']==s['symbol']]
-            if (mode!=(s['plan']['position_mode']=='hedge') or len(setting)!=1 or
-                    int(setting[0]['leverage'])!=s['plan']['execution']['leverage'] or
-                    setting[0]['marginType']!=s['plan']['execution']['margin_mode']):
-                raise ValueError('Eş oturum hesap modu/kaldıraç/teminat ayarı değişti.')
+            if snapshot_mode is None:
+                mode_row, settings = read_many(self.x, (('/fapi/v1/accountConfig', None),
+                                                        ('/fapi/v1/symbolConfig', {'symbol':s['symbol']})))
+                snapshot_mode = mode_row.get('dualSidePosition')
+            elif snapshot_settings is not None:
+                settings = snapshot_settings
+            else:
+                settings = self.x.get('/fapi/v1/symbolConfig', {'symbol':s['symbol']})
+            if snapshot_mode is not (s['plan']['position_mode']=='hedge'):
+                raise PreflightRejection('PEER_SETTINGS_UNVERIFIED','Eş oturum hesap modu/kaldıraç/teminat ayarı değişti.')
+            setting = session_setting(s,settings)
             # Legacy sessions remain manageable alone; they are never silently
             # assigned an invented risk envelope to admit another live session.
-            if peer.book.state(s['id'])=='RELEASED':
+            reservation = peer.book.state(s['id'])
+            if reservation=='RELEASED':
                 raise ValueError('Etkin oturumun risk rezervi serbest bırakılamaz.')
             reserved=self.store.db.execute('SELECT body FROM risk_reservations WHERE reservation_id=?',(s['id'],)).fetchone()
             reserved=json.loads(reserved['body'])
@@ -120,6 +140,13 @@ class AccountOwnership:
             if (not exposures or reserved['owner']!=self.runner.service.owner or
                     reserved['plan_digest']!=s['plan_ref']['digest'] or reserved['exposures']!=exposures):
                 raise ValueError('Eş oturumun risk rezervi planla uyuşmuyor; eski kayıt kendiliğinden devralınmaz.')
+            scoped.append((s,peer,setting,reservation,exposures))
+            if (s['engine']=='v2' and s['status']=='PROTECTED' and not s['exits']
+                    and closing_session is None and (account_positions is not None or filled_entry)):
+                groups.append((s,[p['params']['clientAlgoId'] for p in s['protections']
+                                  if p['params']['clientAlgoId'] in listed]))
+        pending_reads = single_details(self.x,groups,filled_entry)
+        for s,peer,setting,reservation,exposures in scoped:
             proposals=([s['prepared']['entry']]+s['exits'] if s['engine']=='v2' else
                        [r['proposal'] for r in s['orders']])
             from agentrader.bot.position_commands import session_actions,INCREASE
@@ -136,6 +163,8 @@ class AccountOwnership:
                 observed, _ = peer._exit_orders(s)
                 single_exits = {p['params']['newClientOrderId']: observed.get(p['params']['newClientOrderId'])
                                 for p in s['exits']}
+                if (s['id'],None) in pending_reads:
+                    known_orders[s['entry_id']] = pending_reads[s['id'],None]()
             for proposal in proposals:
                 p=proposal['params'];cid=p['newClientOrderId'];saved=self.store.intent(cid)
                 if cid in single_exits and single_exits[cid] is None:
@@ -153,6 +182,9 @@ class AccountOwnership:
                 effective=effective_params(self.store,cid)
                 if cid in single_exits:
                     actual = single_exits[cid]
+                elif (filled_entry and s['id']==filled_entry[0] and cid==s['entry_id']
+                      and filled_entry[1]['status']=='FILLED'):
+                    actual = raw_order(filled_entry[1])
                 elif cid in known_orders:
                     actual = known_orders[cid]
                 elif s['engine'] in ('grid-v2','neutral-v2') and saved['state']=='FILLED' and saved.get('response'):
@@ -215,7 +247,8 @@ class AccountOwnership:
                     if s['engine'] != 'v2':
                         continue
                 try:
-                    actual = (known_algos[cid] if cid in known_algos else
+                    actual = (pending_reads[s['id'],cid]() if (s['id'],cid) in pending_reads else
+                              known_algos[cid] if cid in known_algos else
                               self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}))
                 except ExchangeError as error:
                     if journal is not None and error.code == -2013:
@@ -318,16 +351,53 @@ class AccountOwnership:
                           (ps!='BOTH' or str(a.get('reduceOnly')).lower()=='true')):protected=True
                 proofs.append({'session_id':s['id'],'symbol':s['symbol'],'position_side':ps,
                                'amount':str(amount),'protected':not amount or protected})
-            normal_ids.update((s['symbol'],cid) for cid in own_orders)
-            algo_clients.update((s['symbol'],cid) for cid in own_algos)
+                if s['engine']!='v2':
+                    continue
+                entry = own_orders.get(s['entry_id'])
+                if not entry:
+                    continue
+                terminal = entry['status'] in TERMINAL_ORDER_STATES
+                # Only admission needs to match an open remainder against its reservation.
+                filled = number(entry['executedQty'])
+                if entry['type'] == 'LIMIT' and (terminal or account_positions is not None):
+                    recorded = peer.journal.get(s['entry_id'])
+                    if recorded['terminal'] and not terminal:
+                        raise PreflightRejection('SESSION_ENTRY_CONFLICT','Eş giriş terminal kaydı açık emirle çelişiyor.')
+                    if not terminal and filled < number(recorded['filled']):
+                        continue  # No margin offset on a regressing fill.
+                    if terminal and filled > number(recorded['filled']):
+                        peer._journal_entry(s, entry)
+                if abs(amount)!=filled or changes or s['exits']:
+                    continue
+                mode = setting['marginType']
+                auto = setting.get('isAutoAddMargin')
+                if mode=='ISOLATED' and auto is not False and auto!='false':
+                    continue
+                if s['plan']['stop'] is None and mode=='ISOLATED':
+                    if (terminal and filled and reservation=='COMMITTED' and len(exposures)==1
+                            and exposures[0]['stop'] is None and exposures[0]['margin_mode']==mode
+                            and exposures[0]['leverage']==isolated[s['symbol'],ps]
+                            and number(exposures[0]['quantity'])==capacity):
+                        leg=exposures[0]
+                        stopless_limits[s['symbol'],ps] = filled * number(leg.get('notional_price') or leg['entry'])
+                    continue
+                if account_positions is None:
+                    continue
+                pending = entry['status'] == ('PARTIALLY_FILLED' if filled else 'NEW')
+                full = entry['status']=='FILLED' and filled==capacity
+                partial = mode=='CROSSED' and entry['type']=='LIMIT' and filled < number(entry['origQty']) == capacity
+                if not full and not (partial and (pending or (terminal and filled))):
+                    continue
+                funded_candidates[s['id']] = (mode, sign*capacity if pending else amount,
+                                              s['entry_id'] if pending else None)
             normal_map.update({(s['symbol'],cid):o for cid,o in own_orders.items()})
             algo_map.update({(s['symbol'],cid):a for cid,a in own_algos.items()})
-            broker_ids.update((s['symbol'],bid) for bid in own_brokers)
         if neutral_evidence is not None and positions is None and normal is None and algos is None:
             positions, normal, algos = read_many(self.x, (('/fapi/v3/positionRisk', None),
                                                          ('/fapi/v1/openOrders', None), ('/fapi/v1/openAlgoOrders', None)))
         positions=self.x.get('/fapi/v3/positionRisk') if positions is None else positions
         actual={}
+        stopless_wallets={}
         for p in positions:
             key=(p['symbol'],p['positionSide']);q=number(p['positionAmt'])
             if key in actual:raise ValueError('Tekrarlanan hesap pozisyon kaydı.')
@@ -336,10 +406,17 @@ class AccountOwnership:
                 raise PositionQuantityMismatch('Owned position quantity differs from fill history.')
             if q and key in isolated:
                 entry=number(p.get('entryPrice',0));wallet=number(p.get('isolatedWallet',0))
-                if entry<=0 or wallet<=0 or wallet+opening_fees.get(key,0)<abs(q)*entry/isolated[key]:
+                # A stopless plan reserves its entire isolated principal. Never credit it as free cash.
+                if (key in stopless_limits and entry>0 and 0<wallet*isolated[key]<=stopless_limits[key]
+                        and p.get('marginAsset')=='USDT' and p.get('unRealizedProfit') is not None
+                        and 0<number(p.get('positionInitialMargin',0))<=wallet+number(p['unRealizedProfit'])):
+                    stopless_wallets[key]=wallet
+                elif entry<=0 or wallet<=0 or wallet+opening_fees.get(key,0)<abs(q)*entry/isolated[key]:
+                    if key in stopless_limits:
+                        raise PreflightRejection('SESSION_STOP_DISABLED','Stopsuz izole pozisyon teminatı doğrulanamadı.')
                     raise ValueError('Eş izole pozisyonun gerçek cüzdanı başlangıç teminatını karşılamıyor.')
             if q and key not in expected:
-                raise ValueError('Hesapta yabancı veya eşleşmeyen pozisyon var.')
+                raise PreflightRejection('POSITION_OWNERSHIP_UNVERIFIED','Hesapta yabancı veya eşleşmeyen pozisyon var.')
         if any(actual.get(key,number(0))!=q for key,q in expected.items()):
             raise PositionQuantityMismatch('Sahip olunan oturum pozisyonu borsada uyuşmuyor.')
         if account_positions is not None:
@@ -348,11 +425,20 @@ class AccountOwnership:
                 key=(p['symbol'],p['positionSide'])
                 if key in account_map:raise ValueError('Hesap görünümünde tekrarlanan pozisyon kaydı.')
                 account_map[key]=number(p['positionAmt'])
+                if key in stopless_wallets and stopless_wallets[key]!=number(p.get('isolatedWallet',0)):
+                    del stopless_wallets[key]
                 if account_map[key]!=actual.get(key,number(0)):
                     raise ValueError('Hesap ve pozisyon görünümü uyuşmuyor.')
             if any(q and account_map.get(key,number(0))!=q for key,q in actual.items()):
                 raise ValueError('Hesap görünümü sahip olunan pozisyonları eksik gösteriyor.')
-        normal=self.x.get('/fapi/v1/openOrders') if normal is None else normal
+        if normal is None:
+            if strategy_marks is not None:
+                opened, mark = read_results(self.x, (('/fapi/v1/openOrders',None),
+                    ('/fapi/v1/premiumIndex',{'symbol':filled_entry[1]['symbol']})))
+                normal = opened()
+                strategy_marks.append(mark)
+            else:
+                normal = self.x.get('/fapi/v1/openOrders')
         algos = read_algos()
         for session in sessions:
             if session['engine'] == 'v2':
@@ -372,6 +458,7 @@ class AccountOwnership:
                             proof['protected'] = status == 'PROTECTED'
                             if status == 'MANAGING_WITHOUT_STOP':
                                 proof['stop_disabled'] = True
+                                proof['isolated_risk_reserved'] = (symbol,proof['position_side']) in stopless_wallets
         for o in normal:
             owned=normal_map.get((o['symbol'],o['clientOrderId']))
             if owned is not None:
@@ -379,21 +466,21 @@ class AccountOwnership:
                     o = OrderEvidence(o, algo=False)
                 if (str(o.get('orderId'))!=str(owned['orderId']) or
                         owned['status'] not in ('NEW','PARTIALLY_FILLED','PENDING_CANCEL')):
-                    raise ValueError('Açık normal emir sahipliğinin borsa kimliği/durumu uyuşmuyor.')
+                    raise PreflightRejection('ORDER_OWNERSHIP_UNVERIFIED','Açık normal emir sahipliğinin borsa kimliği/durumu uyuşmuyor.')
             elif (o['symbol'],str(o.get('orderId'))) not in child_ids:
-                raise ValueError('Hesapta sahiplenilemeyen açık normal emir var.')
+                raise PreflightRejection('ORDER_OWNERSHIP_UNVERIFIED','Hesapta sahiplenilemeyen açık normal emir var.')
         for o in algos:
             owned=algo_map.get((o['symbol'],o['clientAlgoId']))
             if isinstance(owned, OrderEvidence):
                 o = OrderEvidence(o, algo=True)
             if (owned is None or owned.get('algoStatus')!='NEW' or
                     (owned.get('algoId') is not None and o.get('algoId')!=owned['algoId'])):
-                raise ValueError('Hesapta sahiplenilemeyen açık koşullu emir var.')
+                raise PreflightRejection('ALGO_OWNERSHIP_UNVERIFIED','Hesapta sahiplenilemeyen açık koşullu emir var.')
         if not 0<=time.time()-started<=self.runner.limits.max_age_seconds:
             raise ValueError('Ortak hesap sahipliği görünümü toplanırken eskidi.')
         if not operator_orders:
             save_trade_checkpoints(self.store.db, checkpoints)
         if verified_trades is not None:verified_trades.update(observed_trades)
-        return {'sessions':proofs,'normal_ids':normal_ids,'algo_ids':algo_clients,
-                'broker_ids':broker_ids,'positions':expected,'digest':digest(proofs),
+        return {'sessions':proofs,'funded_candidates':funded_candidates,
+                'positions':expected,'digest':digest(proofs),
                 **({'terminal_intents':terminal_intents,'checkpoints':checkpoints} if operator_orders else {})}

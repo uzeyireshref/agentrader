@@ -29,6 +29,7 @@ class SettingsExchange:
         if path.endswith('symbolConfig'):return [{'symbol':'BTCUSDT','leverage':self.leverage,'marginType':self.margin}]
         if path.endswith('leverageBracket'):return [{'symbol':'BTCUSDT','brackets':[{'initialLeverage':20,'notionalFloor':0,'notionalCap':100000,'maintMarginRatio':'.004','cum':0}]}]
         if path.endswith('dual'):return {'dualSidePosition':self.dual}
+        if path.endswith('/accountConfig'):return {'canTrade':True,'multiAssetsMargin':self.multi,'dualSidePosition':self.dual}
         if path.endswith('multiAssetsMargin'):return {'multiAssetsMargin':self.multi}
         if path.endswith('feeBurn'):return {'feeBurn':self.burn}
         raise AssertionError(path)

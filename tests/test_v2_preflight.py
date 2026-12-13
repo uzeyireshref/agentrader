@@ -3,6 +3,7 @@ import unittest
 from decimal import Decimal
 
 from agentrader.bot.risk import RiskLimits
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.v2_preflight import collateral_usdt, collect_flat_snapshot, joint_step, prepare_single
 from test_orders import SYMBOL
 from test_plan_v2 import plan_v2
@@ -21,7 +22,7 @@ class SnapshotExchange:
 
     def __init__(self):
         self.data = {
-            '/fapi/v1/accountConfig':{'canTrade':True,'multiAssetsMargin':True},
+            '/fapi/v1/accountConfig':{'canTrade':True,'dualSidePosition':False,'multiAssetsMargin':True},
             '/fapi/v1/positionSide/dual':{'dualSidePosition':False},
             '/fapi/v3/account':{'availableBalance':'10000','assets':[{'asset':'USDT','availableBalance':'5000','walletBalance':'5000','unrealizedProfit':'0','initialMargin':'0','marginAvailable':True}], 'positions':[]},
             '/fapi/v3/positionRisk':[], '/fapi/v1/openOrders':[], '/fapi/v1/openAlgoOrders':[],
@@ -43,6 +44,50 @@ class SnapshotExchange:
 
 
 class V2PreflightTests(unittest.TestCase):
+    def test_entry_history_depends_on_daily_cap(self):
+        x = SnapshotExchange()
+        del x.data['/fapi/v1/income']
+        def collect(limits):
+            return collect_flat_snapshot(x, 'BTCUSDT', limits, clock=lambda:1001, decision_only=True)
+        result = collect(RiskLimits())
+        self.assertIsNone(result['daily_loss'])
+        self.assertNotIn('/fapi/v1/income', [path for path, _ in x.calls])
+        self.assertEqual(prepare_single(self.plan, result, RiskLimits(), now=1001)['state'], 'READY')
+        capped = RiskLimits(max_daily_loss=Decimal('10'))
+        with self.assertRaises(ValueError):
+            prepare_single(self.plan, result, capped, now=1001)
+        with self.assertRaises(KeyError):
+            collect(capped)
+        x.data['/fapi/v1/income'] = [dict(asset='USDT', incomeType='COMMISSION', income='-12')]
+        self.assertEqual(collect(capped)['daily_loss'], '12')
+
+    def test_entry_requires_explicit_boolean_mode(self):
+        x = SnapshotExchange()
+        config = x.data['/fapi/v1/accountConfig']
+        del config['dualSidePosition']
+        for row in (config, dict(config, dualSidePosition=0)):
+            x.data['/fapi/v1/accountConfig'] = row
+            with self.assertRaises(PreflightRejection) as caught:
+                collect_flat_snapshot(x, 'BTCUSDT', RiskLimits(), clock=lambda:1001, decision_only=True)
+            self.assertEqual(caught.exception.reason, 'ACCOUNT_MODE_UNVERIFIED')
+
+    def test_post_only_distance_is_not_market_slippage(self):
+        self.plan['entry'].update(condition='LIMIT', trigger_price='79000', reference_price='79000',
+                                  order_options={'time_in_force':'GTX'})
+        with self.assertRaisesRegex(ValueError, 'tolerans'):
+            self.prepare()
+        self.plan['entry']['resting_price'] = True
+        self.assertEqual(self.prepare()['entry']['params']['timeInForce'], 'GTX')
+        self.snap['mark']['markPrice']='78500'
+        with self.assertRaisesRegex(ValueError, 'tolerans'):
+            self.prepare()
+        self.plan.update(direction='SHORT',stop='82000',targets=[{'price':'78000','fraction':'1'}])
+        self.plan['entry'].update(trigger_price='81000', reference_price='81000')
+        self.snap['mark']['markPrice']='80000'
+        self.assertEqual(self.prepare()['entry']['params']['side'], 'SELL')
+        self.snap['mark']['markPrice']='82100'
+        with self.assertRaisesRegex(ValueError, 'stop'):
+            self.prepare()
     def test_stopless_single_requires_isolated_margin_and_verified_auto_add_off(self):
         from agentrader.bot.preflight_errors import PreflightRejection
         plan = plan_v2()
@@ -70,20 +115,21 @@ class V2PreflightTests(unittest.TestCase):
 
     def test_occupied_target_has_specific_rejection_before_ownership(self):
         from unittest.mock import Mock
-        from agentrader.bot.preflight_errors import PreflightRejection
         x=SnapshotExchange();x.data['/fapi/v3/positionRisk']=[dict(symbol='BTCUSDT',positionAmt='.0013')]
         ownership=Mock()
-        with self.assertRaises(PreflightRejection) as caught:
-            collect_flat_snapshot(x,'BTCUSDT',RiskLimits(),ownership=ownership)
-        self.assertEqual(caught.exception.reason,'TARGET_SYMBOL_OCCUPIED')
+        for proof in (None, ownership):
+            with self.assertRaises(PreflightRejection) as caught:
+                collect_flat_snapshot(x,'BTCUSDT',RiskLimits(),ownership=proof)
+            self.assertEqual(caught.exception.reason,'TARGET_SYMBOL_OCCUPIED')
         ownership.verify.assert_not_called()
 
-    def test_real_transport_read_groups_are_bounded_and_share_only_the_governor(self):
+    def test_parallel_readers_share_tls_and_governor_but_not_openers(self):
         import threading
         from types import SimpleNamespace
         from unittest.mock import patch
         from agentrader.shared.exchange import DemoExchange
-        from agentrader.bot.v2_preflight import read_many
+        from agentrader.bot.v2_preflight import read_results
+        from agentrader.shared.errors import ExchangeError
         exchange=DemoExchange(SimpleNamespace());exchange.offset_ms=123
         guard=threading.Lock();release=threading.Event();counts={'active':0,'maximum':0};readers=[]
         def get(reader,path,params=None):
@@ -92,11 +138,16 @@ class V2PreflightTests(unittest.TestCase):
                 if counts['active']==4:release.set()
             self.assertTrue(release.wait(2),'GET reads did not overlap')
             with guard:counts['active']-=1
+            if path=='/read-1':raise ExchangeError('missing',-2013)
             return path
         with patch.object(DemoExchange,'get',get):
-            result=read_many(exchange,tuple(('/read-'+str(i),None) for i in range(6)))
-        self.assertEqual(result,tuple('/read-'+str(i) for i in range(6)))
+            results=read_results(exchange,tuple(('/read-'+str(i),None) for i in range(6)))
+        with self.assertRaises(ExchangeError) as missing:results[1]()
+        self.assertEqual(missing.exception.code,-2013)
+        for i in (0,2,3,4,5):self.assertEqual(results[i](),'/read-'+str(i))
         self.assertEqual(counts['maximum'],4)
+        self.assertEqual(len({id(r.opener) for r in [exchange,*readers]}),7)
+        self.assertTrue(exchange._tls_context.check_hostname and all(r._tls_context is exchange._tls_context for r in readers))
         self.assertTrue(all(r is not exchange and r.transport is not exchange.transport and r.transport.governor is exchange.transport.governor and r.offset_ms==123 and r.store is None for r in readers))
 
     def test_parallel_collection_does_not_extend_or_reset_the_freshness_window(self):
@@ -115,6 +166,18 @@ class V2PreflightTests(unittest.TestCase):
 
     def prepare(self):
         return prepare_single(self.plan, self.snap, self.limits, now=1001)
+
+    def test_short_nominal_uses_high_price_even_when_entry_risk_uses_low_price(self):
+        self.plan.update(direction='SHORT', stop='82000', targets=[{'price':'78000','fraction':'1'}])
+        ceiling = Decimal('0.0007') * 80000 * Decimal('1.005') ** 2
+        self.limits = RiskLimits(max_notional=ceiling)
+        result = self.prepare()
+        self.assertEqual(Decimal(result['risk']['notional']), ceiling)
+        self.assertEqual(result['entry']['params']['side'], 'SELL')
+        self.limits = RiskLimits(max_notional=ceiling - Decimal('0.00000001'))
+        with self.assertRaises(PreflightRejection) as rejected:
+            self.prepare()
+        self.assertEqual(rejected.exception.reason, 'NOTIONAL_LIMIT')
 
     def test_nominal_is_not_multiplied_by_leverage(self):
         r = self.prepare()
@@ -194,18 +257,28 @@ class V2PreflightTests(unittest.TestCase):
         with self.assertRaises(ValueError):collateral_usdt(account,{'multiAssetsMargin':True},{'index':'1','askRate':'1'})
 
     def test_collector_uses_only_reads_and_reports_flat_snapshot(self):
+        import time
+        from unittest.mock import patch
         x=SnapshotExchange()
-        result=collect_flat_snapshot(x,'BTCUSDT',self.limits,clock=lambda:1001)
+        now=time.time()-0.25
+        for path in ('/fapi/v1/assetIndex','/fapi/v1/premiumIndex'):
+            x.data[path]['time']=int(now*1000)
+        with patch('time.time',return_value=now):
+            result=collect_flat_snapshot(x,'BTCUSDT',self.limits)
+            self.assertEqual(prepare_single(self.plan,result,self.limits)['state'],'READY')
         self.assertTrue(result['flat_verified'])
         self.assertEqual(Decimal(result['collateral']),5000)
         self.assertEqual(result['position_mode'],'one-way')
 
     def test_collector_rejects_open_orders_foreign_positions_and_old_price(self):
-        for path,value in [('/fapi/v1/openOrders',[{'clientOrderId':'manual'}]),
-                           ('/fapi/v3/positionRisk',[{'positionAmt':'1'}]),
-                           ('/fapi/v1/premiumIndex',{'symbol':'BTCUSDT','markPrice':'80000','time':1})]:
-            x=SnapshotExchange();x.data[path]=value
-            with self.assertRaises(ValueError):collect_flat_snapshot(x,'BTCUSDT',self.limits,clock=lambda:1001)
+        for path,reason in [('/fapi/v1/openOrders','ORDER_OWNERSHIP_UNVERIFIED'),
+                            ('/fapi/v1/openAlgoOrders','ALGO_OWNERSHIP_UNVERIFIED'),
+                            ('/fapi/v3/positionRisk','POSITION_OWNERSHIP_UNVERIFIED')]:
+            x=SnapshotExchange();x.data[path]=[dict(symbol='ETHUSDT',positionAmt='1',clientOrderId='manual')]
+            with self.assertRaises(PreflightRejection) as caught:collect_flat_snapshot(x,'BTCUSDT',self.limits)
+            self.assertEqual(caught.exception.reason,reason)
+        x=SnapshotExchange();x.data['/fapi/v1/premiumIndex']['time']=1
+        with self.assertRaisesRegex(ValueError,'eski'):collect_flat_snapshot(x,'BTCUSDT',self.limits,clock=lambda:1001)
 
     def test_collector_rejects_incomplete_income_and_unconverted_pnl(self):
         x=SnapshotExchange();x.data['/fapi/v1/income']=[{'asset':'BTC','incomeType':'COMMISSION','income':'-.001'}]

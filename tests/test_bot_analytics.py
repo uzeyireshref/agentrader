@@ -92,6 +92,7 @@ class AnalyticsMathTests(unittest.TestCase):
         x=SnapshotExchange();result=collect_snapshot(x,'BTCUSDT',RiskLimits(),lambda:1001)
         self.assertEqual(result['mark']['markPrice'],'80000')
         paths={p for p,_ in x.calls}
+        self.assertNotIn('/fapi/v1/positionSide/dual',paths)
         self.assertNotIn('/fapi/v1/income',paths);self.assertNotIn('/fapi/v1/openOrders',paths)
         for path in ('/fapi/v1/premiumIndex','/fapi/v1/assetIndex'):x.data[path]['time']=1016000
         times=iter([1000,1016])

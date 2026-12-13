@@ -81,8 +81,9 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
                        *,collateral_valuation_verified=False):
     if not collateral_valuation_verified:
         raise ValueError('Çoklu varlık/teminat değerlemesi doğrulanmadan giriş yapılamaz.')
-    collateral,day,fee,buffer=map(number,(available_collateral,daily_loss,fee_rate,liquidation_buffer_bps))
-    if collateral<=0 or day<0 or not 0<=fee<=Decimal('.1') or not 0<=buffer<=1000:
+    collateral,fee,buffer=map(number,(available_collateral,fee_rate,liquidation_buffer_bps))
+    day = number(daily_loss) if daily_loss is not None or limits.max_daily_loss is not None else None
+    if collateral<=0 or (day is not None and day<0) or not 0<=fee<=Decimal('.1') or not 0<=buffer<=1000:
         raise ValueError('Portföy girdileri geçersiz.')
     if not 0<=number(now)-number(observed_at)<=limits.max_age_seconds:
         raise ValueError('Portföy görünümü eski veya gelecekte.')
@@ -132,7 +133,7 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
     if any(exceeds(g['loss'] + g['stop_fees'], limits.max_trade_loss) for g in groups.values()):
         raise PreflightRejection('TRADE_RISK_LIMIT','İşlem başına stop ve masraf bütçesi.')
     if exceeds(stop_risk, limits.max_total_loss): raise PreflightRejection('TOTAL_RISK_LIMIT','Toplam açık risk bütçesi.')
-    if exceeds(day + stop_risk, limits.max_daily_loss): raise PreflightRejection('DAILY_LOSS_LIMIT','Günlük kayıp bütçesi.')
+    if day is not None and exceeds(day + stop_risk, limits.max_daily_loss): raise PreflightRejection('DAILY_LOSS_LIMIT','Günlük kayıp bütçesi.')
     if margin+fees>collateral: raise PreflightRejection('COLLATERAL_INSUFFICIENT','Başlangıç teminatı ve masraf rezervi yetersiz.')
     isolated=sum(g['valuation']/g['profile'][0]+g['extra'] for g in groups.values() if g['profile'][1]=='ISOLATED')
     cross_total=sum(g['cost'] for g in groups.values() if g['profile'][1]=='CROSSED')

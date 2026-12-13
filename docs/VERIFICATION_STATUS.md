@@ -1,5 +1,172 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · 21. tur
+
+* Kapanış düzeltmeli uygulama ve test farkı SHA-256 `2bda56e0a2d866587868dd579bcc67d7795ee71f02147c541fcda8352495422e`. release 2.718 Python testi (bir bağımlılık uyarısı), releaseui 607 arayüz ve 5 seçili tarayıcı deneyi geçti. Yalnız mevcut kapanış testi güçlendirildikten sonra fark `4f7b13c63436f8a19c87cc8655ce1bef5fb64586201306218c1bdf6fda527b3b`, releasefocus 216 geçti. Aşağıdaki ilk kaynak ölçümleri kapanış düzeltmesinden öncedir.
+
+* race ilk koşusunda 320 ms’de üçüncü girişten hemen sonra eski stop gerçekleşti. Hedef iptalinden sonraki son pozisyon kontrolüne süre yetmeyince SESSION_REVIEW_REQUIRED, HALT ve COMMITTED kaldı. Son düzeltmeden sonra race2 iki 320 ms ve bir düşük gecikmeli koşuda aynı girişi veya iptali tekrarlamadan eski oturumu kapattı. cursor özellikle diğer oturumu önce izlettirdi. 36,51 sn’de CLEANUP_REQUIRED ve COMMITTED doğrulandı. Sonraki turda eski rezerv çözüldü, kalan iki pozisyon korumalıydı. forced son okumada doğrudan süre aşımı üretti. det kayıp iptal yanıtında duruşun, geç pozisyon çelişkisinde rezervin korunduğunu gösterdi.
+
+* release/single-gradual-757ca8e, f2ffa5c üzerine agentrader, tests ve frontend ikili Git farkı SHA-256 `c1b7095d1e9120c7051f52782e5ce91e54bbd6f60e5aa26d05802b3cac4d6233`. Yalıtılmış Ubuntu 24.04, geçici SQLite ve sentetik broker. Kayıtlar `../R/emir-engelleri-20261213/r21-*.log`. Demo ve bağımsız kabul açık.
+* before ve ablate 320 ms tabanda eski süre hesabıyla 5,44 sn onay bütçesi ve sıfır gönderim gösterdi. ab sabit 8 sn ile üçüncü emri açtı ancak 360 ve 400 ms’de üç oturumun izlenmesini tamamlayamadı. measured değişken pencereyle, group ortak ayar okumasıyla 360 ms’de aynı eksik izlemeyi gösterdi. batch emir ayrıntılarını grupladıktan sonra 320 ve 360 ms’de üç oturum da yönetildi. İlk full koşusunda yalnız ilk satırı ayarlayan veya tek sembol parametresi bekleyen iki sentetik izole teminat örneği kaldı. Örnekler satırları sembole göre işliyor.
+* finaltiming pozisyon ve gerçekleşme okumalarına 30 ms ekledi, diğer GET sürelerinden 15 ms çıkardı. 320 / 360 ms tabanda onaydan giriş POST isteğine 12,42 / 13,93 sn, stopa 17,63 / 19,78 sn, hedefe 19,84 / 22,27 sn geçti. 450 ms’de 7,43 sn bütçe tükendi. NOT_SENT, sıfır emir ve boş hedef doğrulamasından sonra iki eski oturum kaldı. 12 sn işçinin tek izleme penceresi, onaydan sonuca kadar geçen toplam süreyi sınırlamıyor.
+* wall 360 ms ve gerçek birer saniyelik beklemelerle yeni oturumdan sonraki iki tam turda üç MANAGING kaydetti. İlk koruma turunda eski oturumların ikisi ertelendi. Birinde iki başarılı rapor arasında 34,75 sn geçti. Öteki zaman deneylerinde boş bekleme çağrıları kaydedildi ve atlandı. mixed bekleyen LIMIT ve GRID ile 3 sn sınırını korudu. finallate geç stop değişimi, yabancı gerçekleşme, yanlış kaldıraç ve yabancı açık emirde yeni yazım yapılmadığını doğruladı.
+
+## 13 Aralık 2026 · 20. tur
+
+* Son kaynakta 2.717 Python testi (bir bağımlılık uyarısı), 607 arayüz testi ve 5 seçili tarayıcı deneyi geçti. Gecikme deneylerinde beklenen süre aşımının doğrulanması işlem açma başarısı sayılmadı.
+
+* release/single-gradual-757ca8e, f2ffa5c üzerine agentrader, tests ve frontend ikili Git farkı SHA-256 `87ad67f130718f1e32d836e8a446099b768a4c061a662411db293bb277cd10e9`. Ağdan yalıtılmış Ubuntu 24.04, geçici SQLite ve sentetik broker. Kayıtlar `../R/emir-engelleri-20261213/twenty-*.log`. Bağımsız kabul ve Demo açık.
+* step1 üçüncü giriş öncesi 8,47 sn, step2 6,68 sn bekledi ve ikisinde de süre doldu. step2 ayrıca henüz izlenmemiş yeni oturumun sağlık kaydını beklerken hata verdi. step2 ve sonraki deneylerde işçinin her aşamasında yeni adaptör kullanıldı. Önizlemeden sonra GET ve en çok 8 sn kalan bağlantıda POST gecikmesi uygulandı. İşçi uyku çağrıları kaydedildi, gerçek bekleme yapılmadı. Süreler onaydan gönderim isteğine kadardır.
+* finalthird üç pozisyona izin verilen deneyde 300 ms gecikmede kuyruk 6,10 sn, giriş 11,58 sn, stop 16,74 sn, hedef 18,86 sn. İzleme ve hazırlık toplamı 40 yerine 38 GET. Sonraki turda üç MANAGING. 450 ms’de READ_BUDGET_EXPIRED ile sıfır yazım. jitter pozisyon ve gerçekleşme okumalarına 30 ms ekledi, diğer GET sürelerinden 15 ms çıkardı. 300 ms tabanda ilk POST 11,65 sn, 320 ms tabanda NOT_SENT ve iki eski oturum kaldı.
+* finalsecond ikinci giriş 150 / 300 / 360 / 450 ms gecikmede sırasıyla 3,28 / 6,42 / 7,67 / 9,57 sn. 600 ms’de NOT_SENT. finalmatrix 14 senaryo geçti. İlk matrix bozuk listeyi engelledi ama neden geneldi. Son koşuda ORDER_COUNT_UNVERIFIED, yeni veya daralan kotada SYMBOL_ORDER_LIMIT, eski fiyatta SNAPSHOT_STALE ve sıfır yazım doğrulandı.
+* late doğrudan istisna beklerken CRITICAL_UNPROTECTED döndü. late2 kalıcı durumu doğruladı. Geç stop değişimi, yabancı gerçekleşme, değişen eş kaldıracı ve yabancı açık emirde iki rezerv korundu ve yazım olmadı. clock eski saat, saat sıçraması ve başarısız yenileme sonrası yeniden ölçümü sınadı.
+
+## 13 Aralık 2026 · 19. tur
+
+* Son kaynakta final 2.716 Python testi (bir bağımlılık uyarısı), finalui 607 arayüz ve 5 seçili tarayıcı deneyi, finalmatrix 10 işlem senaryosu geçti.
+
+* admission tekrarında 150 ms’de işçiden kalan 7,15 sn kullanıma açıldı ve sonraki turda üç oturum da MANAGING oldu. 300 ms’de kalan 2,35 sn, asgari bütçe 3 sn, sonuç READ_BUDGET_EXPIRED. 450 ms’de MONITOR_BUDGET_DEFERRED. Zamanı ölçerken ilk kısa GET yerine işçi kararındaki bütçe esas alındı. Sürekli işçi deneyleri uyku çağrısını kaydeder ve beklemeden devam eder.
+
+* release/single-gradual-757ca8e, f2ffa5c üzerine agentrader, tests ve frontend ikili Git farkı SHA-256 `99977740473daa63da36e5b6be2f2247f0ffe4ffd2416db84a2ac51c8738ac69`. Yalıtılmış Ubuntu 24.04, geçici SQLite ve sentetik broker. Kayıtlar `../R/emir-engelleri-20261213/nineteen-*.log`. Demo ve bağımsız kabul açık.
+* finaldelay sürekli işçide önizlemeden sonra GET ve kalan bütçesi en çok 8 sn olan gönderim bağlantısına gecikme ekledi. 150, 300, 360 ve 450 ms için ikinci giriş POST zamanı 3,97 / 7,88 / 9,44 / 11,78 sn. 450 ms’de stop 18,55 ve hedef 21,71 sn. İlk oturumun sırası korundu. Önceki loaded ve fair koşularında ilk POST 11,99 sn. 600 ms’de NOT_SENT ve sıfır yazım. Bunlar ekran ve gerçekleşme sürelerini ölçmüyor.
+* matrix ve trace son kontrolde eksik veya değişen stop ayrıntısının yeni girişi OPENING ve RESERVED bıraktığını gösterdi. matrix2 ve receipt aynı deneyde SESSION_PROTECTION_UNVERIFIED ve NOT_SENT döndürdü. Yalnız koruması doğrulanamayan eski oturum kaldı. Boş hesapta MARKET ve bekleyen LIMIT, açık veya kısmi LIMIT yanında yeni giriş, üç sembol, yetersiz teminat ve kayıp yanıt da sınandı. Kayıp yanıtta ilk makbuz UNKNOWN kaldı, izleme tek giriş ve iki korumayı buldu.
+* third ilk koşusunda 150 / 300 / 450 ms üçüncü girişlerin üçü de başarısız. ab geçici kopyada 150 ms’yi ayırdı. third2 iki korumalı SINGLE yanında 150 ms’de 4,86 sn kuyruk ve 3,81 sn onayla üç PROTECTED oturum gösterdi. 300 ms’de 9,66 sn kuyruk sonrası okuma süresi doldu. 450 ms’de izleme tamamlanmadı. İki başarısız girişte sıfır yazım doğrulandı, işlem açma kabulü açık. mixed hazır iki SINGLE için 8 sn, bekleyen LIMIT veya GRID içeren çift için 3 sn ölçtü. Üçüncü sembol için yalnız deneyde pozisyon sınırı üçe, toplam nominal sınır 300’e ayarlandı.
+
+## 13 Aralık 2026 · 18. tur
+
+* release/single-gradual-757ca8e, f2ffa5c üzerine agentrader, tests ve frontend ikili Git farkı SHA-256 `d0376b142a35c398676cafc695942fb56832f2f3279f7055e8e3ace425973ae6`. Ağdan yalıtılmış Ubuntu 24.04, geçici SQLite, sentetik broker. Python 2715 geçti (1 uyarı), arayüz 607, seçili tarayıcı 5 geçti. Kayıtlar `../R/emir-engelleri-20261213/eighteen-*.log`.
+* İlk sayaç yanlış fonksiyonu izledi. tls-before ve after koşularında 12 × 4 okuma için ek TLS bağlamı 48’den sıfıra, ağ hariç grup ortancası 57,22’den 4,67 ms’ye indi. İlk HTTPS deneyi genel hatadan sertifika nedenini çıkaramadı. tls-check2 el sıkışmasında güvensiz sertifika ve ad uyuşmazlığı için dörder ret, geçerli ad için dört başarı ölçtü.
+* pending kısmi dolumda sıfır yazım beklediği için kaldı. trace ve verified ikinci okumada ters yön görünce NEW için yazım olmadığını, kısmi dolumda yeniden okuyup yalnız aynı girişin kalanını iptal ettiğini ve iki rezervi koruduğunu doğruladı.
+* loaded sürekli işçi deneyinde 300 ve 360 ms gecikmede girişten stop isteğine 5,13 ve 6,16 sn, hedefe 7,25 ve 8,69 sn geçti. peer tekrarında 360 ms’de eski oturum MANAGING ve iki oturum PROTECTED. 450 ms’de kuyruk 4,53 sn, iş 7,48 sn, REQUEST_BUDGET_PRE_DISPATCH ile sıfır yazım. Bağımsız kabul ve Demo açık.
+
+## 13 Aralık 2026 · 17. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 f0d9881de20e5f45508999c990bcb277fd67bfe6073a4a031b4ea623c9525f07. Ana klonda .tmp/R/emir-engelleri-20261213/seventeen-*.log.
+
+* before ve priority koşularında ağsız Ubuntu 24.04 ve geçici SQLite kullanıldı. İlk sembol korumalıyken ikinci sembolde MARKET onayından itibaren sentetik GET işlemlerine 300 ms gecikme verildi. POST öncesi bağlantı gecikmesi sekiz saniye veya altında kalan istek bütçesinde uygulandı. Giriş POST ile stop POST arası 10,42 sn iken 5,56 sn oldu. Hedef ilk turda gönderildi. Bu süreler borsa gerçekleşme veya ekran süreleri değildir.
+* cycle sürekli işçi deneyinde 300 ve 360 ms gecikmede girişten stopa 5,54 ve 6,61 sn, hedefe 7,73 ve 9,21 sn ölçüldü. Her iki durumda üç yazım ve iki PROTECTED oturum gözlendi. timed koşusunda başka testlerle birlikte 360 ms senaryosu gönderim öncesi süreye takıldı. 450 ms koşusunda yazım olmadı. continuous deneyi ilk uykuda rezervin çözülmesini beklediği için başarısızdı. cycle sıfır beklemeden sonra izlemeyi sürdürdü ve hedefteki boşluk doğrulandığında yalnız ilk oturum kaldı.
+* İlk multi testi doğrudan açılışın web işçisi gibi korumayı erteleyeceğini varsaydı. İki sembol testi gerçek izleme sırasını sınayacak şekilde düzeltildi. multi2 44 test geçti. mutation2 koşusunda öncelik kaldırılınca sıra kontrolü bozuldu. Odaklı koşu 302, arayüz 607 ve Chrome 5 geçti. Güncel VPS aktivasyonu, Demo gerçekleşmesi, bağımsız kabul ve 674-delivery açık.
+
+* full koşusunda 2715 Python testi geçti. Sonrasında yalnız çoklu oturum testi değişti ve dosyanın tamamı multi2 ile doğrulandı. fair deneyinde 300 ve 360 ms için ilk korumadan sonraki tur eski sembolle başladı, eski oturum MANAGING durumuna geldi ve ek emir gönderilmedi. Deneyin uyku kancası gerçek bekleme yapmadı.
+
+## 13 Aralık 2026 · 16. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 a301ebfb590299721041b15d7d9a073fe090e9008093841be89de928fcbc7059. Ana klonda .tmp/R/emir-engelleri-20261213/sixteen-*.log.
+
+* Ağsız Ubuntu 24.04, geçici SQLite ve sentetik broker. Önceki geçici Python ortamı silindiği için ilk deneme başlamadı. Kilitli bağımlılıklar yerel paketlerden özetleri doğrulanarak yeniden kuruldu. Tek etkin SINGLE yanında ikinci sembol için gerçek işçi ile PREVIEW_PLAN ve CONFIRM çalıştırıldı. Süreler tekil deneylerdir.
+* slow-before koşusunda onay okumalarına 360 ms gecikme eklendi. Son fiyat sorgusuna 150 ms kaldı ve iş SUCCEEDED iken mali sonuç NOT_SENT oldu. slow-after aynı bütçede 7,52 sn sürdü. clock deneyine saat ve yazım öncesi gecikme eklenince süre tekrar doldu. clock2 eş sembol ayarını hesap moduyla birlikte okuyunca 300 ms ve 360 ms senaryolarında 6,40 ve 7,64 sn içinde giriş gönderildi. 450 ms senaryosunda sıfır yazımla süre doldu.
+* late koşusunda son fiyat, sembol kısıtlaması ve eş oturum modu hatalarında sıfır yazıma rağmen hesap durdu. peer koşusunda bunlara kaldıraç, emir sayısı ve süre reddi eklendi. Altı ret doğru NOT_SENT nedeni verdi. Hedef boşken yeni onayla bir giriş ve iki koruma oluştu. İlk makbuz değişmedi. uncertain deneyinde yanıt kaybında tek giriş ve COMMITTED, hedefte yabancı emir varsa sıfır giriş ve RESERVED görüldü. İki belirsiz durumda da durdurma korundu.
+* end-to-end koşusunda önizleme sonrası izleme okumaları da geciktirildi. 360 ms ile izleme sonrası kalan 7,31 sn yetmedi, giriş gönderilmedi. 300 ms ile ilk turda iki koruma bekleyen deney başarısız oldu. turns koşusunda ilk turda giriş ve stop, sonraki turda kâr hedefi ve iki PROTECTED oturum görüldü. Bu ölçümler VPS veya Binance gerçekleşme kanıtı değildir.
+
+* sequence tekrarında yazım sayacı da ilerletildi. İlk turda tek giriş ve stop, ikincide tek hedef ve iki PROTECTED oturum doğrulandı. Son kaynakta complete 2715 Python testi geçti. ui2 607 arayüz ve 5 Chrome geçti. ui2 son eş ayarı gruplamasından önce çalıştı. Bağımsız kabul, güncel Demo gerçekleşmesi ve 674-delivery açık.
+
+## 13 Aralık 2026 · 15. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 60f398fc784118503e37b5e42d4259fc81d4d81e0f25166d4ccd585d5896e46a. Ana klonda .tmp/R/emir-engelleri-20261213/fifteen-*.log.
+
+* VPS aafa52f üzerinde 18,66 sn bekleyen analizden önce bir önizleme çalıştı. İlk 7,88 sn, önizleme için 3,35 sn ve sonraki 7,42 sn ayrı ölçüldü. Yuvarlanmış aralıklar toplamdan farklı olabilir. Eski CLI işçinin ürettiği izleme süresini atıyordu. Yeni CLI iş kaydına yalnız monitor_before_seconds ekliyor. Bu süre son izleme turuna aittir, kuyruğun tamamını açıklamaz.
+* Ağsız Ubuntu 24.04, geçici SQLite ve GET başına 80 ms sentetik gecikme ile üçer koşunun ortancası alındı. before ve after deneylerinde tek oturum 750→667 ms, iki oturumdan birini izleme 1587→1497 ms ve 20→19 GET. delay-original ve delay deneylerinde analiz önce kuyruğa alınsa da önizleme önce çalıştı. Önizleme beklemesi 846→748 ms, analiz beklemesi 3490→3319 ms. Saat eşitlemesi benzetildi. VPS için hız vaadi yok.
+* İlk queue ve inbox denemeleri yalıtılmış yetki kaydı olmadan çalışmadı. Projenin pytest ortamı kullanıldı. timing deneyinde boş süreyi yuvarlayan ölçüm kodu düzeltildi. late deneyinde kendi veya eş sembolde eksik, çift ve değişmiş ayarların altısı da yazımı durdurdu ve iki rezerv korundu. retry deneyinde eksik hesap modu iki noktada da sıfır yazımla sonuçlandı. Yeni onayda bir giriş ve iki koruma oluştu.
+
+* focus 354, full 2715 Python testi, ui 607 arayüz testi ve 5 Chrome geçti. Tam koşu izleme değişikliğini içerir. Sonradan düzenlenen CLI için cli koşusunda 20 kontrol geçti. VPS etkinleştirmesi, güncel Demo gerçekleşmesi, bağımsız kabul ve 674-delivery açık.
+
+## 13 Aralık 2026 · 14. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 d7b4349bfea6422afc5ff586de112757fee057212e6c3f2b59af97b659349c49. Ana klonda .tmp/R/emir-engelleri-20261213/fourteen-*.log.
+
+* VPS aafa52f, tek etkin oturum ve EXECUTE_DEMO işçisi salt okunur incelendi. Son 24 saatte ortalama kuyruk ve işçi süreleri dokuz başarılı analizde 4,18 ve 2,69 sn, 65 başarılı hesap okumasında 2,54 ve 3,42 sn, iki başarılı önizlemede 1,83 ve 5,53 sn. Borsa erişim hatası alan iki önizlemede 1,22 ve 3,41 sn. İşçi süresi tüm işi içerir. Üç yerel kota reddi, iki önizleme hatasının da kota kaynaklı olduğunu göstermez.
+* [Binance hesap API’si](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/account) ve iki salt okunur Demo yanıtında dualSidePosition doğrulandı. before ve after aynı sentetik girdilerle yerel GET ağırlığını ölçtü. Analiz 48→18, eşsiz ve tek eşli önizleme 133→103 ve 146→116, bir ve iki oturumda SINGLE izleme 129→104 ve 185→130. Saat eşitlemesi ölçüm dışında. VPS hızlanması ölçülmedi.
+* typed deneyinde ayrı mod sorgusu engelliyken normal giriş ve iki koruma oluştu. Son okumada değişen, eksik ve sayısal modda sıfır yazım. İlk worker deneyinde hazırlık okumasına hata enjekte edildi ve olmayan sütun sorgulandı. Düzeltilen worker-checked iki ayrı denetimde eksik mod ile sıfır yazımı, ilk rezervin korunmasını, hedefin serbest kalmasını ve yeni onayda tek giriş ile iki korumayı doğruladı. Erken ret NEEDS_REVIEW, son denetim NOT_SENT döndürdü.
+* İlk focus koşusunda sekiz eksik hesap yanıtı ve bir test verisi sızıntısı vardı. recheck 453 geçti. full, final ve verified koşuları koruma testinin eksik hesap yanıtı nedeniyle son grupta döngüye girince durduruldu. Testte araya giren yanıt kaldırıldı. complete 2715 Python testi, screen 607 arayüz ve 5 Chrome geçti. Tam koşu başladıktan sonra yalnız test döngüsüne süre sınırı getirildi. bounded ile bu dosyadaki 18 test yeniden geçti. mutation eski eksik yanıtı geri yükleyince beklenen hata 0,82 sn içinde yakalandı. Gerçek ağda güncel sürümle emir, bağımsız kabul ve 674-delivery açık.
+
+## 13 Aralık 2026 · 13. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 b287a3e41ab385e866d963d3cd7802a0201bdc31e963c01d9aa36060796a94e2. Ana klonda .tmp/R/emir-engelleri-20261213/thirteen-*.log.
+
+* VPS aafa52f salt okunur incelendi. API, işçi ve guardian etkin, işçi EXECUTE_DEMO. Aktif SINGLE ve COMMITTED rezerv var. Son iki farklı sembol önizlemesinin ikisi de sahiplik okunurken READ_FAILED verdi. Biri RequestBudgetExpired, diğeri ExchangeError. Yakındaki analiz ve hesap işlerinde LOCAL_RATE_LIMIT görüldü. İkinci okuma hatasının nedeni kesinleşmedi. Boş yerel depodaki sahiplik reddi VPS sonucu sayılamaz.
+* before koşusunda izole cüzdan tarihsel giriş teminatı eşiğinde durdu. journey koşusunda önceden onaylı plan genel hata verdi. journey-final aynı çakışmada SYMBOL_PLAN_ACTIVE, geçerli onayda tek giriş ve iki koruma gösterdi. outcome deneyi önceki 3 saniyelik bütçede iki gecikmeyle REQUEST_BUDGET_PRE_DISPATCH verdi. Kuyrukta SUCCEEDED teslim kanıtı sayılmadı.
+* release-verified ve recovery koşularında NOT_SENT rezervi kilitlendi. retry-checked deneyinde son okumada çelişkiyle sıfır yazım, ilk rezerv COMMITTED, hedef rezerv RELEASED ve yeni onayla bir giriş ve iki koruma doğrulandı. target-conflict koşusunda hedefte normal veya koşullu emir varsa iki rezerv de korundu. Deneyler geçici SQLite ve sentetik broker üzerinde gerçek işçiyle yapıldı.
+* İlk arayüz koşusunda eski koşulsuz yasak beklentisi düzeltildi. final-ui 607 arayüz testi ve 5 Chrome geçti. verified ara çözümde dört çağrı uyumsuzluğu, fast üç eksik hesap yanıtı, all koşusunda eksik sentetik bakiye nedeniyle bir süreç zaman aşımı görüldü. Ortak test hesabıyla restart 200 geçti. Bağımsız kabul, gerçek ağda güncel sürümle Demo gerçekleşmesi ve 674-delivery açık.
+
+Son complete koşusunda 2.714 Python testi 234 saniyede geçti. Starlette eskime uyarısı sürüyor. VPS sürümü değişmedi.
+
+## 13 Aralık 2026 · 12. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 e7b98395e8372f7f312c9bc0dea134e5a2820ea73874642df95a274c452fe0f2. Ana klonda .tmp/R/emir-engelleri-20261213/twelve-*.log.
+
+* before koşusunda sentetik 5,8677528 USDT gereksinimi, 3,0677528 serbest ve 2,8 bağlı emir teminatıyla COLLATERAL_INSUFFICIENT verdi. Düzeltme sonrası ilk LIMIT sıfır dolumla NEW ve rezerv COMMITTED kaldı. İkinci MARKET korumalı açıldı. Birim altındaki bakiye ve nominal limit aşımı reddedildi. checked 65, full 2.714 Python ve browser 4 Chrome geçti. Starlette eskime uyarısı sürüyor.
+* Geçici web ve edge koşularında BotEngine önizlemesi tutarlı veride READY verdi. Eksik hesap veya risk satırı, cüzdan farkı, başka teminat varlığı, sıfır miktarda pozisyon teminatı veya açık zarar mahsup sağlamadı. Son doğrulama kanıtı kaybedilince ikinci emir çıkmadı. Chrome senaryoları bu hesabın bağımsız kanıtı değildir.
+* Salt okunur Demo gözleminde mevcut pozisyon izole teminatlıydı. Çapraz senaryo yalnız ağsız sentetik ortamda doğrulandı. Etkin yazıcıdaki sahiplik, Demo eşleşmesi, bağımsız kabul ve 674-delivery açık.
+
+## 13 Aralık 2026 · 11. tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 885b3e89aa716e3d580c0b06c4498ec33fe97331f97c0e1c06131317acc19a0f. Ana klonda .tmp/R/emir-engelleri-20261213/eleven-*.log.
+
+* before koşusunda iki ACCOUNT_NOT_FLAT ve bir genel ValueError beklentiyi bozdu. after 64, python 2.713 geçti. Starlette eskime uyarısı sürüyor. İlk derlemede eksik virgül düzeltildi. ui-fixed 607 arayüz ve 5 Chrome geçti.
+* ticket ve ticket-fixed deneylerinde hazır hesap görünümü gerçek ön kontrolü atladı. ticket-collector geçici kopyada ret anında gerçek collect_flat_snapshot fonksiyonuna sentetik borsa verisi verdi. Chrome önizlemede eşleştirilemeyen pozisyon, normal ve koşullu emri ayırdı. Yalnız onay sırasında beliren pozisyon da doğru gösterildi. Dört senaryoda sıfır emir. Bu ek deneyler kalıcı tarayıcı paketine dahil değil.
+* Ayrı Demo okumasında boş geçici depoyla V2Runner aynı sembolde TARGET_SYMBOL_OCCUPIED, farklı sembolde POSITION_OWNERSHIP_UNVERIFIED verdi. Yazım ve yeni oturum yok. Etkin yazıcıdaki sahiplik, eşleşme, bağımsız kabul ve 674-delivery açık.
+
+## 13 Aralık 2026 · Onuncu tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 1d7fe1402e9fb52adb7f780f8ceed76e141f92868bdb8d0b35bb8c1d4ce63234. Ana klonda .tmp/R/emir-engelleri-20261213/ten-*.log.
+
+* Ağsız Ubuntu 24.04 üzerinde 243 hedefli test, tam pakette 2.713 Python testi ve 6 Chrome senaryosu geçti. Starlette eskime uyarısı sürüyor.
+* Geçici kopyada sentetik doğrulanmış stop reddi kullanıldı. İlk late deneyi satır sonu yüzünden geçersizdi. late-pair koşusunda normal yolda bir onarım, eski stop son anda listelenince sıfır ek yazım, UNKNOWN ve COMMITTED görüldü. Son kontrol çıkarılınca iki beklenti de bozuldu. Normal onarım çıkmadı ve çelişki REJECTED kaldı.
+* Ayrı ağ deneyinde imzalı Binance Demo POST /fapi/v1/order/test LIMIT ve MARKET için HTTP 200 verdi. İstekler bağımsız istemciden yapıldı. Boş geçici SQLite ile V2Runner ön kontrolü mevcut pozisyon nedeniyle ACCOUNT_NOT_FLAT verdi. Sıfır yazım ve sıfır oturum. Demo eşleşmesi, çalışan sistemde sahiplik, bağımsız kabul ve 674-delivery açık.
+
+## 13 Aralık 2026 · Dokuzuncu tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili farkı SHA-256 666d2dae15cef1ef6d442ab043378020d0bc0ec85741d3f4fe441ae7f30d64f8. Kanıtlar ana klonda .tmp/R/emir-engelleri-20261213/nine-*.log altında.
+
+* before ve before-storage koşularında kısmi girişin miktarı ilk onay kaydında görünmedi. Yeni web SINGLE girişlerinde kesinti, sonuç kaybı ve sıfır dolumlu iptal sınandı. Tek giriş, tam dolumda COMMITTED ve dolmadan iptalde RELEASED doğrulandı. Kimliği bulunmayan eski kayıtlar tahminle eşleştirilmedi.
+* browser-2 koşusunda kapanış ekranı eski kaldı. stale-before otomatik yenileme eksiğini ayrı gösterdi. ui-final mesaj beklentisi düzeltildi. ui-verified 607 arayüz testi ve 5 Chrome, verified-0/1/2 toplam 24 Chrome geçti. repeat-0/1 aynı dört kritik senaryoyu yeniden doğruladı.
+* verified koşusunda iki oturumlu teminat testi SNAPSHOT_STALE verdi. clock-before ile 250 ms farkta aynı ret üretildi. Varsayılan saat çağrı anında alındı. Tazelik sınırı korunarak clock-after 181, checked-browser 4 ve checked 2.713 Python testi geçti. Bir Starlette eskime uyarısı var. Süreç devri aynı uygulamada işçi yeniden başlatılarak sınandı. Bağımsız kabul, gerçek VPS kesintisi ve 674-delivery açık.
+
+## 13 Aralık 2026 · Sekizinci tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. HEAD’e göre agentrader, tests ve frontend ikili Git farkının SHA-256 özeti 67ad01d530104ece3aa4c0476f89f50ae899e89a838644584b206eef25160e7a. Kanıtlar ana klonda .tmp/R/emir-engelleri-20261213/eight-*.log altında.
+
+* İlk hatalar before, profit-before, peer-before. 0,0003 BTC dolu, 0,0004 BTC açıkken 1,2 pozisyon ve 1,6 emir teminatı doğrulandı. 0,0007 ETH için birleşik nominal 112,8414 ve masraf dahil ihtiyaç 5,8677528 USDT. 0,01 açık kârda kullanılabilir tutar 3,0777528 iken tek giriş ve iki koruma, 0,00000001 aşağıda sıfır gönderim. 100 nominal sınırı korunuyor. Eski açık emir ret beklentisi old koşusunda saklandı. Çelişkili giriş, sağlıklı eşin yönetimini durdurmuyor.
+* Son kaynakta verified 2.713 Python testi ve bir Starlette uyarısı, ui-verified 607 arayüz testi ve 5 Chrome, browser-0/1/2 toplam 21 Chrome geçti. İlk ui betiği çalışma sırasında değiştiği için kapanışta hata verdi. Sabit betikle tekrarlandı. final-* 70 hedefli deney, web-final 8 işçi senaryosu geçti. Yeni kısmi emir akışı sentetik işçide sınandı. Bağımsız kabul ve 674-delivery değişmedi.
+
+## 13 Aralık 2026 · Yedinci tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. Ana klonda .tmp/R/emir-engelleri-20261213/YEDINCI_TUR.md. Kısmi LIMIT, geç dolum ve iki çapraz eş için 70 hedefli senaryo geçti. Aynı 39 testin ikinci kez toplanması giderildi. Son koşuda 2.709 Python testi ve üç grupta toplam 26 Chrome senaryosu geçti. Bağımsız kabul ve 674-delivery değişmedi.
+
+## 13 Aralık 2026 · Altıncı tur
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. Ana klonda .tmp/R/emir-engelleri-20261213/ALTINCI_TUR.md. Önceki yamada 17 test hazırlığı hatası ve bir gereksiz özet okuması yeniden üretildi. Son kaynakta six-verified 2.746, six-browser-0/1/2 toplam 26 başarılı. İptal edilen kısmi varsayılan GTC emrinde gereksiz teminat reddi eski kaynakta görüldü. Dört yeniden açma ve dört rezerv karşı örneği geçti. Bağımsız kabul ve 674-delivery değişmedi.
+
+## 13 Aralık 2026 · Onay nedenleri
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. Ana klonda .tmp/R/emir-engelleri-20261213 altında fifth-back-final 324, fifth-web 4, fifth-ui 607 arayüz ve 5 Chrome, fifth-chrome-final 3 Chrome geçti. İlk fifth-chrome koşusu kayıp yanıtta ham durum metni bekledi. Yeni denetim Türkçe uyarıyı ve işçi durumunu ayrı doğruladı. İki teminat reddinde yenileme sonrası aynı neden bulundu. Ön kontrol nedeni teslimat kanıtı sayılmadı. Tam Python grubu ve bağımsız kabul tekrarlanmadı.
+
+## 13 Aralık 2026 · Dördüncü yerel sadeleştirme turu
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. Ana klonda .tmp/R/emir-engelleri-20261213/DORDUNCU_TUR.md. Ubuntu 24.04 ağ izolasyonunda fourth-final 2746 başarılı ve bir Starlette uyarısı. fourth-chrome 4, fourth-events-final 8, fourth-isolated-final 12 ve fourth-after-detail 4 başarılı. Beş kasıtlı bozulma yakalandı. Önceki yama aynı web deneyinde ikinci önizlemeyi reddetti. Yeni kaynakta tek çapraz eşle giriş ve üç ret sonrasında yeni onayla tekrar giriş doğrulandı. İlk oturum kurulamazsa onayın geri alındığı sınandı. Bağımsız kabul, 674-delivery ve yayın kararı değişmedi.
+
+## 13 Aralık 2026 · Üçüncü yerel sadeleştirme turu
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. Ana klonda .tmp/R/emir-engelleri-20261213/UCUNCU_TUR.md. Ubuntu 24.04 ağ izolasyonunda third-focused 240, third-final 12 ve third-browser-final 4 başarılı. Ön kontrolle örtüşen 28 plan ve ön kontrol testi geçti. Geçici kopyalarda yanlış SHORT fiyatı ve eksik portföy tavanı yeni testi ayrı ayrı kırdı. Tam regresyon tekrarlanmadı. Bağımsız kabul ve yayın durumu değişmedi.
+
+## 13 Aralık 2026 · İkinci yerel sadeleştirme turu
+
+release/single-gradual-757ca8e f2ffa5c ve yerel değişiklikler. [Plan ve kapsam](EMIR_SADELESTIRME.md). Ana klonda .tmp/R/emir-engelleri-20261213/IKINCI_TUR.md ve günlükler. Ubuntu 24.04 ağ izolasyonu, sentetik broker ve geçici SQLite. İlk statik tarama çalışma ağacındaki önceki Python değişikliklerini ezdi. Önceki yamalardan geri kuruldu. Dosya bazında fark sayıları eşleşti ve restored428 koşusu geçti. Olay öncesi bayt eşitliği doğrulanamadı.
+
+İlk tam koşuda 129 başarısızlık ve 36 hata. Temiz f2ffa5c üzerinde aynı 165 kimlikte tekrarlandı. Sekiz kaynak özeti, 36 grafik senaryosu ve temiz dizin düzeltmesi sonrası 190 grafik testi geçti. İlk Chrome grubunda 18 geçti, 7 başarısız oldu. İki beklemede aynı komutun yerel sonucu ekrandan daha ilerideydi. Durum değişiminin hesap okumasına bağlanması ve tetiklenme açıklamasının korunması sonrası üç ayrık grupta 9 + 7 + 9 Chrome senaryosu geçti. İki ek kayıp yanıt deneyi de geçti. İlk arayüz denemesinde sıfır zamanlı görüntü reddedildi. Test saati ve görüntü doğrulaması düzeltildi.
+
+Nihai receipt-full.log 2740 başarılı ve bir Starlette uyarısı. settled-ui.log derleme ve 606 arayüz testi başarılı. receipt-browser0/1/2 ve settled-ack tarayıcı kanıtlarıdır. Ek 10 teminat sırası ve beş ret testi için dört kasıtlı hata kodu deneyi beklenen sonuçları verdi. Bağımsız kabul, 674-delivery, kaynak sabitlemesi ve dış yayın kararları değişmedi.
+
+## 13 Aralık 2026 · Yerel SINGLE sadeleştirme adayı
+
+release/single-gradual-757ca8e üzerinde f2ffa5c tabanı ve yerel değişiklikler. [Kabul matrisi ve açık işler](EMIR_SADELESTIRME.md). Ana klonda .tmp/R/emir-engelleri-20261213/ altında final.sh ve final-py, final-ui, final-ack günlükleri. Ubuntu 24.04 ağ ad alanında yalnız loopback, geçici dosyalar, sentetik broker. Son kaynakta 428 seçili Python testi (bir Starlette uyarısı), frontend derlemesi, 605 arayüz testi ve 5 + 2 Chrome deneyi geçti. GRID, NEUTRAL, çoklu oturum ve teslim grupları seçili koşuya dahil.
+
+İlk iki ön kontrol hatası before2.log içinde. İlki henüz olmayan karar parametresini, ikincisi GTX fiyat reddini gösterdi. recovery-before.log içinde onaylı girişin ardından kayıp yenileme yanıtı çözülmedi. ui.log içinde çevrimdışı dolum sonrası eski hesap görünümü kaldı. Açık hesap yenilemesiyle aynı mali beklentiler geçti. İlk WSL çalışma ağacı yolu, eski deneyin kod yerleştirme noktası ve çalışırken değişen kabuk betiği hataları saklandı. Nihai üç koşu sabit final.sh ile sıfır çıkış verdi.
+
+Önceki bağımsız d9a769e deneyinin ack, retry ve twice araçları güncel tarayıcı senaryosuna uyarlandı. İlk tekrarın kapanış ekranı yalnız dolmayan çocuğu gösterdi. Son tekrarda broker yenilemeyi kabul ettikten sonra yanıt kaybedildi. Bir sırada tek yeni stop etkin ve rezerv COMMITTED kaldı. Diğerinde yeni stopun alt satışı pozisyonu kapattı, açık hedef iptal edildi, rezerv RELEASED ve bilette iki ayrı stop sonucu görüldü. Bu uygulayıcı tekrarı önceki bağımsız FAIL kararını kapatmaz.
+
+Tarayıcı deneylerinde hesap ön kontrolü sentetik görüntü kullanır. Canlı istek süresi, gerçek hesap profili ve tam depo doğrulanmadı. Bağımsız kabul, kaynak sabitleme, yayın ve VPS aktivasyonu yapılmadı. 674-delivery hükmü değişmedi.
+
 ## 13 Aralık 2026 · aafa52f Demo VPS’de etkin
 
 [GitHub Actions](https://github.com/uzeyireshref/agentrader/actions/runs/49028523580) paketi doğrulayıp VPS’ye aktardı. Çalışan servislerin kilidi nedeniyle STAGED_NOT_ACTIVE sonrasında elle etkinleştirildi. İlk kontrolde EXECUTION_REVIEW_REQUIRED ve NOT_READY görüldü, kurucu API’yi durdurdu. API yeniden başlatıldı. İlk okumadaki LocalRateLimit sonrasında post ve finish geçti. Sürüm kaydı aafa52f, işçi READY, izleme FRESH, Guardian ARMED. Mevcut oturum ve pozisyon korundu. Sunucunun yerel WebSocket bağlantısında art arda iki güncel Mark iletisi doğrulandı. Dış tarayıcı bağlantısı sınanmadı.

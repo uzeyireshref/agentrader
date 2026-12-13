@@ -220,6 +220,22 @@ test('asynchronous terminal review Escape restores the initiating key control', 
   } finally {await ctx.cleanup();}
 });
 
+test('SINGLE explains stopless peer restrictions and post-only distance before consent', async () => {
+  const ctx=await mount('Yeni işlem');
+  const show=(gtx:boolean)=>ctx.root.render(<BotPlanForm
+    draft={{...initialBotDraft,kind:'SINGLE',orderType:'LIMIT',stopEnabled:!gtx,
+      options:{tif:gtx?'GTX':'GTC',stp:'',expires:''}}}
+    onDraft={()=>{}} onPreview={()=>{}}/>);
+  try {
+    await act(async()=>show(true));
+    assert.match(ctx.host.textContent??'',/açık pozisyonun riski doğrulanır/);
+    assert.match(ctx.host.textContent??'',/GTX yalnız deftere yazılır/);
+    await act(async()=>show(false));
+    assert.doesNotMatch(ctx.host.textContent??'',/açık pozisyonun riski doğrulanır|GTX yalnız deftere yazılır/);
+    assert.match(ctx.host.textContent??'',/izin verilen fark/);
+  } finally {await ctx.cleanup();}
+});
+
 test('SINGLE order form uses exact broker origin, bounds and an explicit mark copy', async () => {
   const ctx=await mount('Yeni işlem');
   let previews=0, changed:string|undefined;
@@ -361,6 +377,40 @@ test('manual mode stays local on reopen, symbol switches and monitor changes', a
   }finally{await ctx.cleanup();t.mock.timers.reset();}
 });
 
+test('settled reduction and a stale session after restart each refresh once without another confirmation',async t=>{
+  let reads=0;
+  let settled=['other'];
+  const ctx=await mount('Yönetim',async(url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json({...healthy,monitors:[],settled_reductions:settled});
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:null});
+    if(init?.body){
+      assert.equal(JSON.parse(String(init.body)).action,'SNAPSHOT');
+      reads++;
+      const sessions=reads===3 ? [{...snapshot().sessions[0],entry_observation:{
+        status:'PARTIALLY_FILLED',quantity:'0.0009',filled:'0.0004',unfilled:'0.0005',observed_ms:Date.now()}}] : [];
+      const result={...snapshot(),sessions,commands:[{command_id:'original',operation:'CLOSE_POSITION',
+        request:{operation:'CLOSE_POSITION',parameters:{session_id:'fixture'}},state:reads===1?'UNKNOWN':'APPLIED'}]};
+      return Response.json(job('snapshot','SUCCEEDED',{result}),{status:202});
+    }
+    return Response.json({jobs:[]});
+  });
+  try {
+    t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
+    await act(async()=>ctx.root.render(terminal));
+    await act(async()=>t.mock.timers.tick(15000));
+    assert.equal(reads,1);
+    assert.doesNotMatch(ctx.host.textContent!,/Hesap görünümü doğrulanamadı/);
+    settled=['original'];
+    for(let i=0;i<4;i++)await act(async()=>t.mock.timers.tick(15000));
+    assert.equal(reads,2);
+    await act(async()=>button(ctx.host,'Hesabı yenile').click());
+    assert.equal(reads,3);
+    for(let i=0;i<4;i++)await act(async()=>t.mock.timers.tick(15000));
+    assert.equal(reads,4);
+  } finally {await ctx.cleanup();t.mock.timers.reset();}
+});
+
 test('idle status polling does not refresh the account, position changes and manual reads do', async t=>{
   let jobs = 0;
   let cacheReads = 0;
@@ -380,9 +430,10 @@ test('idle status polling does not refresh the account, position changes and man
     return Response.json({jobs:[]});
   });
   try {
-    t.mock.timers.enable({apis:['Date','setInterval']});
+    t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
     await act(async()=>ctx.root.render(terminal));
     for (let i=0; i<12; i++) await act(async()=>t.mock.timers.tick(5000));
+    assert.doesNotMatch(ctx.host.textContent!,/Hesap görünümü doğrulanamadı/);
     assert.equal(cacheReads,1);
     assert.equal(jobs,1);
     assert.doesNotMatch(ctx.host.textContent!,/Güncel hesap görünümü bekleniyor|Yeni giriş onayı için güncel izleme gerekiyor/);

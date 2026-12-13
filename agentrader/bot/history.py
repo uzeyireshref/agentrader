@@ -395,6 +395,18 @@ def save_trade_checkpoints(db, checkpoints):
         raise
 
 
+def trading_income_usdt(exchange, start_ms, end_ms=None):
+    """Realized trading income only. Each caller owns its clock and open PnL policy."""
+    from agentrader.bot.risk import number
+    total = Decimal(0)
+    for row in income_history(exchange, start_ms, end_ms):
+        if row['incomeType'] in ('REALIZED_PNL','COMMISSION','FUNDING_FEE'):
+            if row['asset'] != 'USDT':
+                raise ValueError('Günlük sonuçların varlık dönüşümü gerekli.')
+            total += number(row['income'])
+    return total
+
+
 def income_history(exchange, start_ms, end_ms=None, *, page_size=1000, max_requests=127):
     """Split saturated inclusive windows, including their millisecond boundaries.
 

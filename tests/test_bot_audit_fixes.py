@@ -57,7 +57,7 @@ class AuditFixTests(unittest.TestCase):
             stores.append(store)
             return fake
 
-        def monitor(engine, _):
+        def monitor(engine, _, **options):
             engine.store.db.execute("INSERT INTO control VALUES ('test_uncommitted','value')")
 
         with patch.object(bot_worker, 'execution_lock', side_effect=lambda *args: nullcontext()), \

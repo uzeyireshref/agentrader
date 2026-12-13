@@ -54,7 +54,7 @@ test('Market uses the latest mark without changing an explicitly entered referen
   assert.equal(host.querySelector('input[name=stop]'),null);
   assert.equal(host.querySelector('input[name=target]'),null);
   assert.match(host.textContent!,/Stop Loss kapalı · Take Profit kapalı/);
-  assert.match(host.textContent!,/başka bir sembolde yeni işlem açamazsınız/);
+  assert.match(host.textContent!,/Otomatik teminat ekleme kapalı olmalıdır/);
   await act(async()=>submit());
   await act(async()=>render('',''));
   await act(async()=>submit());

@@ -66,6 +66,7 @@ class HedgePositionExchange(PositionExchange):
     def get(self,path,params=None):
         if path.endswith('/dual'):return {'dualSidePosition':True}
         result=super().get(path,params)
+        if path.endswith('/accountConfig'):result['dualSidePosition']=True
         if path.endswith('/account'):
             for p in result['positions']:p['positionSide']=self.leg
         if path.endswith('/positionRisk'):
@@ -620,9 +621,7 @@ class PositionCommandTests(unittest.TestCase):
         self.assertIn(str(close['id']),previous['closed_trade_proof']['trades'])
         self.assertNotIn(str(opening['id']),previous['closed_trade_proof']['trades'])
 
-    def test_partial_reverse_keeps_two_new_fills_and_protection_after_reopen(self):
-        import json
-
+    def split_reverse(self):
         self.x.supports_trade_cursor=True
         self.x.partial_next=True
         self.next_plan()
@@ -639,15 +638,23 @@ class PositionCommandTests(unittest.TestCase):
 
         with fixed_trade_clock(instant),patch.object(self.x,'request',side_effect=split_opening):
             prepared,report=self.execute(REVERSE)
-        self.assertEqual(report['state'],'APPLIED',report)
-        self.assertEqual(report['result']['phase'],'REVERSED_PARTIAL')
-        self.assertEqual(self.x.amounts['BTCUSDT'],number('-0.0003'))
-        target=report['result']['next_session_id']
+        return instant,prepared,report
+
+    def reopen_execution(self):
         self.store.close()
         self.store=StateStore(self.path)
         self.service=PlanService(self.store,self.owner)
         self.runner=V2Runner(self.service,self.x,self.limits)
         self.commands=ExchangeCommands(self.x,self.store,self.owner)
+
+    def test_partial_reverse_keeps_two_new_fills_and_protection_after_reopen(self):
+        import json
+        instant,prepared,report=self.split_reverse()
+        self.assertEqual(report['state'],'APPLIED',report)
+        self.assertEqual(report['result']['phase'],'REVERSED_PARTIAL')
+        self.assertEqual(self.x.amounts['BTCUSDT'],number('-0.0003'))
+        target=report['result']['next_session_id']
+        self.reopen_execution()
         before=list(self.x.calls)
         with fixed_trade_clock(instant):
             self.assertEqual(self.runner.manage(target,True)['state'],'MANAGING')
@@ -692,27 +699,13 @@ class PositionCommandTests(unittest.TestCase):
         from types import SimpleNamespace
         from agentrader.application.bot_worker import monitor
 
-        self.x.supports_trade_cursor=True
-        self.x.partial_next=True
-        self.next_plan()
-        instant=time.time()+.2
-        send,read=self.x.request,self.x.get
-
-        def split_opening(method,path,params):
-            response=send(method,path,params)
-            if method=='POST' and path=='/fapi/v1/order' and params['side']=='SELL' and 'reduceOnly' not in params:
-                fill=self.x.trades[-1]
-                self.x.trades.append(dict(fill,id=fill['id']+1,qty='0.0002'))
-                fill['qty']='0.0001'
-            return response
-
+        read=self.x.get
         def delayed_history(path,params=None):
             rows=read(path,params)
             return [t for t in rows if t['id']!=3] if path=='/fapi/v1/userTrades' else rows
 
-        with (fixed_trade_clock(instant),patch.object(self.x,'request',side_effect=split_opening),
-              patch.object(self.x,'get',side_effect=delayed_history)):
-            prepared,report=self.execute(REVERSE)
+        with patch.object(self.x,'get',side_effect=delayed_history):
+            instant,prepared,report=self.split_reverse()
         self.assertEqual(report['state'],'UNKNOWN')
         self.assertEqual(report['result']['next_plan_state'],'NEEDS_REVIEW')
         sid=report['result']['next_session_id']
@@ -720,11 +713,7 @@ class PositionCommandTests(unittest.TestCase):
         self.assertFalse(any(a['algoStatus']=='NEW' for a in self.x.algos.values()))
         failed_checkpoint=self.store.db.execute(
             'SELECT body FROM session_trade_checkpoints WHERE session_id=?',(sid,)).fetchone()
-        self.store.close()
-        self.store=StateStore(self.path)
-        self.service=PlanService(self.store,self.owner)
-        self.runner=V2Runner(self.service,self.x,self.limits)
-        self.commands=ExchangeCommands(self.x,self.store,self.owner)
+        self.reopen_execution()
         before=list(self.x.calls)
         self.x.mutation_sequence=len(before)
         engine=SimpleNamespace(x=self.x,store=self.store,plans=self.service,limits=self.limits,

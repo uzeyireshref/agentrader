@@ -43,12 +43,7 @@ def worker_turn(database, broker, clock, phase, *, after_job=None, sleep=time.sl
         exchange = LocalExchange(broker.config, store=store, transport=transport)
         original_perform = transport.perform
 
-        def read(path, params=None):
-            if path == '/fapi/v1/accountConfig':
-                return {'canTrade': True}
-            return broker.get(path, params)
-
-        exchange.get = read
+        exchange.get = broker.get
         exchange.sync_time = broker.sync_time
         attempts = []
         opens = []
@@ -297,8 +292,8 @@ def test_worker_recovers_unsent_target_after_transient_read_in_first_stop_turn(p
     plan = position.service.show(plan_id, 1)['plan']
     reviewed = prepare_single(plan, position.snap, position.runner.limits)
 
-    def authorize():
-        position.service.authorize(plan_id, 1, approval, 'approve', 'local:test')
+    def authorize(db):
+        position.service.authorize(plan_id, 1, approval, 'approve', 'local:test', _db=db)
 
     opening = position.runner.open(plan_id, 1, execute=True,
                                    expected_preflight=preflight_fingerprint(reviewed),
@@ -494,12 +489,12 @@ def test_slow_inbox_read_does_not_delay_required_stop(position):
 
     def interval(seconds):
         clock[0] += seconds
+        assert clock[0] <= (lost[0] if lost else 100.) + 7, 'Stop repair did not complete within the simulated deadline'
         if position.x.calls:
             raise EndOfFixture()
 
     with pytest.raises(EndOfFixture):
         worker_turn(position.path, position.x, clock, 'healthy', after_job=lose_stop, sleep=interval)
-    assert 0 < clock[0]-lost[0]-1 <= 6
     assert clock[0]-lost[0]-1 == 4
     assert health(position.store, sid) == 'STOP_MOVED'
     assert len(position.x.calls) == 1

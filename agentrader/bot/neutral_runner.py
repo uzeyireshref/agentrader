@@ -10,13 +10,11 @@ from agentrader.bot.neutral_plan import compile_neutral,validate_neutral
 from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.single_recovery import read_bound_algo
 from agentrader.bot.order_rules import validate_order
-from agentrader.bot.plans import digest,timestamp
-from agentrader.bot.portfolio import Exposure
+from agentrader.bot.plans import digest
 from agentrader.bot.risk import exceeds, number
-from agentrader.bot.v2_preflight import read_many
-from agentrader.bot.v2_preflight import collect_flat_snapshot,collateral_usdt,current_collateral,fresh
+from agentrader.bot.v2_preflight import current_collateral, fresh, read_many
 from agentrader.bot.v2_runner import V2Runner,NORMAL_TERMINAL,ALGO_TERMINAL
-from agentrader.bot.history import income_history
+from agentrader.bot.history import trading_income_usdt
 from datetime import datetime,timezone
 
 
@@ -94,7 +92,7 @@ class NeutralGridRunner(V2Runner):
             if compiled['state']!='READY' or preflight_fingerprint(compiled)!=expected_preflight:
                 raise PreflightChanged('Reviewed neutral grid changed before reservation')
         if not execute or compiled['state']!='READY':
-            if compiled['state']=='READY':compiled['portfolio_risk']=self._joint_risk(snap,[Exposure(**e) for e in compiled['exposures']])
+            self._preview_risk(snap,compiled)
             return compiled|{'executed':False}
         if _authorize is not None:
             _authorize()
@@ -318,10 +316,7 @@ class NeutralGridRunner(V2Runner):
         if index is not None:fresh(index,'USDTUSD',int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
         end=int(time.time()*1000)+getattr(self.x,'offset_ms',0)
         midnight=datetime.fromtimestamp(end/1000,timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
-        rows=income_history(self.x,int(midnight.timestamp()*1000),end)
-        relevant=[r for r in rows if r['incomeType'] in ('REALIZED_PNL','COMMISSION','FUNDING_FEE')]
-        if any(r['asset']!='USDT' for r in relevant):raise ValueError('Neutral günlük varlık dönüşümü gerekli.')
-        pnl=sum((number(r['income']) for r in relevant),number(0))
+        pnl=trading_income_usdt(self.x,int(midnight.timestamp()*1000),end)
         assets=[a for a in account['assets'] if a['asset']=='USDT']
         if len(assets)!=1 or 'unrealizedProfit' not in assets[0]:raise ValueError('Neutral gerçekleşmemiş sonuç gerekli.')
         pnl+=min(number(assets[0]['unrealizedProfit']),number(0))

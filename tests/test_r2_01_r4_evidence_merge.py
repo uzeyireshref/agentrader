@@ -9,11 +9,11 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.single_evidence import projected_status
 from agentrader.bot.v2_runner import V2Runner
 from agentrader.shared.state import StateStore
-from test_multi_session import MultiSessionTests
+import test_multi_session
 from test_r2_01_sl_rejection import ALGO, case
 
 
-def test_final_refresh_keeps_timed_listing_conflict_despite_untimed_detail(case, monkeypatch):
+def _managed_stop(case):
     case.authorize()
     sid = case.open()['session_id']
     session = case.store.active_session(sid)
@@ -22,6 +22,11 @@ def test_final_refresh_keeps_timed_listing_conflict_despite_untimed_detail(case,
     baseline = dict(case.x.algos[cid], updateTime=1000)
     case.x.algos[cid] = baseline
     assert case.runner.manage(sid, False)['state'] == 'MANAGING'
+    return sid, session, proposal, cid, baseline
+
+
+def test_final_refresh_keeps_timed_listing_conflict_despite_untimed_detail(case, monkeypatch):
+    sid, session, _, cid, baseline = _managed_stop(case)
     before = list(case.x.calls)
     read, original_validate = case.x.get, v2_runner.validate_before_send
     armed = False
@@ -69,7 +74,7 @@ def test_final_refresh_keeps_timed_listing_conflict_despite_untimed_detail(case,
 
 
 def test_ownership_keeps_terminal_list_before_failed_account_read():
-    ctx = MultiSessionTests()
+    ctx = test_multi_session.MultiSessionTests()
     ctx.setUp()
     try:
         ctx.open('BTCUSDT')
@@ -88,13 +93,13 @@ def test_ownership_keeps_terminal_list_before_failed_account_read():
             if path == '/fapi/v1/openAlgoOrders':
                 return [dict(row, algoStatus='CANCELED', updateTime=2000)
                         if row['clientAlgoId'] == cid else row for row in sent(path, params)]
-            if path == '/fapi/v1/positionSide/dual':
+            if path == '/fapi/v1/accountConfig':
                 raise ValueError('synthetic account read failed after listing')
             return sent(path, params)
 
         with patch.object(ctx.x, 'get', broker), pytest.raises(ValueError, match='synthetic account read'):
             AccountOwnership(ctx.runner).verify()
-        assert reads == ['/fapi/v1/openAlgoOrders', '/fapi/v1/positionSide/dual']
+        assert reads == ['/fapi/v1/openAlgoOrders', '/fapi/v1/accountConfig']
         assert ctx.x.calls == before
         assert ctx.store.intent(cid)['state'] == 'NEW'
         assert ctx.store.active_session(sid).get('sl_repair') == session.get('sl_repair')
@@ -124,14 +129,7 @@ def test_ownership_keeps_terminal_list_before_failed_account_read():
     ],
 )
 def test_public_evidence_transition_table(case, fault_source, fault, first_time, expected_floor, restored):
-    case.authorize()
-    sid = case.open()['session_id']
-    session = case.store.active_session(sid)
-    proposal = session['protections'][0]
-    cid = proposal['params']['clientAlgoId']
-    baseline = dict(case.x.algos[cid], updateTime=1000)
-    case.x.algos[cid] = baseline
-    assert case.runner.manage(sid, False)['state'] == 'MANAGING'
+    sid, session, proposal, cid, baseline = _managed_stop(case)
     journal = case.runner._protection_journal(session)
     before = list(case.x.calls)
 
@@ -202,14 +200,7 @@ def test_unrelated_scope_does_not_change_a_valid_positive_observation(case):
 def test_terminal_detail_commits_before_failing_child_check_and_later_rollback(case):
     from agentrader.bot.plans import transaction
 
-    case.authorize()
-    sid = case.open()['session_id']
-    session = case.store.active_session(sid)
-    p = session['protections'][0]
-    cid = p['params']['clientAlgoId']
-    active = dict(case.x.algos[cid], updateTime=1000)
-    case.x.algos[cid] = active
-    assert case.runner.manage(sid, False)['state'] == 'MANAGING'
+    sid, session, p, cid, active = _managed_stop(case)
     journal = case.runner._protection_journal(session)
     terminal = dict(active, algoStatus='FINISHED', actualOrderId=500, updateTime=2000)
     before = list(case.x.calls)

@@ -34,13 +34,21 @@ def select_bracket(rows, notional, leverage):
     return selected
 
 
+def symbol_brackets(payload, symbol):
+    """Bind the account response to exactly one unscaled symbol ladder."""
+    payload=[payload] if isinstance(payload,dict) else payload
+    if not isinstance(payload,list) or any(not isinstance(r,dict) or 'symbol' not in r for r in payload):
+        raise ValueError('Hesap kaldıraç yanıtı geçersiz.')
+    selected=[r for r in payload if r['symbol']==symbol]
+    if len(selected)!=1 or number(selected[0].get('notionalCoef',1))!=1:raise ValueError('Hesap/sembol kaldıraç kapsamı doğrulanamadı.')
+    if not selected[0].get('brackets'):
+        raise ValueError('Kaldıraç basamakları eksik.')
+    return selected[0]['brackets']
+
+
 def leverage_constraints(payload,symbol,leverage):
     if type(leverage)is not int or leverage<1:raise ValueError('Pozitif tamsayı kaldıraç gerekli.')
-    payload=[payload] if isinstance(payload,dict) else payload
-    if not isinstance(payload,list) or any(not isinstance(r,dict) for r in payload):raise ValueError('Hesap kaldıraç yanıtı geçersiz.')
-    selected=[r for r in payload if r.get('symbol')==symbol]
-    if len(selected)!=1 or number(selected[0].get('notionalCoef',1))!=1:raise ValueError('Hesap/sembol kaldıraç kapsamı doğrulanamadı.')
-    rows=validate_brackets(selected[0].get('brackets'))
+    rows=validate_brackets(symbol_brackets(payload,symbol))
     maximum=rows[0]['initialLeverage']
     if leverage>maximum:raise PreflightRejection('SETTING_LEVERAGE_LIMIT','Kaldıraç güncel hesap/sembol sınırını aşıyor.')
     return {'maximum_leverage':maximum,'requested_leverage':leverage,

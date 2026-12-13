@@ -77,7 +77,8 @@ _domain_outcomes = {
 _risk_rejections = frozenset('''ACCOUNT_NOT_ELIGIBLE ACCOUNT_NOT_FLAT COLLATERAL_INSUFFICIENT
     NOTIONAL_LIMIT POSITION_COUNT_LIMIT TRADE_RISK_LIMIT TOTAL_RISK_LIMIT DAILY_LOSS_LIMIT
     LIQUIDATION_BUFFER LIQUIDATION_UNAVAILABLE TARGET_SYMBOL_OCCUPIED SESSION_PROTECTION_UNVERIFIED SESSION_STOP_DISABLED
-    PRICE_MATCH_UNBOUNDED PRICE_DRIFT_EXCEEDED SNAPSHOT_STALE'''.split())
+    PRICE_MATCH_UNBOUNDED PRICE_DRIFT_EXCEEDED SNAPSHOT_STALE SESSION_ENTRY_CONFLICT
+    POSITION_OWNERSHIP_UNVERIFIED ORDER_OWNERSHIP_UNVERIFIED ALGO_OWNERSHIP_UNVERIFIED'''.split())
 
 
 def safe_code(value):
@@ -260,7 +261,7 @@ class ErrorAttempt:
         if isinstance(exc, PreflightRejection):
             reason = exc.reason
             category = 'preflight'
-            if reason in ('ACCOUNT_MODE_MISMATCH', 'ACCOUNT_SETTINGS_MISMATCH'):
+            if reason in ('ACCOUNT_MODE_UNVERIFIED', 'ACCOUNT_MODE_MISMATCH', 'ACCOUNT_SETTINGS_MISMATCH'):
                 category = 'account_configuration'
             elif reason in _risk_rejections:
                 category = 'financial_guard'

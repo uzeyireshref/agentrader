@@ -6,6 +6,7 @@ from contextlib import nullcontext
 
 from agentrader.bot.plans import canonical, digest, transaction
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
+from agentrader.bot.risk import number
 
 
 class ReservationBook:
@@ -22,8 +23,6 @@ class ReservationBook:
                 reservation_id TEXT PRIMARY KEY,body TEXT NOT NULL,digest TEXT NOT NULL)''')
 
     def _effective_exposures(self,db,row,saved):
-        from dataclasses import replace
-        from agentrader.bot.risk import number
         exposures=[Exposure(**e) for e in saved['exposures']]
         from agentrader.bot.position_commands import extra_exposures
         extras=extra_exposures(self.store,row['reservation_id'],self.account_ref,saved['owner'])
@@ -45,7 +44,6 @@ class ReservationBook:
 
     def cap_single_terminal(self,session,entry):
         """Release only the terminal, unfilled SINGLE remainder after protection."""
-        from agentrader.bot.risk import number
         if (session.get('engine')!='v2' or session['plan']['execution']['strategy']!='SINGLE' or
                 session.get('status')!='PROTECTED' or entry['status'] not in ('FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH') or
                 not 0<number(entry['executedQty'])<=number(session['prepared']['quantity'])):
@@ -62,6 +60,33 @@ class ReservationBook:
                 proof['confirmed_filled']=str(max(number(saved['confirmed_filled']),number(proof['confirmed_filled'])))
             db.execute('INSERT OR REPLACE INTO single_reservation_caps VALUES(?,?,?)',(session['id'],canonical(proof),digest(proof)))
             self._effective_exposures(db,row,json.loads(row['body']))
+
+    def _combined(self, db, snapshot, extra, *, reserving=False):
+        """Match posted principal only within a single margin mode."""
+        combined = list(extra)
+        keys = {(e.symbol,e.direction) for e in combined}
+        funded = snapshot.get('funded_peers', {})
+        # Cross free balance already includes unrealized gains. Never match them as principal.
+        overlap = -sum((number(profit) for *_,profit in funded.values()),number(0))
+        for row in db.execute("SELECT * FROM risk_reservations WHERE account_ref=? AND state!='RELEASED'",(self.account_ref,)):
+            body = json.loads(row['body'])
+            if digest(body)!=row['digest']:
+                raise ValueError('Portföy risk rezervi özeti uyuşmuyor.')
+            legs = self._effective_exposures(db,row,body)
+            if reserving and any((e.symbol,e.direction) in keys for e in legs):
+                raise ValueError('Aynı pozisyonun tamamı tek risk zarfında ayrılmalı; basamaklar ayrı rezervlerle geçilemez.')
+            combined.extend(legs)
+            evidence = funded.get(row['reservation_id'])
+            if evidence and row['state']=='COMMITTED' and len(legs)==1:
+                mode, symbol, signed, posted, _ = evidence
+                e = legs[0]
+                if mode==e.margin_mode and symbol==e.symbol and number(signed)==number(e.quantity)*(1 if e.direction=='LONG' else -1):
+                    overlap += min(number(posted), number(e.quantity)*number(e.notional_price or e.entry)/e.leverage)
+        # Never allocate isolated principal to cross liquidation, fees or a new order.
+        capacity = number(snapshot['collateral'])
+        if overlap > 0 and len({e.margin_mode for e in combined}) == 1:
+            capacity += overlap
+        return combined, capacity
 
     def reserve(self, reservation_id, owner, plan_digest, exposures, snapshot, limits,*,_db=None):
         if not all(isinstance(v, str) and v for v in (reservation_id, owner, plan_digest)):
@@ -81,22 +106,13 @@ class ReservationBook:
                 if old['state'] == 'RELEASED':
                     raise ValueError('Serbest bırakılmış rezervasyon yeniden etkinleştirilemez.')
                 return {'reservation_id': reservation_id, 'state': old['state'], 'duplicate': True}
-            combined = list(exposures)
-            keys={(e.symbol,e.direction)for e in exposures}
-            for row in db.execute("SELECT * FROM risk_reservations WHERE account_ref=? AND state!='RELEASED'", (self.account_ref,)):
-                saved = json.loads(row['body'])
-                if digest(saved) != row['digest']:
-                    raise ValueError('Kayıtlı risk rezervi özeti uyuşmuyor.')
-                other=self._effective_exposures(db,row,saved)
-                if keys&{(e.symbol,e.direction)for e in other}:
-                    raise ValueError('Aynı pozisyonun tamamı tek risk zarfında ayrılmalı; basamaklar ayrı rezervlerle geçilemez.')
-                combined.extend(other)
+            combined, capacity = self._combined(db,snapshot,exposures,reserving=True)
             if 'symbol_info' in snapshot and any(
                 e.margin_mode == 'ISOLATED' and e.maintenance_brackets is None for e in combined
             ):
                 from agentrader.bot.preflight_errors import PreflightRejection
                 raise PreflightRejection('LIQUIDATION_UNAVAILABLE', 'Etkin izole rezervin bakım basamakları kanıtlanmadı.')
-            risk = evaluate_portfolio(combined, snapshot['collateral'], snapshot['daily_loss'],
+            risk = evaluate_portfolio(combined, capacity, snapshot['daily_loss'],
                                       snapshot['observed_at'], self.clock(), limits,
                                       collateral_valuation_verified=True)
             db.execute('INSERT INTO risk_reservations VALUES (?,?,?,?,?)',
@@ -104,31 +120,21 @@ class ReservationBook:
         return {'reservation_id': reservation_id, 'state': 'RESERVED', 'duplicate': False, 'risk': risk}
 
     def evaluate(self,snapshot,limits,*,exchange=None,extra_exposures=()):
-        """Keep full envelopes until close; available collateral is not added back."""
-        from agentrader.bot.brackets import select_bracket
-        from agentrader.bot.risk import number
-        combined=list(extra_exposures)
-        for row in self.store.db.execute("SELECT * FROM risk_reservations WHERE account_ref=? AND state!='RELEASED'",(self.account_ref,)):
-            body=json.loads(row['body'])
-            if digest(body)!=row['digest']:raise ValueError('Portföy risk rezervi özeti uyuşmuyor.')
-            combined.extend(self._effective_exposures(self.store.db,row,body))
+        """Keep all exposures and fees until terminal proof."""
+        from agentrader.bot.brackets import select_bracket, symbol_brackets
+        combined, capacity = self._combined(self.store.db,snapshot,extra_exposures)
         if not combined:raise ValueError('Hesap risk rezervi gerekli.')
         observed_symbol=snapshot.get('symbol_info',{}).get('symbol')
         observed_ladder=snapshot.get('brackets')
         if exchange is not None or observed_ladder:
             tiers={}
-            for symbol in {e.symbol for e in combined}:
-                if symbol==observed_symbol and observed_ladder:
-                    ladder=observed_ladder
-                elif exchange is None:
-                    continue
-                else:
-                    rows=exchange.get('/fapi/v1/leverageBracket',{'symbol':symbol})
-                    rows=[rows] if isinstance(rows,dict) else rows
-                    rows=[r for r in rows if r.get('symbol')==symbol]
-                    if len(rows)!=1 or number(rows[0].get('notionalCoef',1))!=1:
-                        raise ValueError('Ortak risk için güncel basamak kanıtı eksik.')
-                    ladder=rows[0]['brackets']
+            ladders={observed_symbol:observed_ladder} if observed_ladder and any(e.symbol==observed_symbol for e in combined) else {}
+            if exchange is not None:
+                from agentrader.bot.v2_preflight import read_many
+                missing=sorted({e.symbol for e in combined}-ladders.keys())
+                rows=read_many(exchange,[('/fapi/v1/leverageBracket',{'symbol':s}) for s in missing])
+                ladders.update((s,symbol_brackets(r,s)) for s,r in zip(missing,rows))
+            for symbol,ladder in ladders.items():
                 legs=[e for e in combined if e.symbol==symbol]
                 total=sum((number(e.quantity)*number(e.notional_price or e.entry) for e in legs),number(0))
                 tiers[symbol] = select_bracket(ladder,total,max(e.leverage for e in legs)), ladder
@@ -139,7 +145,7 @@ class ReservationBook:
                 if e.symbol in tiers else e
                 for e in combined
             ]
-        return evaluate_portfolio(combined,snapshot['collateral'],snapshot['daily_loss'],
+        return evaluate_portfolio(combined,capacity,snapshot['daily_loss'],
             snapshot['observed_at'],self.clock(),limits,collateral_valuation_verified=True)
 
     def state(self, reservation_id):

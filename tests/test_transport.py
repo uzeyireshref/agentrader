@@ -224,6 +224,16 @@ class TransportTests(unittest.TestCase):
 
 
 class GovernorTests(unittest.TestCase):
+    def test_clock_sample_expires_on_age_or_wall_clock_jump(self):
+        from agentrader.shared.exchange import sync_for_reads
+        x=DemoExchange(Config())
+        x.get=Mock(return_value={'serverTime':100000})
+        with patch('agentrader.shared.exchange.time') as clock:
+            for elapsed,wall,calls in [(0,100,1),(9,109,1),(10,110,2),(11,109,3)]:
+                clock.monotonic.return_value,clock.time.return_value=elapsed,wall
+                sync_for_reads(x)
+                self.assertEqual(x.get.call_count,calls)
+
     def test_timestamp_rejection_refreshes_only_reads_once(self):
         for method,path,count in [('GET','/fapi/v3/account',2),('POST','/fapi/v1/order',1)]:
             transport=Mock();transport.perform.side_effect=ExchangeError('hidden',-1021)

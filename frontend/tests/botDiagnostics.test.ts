@@ -8,6 +8,9 @@ test('preflight reasons explain only explicit typed rejections and leave unknown
   assert.equal(new BotApiError('BOT_VALIDATION_OR_PREFLIGHT_REJECTED',diagnostic).message,preflightDiagnosticMessage(diagnostic));
   assert.match(new BotApiError('WORKER_INTERRUPTED',diagnostic).message,/yeniden gönderilmedi/);
  }
+ assert.match(preflightDiagnosticMessage({category:'PREFLIGHT',reason:'ACCOUNT_MODE_UNVERIFIED'}) ?? '', /Tek yön \/ Hedge bilgisi alınamadı/);
+ for(const reason of ['PEER_SETTINGS_UNVERIFIED','SYMBOL_RISK_RESTRICTED','SYMBOL_ORDER_LIMIT','ORDER_COUNT_UNVERIFIED'])
+  assert.ok(preflightDiagnosticMessage({category:'PREFLIGHT',reason}));
  for(const reason of ['UNKNOWN','__proto__','toString'])assert.equal(preflightDiagnosticMessage({category:'PREFLIGHT',reason}),null);
  assert.equal(preflightDiagnosticMessage({category:'EXCHANGE',reason:'DAILY_LOSS_LIMIT'}),null);
 });
@@ -37,7 +40,8 @@ test('an intentionally disabled stop is distinct from missing protection',()=>{
 });
 
 test('exchange filter failures have specific public messages',()=>{
- for(const reason of ['PRICE_FILTER_REJECTED','LOT_SIZE_REJECTED','MIN_NOTIONAL_REJECTED','TARGET_SYMBOL_OCCUPIED','SESSION_PROTECTION_UNVERIFIED']){
+ for(const reason of ['PRICE_FILTER_REJECTED','LOT_SIZE_REJECTED','MIN_NOTIONAL_REJECTED','TARGET_SYMBOL_OCCUPIED','SYMBOL_PLAN_ACTIVE','SESSION_PROTECTION_UNVERIFIED','SESSION_ENTRY_CONFLICT',
+  'ORDER_OWNERSHIP_UNVERIFIED','ALGO_OWNERSHIP_UNVERIFIED','POSITION_OWNERSHIP_UNVERIFIED']){
   const diagnostic={category:'PREFLIGHT',reason};
   assert.ok(preflightDiagnosticMessage(diagnostic));
   assert.equal(new BotApiError('BOT_VALIDATION_OR_PREFLIGHT_REJECTED',diagnostic).message,preflightDiagnosticMessage(diagnostic));

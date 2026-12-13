@@ -10,15 +10,15 @@ def collect_snapshot(exchange,symbol,limits,clock):
     from agentrader.bot.v2_preflight import read_many,fresh,collateral_usdt,usdt_eligibility
     from agentrader.bot.preflight_errors import PreflightRejection
     start=clock();exchange.sync_time()
-    info,config,mode,account,settings,brackets,mark=read_many(exchange,(
-        ('/fapi/v1/exchangeInfo',None),('/fapi/v1/accountConfig',None),('/fapi/v1/positionSide/dual',None),('/fapi/v3/account',None),
+    info,config,account,settings,brackets,mark=read_many(exchange,(
+        ('/fapi/v1/exchangeInfo',None),('/fapi/v1/accountConfig',None),('/fapi/v3/account',None),
         ('/fapi/v1/symbolConfig',{'symbol':symbol}),('/fapi/v1/leverageBracket',{'symbol':symbol}),('/fapi/v1/premiumIndex',{'symbol':symbol})))
     selected=[s for s in settings if s['symbol']==symbol]
     ladder=[brackets] if isinstance(brackets,dict) else brackets
     ladder=[b for b in ladder if b['symbol']==symbol]
     symbols=[s for s in info['symbols'] if s['symbol']==symbol]
     if len(selected)!=1 or len(ladder)!=1 or len(symbols)!=1:raise ValueError('Analysis metadata unavailable')
-    if type(mode.get('dualSidePosition')) is not bool:raise ValueError('Analysis position mode unavailable')
+    if type(config.get('dualSidePosition')) is not bool:raise PreflightRejection('ACCOUNT_MODE_UNVERIFIED','Pozisyon modu doğrulanamadı.')
     index=exchange.get('/fapi/v1/assetIndex',{'symbol':'USDTUSD'}) if config.get('multiAssetsMargin') is True else None
     end=clock()
     fresh(mark,symbol,int(end*1000)+getattr(exchange,'offset_ms',0),limits.max_age_seconds)
@@ -32,7 +32,7 @@ def collect_snapshot(exchange,symbol,limits,clock):
     flat=(isinstance(positions,list) and all('positionAmt' in p and number(p['positionAmt'])==0 for p in positions)
           and len(assets)==1 and 'initialMargin' in assets[0] and number(assets[0]['initialMargin'])==0)
     return dict(symbol_info=symbols[0],settings=selected[0],brackets=ladder[0]['brackets'] if number(ladder[0].get('notionalCoef',1))==1 else [],
-                mark=mark,collateral=collateral,position_mode='hedge' if mode['dualSidePosition'] else 'one-way',
+                mark=mark,collateral=collateral,position_mode='hedge' if config['dualSidePosition'] else 'one-way',
                 observed_at=start,finished_at=end,now_ms=int(end*1000)+getattr(exchange,'offset_ms',0),
                 account_trade_enabled=config.get('canTrade') is True,account_flat=flat)
 

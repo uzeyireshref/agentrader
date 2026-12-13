@@ -1,5 +1,26 @@
 # Mimari kararlar ve mühendislik invariantları
 
+## SINGLE web kararları · 13 Aralık 2026
+
+* Demo adaptörü aynı okuma aşamasında 10 saniyeden genç saat ölçümünü, duvar ve monoton saat farkı 50 ms altında kaldığında kullanabilir. Açık saat eşitlemesi her defasında borsayı sorgular. Hesap, fiyat ve koruma verileri bu yolla saklanmaz.
+
+* Kesin NOT_SENT kanıtı kayıtlı SINGLE girişine bağlıysa kullanılmayan rezervi kapatmak için hedef sembolün iki pozisyon görünümünde ve iki açık emir listesinde boş olduğu taze verilerle doğrulanır. Diğer semboller için yeni risk kabulü çalıştırılmaz. Teslimi belirsiz girişlerde bu yol kullanılmaz. Yeni giriş yeni onay gerektirir.
+
+* Bilinçli stopsuz SINGLE için koruma durumu MANAGING_WITHOUT_STOP kalır. Yalnız yeni bir SINGLE girişinin kararında, tek varlık modunda, sahipliği doğrulanmış terminal giriş ve COMMITTED rezerv aranır. Otomatik teminat ekleme kapalı olmalı, pozisyon miktarı giriş dolumuyla uyuşmalı, değişiklik ve çıkış bulunmamalıdır. İki görünümdeki izole cüzdan aynı olmalı ve dolan miktara ayrılan teminatı aşmamalıdır. Cüzdan ile açık sonucun toplamı güncel pozisyon başlangıç teminatını karşılamalıdır. Cüzdan yeni giriş için serbest bakiye sayılmaz. Mevcut pozisyonu artırma yetkisi verilmez.
+* Tek etkin SINGLE veya tamamı PROTECTED olan birden fazla SINGLE yanında onayın üst sınırı 8 saniyedir. İşçi hazır olmalı, bekleyen koruma veya zamanlayıcı işi bulunmamalıdır. Her giriş FILLED ve her oturum bu turda korumalı MANAGING olarak gözlenmişse 12 saniyelik pencere en erken başarılı izleme raporundan başlar. Eksik, kısmi veya duraklatılmış oturumda başlangıç izleme turunun başıdır. Önceki turun raporu süre kazandırmaz. Asgari iş bütçesi, yetki süresi ve fiziksel gönderim denetimi korunur.
+
+* Yeni emir serbest USDT ile sınanır. Çapraz teminat mahsubunda tüm eşler değişmemiş CROSSED SINGLE olmalı, dolmuş miktarlar korunmalıdır. Her biri yalnız kendi COMMITTED rezervine kadar sayılır. LIMIT açıkken tam miktar ayrılır. Hiç dolmamış NEW girişte pozisyon teminatı ve açık sonuç sıfır, başlangıç teminatının tamamı açık emre ait olmalıdır. Açık emirlerin tamamı doğrulanmış kalan girişlerle eşleşmelidir. İptal veya süre bitiminde doğrulanmış dolum esas alınır. Geç dolum rezervi büyütür. Pozisyon ve emir teminatları ayrı ayrı USDT toplamlarına, serbest bakiye ve bağlı tutar toplamı cüzdan ve açık sonuç toplamına eşit olmalıdır. Her pozisyonun pozitif açık sonucu mahsuptan düşülür. Ek kapasite sıfırın altına inmez. Çoklu varlıkta veya kanıt eksikliğinde mahsup yoktur. Ücret, nominal ve kayıp sınırları korunur.
+* Web SINGLE doğrudan açılışında onay kimliği, risk rezervi, giriş hakkının kullanımı ve ilk oturum tek SQLite işleminde kalıcılaşır. Onay kimliği sadece kayıtları eşleştirir. İlk yanıt kaybında otomatik tekrar yoktur. Oturum kurulamıyorsa sembol yeni bir yetkiyle kilitlenmez. Fiziksel gönderim ancak işlem tamamlanınca yapılır. Son denetimde gönderilemeyen emrin rezervi boşluk doğrulanana kadar korunur. Yalnız yetkilendirme ve toplu başlatma ayrı yollardır.
+
+* Serbest hesap bakiyesi ve bağlı izole teminat ayrı kaynaklardır. Yeni emir tek başına serbest bakiyeye sığmalıdır. Yalnız tek varlık ve tümü izole portföyde, açık normal emir yokken, tam dolmuş korumalı SINGLE eşin bağlı ana teminatı aynı rezerv için ikinci kez istenmez. Hesap ve pozisyon yanıtları aynı sembol, taraf, miktar, izole cüzdan, başlangıç teminatı ve açık sonuç üzerinde uyuşmalıdır. Otomatik teminat kapalı, rezerv COMMITTED, kaynak ve miktar bağlı olmalıdır. Azami örtüşme mevcut ana teminat, broker başlangıç teminatı ve zararla azaltılmış cüzdanın en küçüğüdür. Ücretler, nominal ve kayıp tavanları değişmez. Her gönderim yeni kanıt ister.
+* Hesap modu bir sahiplik gözleminde bir kez okunur. Eşlerin sembol ayarları ayrı sınanır. Başka bir gözleme mod kanıtı taşınmaz.
+* Miktar değişmeden giriş iptali veya kapanış sonuçlanabilir. Durum okuması sonlanan girişleri ve kullanıcının son 200 komutundaki sonuçlanmış azaltma kimliklerini yerel veritabanından bildirir. Bunlar yalnız yenileme tetikler. Gösterilen sonuç hesap kapsamı doğrulanan görüntüden gelir. Elle yenileme tercihi korunur.
+
+* Günlük tavan yoksa web SINGLE giriş kararı gelir geçmişine ihtiyaç duymaz. Okunmayan günlük kayıp None kalır. Limit etkinse eksik kanıt kabul edilmez. Raporlama ve paket hazırlama tam veri sözleşmesini korur.
+* Yeni web GTX incelemesinde açık limitin Mark’a göre bekleyen yöndeki mesafesi fiyat kayması sayılmaz. Planın resting_price alanı kararı özete bağlar. Eski planlar bu yetkiyi edinmez. Ters yönde sapma, teklif fiyatı, stop ve hedef sınırları, lot, borsa filtresi, portföy ve fiziksel yetki denetimleri sürer. Deftere yazılma kararı borsaya aittir.
+* Eş oturumlu önizleme yerel rezervleri hesaba katar. Bu ön kontrol yeni bir eş basamak sorgusu eklemez. Atomik rezerv ve son aşamadaki güncel doğrulama yetkilidir.
+* Duraklatılmış işçi güncel yenileme kimliğiyle koruma kanıtını yeniden okuyabilir. Teslimin uzlaştırılması için normal yönetimle aynı ana emir, liste ve gerektiğinde alt emir doğrulamaları gerekir. Bu okuma yeni bir emir veya rezerv bırakma yetkisi vermez.
+
 ## Hibrit hesap ve fiyat akışı · 13 Aralık 2026
 
 Amaç, bilet açıkken form değişikliklerinin ve geçen sürenin Binance hesap sorgusu üretmemesi. Açık pozisyon izleme ve Guardian bağımsız çalışır.

@@ -9,6 +9,7 @@ import BotLiveCommands from "./BotLiveCommands";
 import {
   botRequest,
   BotApiError,
+  jobProblem,
   BotJobTrackingError,
   runBotJob,
   draftForServer,
@@ -354,6 +355,15 @@ export default function BotConnected({
           needsNewAccountRead.current=true;
         }
         positionsSeen.current=after;
+        // A cancel or reconciliation can settle without changing net quantity.
+        // Only a fresh snapshot may replace the displayed order or close result.
+        if (snapshot && !manualOnly.current && (
+          snapshot.sessions.some(s => s.entry_observation && (!after.has(s.session_id) ||
+            (['NEW','PARTIALLY_FILLED','PENDING_CANCEL'].includes(s.entry_observation.status) &&
+             st.monitors?.some(m => m.session_id === s.session_id && m.terminal_entry)))) ||
+          snapshot.commands.some(c => ['UNKNOWN','SUBMITTING'].includes(c.state) &&
+            Array.isArray(st.settled_reductions) && st.settled_reductions.includes(c.command_id))
+        )) needsNewAccountRead.current=true;
       }
       if (workerCanRead(st) && !gate.current && !analyticsReading.current &&
           (initialRead.current || needsNewAccountRead.current)) await refreshAccount();
@@ -453,15 +463,9 @@ export default function BotConnected({
           setConfirmationAttempt({reviewId:payload.review_id,jobId:j.job_id});
       }, work.signal, work.owner);
       if (currentWork(work)) {
-        setJobs((prev) => [j, ...prev.filter((x) => x.job_id !== j.job_id)]);
         if (j.state === "SUCCEEDED" && j.result !== null)
           done?.({ ...j, result: j.result, opener });
-        else
-          setError(
-            "İş " +
-              j.state +
-              " durumunda. Yeni emir göndermeden kayıtlı sonucu kontrol edin.",
-          );
+        else setError(jobProblem(j) ?? "Yeni emir göndermeden kayıtlı sonucu kontrol edin.");
       }
       if (currentWork(work)) await statusRefresh(jobsView.current);
     } catch (e) {
@@ -574,22 +578,36 @@ export default function BotConnected({
   };
 
   const reductionsByJob = new Map(snapshot?.commands.filter(c => c.confirmation_id).map(c => [c.confirmation_id, c]));
-  function confirmedClose(job: BotJob) {
-    const close = job.action === 'CONFIRM' && reductionsByJob.get(job.job_id);
-    return close && close.request.operation === 'CLOSE_POSITION' && close.state === 'APPLIED' && close.source_plan_state === 'CLOSED'
-      && snapshot?.plans.some(p => p.state === 'CLOSED' && p.released_session_id
-        && p.released_session_id === close.request.parameters?.session_id);
-  }
-  const reviewJobs = jobs.filter(j => j.state === 'NEEDS_REVIEW' && !confirmedClose(j));
+  const receipts = jobs.map(j => {
+    const confirm = j.action === 'CONFIRM';
+    const close = confirm ? reductionsByJob.get(j.job_id) : undefined;
+    const result = j.result as {state?:string;session_id?:string}|null;
+    const submitted = confirm && j.state === 'SUCCEEDED' && (j.result_state ?? result?.state) === 'ENTRY_SUBMITTED';
+    const interrupted = confirm && j.state === 'NEEDS_REVIEW' &&
+      (j.error_code === 'WORKER_INTERRUPTED' || j.error_code === 'BOT_STORAGE_UNAVAILABLE' || j.error_code === 'BOT_RESULT_UNAVAILABLE');
+    const sid = submitted ? j.receipt_session_id ?? result?.session_id : undefined;
+    const live = sid || interrupted ? snapshot?.sessions.find(s => interrupted ? s.confirmation_id === j.job_id : s.session_id === sid) : undefined;
+    const closed = sid || interrupted ? snapshot?.plans.find(p => p.state === 'CLOSED' && p.released_session_id &&
+      (interrupted ? p.confirmation_id === j.job_id : p.released_session_id === sid)) : undefined;
+    const confirmedClose = close?.request.operation === 'CLOSE_POSITION' && close.state === 'APPLIED' && close.source_plan_state === 'CLOSED'
+      && snapshot?.plans.some(p => p.state === 'CLOSED' && p.released_session_id && p.released_session_id === close.request.parameters?.session_id);
+    const protectedFill = interrupted && live?.entry_observation?.status === 'FILLED' &&
+      live.state === 'PROTECTED' && !live.monitor_paused && live.runtime_health?.state === 'MANAGING' &&
+      status?.monitors?.some(m => m.session_id === live.session_id && !m.monitor_paused && m.monitor.health === 'FRESH');
+    const resolved = confirmedClose || protectedFill || (interrupted && !!closed);
+    return {j, close, live, closed, submitted, resolved};
+  });
+  const reviewJobs = receipts.filter(({j,resolved}) => j.state === 'NEEDS_REVIEW' && !resolved).map(({j}) => j);
   const latestReview = reviewJobs.reduce<BotJob | undefined>((last, job) =>
     !last || job.updated_at > last.updated_at ? job : last, undefined);
   const closedSessions = snapshot?.plans.filter(plan => plan.state === 'CLOSED' && plan.released_session_id).map(plan => (
     <article className="bot-live-session" key={plan.released_session_id}>
       <strong>{plan.plan.symbol} · Oturum kapandı. Risk rezervi bırakıldı.</strong>
       {plan.canceled_entry && <p>{cancellationText(plan)}</p>}
-      {plan.stop_without_fill
-        ? <span>Bir stop emri tetiklendi ancak bağlı emir hiç dolmadı.</span>
-        : plan.stop_triggered && <span>Borsadaki stop emri tetiklendi.</span>}
+      {plan.stop_without_fill && <span>Bir stop emri tetiklendi ancak bağlı emir hiç dolmadı.</span>}
+      {plan.stop_with_fill && <span>Borsadaki stop emri tetiklendi. Stopa bağlı bir emirde gerçekleşme doğrulandı.</span>}
+      {plan.stop_triggered && !plan.stop_without_fill && !plan.stop_with_fill &&
+        <span>Borsadaki stop emri tetiklendi.</span>}
       <small>{plan.plan.plan_id} · {plan.released_session_id}</small>
     </article>
   ));
@@ -638,7 +656,7 @@ export default function BotConnected({
               ? status.worker === "FRESH"
                 ? canIncrease
                   ? snapshot?.sessions.some(s=>s.state==='MANAGING_WITHOUT_STOP')
-                    ? "Demo açık · Stopsuz pozisyon yeni girişi kısıtlıyor"
+                    ? "Demo açık · Stop Loss kapalı pozisyon var"
                     : "Demo işlemleri açık"
                   : snapshotIssue
                     ? "Yeni risk beklemede · hesap görünümü doğrulanamadı"
@@ -1217,23 +1235,17 @@ export default function BotConnected({
                   {jobsIssue && <p role="alert">{jobsIssue}</p>}
                   {!jobsIssue&&!jobsReady&&<p role="status">İş kayıtları okunuyor…</p>}
                   {jobsReady&&jobs.length===0&&<p className="bot-empty">Bu filtrede henüz işlem kaydı yok.</p>}
-                  {jobs.map((j) => {
-                    const sid = j.receipt_session_id ?? (j.result as {session_id?:string}|null)?.session_id;
-                    const submitted = j.action === 'CONFIRM' && j.state === 'SUCCEEDED' &&
-                      (j.result_state ?? (j.result as {state?:string}|null)?.state) === 'ENTRY_SUBMITTED';
-                    const closed = submitted && sid
-                      ? snapshot?.plans.find(p => p.released_session_id === sid && p.state === 'CLOSED') : undefined;
+                  {receipts.map(({j, close, live, closed, submitted, resolved}) => {
                     const cancellation = closed && cancellationText(closed);
-                    const live = submitted && sid ? snapshot?.sessions.find(s => s.session_id === sid) : undefined;
-                    const observation = live && entryReceipt(live);
-                    const close = j.action === 'CONFIRM' ? reductionsByJob.get(j.job_id) : undefined;
+                    const observation = live && live.entry_observation?.status !== 'UNKNOWN' && entryReceipt(live);
+                    const problem = !resolved && jobProblem(j);
                     return (
                     <article className="bot-live-session" key={j.job_id}>
                       <strong>{names[j.action] ?? j.action}{j.action === 'CONFIRM' && j.state === 'SUCCEEDED' && !cancellation && !observation && ' · İlk yanıt'}</strong>
                       {observation ? <p role="status"><strong>{live?.symbol}</strong> · {observation}</p> :
                       cancellation ? <p role="status"><strong>{closed?.plan.symbol}</strong> · {cancellation}</p> :
                       <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
-                        {j.state === 'NEEDS_REVIEW' && confirmedClose(j) ? 'İlk yanıt alınamadı. Kapanış doğrulandı.' : submitted ? 'Giriş emri gönderildi. Gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
+                        {j.state === 'NEEDS_REVIEW' && resolved ? 'İlk yanıt alınamadı. Kapanış doğrulandı.' : submitted ? 'Giriş emri gönderildi. Gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
                       </span>}
                       {close && <p>
                         {close.request.operation === 'REDUCE_POSITION' ? 'Güncel azaltma sonucu' : 'Güncel kapanış sonucu'} · {receiptOutcome(close)} {closePhase(close.close_phase)}
@@ -1242,7 +1254,7 @@ export default function BotConnected({
                       <time>
                         {new Date(j.updated_at * 1000).toLocaleString("tr-TR")}
                       </time>
-                      {j.error_code && !confirmedClose(j) && <p>{new BotApiError(j.error_code,(j.result as {diagnostic?:unknown}|null)?.diagnostic ?? (j.preflight_reason ? {category:"PREFLIGHT", reason:j.preflight_reason} : j.delivery_status ? {category:"EXCHANGE", delivery_status:j.delivery_status} : undefined)).message}</p>}
+                      {problem && <p>{problem}</p>}
                       {j.timing&&<small>Kuyruk: {j.timing.queue_seconds.toFixed(1)} sn · Yürütme: {j.timing.run_seconds.toFixed(1)} sn</small>}
                       <details>
                         <summary
@@ -1310,9 +1322,17 @@ export default function BotConnected({
               <>
               {snapshot?.sessions.filter(s => s.state === 'MANAGING_WITHOUT_STOP').map(s => (
                 <p key={s.session_id} className="bot-warning" role="status">
-                  {s.symbol} pozisyonunda Stop Loss kapalı. Bu pozisyon stopsuz açık kaldığı sürece başka bir sembolde yeni işlem açamazsınız.
+                  {s.symbol} pozisyonunda Stop Loss kapalı. Yeni SINGLE girişinde izole teminat ve toplam risk yeniden kontrol edilir.
                 </p>
               ))}
+              {!busy && !sourceChanged && (!newRiskPreview || !jobsReady || queued) && (
+                <p className="bot-note" role="status">
+                  Önizleme bekliyor. {queued ? 'Önceki onayın sonucunu İş kayıtları bölümünde izleyin.'
+                    : !jobsReady ? 'İş kayıtları henüz doğrulanmadı.'
+                    : snapshotIssue || (snapshot?.entry_halted ? 'Yeni girişler durduruldu. Hesap bölümündeki engeli inceleyin.'
+                    : !workerReady ? 'İşçi henüz hazır değil.' : 'Yeni giriş için işçi durumunu ve açık oturumları kontrol edin.')}
+                </p>
+              )}
               <BotPlanForm
                 draft={draft}
                 onDraft={onDraft}

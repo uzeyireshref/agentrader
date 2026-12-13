@@ -173,10 +173,8 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
     except PreflightRejection as exc:
         if attempt is not None:
             attempt.record_exception(exc, 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED')
-        # A failed confirmation may follow earlier mutations. Only preview jobs
-        # get this non-executing diagnostic; never infer delivery from an error.
-        result = ({'diagnostic': {'category':'PREFLIGHT','reason':exc.reason,'correlation_id':job['job_id']}}
-                  if job['action'] in ('ANALYZE_PLAN','PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_COMMAND') else None)
+        # A public reason explains the rejection, never the delivery status.
+        result = {'diagnostic': {'category':'PREFLIGHT','reason':exc.reason,'correlation_id':job['job_id']}}
         return completion(error='BOT_VALIDATION_OR_PREFLIGHT_REJECTED', result=result,
                           needs_review=possibly_mutating)
     except (ValueError,KeyError,TypeError,ArithmeticError) as exc:
@@ -266,7 +264,7 @@ def no_store_wait(store):
         db.execute(f'PRAGMA busy_timeout={int(previous)}')
 
 
-def monitor(engine,timers,*,error_records=None):
+def monitor(engine,timers,*,error_records=None,first_session=None,verified_at=None):
     sessions=engine.store.sessions()
     grid = any(s.get('engine') in ('grid-v2','neutral-v2') for s in sessions)
     terminal_recovery = (not timers and len(sessions)==1 and sessions[0].get('engine')=='v2'
@@ -281,20 +279,24 @@ def monitor(engine,timers,*,error_records=None):
             and not row.get('child_pending') and not row.get('unresolved')
             for row in evidence[1]['orders'].values()))
     with request_budget(45 if not timers and (grid or terminal_recovery or terminal_read) else 12), no_store_wait(engine.store):
-        return _monitor_sessions(engine, timers, error_records, terminal_read=terminal_read)
+        return _monitor_sessions(engine, timers, error_records, sessions, first_session,
+                                 terminal_read=terminal_read, verified_at=verified_at)
 
 
-def _monitor_sessions(engine,timers,error_records, *, terminal_read=False):
+def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, terminal_read=False, verified_at=None):
     from agentrader.bot.account_runtime import runner_for
     from agentrader.bot.history import PendingTradeHistory, TradeHistoryCoverage
     from agentrader.shared.runtime import monitor_session
     tick_timers(engine,timers)
-    sessions = sorted(engine.store.sessions(),key=lambda session:session['id'])
+    sessions = sorted(sessions,key=lambda session:session['id'])
     cursor = engine.store.db.execute("SELECT value FROM control WHERE name='monitor_next_session'").fetchone()
     if cursor:
         start = next((i for i,s in enumerate(sessions) if s['id'] >= cursor[0]),0)
         sessions = sessions[start:] + sessions[:start]
     if sessions:
+        # Give the new SINGLE its first protection pass, then resume the previous rotation.
+        if first_session:
+            sessions.sort(key=lambda s: not (s['id']==first_session and s.get('engine')=='v2'))
         # Rotate the first slot even if the final session consumed the remainder.
         with engine.store.db:
             engine.store.db.execute("INSERT OR REPLACE INTO control VALUES('monitor_next_session',?)",(sessions[1%len(sessions)]['id'],))
@@ -429,6 +431,8 @@ def _monitor_sessions(engine,timers,error_records, *, terminal_read=False):
         if report.get('service_stopped') is True and pause is None:
             with engine.store.db:
                 engine.store.db.execute('INSERT OR IGNORE INTO control VALUES(?,?)',(pause_key,json.dumps({'reason':'SERVICE_STOPPED'})))
+        if verified_at is not None and report['state']=='MANAGING' and report.get('status')=='protected':
+            verified_at[sid] = time.monotonic()
         engine.store.runtime_health(sid,report,time.time(),pause=pause)
         tick_timers(engine,timers)
     return remaining_budget(12) > 0
@@ -480,11 +484,12 @@ def run_bot_worker(settings,*,execute=False,once=False,interval=1,sleep=time.sle
         return _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records)
 
 
-def active_job_budget(action, *, slack, ready, protecting, timers, timer_budget):
-    # Only non-executing work can borrow unused time from the 12s monitor turn.
+def active_job_budget(action, *, slack, ready, protecting, timers, timer_budget, single_review=False):
+    # Share only unused monitor time. A confirmed SINGLE still needs both snapshots.
     if timers or timer_budget is not None:
         return min(3, timer_budget) if timer_budget is not None else 3
-    if ready and not protecting and action in ('SNAPSHOT', 'ANALYZE_PLAN', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION'):
+    if ready and not protecting and (single_review or action in (
+            'SNAPSHOT', 'ANALYZE_PLAN', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION')):
         return max(3, min(8, slack))
     return 3
 
@@ -499,8 +504,10 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     worker_error = None
 
     def admit_job(engine, job, *, active, single_session):
+        nonlocal next_monitor_at
         timer_budget = timer_job_admission(engine, timers, inbox, job)
-        if not timers and (not active or single_session) and job['action'] == 'CONFIRM':
+        single_review = False
+        if not timers and job['action'] == 'CONFIRM':
             review = inbox.row(json.loads(job['payload'])['review_id'])
             if review['state'] == 'SUCCEEDED':
                 if single_session and review['action'] == 'PREVIEW_COMMAND':
@@ -511,24 +518,35 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         seconds = command_deadline(reviewed, engine.clock).remaining()
                         if seconds > 0:
                             return seconds
-                if not active and review['action'] == 'PREVIEW_PLAN' and json.loads(review['payload'])['draft']['kind'] in ('SINGLE','GRID','NEUTRAL'):
-                    return SINGLE_CONFIRM_BUDGET
-        if not timers and active and job['action']=='CONFIRM':
-            review = inbox.row(json.loads(job['payload'])['review_id'])
-            if review['state']=='SUCCEEDED' and review['action']=='PREVIEW_CONTROL':
-                reviewed = json.loads(review['result'])
-                if (reviewed['payload']['kind']=='RESUME_MONITOR' and single_session
-                        and reviewed['payload']['session_id']==single_session):
-                    return min(45, max(0, command_deadline(reviewed, engine.clock).remaining()))
-                if reviewed['payload']['kind']=='STOP_GRID' and reviewed['payload']['close_position']:
-                    return max(0, command_deadline(reviewed, engine.clock).remaining())
+                if review['action'] == 'PREVIEW_PLAN':
+                    kind=json.loads(review['payload'])['draft']['kind']
+                    if not active and kind in ('SINGLE','GRID','NEUTRAL'):
+                        return SINGLE_CONFIRM_BUDGET
+                    single_review = kind=='SINGLE' and (single_session is not None or all(
+                        row[1:3]==('v2','PROTECTED') for row in active))
+                if active and review['action']=='PREVIEW_CONTROL':
+                    reviewed = json.loads(review['result'])
+                    if (reviewed['payload']['kind']=='RESUME_MONITOR' and single_session
+                            and reviewed['payload']['session_id']==single_session):
+                        return min(45, max(0, command_deadline(reviewed, engine.clock).remaining()))
+                    if reviewed['payload']['kind']=='STOP_GRID' and reviewed['payload']['close_position']:
+                        return max(0, command_deadline(reviewed, engine.clock).remaining())
         if active or timers:
-            return active_job_budget(job['action'], slack=started + 12 - time.monotonic() - interval,
+            # A submitted SINGLE goes straight to monitoring. On refusal shorten only the idle wait.
+            deadline = started + 12 - interval
+            if single_review:
+                # Bound the age of the oldest verified position. No previous turn's
+                # health can grant time to a skipped, partial or paused entry.
+                deadline = min((verified_at.get(sid,started) if state=='FILLED' and not paused else started
+                                for sid,_,_,state,paused in active), default=started) + 12
+                next_monitor_at = started + 12
+            return active_job_budget(job['action'], slack=deadline - time.monotonic(),
                                      ready=not readiness.reasons and worker_error is None,
-                                     protecting=protecting, timers=timers, timer_budget=timer_budget)
+                                     protecting=protecting, timers=timers, timer_budget=timer_budget,
+                                     single_review=single_review)
         return idle_job_budget
 
-    def observe(engine):
+    def observe(engine, first_session=None):
         nonlocal close_cursor, next_close_check
         started = time.monotonic()
         from agentrader.shared.mutation_deadline import monitor_entry_window
@@ -537,23 +555,22 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             delayed=pending_completion is not None or inbox.queue_delayed()
             if delayed or window is not None and readiness.financial_blockers(engine,time.time()):
                 window=None
+            verified_at.clear()
             with monitor_entry_window(window):
-                completed = monitor(engine,timers,error_records=error_records) if error_records else monitor(engine,timers)
+                completed = monitor(engine,timers,error_records=error_records,first_session=first_session,verified_at=verified_at)
             if engine.store.db.in_transaction:
                 engine.store.db.rollback()
             active = engine.store.db.execute("""
-                SELECT session_id, json_extract(body,'$.engine') FROM managed_sessions WHERE active=1 LIMIT 2
+                SELECT s.session_id, json_extract(s.body,'$.engine'), json_extract(s.body,'$.status'), i.state, p.name
+                FROM managed_sessions AS s
+                LEFT JOIN intents AS i ON i.client_id=json_extract(s.body,'$.entry_id')
+                LEFT JOIN control AS p ON p.name='bot_monitor_paused:'||s.session_id
+                WHERE s.active=1
             """).fetchall()
             single_session = active[0][0] if len(active) == 1 and active[0][1] == 'v2' else None
-            protecting = engine.store.db.execute("""
-                SELECT 1 FROM managed_sessions AS s
-                JOIN intents AS i ON i.client_id=json_extract(s.body,'$.entry_id')
-                WHERE s.active=1 AND json_extract(s.body,'$.engine')='v2'
-                  AND json_extract(s.body,'$.status') IN ('OPENING','PROTECTION_REQUIRED','CRITICAL_UNPROTECTED')
-                  AND i.state IN ('FILLED','PARTIALLY_FILLED')
-                  AND NOT EXISTS (SELECT 1 FROM control WHERE name='bot_monitor_paused:'||s.session_id)
-                LIMIT 1
-            """).fetchone() is not None if active else False
+            protecting = any(kind=='v2' and status in ('OPENING','PROTECTION_REQUIRED','CRITICAL_UNPROTECTED')
+                             and state in ('FILLED','PARTIALLY_FILLED') and not paused
+                             for _,kind,status,state,paused in active)
             # Monitor all peers first. Spend only slack from this turn, never
             # extend a protection window or compete with a due timer.
             now = time.monotonic()
@@ -568,7 +585,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         with request_budget(3):
                             engine.commands.reconcile(command_id)
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
-            return bool(active), single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
+            return active, single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
         # Shared application state is advisory and must not delay protection
@@ -603,6 +620,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
         try:
             while True:
                 result=None
+                next_monitor_at = None
+                verified_at = {}
                 monitor_seconds, store_seconds = 0, None
                 retrying_completion = pending_completion is not None
                 publish(error=worker_error)
@@ -645,15 +664,16 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 admission=(lambda engine,job: admit_job(engine,job,active=active,single_session=single_session)) if execute else None,
                                 finalize=finish_job, error_records=error_records,
                                 defer_background_reads=protecting, queue_budget=queue_budget)
-                        entry_submitted = (result is not None and
-                                           (result.get('result') or {}).get('state') in ('ENTRY_SUBMITTED','NEUTRAL_OPENING'))
+                        outcome = (result or {}).get('result') or {}
+                        entry_submitted = outcome.get('state') in ('ENTRY_SUBMITTED','NEUTRAL_OPENING')
                         if execute and (entry_submitted or once and result is not None):
                             phase = 'MONITOR'
                             # Give a new MARKET fill the next monitor window without the idle sleep.
                             with request_budget(12 if timers else 45):
                                 publish('MONITORING')
                                 with phase_factory(settings) as engine:
-                                    _, _, _, worker_error = observe(engine)
+                                    _, _, _, worker_error = observe(engine, outcome.get('session_id') if entry_submitted else None)
+                                    next_monitor_at = None
                         publish('IDLE')
                 except ExecutionBusy:
                     worker_error = 'EXECUTION_BUSY'
@@ -684,7 +704,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                     with request_budget(.25), suppress(sqlite3.Error):
                         removed = inbox.prune_readings(batch_size=200)
                         next_cleanup = time.monotonic() + (60 if removed == 200 else 3600)
-                sleep(interval)
+                sleep(interval if next_monitor_at is None else min(interval, max(0, next_monitor_at-time.monotonic())))
         finally:
             publish('STOPPED')
             with request_budget(.25), suppress(sqlite3.Error), closing(connect_inbox(settings.application_database)) as db,db:

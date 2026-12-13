@@ -68,7 +68,7 @@ const diagnostic = (value: unknown): boolean => record(value) && optional(value.
 
 function session(value: unknown): boolean {
   return record(value) && identity(value.session_id) && identity(value.symbol) && identity(value.engine) &&
-    identity(value.state) && plan(value.plan) &&
+    identity(value.state) && plan(value.plan) && optional(value.confirmation_id,identity) &&
     optional(value.entry_observation, entry => record(entry) && identity(entry.status) &&
       decimal(entry.quantity) && decimal(entry.filled) && decimal(entry.unfilled) && finite(entry.observed_ms) &&
       optional(entry.cancel_reason, identity) && optional(entry.cancel_pending, pending => typeof pending === 'boolean')) &&
@@ -103,10 +103,11 @@ export function parseBotSnapshot(value: unknown, symbol: string): BotSnapshot {
     account(value.account) && list(value.positions,position) && list(value.orders,order) &&
     list(value.algo_orders,order) && list(value.sessions,session) &&
     list(value.plans, row => record(row) && identity(row.state) && identity(row.digest) &&
-      optional(row.approval_until,finite) && optional(row.released_session_id,identity) &&
+      optional(row.approval_until,finite) && optional(row.released_session_id,identity) && optional(row.confirmation_id,identity) &&
       optional(row.canceled_entry, e => record(e) && decimal(e.quantity) && decimal(e.filled) &&
         integer(e.observed_ms) && optional(e.reason, identity)) &&
       optional(row.stop_triggered, flag => typeof flag === 'boolean') &&
+      optional(row.stop_with_fill, flag => typeof flag === 'boolean') &&
       optional(row.stop_without_fill, flag => typeof flag === 'boolean') && plan(row.plan)) &&
     list(value.commands,validSnapshotCommand) &&
     optional(value.settings, settings => record(settings) && integer(settings.leverage) &&

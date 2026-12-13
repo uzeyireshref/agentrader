@@ -1,5 +1,87 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 21. tur · 13 Aralık 2026
+
+Kapanışta iptal sonrası son okumanın süresi dolduğunda bot aynı turdaki iptali belirsiz sayıp hesabı durdurabiliyordu. Artık yalnızca finansal belirsizlik yoksa son GET zaman aşımı mevcut CLEANUP_REQUIRED yoluna dönüyor. Kapanış yeniden doğrulanana kadar rezerv tutuluyor.
+
+Eski işçi izleme süresini onay bütçesinden düşerken yavaşlayan ağ aynı anda onayın maliyetini de yükseltiyordu. Korumalı ve dolmuş SINGLE oturumlarında süreyi bu turdaki en eski başarılı izleme raporuna bağladık. Oturum ve koruma önceliği aynı sorgudan çıkıyor. Çoklu izleme sembol ayarlarını hesap düzeyinde bir kez okuyor. Emir ayrıntılarının dört okuyuculu grubu oturumlar arasında paylaşılıyor. Oturum kimliği, emir türü ve her oturumun kendi rezervi ayrı kalıyor.
+
+## 20. tur · 13 Aralık 2026
+
+Bağımsız okumalar mevcut sınırlı okuyucu grubunda birleştirildi. Tek bağlantıda kısa aralıklı saat sorguları azaltıldı. Önceki filtreler yalnızca son sorguların birlikte başlatılmasını sağlar. Karar güncel kurallardan çıkar. Geç değişebilen koruma ve gerçekleşme bilgileri tekrar okunur. Bozuk açık emir listesi artık ORDER_COUNT_UNVERIFIED olarak gösterilir.
+
+## 19. tur · 13 Aralık 2026
+
+Korumalı SINGLE eşin giriş ve listelenen koruma ayrıntıları birlikte okunuyor. Hatalar ilgili emrin denetiminde ele alınıyor. Web girişinde eşin koruma kanıtı çelişirse kesin gönderilmeyen emir artık genel hata yolunda rezerv tutmuyor. Hedef boşluğu yine ayrıca doğrulanıyor. İşçi, birden fazla korumalı SINGLE varken de sağlıklı izleme turundan kalan zamanı onaya ayırabiliyor.
+
+## 18. tur · 13 Aralık 2026
+
+Paralel okumalar aynı adaptörün TLS ayarını kullanıyor. HTTP açıcıları ayrı. SINGLE sahiplik kontrolü aynı gözlemde aynı oturumun FILLED girişini yeniden sorgulamadan kimlik ve miktarını doğruluyor. Bekleyen emir, kısmi dolum, eş oturum ve değişebilen koruma bilgileri yeniden okunuyor.
+
+## 17. tur · 13 Aralık 2026
+
+İşçi ikinci SINGLE girişinden sonra ilk oturumu tekrar izlediği için yeni stop gecikiyor ve hedef sonraki tura kalabiliyordu. Yeni giriş ilk izleme turunda öne alınıyor. Diğer oturumların sırası korunuyor. Onay kaydı ve tur başındaki oturum listesi artık iki kez okunmuyor. Tek etkin SINGLE yanında ikinci SINGLE onayında, hemen izlemeye geçildiği için uyku payı peşinen düşülmüyor. Ret halinde bekleme süresi kalan tur süresine göre kısalıyor.
+
+## 16. tur · 13 Aralık 2026
+
+SINGLE onayında son fiyat okumasına süre kalmayabiliyordu. Aynı kontrol içinde bağımsız okumalar mevcut eşzamanlı GET yoluna taşındı. Rezerv öncesi ve gönderim öncesi veriler ayrı toplanıyor. Son anda değişen fiyat bandı, geçersiz fiyat görünümü, sembol kısıtlaması, açık emir sınırı ve eş oturum ayarları artık adlandırılmış ret üretiyor. Gönderim başlamadan kanıtlanan ret mevcut NOT_SENT akışını kullanıyor. Hedefin boşluğu doğrulanmadan rezerv çözülmüyor.
+
+## 15. tur · 13 Aralık 2026
+
+SINGLE izleyicisi gerçekleşmeleri okuduktan sonra hesap modu, sembol ayarı ve pozisyonları aynı grupta alıyor. Tek oturumda açık normal emirleri de bu grupta okuyor. Birden fazla oturum varsa açık emir kontrolü eşlerin ayrıntılarından sonra kalıyor. Sahiplik denetimi yalnız aynı gözlemde okunan sembolün ayarını tekrar kullanıyor. İlk koruma için ayrı okuma dalı kaldırıldı.
+
+## 14. tur · 13 Aralık 2026
+
+USD-M önizleme ve analiz zaten alınan accountConfig içindeki dualSidePosition alanını kullanıyor. SINGLE ve GRID izlemesinde sahiplik denetimi aynı gözlemin modunu kullanıyor. Gönderim öncesi güncel hesap kontrolü ayrı kalıyor. Eksik veya geçersiz mod ACCOUNT_MODE_UNVERIFIED, planla çelişen geçerli mod ACCOUNT_MODE_MISMATCH üretiyor.
+
+## 13. tur · 13 Aralık 2026
+
+Son gönderimden önce kesin olarak durdurulan giriş, eşin ön kontrol hatasına yeniden takıldığı için rezervi ve plan yerini kilitliyordu. Hedef envanterini okuyan kod açılış ve toparlanmada ortaklaştırıldı. Gönderim olmadan sonlanan girişin ardından aynı sembol yeni onayla tekrar açılabildi.
+
+Boş geçici depodaki sahiplik reddi çalışan sistemin teşhisi değildi. VPS kayıtları önizlemede okuma kesintisi ve bilinçli stopsuz izole oturumu gösterdi. Web SINGLE girişinde bu oturumun sınırlı riskini mevcut rezervle doğruluyoruz. Aynı sembolde onaylanmış planın çakışması artık ayrı neden döndürüyor. Tek etkin SINGLE varken onay, izleme turunda kalan süreden yararlanabiliyor.
+
+## 12. tur · 13 Aralık 2026
+
+Hiç dolmamış LIMIT hem rezervde hem serbest bakiyeden düşülmüş emir teminatında sayılıyordu. Doğrulanmış NEW giriş mevcut çapraz teminat hesabına alındı. Sahiplik doğrulamasının tüketilmeyen üç kimlik kümesi kaldırıldı. Emir ayrıntısı ve açık liste karşılaştırmaları korunuyor.
+
+## 11. tur · 13 Aralık 2026
+
+İlk girişte tüm açık hesap kalemleri aynı hatayı veriyordu. Eş oturum varken bazı sahiplik hatalarında işçi gerekçeyi kaybediyordu. Mevcut ön kontrol ve sahiplik denetimi artık aynı üç açık nedeni üretiyor. Hedef sembol kontrolü her iki yolda da önce çalışıyor. Ek borsa isteği veya otomatik sahiplenme yok.
+
+## Onuncu tur · 13 Aralık 2026
+
+SINGLE stop reddinde tüm çağrılar aynı kanıt kaydını kullanıyordu. İkinci kayıt yolu ve kullanılmayan zamanlayıcı sınıflandırması kaldırıldı. Karar anında ve gönderimden önce güncel borsa bilgisi ayrı ayrı okunuyor. Doğrulanmış ret listesi genişletilmedi.
+
+## Dokuzuncu tur · 13 Aralık 2026
+
+İşçi durunca kaybolabilen ilk yanıt, girişin onayla tek bağlantısıydı. Yeni web SINGLE oturumları bu kimliği taşıyor. Kayıtlar görünümü giriş ve kapanış sonucunu bir kez hesaplıyor. İlk iş kaydı korunuyor. Otomatik modda izleyiciden düşmüş girişler için hesap yeniden okunuyor.
+
+## Sekizinci tur · 13 Aralık 2026
+
+Açık normal emir veya pozitif açık sonuç görüldüğünde bütün çapraz teminat mahsubu kapanıyordu. Mevcut hesapta kalan girişler kimlik ve tutarla eşleştirildi. Kâr ek kapasiteden düşüldü. İlk uygulamadaki çelişki kontrolü sağlıklı eşin yönetimini de durdurduğu için yeni işlem ön kontrolüne daraltıldı.
+
+## Altıncı tur · 13 Aralık 2026
+
+Kısmi LIMIT emrinin dolmayan kısmı için rezerv, seçenek alanının varlığına göre daraltılıyordu. Koruma, ilk miktar ve kesin iptal veya süre bitişi kanıtı esas alındı. GRID aynı denetimde aldığı basamakları tekrar kullanıyor. Eş sembol ayrıca doğrulanıyor. Rezerv sayımı ve ikinci defter kurulumu kaldırıldı.
+
+## Dördüncü sadeleştirme turu · 13 Aralık 2026
+
+Tek çapraz eşin doğrulanmış pozisyon teminatı ortak riskte iki kez isteniyordu. Aynı rezervle eşleştirme artık iki marjin türünde de kullanılıyor. Web işçisinde ayrıca ortak risk reddi sonrası AUTHORIZED kalan plan gözlendi. SINGLE doğrudan giriş onayı ilk oturumla aynı veritabanı işlemine taşındı. Reddedilen onay sembolü tutmuyor. İlk oturum yazımından sonraki kesintide de bu davranış sınandı.
+
+## İkinci sadeleştirme turu · 13 Aralık 2026
+
+SINGLE web ikinci girişinde doğrulanmış izole teminatın tekrar ayrılması dar bir durumda kaldırıldı. Ortak rezerv okuması ve dört gelir hesabı birleştirildi. Önizleme aynı gözlemde aynı hesap modunu tekrar istemiyor. Beş çoklu oturum testi artık hata nedenini ve yeni yazım olmadığını birlikte denetliyor.
+
+Temiz f2ffa5c kaynağında aynı 165 grafik testi eski kaynak özetlerine takılıyordu. Sekiz kaynak özeti yeniden üretildi, 36 senaryo tekrar oynatıldı ve temiz test dizininde eksik rapor klasörü oluşturuldu. Katalog kontrolü ve harici yürütme sınırı korunuyor.
+
+Tam tarayıcı grubu, net miktar sabitken kapanış makbuzu veya giriş iptalinin eski kalabildiğini gösterdi. Yerel sonuç değişimi otomatik modda açık biletin yeniden okunmasını tetikliyor. Başka bir komutun tamamlanması açık makbuza yetki vermez. Dolan stopun tetiklendiği ve bağlı gerçekleşme birlikte gösteriliyor.
+
+## SINGLE ön kontrol ve kayıp yenileme · 13 Aralık 2026
+
+f2ffa5c tabanında günlük sınır kapalıyken gelir geçmişinin giriş kararına bağımlılığı kaldırıldı. Stopsuz pozisyonun diğer girişlere etkisi ve GTX mesafe kuralı forma taşındı. Eş rezerv kaynaklı ret önizlemeye alındı. 100 toplam, 40 mevcut ve 25 ek teminat deneyinde 60 serbest kapasite birleşik zarfı karşılamıyor. Eski rezervin broker teminatıyla aynı yük olduğuna dair genel kanıt yok. Muhasebe kuralı korundu.
+
+d9a769e bağımsız incelemesinin kayıp yanıt sırası bu hatta yeniden sınandı. Doğrudan manage çağrısından önce işçinin kullandığı okuma eklendiğinde belirsizlik kaldı. Özgün koruma niyetini kanonik kanıtla uzlaştıran yol eklendi. Önceki başarısızlıklar ve deneme kapsamı doğrulama kaydında.
+
 ## Demo kapanışı ve kabul edilen sürümün etkinleştirilmesi · 11 Aralık 2026
 
 Kapanışın tam dolumu, yerel oturum ve rezerv uzlaştırıldı. 2a127ce etkinleştirildi. [Operasyon ve doğrulama kaydı](VERIFICATION_STATUS.md)

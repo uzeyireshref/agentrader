@@ -1,5 +1,9 @@
 # Yol haritası
 
+## Web emri sadeleştirmesi · 13 Aralık 2026
+
+[Sekiz aşamalı kabul planı](EMIR_SADELESTIRME.md) 21. turda. 320 ve 360 ms değişken gecikmede üçüncü SINGLE açıldı ve sonraki iki turda üç oturum da yönetildi. Öncelik ilk koruma sırasında eski oturumların izleme aralığı ve girişten stopa kadar geçen süre. 450 ms, bağımsız kabul ve tek yazıcı üzerinden Demo gerçekleşmesi açık.
+
 ## Uzun süreli Demo veya gerçek Binance öncesi
 
 Kesintiye dayanıklı dağıtımı ilk uzun süreli Demo pozisyonundan ve gerçek hesap açılışından önce gözden geçir. Kısa Demo testinde açık pozisyonla manuel yeniden başlatma izni bu aşamalara taşınmaz. [Dağıtım kararı](ARCHITECTURE_DECISIONS.md#dağıtım-ve-oturum-devri)

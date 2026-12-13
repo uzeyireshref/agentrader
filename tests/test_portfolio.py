@@ -16,6 +16,19 @@ class PortfolioTests(unittest.TestCase):
         return evaluate_portfolio(legs or [self.leg],collateral,'0',100,101,self.limits,
                                   collateral_valuation_verified=True,**changes)
 
+    def test_available_balance_is_not_gross_wallet_capacity(self):
+        # 100 gross, 40 already committed, 60 available. The portfolio model
+        # deliberately requires all envelopes to fit, even with no profile caps.
+        old = replace(self.leg, quantity='8', entry='100', stop='99')
+        new = replace(old, symbol='ETHUSDT', quantity='5')
+        def check(legs, available):
+            return evaluate_portfolio(legs,available,None,100,101,RiskLimits(),
+                                      collateral_valuation_verified=True)
+        self.assertEqual(Decimal(check([new],'60')['initial_margin']), 25)
+        self.assertEqual(Decimal(check([old,new],'100')['initial_margin']), 65)
+        with self.assertRaisesRegex(ValueError, 'teminatı'):
+            check([old,new],'60')
+
     def test_nominal_margin_and_stop_are_different(self):
         r=self.evaluate()
         self.assertEqual(Decimal(r['notional']),150)

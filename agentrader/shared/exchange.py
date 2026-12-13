@@ -52,7 +52,8 @@ class NoRedirect(HTTPRedirectHandler):
 
 class DemoExchange:
     supports_trade_cursor=True
-    def __init__(self, config: Config, *, transport=None, order_transport='rest', store=None, ws_connector=None, database=None):
+    def __init__(self, config: Config, *, transport=None, order_transport='rest', store=None, ws_connector=None, database=None,
+                 _reader_of=None):
         if getattr(config,'context_id','usdm-demo')!='usdm-demo':raise ValueError('EXECUTION_CONTEXT_MISMATCH')
         if order_transport not in ('rest','ws'):raise ValueError('ORDER_TRANSPORT_INVALID')
         if order_transport=='ws' and store is None:raise ValueError('WS_EXECUTION_STORE_REQUIRED')
@@ -68,7 +69,10 @@ class DemoExchange:
         self.offset_ms = 0
         self.mutation_sequence = 0
         self.coin_offset_ms = None
-        self.opener = build_opener(NoRedirect(), AuthorityHTTPSHandler())
+        # Parallel readers share only the adapter's initialized TLS context, never its opener.
+        https = AuthorityHTTPSHandler(context=_reader_of._tls_context if _reader_of is not None else None)
+        self._tls_context = https._context
+        self.opener = build_opener(NoRedirect(), https)
         self.transport = transport or JsonTransport()
         self.order_transport,self.store=order_transport,store
         self.ws_orders=None
@@ -154,9 +158,21 @@ class DemoExchange:
         return {'server_time_ms':payload['serverTime'],'clock_offset_ms':self.coin_offset_ms}
 
     def sync_time(self):
+        self._clock_sample = None
         start = time.time() * 1000
         server = self.get("/fapi/v1/time")["serverTime"]
         end = time.time() * 1000
         self.offset_ms = round(server - (start + end) / 2)
+        self._clock_sample = (time.monotonic(), end / 1000)
         return {"server_time_ms": server, "clock_offset_ms": self.offset_ms,
                 "round_trip_ms": round(end - start)}
+
+
+def sync_for_reads(exchange):
+    """Reuse only a recent clock measurement on this adapter, never account data."""
+    sample = getattr(exchange, '_clock_sample', None) if type(exchange) is DemoExchange else None
+    if sample:
+        elapsed = time.monotonic() - sample[0]
+        if 0 <= elapsed < 10 and abs(time.time() - sample[1] - elapsed) < 0.05:
+            return
+    exchange.sync_time()

@@ -68,7 +68,7 @@ test('an attempted confirmation stays blocked after expiry and does not claim no
  }finally{await act(async()=>root.unmount());host.remove();}
 });
 
-test('a rejected confirmation is visible in its modal and cannot be posted a second time',async()=>{
+for(const needsReview of [false,true])test('confirmation displays its reason and prevents repost, review='+needsReview,async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const original=globalThis.fetch;const writes:string[]=[];
  const stamp=Date.now()/1000;
  const snapshot={account_ref:'a'.repeat(64),observed_at:stamp,account:{},positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false};
@@ -78,7 +78,11 @@ test('a rejected confirmation is visible in its modal and cannot be posted a sec
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:true};
   else if(!init?.body)data={jobs:[]};
-  else{const body=JSON.parse(String(init.body));writes.push(body.action);data={job_id:'job-'+String(writes.length).repeat(40),action:body.action,state:body.action==='CONFIRM'?'FAILED':'SUCCEEDED',created_at:stamp,updated_at:stamp,error_code:body.action==='CONFIRM'?'PLAN_PREFLIGHT_CHANGED':null,result:body.action==='SNAPSHOT'?snapshot:body.action==='CONFIRM'?{diagnostic:{category:'CONTROL',code:'PLAN_PREFLIGHT_CHANGED'}}:review,automatic_resend:false};}
+  else{const {action}=JSON.parse(String(init.body));writes.push(action);
+   const failure=needsReview?{state:'NEEDS_REVIEW',error_code:'BOT_VALIDATION_OR_PREFLIGHT_REJECTED',result:{diagnostic:{category:'PREFLIGHT',reason:'COLLATERAL_INSUFFICIENT'}}}
+    :{state:'FAILED',error_code:'PLAN_PREFLIGHT_CHANGED',result:{diagnostic:{category:'CONTROL',code:'PLAN_PREFLIGHT_CHANGED'}}};
+   data={job_id:'job-'+String(writes.length).repeat(40),action,created_at:stamp,updated_at:stamp,automatic_resend:false,
+    ...action==='CONFIRM'?failure:{state:'SUCCEEDED',error_code:null,result:action==='SNAPSHOT'?snapshot:review}};}
   return new Response(JSON.stringify(data),{status:200});
  };
  const button=(label:string)=>{const b=[...host.querySelectorAll('button')].find(b=>b.textContent===label);assert.ok(b,label);return b;};
@@ -87,12 +91,13 @@ test('a rejected confirmation is visible in its modal and cannot be posted a sec
   await act(async()=>button('Yeni işlem').click());await act(async()=>button('Hesapta ön kontrol yap').click());
   await act(async()=>(host.querySelector('dialog input[type=checkbox]') as HTMLInputElement).click());
   await act(async()=>button('Demo hesabında uygula').click());
-  assert.match(host.querySelector('dialog')!.textContent!,/Ön kontrol sonucu değişti/);
-  assert.match(host.querySelector('dialog')!.textContent!,/Başarısız/);
+  const modal=host.querySelector('dialog')!.textContent!;
+  assert.match(modal,needsReview?/USDT teminatı/:/Ön kontrol sonucu değişti/);
+  assert.match(modal,needsReview?/Yeni emir göndermeyin/:/Başarısız/);
   assert.ok(button('Onay talebi gönderildi').disabled);
   await act(async()=>button('Onay talebi gönderildi').click());
   assert.equal(writes.filter(a=>a==='CONFIRM').length,1);
-  assert.ok(button('Güncel ön kontrol oluştur'));
+  if(!needsReview)assert.ok(button('Güncel ön kontrol oluştur'));
  }finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=original;}
 });
 test('chart trade panel keeps its draft when opening the full terminal and hides account navigation',async()=>{

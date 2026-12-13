@@ -48,6 +48,11 @@ def execution_status(database, owner, clock=time.time):
                     from agentrader.bot.single_evidence import projected_status
                     item = {'session_id': row['session_id'], 'symbol': body.get('symbol'),
                             'engine': body.get('engine', 'legacy'), 'state': projected_status(db, body)}
+                    if owner_row and item['engine']=='v2' and 'order_projection' in tables:
+                        entry=db.execute('SELECT status FROM order_projection WHERE client_id=? AND owner=? AND symbol=?',
+                                         (body.get('entry_id'),row['session_id'],item['symbol'])).fetchone()
+                        if entry and entry[0] in ('CANCELED','EXPIRED','EXPIRED_IN_MATCH','FILLED'):
+                            item['terminal_entry']=entry[0]
                     h = db.execute('SELECT value FROM control WHERE name=?', ('runtime_health:' + row['session_id'],)).fetchone() if 'control' in tables else None
                     item['monitor_paused'] = db.execute(
                         'SELECT 1 FROM control WHERE name=?', ('bot_monitor_paused:' + row['session_id'],)
@@ -75,8 +80,18 @@ def execution_status(database, owner, clock=time.time):
                             item['monitor']['started_ms'] = started
                     sessions.append(item)
             proof = db.execute("SELECT value FROM control WHERE name='worker_readiness'").fetchone()
+            # Invalidation hints only. The ticket still reads its account-bound
+            # snapshot before displaying a financial result.
+            settled = []
+            if owner_row and 'exchange_commands' in tables:
+                settled = [r[0] for r in db.execute("""SELECT command_id FROM
+                    (SELECT command_id,operation,state FROM exchange_commands
+                     WHERE owner=? ORDER BY rowid DESC LIMIT 200)
+                    WHERE operation IN ('CLOSE_POSITION','REDUCE_POSITION')
+                    AND state IN ('APPLIED','FINAL_WITH_ERRORS')""",(owner,))]
             from agentrader.shared.restore_fence import review_required
             return {'storage': 'AVAILABLE', 'observation': 'LOCAL_ONLY', 'exchange_access': 'NOT_CHECKED',
+                    'settled_reductions':settled,
                     'worker_evidence': json.loads(proof[0]) if proof else None,
                     'restore_required':review_required(database,db),
                     'entry_halted': halted, 'active_sessions': sessions, 'intent_counts': counts}

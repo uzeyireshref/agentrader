@@ -50,7 +50,8 @@ def main(argv=None):
         if args.command == 'bot-worker':
             from agentrader.application.bot_worker import run_bot_worker
             run_bot_worker(settings,execute=args.execute_demo,once=args.once,interval=args.interval,
-                           emit=lambda result:print(json.dumps(dict(job_id=result['job_id'],state=result['state'],error_code=result['error_code'])),flush=True),
+                           emit=lambda result:print(json.dumps(dict(job_id=result['job_id'],state=result['state'],
+                               error_code=result['error_code'],monitor_before_seconds=(result.get('timing') or {}).get('monitor_before_seconds'))),flush=True),
                            error_records=error_records)
         elif args.command == 'approval-worker':
             from agentrader.integration.chart_approval import run_approval_worker

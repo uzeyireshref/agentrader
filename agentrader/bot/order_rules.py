@@ -37,7 +37,7 @@ def symbol_filters(symbol,operation):
     if control is not None and (control.get('positionControlSide')!='NONE' and operation=='OPEN'):
         # The public schema does not define all non-NONE values. Do not guess
         # which opening side is permitted. Owned reductions stay available.
-        raise ValueError('Sembol pozisyon risk kontrolünde; yeni giriş uygunluğu doğrulanamadı.')
+        raise PreflightRejection('SYMBOL_RISK_RESTRICTED','Sembol pozisyon risk kontrolünde; yeni giriş uygunluğu doğrulanamadı.')
     for name in ('MAX_NUM_ORDERS','MAX_NUM_ALGO_ORDERS'):
         if name in filters and (type(filters[name].get('limit')) is not int or filters[name]['limit']<0):
             raise ValueError('Açık emir limiti doğrulanamadı.')
@@ -120,7 +120,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
         if 'price' in params:
             price=number(params['price'])
             if (side=='BUY' and price>mark*up) or (side=='SELL' and price<mark*down):
-                raise ValueError('Emir fiyatı mark fiyatına bağlı yönlü bandın dışında.')
+                raise PreflightRejection('PRICE_FILTER_REJECTED','Emir fiyatı mark fiyatına bağlı yönlü bandın dışında.')
     if order_counts is not None:
         if (not isinstance(order_counts,dict) or any(type(order_counts.get(k)) is not int or order_counts[k]<0 for k in ('normal','algo'))
                 or type(additional_order) is not bool):
@@ -129,7 +129,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
         algos=order_counts['algo']+int(additional_order and kind in CONDITIONAL)
         if ('MAX_NUM_ORDERS' in filters and total>filters['MAX_NUM_ORDERS']['limit'] or
                 'MAX_NUM_ALGO_ORDERS' in filters and algos>filters['MAX_NUM_ALGO_ORDERS']['limit']):
-            raise ValueError('Sembol açık emir sınırı aşılıyor.')
+            raise PreflightRejection('SYMBOL_ORDER_LIMIT','Sembol açık emir sınırı aşılıyor.')
     if not close:
         if 'quantity' not in params:raise ValueError('Miktar gerekli.')
         q=number(params['quantity'])

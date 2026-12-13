@@ -2,7 +2,7 @@ import {useEffect,useRef,useState,type RefObject} from 'react';
 import {useModalDialog} from './useModalDialog';
 import BotReview from './BotReview';
 import BotCommandSummary from './BotCommandSummary';
-import {BotApiError,type BotJob,type BotReviewResult} from './botApi';
+import {jobProblem,type BotJob,type BotReviewResult} from './botApi';
 import {canKeepRemainder} from './botPrototype';
 import {jobOutcome, gradualLimitPolicy, partialLimitPolicy} from './botOutcome';
 export default function BotLiveReview({review,onClose,onConfirm,pending,canExecute,error,onRepreview,confirmationAttempted=false,confirmation,onCheckConfirmation,onShowRecords,returnFocus,fallbackFocus}:{review:BotReviewResult;onClose:()=>void;onConfirm:()=>void;pending:boolean;canExecute:boolean;error?:string;onRepreview?:()=>void;confirmationAttempted?:boolean;confirmation?:BotJob;onCheckConfirmation?:()=>void;onShowRecords?:()=>void;returnFocus?:HTMLElement|null;fallbackFocus?:RefObject<HTMLElement|null>}){
@@ -11,7 +11,7 @@ export default function BotLiveReview({review,onClose,onConfirm,pending,canExecu
  useEffect(()=>{setAck(false);},[review.review_digest]);
  const attempted=confirmationAttempted||Boolean(confirmation);
  const canRenew=!attempted||(confirmation?.state==='FAILED'&&['PLAN_PREFLIGHT_CHANGED','REVIEW_EXPIRED_OR_RISK_CHANGED','BOT_WORKER_READ_ONLY'].includes(confirmation.error_code??''));
- const confirmationError=confirmation?.state==='FAILED'?new BotApiError(confirmation.error_code??'BOT_JOB_FAILED',(confirmation.result as {diagnostic?:unknown}|null)?.diagnostic).message:null;
+ const confirmationError=confirmation && jobProblem(confirmation);
  const remaining=Math.max(0,Math.floor(review.expires_at-now/1000));const ready=review.kind!=='PLAN'||review.data.preflight.state==='READY';
  return <dialog ref={ref} className="bot-position-dialog" aria-labelledby="live-review-title" onCancel={e=>{e.preventDefault();if(!pending)onClose();}}><header><h2 id="live-review-title">Binance Demo · işlem onayı</h2><button disabled={pending} onClick={onClose}>{attempted?'Pencereyi kapat':'Vazgeç'}</button></header><p>Bu onay gerçek Demo hesabında işlem yapabilir. Gerçek para hesabı değildir.</p><p>Kalan süre: {remaining} sn · Hesap: {review.account_ref.slice(0,12)}…</p>
  {review.kind==='PLAN'&&review.data.plan?.expires_at&&<p>Planın yeni giriş yetkisi en geç {new Date(review.data.plan.expires_at).toLocaleString('tr-TR')} tarihinde sona erer. Onay penceresi ayrı sürelidir; açık pozisyonun koruma yönetimi bu giriş süresinden ayrıdır.</p>}

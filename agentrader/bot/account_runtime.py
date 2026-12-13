@@ -13,7 +13,9 @@ from agentrader.bot.neutral_runner import NeutralGridRunner
 from agentrader.bot.neutral_plan import compile_neutral
 
 
-def plan_runner(service,exchange,limits,plan):
+def plan_runner(service,exchange,limits,plan, *, decision_only=False):
+    if decision_only and plan['execution']['strategy'] == 'SINGLE':
+        return V2Runner(service,exchange,limits,decision_only=True)
     return {'GRID':GridRunner,'SINGLE':V2Runner,'NEUTRAL_GRID':NeutralGridRunner}[plan['execution']['strategy']](service,exchange,limits)
 
 

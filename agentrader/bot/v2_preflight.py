@@ -4,8 +4,8 @@ Multi-assets totals are USD values, not coin amounts. Restrict new capacity to
 verified USDT collateral and convert the aggregate USD ceiling conservatively.
 No settings or orders are changed here.
 """
-from agentrader.bot.history import income_history
-from agentrader.bot.brackets import select_bracket
+from agentrader.bot.history import trading_income_usdt
+from agentrader.bot.brackets import select_bracket, symbol_brackets
 import time
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from datetime import datetime, timezone
@@ -20,7 +20,7 @@ from agentrader.bot.plans import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.lot_rules import order_lots
 from agentrader.bot.stop_costs import budget_unit_cost, single_prices
-from agentrader.bot.risk import exceeds, number
+from agentrader.bot.risk import number
 
 
 def fresh(data, symbol, now_ms, max_age):
@@ -77,7 +77,11 @@ def current_collateral(exchange,account,config,index=None):
 
 
 def read_many(exchange, requests):
-    """Bounded concurrent GETs, each with independent transport and no DB writer."""
+    return tuple(result() for result in read_results(exchange, requests))
+
+
+def read_results(exchange, requests):
+    """Return ordered result callbacks so each GET error reaches its own validator."""
     if not requests:return ()
     from agentrader.shared.exchange import DemoExchange
     from agentrader.shared.transport import JsonTransport
@@ -85,46 +89,146 @@ def read_many(exchange, requests):
         from concurrent.futures import ThreadPoolExecutor
         def read(item):
             path,params=item
-            reader=DemoExchange(exchange.config,transport=JsonTransport(governor=exchange.transport.governor,
+            reader=DemoExchange(exchange.config,_reader_of=exchange,transport=JsonTransport(governor=exchange.transport.governor,
                 read_attempts=exchange.transport.read_attempts,sleep=exchange.transport.sleep))
             reader.offset_ms=exchange.offset_ms
             return reader.get(path,params)
         with ThreadPoolExecutor(max_workers=min(4,len(requests))) as pool:
             from contextvars import copy_context
-            futures=[pool.submit(copy_context().run,read,item) for item in requests]
-            return tuple(future.result() for future in futures)
-    return tuple(exchange.get(path,params) for path,params in requests)
+            return tuple(pool.submit(copy_context().run,read,item).result for item in requests)
+    from functools import partial
+    return tuple(partial(exchange.get,path,params) for path,params in requests)
 
 
-def symbol_metadata(exchange,symbol):
+def single_details(exchange, groups, filled_entry=None):
+    """One bounded read group. Keep each result scoped to its session and order kind."""
+    requests = {}
+    for session, ids in groups:
+        sid = session['id']
+        if not (filled_entry and sid==filled_entry[0] and filled_entry[1]['status']=='FILLED'):
+            requests[sid,None] = ('/fapi/v1/order',{'symbol':session['symbol'],'origClientOrderId':session['entry_id']})
+        for cid in ids:
+            requests[sid,cid] = ('/fapi/v1/algoOrder',{'clientAlgoId':cid})
+    return dict(zip(requests,read_results(exchange,requests.values())))
+
+
+def symbol_metadata(exchange,symbol,quotes=()):
     return read_many(exchange,(
         ('/fapi/v1/symbolConfig',{'symbol':symbol}),
-        ('/fapi/v1/leverageBracket',{'symbol':symbol}),('/fapi/v1/exchangeInfo',None)))
+        ('/fapi/v1/leverageBracket',{'symbol':symbol}),('/fapi/v1/exchangeInfo',None))+quotes)
 
 
-def collect_flat_snapshot(exchange, symbol, limits, clock=time.time, *, ownership=None,allow_target_owned=False):
+def _cross_margin_matches(account, margin, pending, pnl):
+    """Reconcile all cross positions once against the shared wallet."""
+    asset = next(a for a in account['assets'] if a['asset'] == 'USDT')
+    try:
+        free = number(asset['availableBalance'])
+        equity = Fraction(number(asset['crossWalletBalance'])) + pnl
+        return (number(asset['openOrderInitialMargin']) == pending
+                and number(asset['positionInitialMargin']) == margin - pending
+                and ('initialMargin' not in asset or number(asset['initialMargin']) == margin)
+                and number(asset['crossUnPnl']) == number(asset['unrealizedProfit']) == pnl
+                and number(account['availableBalance']) == free and Fraction(free) + margin == equity)
+    except (KeyError, ValueError):
+        return False
+
+
+def _funded_peers(proof, positions, account, normal):
+    """Bind posted margin to its reservation without changing spendable cash."""
+    def index(rows):
+        return {(p['symbol'],p['positionSide']):p for p in rows}
+    def values(row, pnl_key):
+        fields = ('isolatedWallet','initialMargin',pnl_key)
+        if all(row.get(k) is not None for k in fields):
+            return tuple(number(row[k]) for k in fields)
+    risk, balances = index(positions), index(account['positions'])
+    funded, cross = {}, {}
+    total_margin = total_pending = total_pnl = Fraction(0)
+    entries = set()
+    for leg in proof['sessions']:
+        sid = leg['session_id']
+        candidate = proof.get('funded_candidates', {}).get(sid)
+        if not candidate or not leg['protected']:
+            continue
+        mode, reserved, entry = candidate
+        key = leg['symbol'], leg['position_side']
+        try:
+            a, b = balances[key], risk[key]
+            observed = values(a,'unrealizedProfit')
+            if not observed or observed != values(b,'unRealizedProfit'):
+                continue
+            wallet, margin, pnl = observed
+            if mode == 'CROSSED':
+                pending = Fraction(number(b['openOrderInitialMargin']))
+                position = number(b['positionInitialMargin'])
+                if (wallet or b.get('marginAsset') != 'USDT'
+                        or pending < 0 or (pending > 0) != bool(entry)
+                        or position != Fraction(margin) - pending
+                        or position < 0 or (position > 0) != bool(number(leg['amount']))
+                        or (not position and pnl)):
+                    continue
+                if entry:
+                    entries.add((leg['symbol'],entry))
+                total_margin += Fraction(margin)
+                total_pending += pending
+                total_pnl += Fraction(pnl)
+                cross[sid] = (mode,leg['symbol'],str(reserved),str(margin),str(max(pnl,0)))
+                continue
+        except (KeyError, ValueError):
+            if mode != 'CROSSED':
+                raise
+            continue
+        covered = min(wallet + min(pnl, Decimal(0)), margin)
+        if covered > 0:
+            funded[sid] = (mode,leg['symbol'],leg['amount'],str(covered),'0')
+    if (cross and len(cross) == len(proof['sessions']) and len(entries) == len(normal)
+            and entries == {(o['symbol'],o['clientOrderId']) for o in normal}
+            and _cross_margin_matches(account,total_margin,total_pending,total_pnl)):
+        return cross
+    return {} if normal else funded
+
+
+def account_inventory(exchange, symbol, *, allow_target_owned=False):
+    account,positions,normal,algos=read_many(exchange,(
+        ('/fapi/v3/account',None),('/fapi/v3/positionRisk',None),
+        ('/fapi/v1/openOrders',None),('/fapi/v1/openAlgoOrders',None)))
+    occupied={p['symbol'] for p in account['positions']+positions if number(p['positionAmt'])}
+    if not allow_target_owned and (symbol in occupied or any(o['symbol']==symbol for o in normal+algos)):
+        raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut pozisyon veya açık emir var.')
+    return account,positions,normal,algos,occupied
+
+
+def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=None,allow_target_owned=False,
+                          decision_only=False,peer_symbol=None):
+    if clock is None:clock = time.time
     start = clock()
-    exchange.sync_time()
-    config,mode=read_many(exchange,(('/fapi/v1/accountConfig',None),('/fapi/v1/positionSide/dual',None)))
+    from agentrader.shared.exchange import sync_for_reads
+    sync_for_reads(exchange)
+    peer_settings = None
+    if ownership is not None and decision_only:
+        config, peer_settings = read_many(exchange, (('/fapi/v1/accountConfig',None),
+            ('/fapi/v1/symbolConfig',{'symbol':peer_symbol} if peer_symbol else None)))
+    else:
+        config=exchange.get('/fapi/v1/accountConfig')
     if config.get('canTrade') is not True:
         raise PreflightRejection('ACCOUNT_NOT_ELIGIBLE','Hesap işlem uygunluğu doğrulanamadı.')
-    if type(mode.get('dualSidePosition')) is not bool:
-        raise ValueError('Pozisyon modu doğrulanamadı.')
-    account,positions,normal,algos=read_many(exchange,((
-        '/fapi/v3/account',None),('/fapi/v3/positionRisk',None),
-        ('/fapi/v1/openOrders',None),('/fapi/v1/openAlgoOrders',None)))
-    flat=not (any(number(p['positionAmt']) for p in account['positions']+positions) or normal or algos)
+    if type(config.get('dualSidePosition')) is not bool:
+        raise PreflightRejection('ACCOUNT_MODE_UNVERIFIED','Pozisyon modu doğrulanamadı.')
+    account,positions,normal,algos,occupied=account_inventory(exchange,symbol,allow_target_owned=allow_target_owned)
+    flat=not (occupied or normal or algos)
     proof=None
     if ownership is None:
-        if not flat:raise PreflightRejection('ACCOUNT_NOT_FLAT','İlk v2 yürütmesi için hesap pozisyonsuz ve emirsiz olmalı.')
+        if occupied:raise PreflightRejection('POSITION_OWNERSHIP_UNVERIFIED','Açık pozisyonun oturumu doğrulanamadı.')
+        if normal:raise PreflightRejection('ORDER_OWNERSHIP_UNVERIFIED','Açık normal emrin oturumu doğrulanamadı.')
+        if algos:raise PreflightRejection('ALGO_OWNERSHIP_UNVERIFIED','Açık koşullu emrin oturumu doğrulanamadı.')
     else:
-        if not allow_target_owned and (any(p['symbol']==symbol and number(p['positionAmt']) for p in positions)
-                or any(o['symbol']==symbol for o in normal+algos)):
-            raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut pozisyon veya açık emir var.')
-        proof=ownership.verify(positions=positions,normal=normal,algos=algos,account_positions=account['positions'])
+        proof=ownership.verify(positions=positions,normal=normal,algos=algos,account_positions=account['positions'],
+                               snapshot_mode=config['dualSidePosition'], snapshot_settings=peer_settings)
         if not allow_target_owned and any(s['symbol']==symbol for s in proof['sessions']):
             raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut bot oturumu var.')
-        unprotected = [leg for leg in proof['sessions'] if not leg['protected']]
+        single_entry = decision_only and not allow_target_owned and config['multiAssetsMargin'] is False
+        unprotected = [leg for leg in proof['sessions'] if not leg['protected']
+                       and not (single_entry and leg.get('stop_disabled') and leg.get('isolated_risk_reserved'))]
         if not allow_target_owned and unprotected:
             if all(leg.get('stop_disabled') for leg in unprotected):
                 raise PreflightRejection('SESSION_STOP_DISABLED', 'Açık pozisyonun planında Stop Loss kapalı.')
@@ -132,34 +236,32 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=time.time, *, ownershi
         if allow_target_owned and (not any(s['symbol']==symbol and s['protected'] for s in proof['sessions']) or
                                    any(not s['protected'] for s in proof['sessions'])):
             raise ValueError('Risk artışında hedef dahil bütün oturumların koruması doğrulanmalı.')
-    # Independent symbol metadata reads need not consume three serial network
-    # round trips inside the 15-second account proof. Each worker has its own
-    # HTTP transport; the host-wide rate governor remains shared.
+    # With a daily cap, sample prices after the potentially paginated income history.
     from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
-    settings,brackets,info=(exchange.read_symbol_metadata(symbol) if isinstance(exchange,ReadOnlyDemoAccount) else symbol_metadata(exchange,symbol))
+    need_income = not decision_only or limits.max_daily_loss is not None
+    prices = (('/fapi/v1/assetIndex', {'symbol':'USDTUSD'}),) if config['multiAssetsMargin'] else ()
+    prices += (('/fapi/v1/premiumIndex',{'symbol':symbol}),)
+    settings,brackets,info,*quotes = (exchange.read_symbol_metadata(symbol) if isinstance(exchange,ReadOnlyDemoAccount)
+                                     else symbol_metadata(exchange,symbol,() if need_income else prices))
     selected = [s for s in settings if s['symbol'] == symbol]
     if len(selected) != 1:
         raise ValueError('Sembol hesap ayarı doğrulanamadı.')
-    brackets = [brackets] if isinstance(brackets, dict) else brackets
-    selected_brackets = [b for b in brackets if b['symbol'] == symbol]
-    if len(selected_brackets) != 1 or number(selected_brackets[0].get('notionalCoef', 1)) != 1:
-        raise ValueError('Kaldıraç basamağı veya özel çarpanı ayrıca doğrulanmalı.')
+    ladder = symbol_brackets(brackets, symbol)
     symbols = [s for s in info['symbols'] if s['symbol'] == symbol]
     if len(symbols) != 1:
         raise ValueError('Sembol filtreleri gerekli.')
     server_offset=getattr(exchange,'offset_ms',0)/1000
     midnight = datetime.fromtimestamp(start+server_offset, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    incomes = income_history(exchange, int(midnight.timestamp()*1000))
-    relevant = [r for r in incomes if r['incomeType'] in ('REALIZED_PNL', 'COMMISSION', 'FUNDING_FEE')]
-    if any(r['asset'] != 'USDT' for r in relevant):
-        raise ValueError('Günlük sonuçların varlık dönüşümü gerekli.')
-    pnl = sum((number(r['income']) for r in relevant), Decimal(0))
-    if proof is not None and any(number(s['amount']) for s in proof['sessions']):
-        usdt=[a for a in account['assets'] if a['asset']=='USDT']
-        if len(usdt)!=1 or 'unrealizedProfit' not in usdt[0]:
-            raise ValueError('Çoklu oturum günlük riski için USDT gerçekleşmemiş sonuç gerekli.')
-        pnl+=min(number(usdt[0]['unrealizedProfit']),Decimal(0))
-    quotes=read_many(exchange,((('/fapi/v1/assetIndex', {'symbol':'USDTUSD'}),) if config['multiAssetsMargin'] else ()) + (('/fapi/v1/premiumIndex',{'symbol':symbol}),))
+    pnl = None
+    if need_income:
+        pnl = trading_income_usdt(exchange, int(midnight.timestamp()*1000))
+        if proof is not None and any(number(s['amount']) for s in proof['sessions']):
+            usdt=[a for a in account['assets'] if a['asset']=='USDT']
+            if len(usdt)!=1 or 'unrealizedProfit' not in usdt[0]:
+                raise ValueError('Çoklu oturum günlük riski için USDT gerçekleşmemiş sonuç gerekli.')
+            pnl+=min(number(usdt[0]['unrealizedProfit']),Decimal(0))
+    if not quotes:
+        quotes=read_many(exchange,prices)
     index=quotes[0] if config['multiAssetsMargin'] else None
     mark=quotes[-1]
     if index is not None and not isinstance(index, dict):
@@ -171,15 +273,18 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=time.time, *, ownershi
         fresh(index, 'USDTUSD', now_ms, limits.max_age_seconds)
     if not 0 <= end-start <= limits.max_age_seconds:
         raise PreflightRejection('SNAPSHOT_STALE','Hesap görünümü toplanırken eskidi.')
-    if datetime.fromtimestamp(end+server_offset, timezone.utc).date() != midnight.date():
+    if pnl is not None and datetime.fromtimestamp(end+server_offset, timezone.utc).date() != midnight.date():
         raise PreflightRejection('SNAPSHOT_STALE','Gün değişti; günlük kayıp görünümü yenilenmeli.')
     return {'symbol_info': symbols[0], 'mark': mark, 'settings': selected[0],
             'settings_source': 'BINANCE_USDM_SYMBOL_CONFIG',
-            'position_mode': 'hedge' if mode['dualSidePosition'] else 'one-way',
+            'position_mode': 'hedge' if config['dualSidePosition'] else 'one-way',
             'multi_assets': config['multiAssetsMargin'],
             'collateral': str(collateral_usdt(account, config, index,asset_eligibility=usdt_eligibility(info))),
-            'daily_loss': str(max(-pnl, Decimal(0))),
-            'brackets': selected_brackets[0]['brackets'], 'observed_at': start,
+            'daily_loss': None if pnl is None else str(max(-pnl, Decimal(0))),
+            'funded_peers': (_funded_peers(proof,positions,account,normal)
+                             if decision_only and proof and not allow_target_owned
+                             and config['multiAssetsMargin'] is False else {}),
+            'brackets': ladder, 'observed_at': start,
             'finished_at': end, 'now_ms': now_ms, 'flat_verified': flat,
             'target_flat_verified':not allow_target_owned,'ownership_verified':proof is not None,
             'ownership_digest':proof['digest'] if proof else None}
@@ -232,6 +337,12 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
         if (stop is not None and direction*(value-stop) <= 0 or
                 plan['targets'] and direction*(number(plan['targets'][0]['price'])-value) <= 0):
             raise PreflightRejection('PRICE_OUTSIDE_PROTECTION','Fiyat stop ve hedef aralığı dışında.')
+        # A new post-only plan may rest away from Mark. Its explicit limit
+        # remains bound to the approved reference, including at final send.
+        if (value == price and plan['entry'].get('resting_price') is True
+                and condition == 'LIMIT' and plan['entry'].get('order_options', {}).get('time_in_force') == 'GTX'
+                and direction * (price - entry) > 0):
+            continue
         if abs(value-number(plan['entry']['reference_price']))/number(plan['entry']['reference_price'])*10000 > number(plan['entry']['max_drift_bps']):
             raise PreflightRejection('PRICE_DRIFT_EXCEEDED','Fiyat onaylı tolerans dışında.')
     filters = {f['filterType']: f for f in info['filters']}
@@ -262,9 +373,6 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
                               collateral_valuation_verified=True)
     if Fraction(quantity) * unit_cost > Fraction(amount):
         raise PreflightRejection('BUDGET_TOO_SMALL', 'Nihai lot onaylanan bütçeyi aşıyor.')
-    # SHORT adverse entry reduces nominal; enforce the high-price ceiling separately.
-    if exceeds(notional, limits.max_notional):
-        raise PreflightRejection('NOTIONAL_LIMIT','Nominal üst sınırı aşılıyor.')
     side = 'BUY' if direction == 1 else 'SELL'
     ps = 'BOTH' if plan['position_mode'] == 'one-way' else plan['direction']
     order = {'symbol': plan['symbol'], 'side': side, 'positionSide': ps,

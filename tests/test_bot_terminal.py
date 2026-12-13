@@ -493,8 +493,6 @@ class BotTerminalTests(unittest.TestCase):
                 mono += min(delay, available)
                 if available <= delay:
                     raise RequestBudgetExpired('GET')
-            if path == '/fapi/v1/accountConfig':
-                return {'canTrade': True}
             result = get(path, params)
             if path == '/fapi/v1/algoOrder' and result['algoStatus'] == 'NEW':
                 result['actualPrice'] = '0.000000'
@@ -587,7 +585,6 @@ class BotTerminalTests(unittest.TestCase):
         self.consent(preview)
         mono = time.monotonic()
         snapshots = 0
-        original_get = self.x.get
 
         def slow_snapshot(*args, **kwargs):
             nonlocal mono, snapshots
@@ -597,13 +594,7 @@ class BotTerminalTests(unittest.TestCase):
                 raise RequestBudgetExpired('GET')
             return copy.deepcopy(snap)
 
-        def get(path, params=None):
-            if path == '/fapi/v1/accountConfig':
-                return {'canTrade': True}
-            return original_get(path, params)
-
         with (patch('time.monotonic', lambda: mono),
-              patch.object(self.x, 'get', side_effect=get),
               patch('agentrader.application.bot_worker.monitor', return_value=True),
               patch('agentrader.bot.v2_runner.collect_flat_snapshot', side_effect=slow_snapshot)):
             result = run_bot_worker(self.settings, once=True, execute=True, factory=self.factory)
@@ -620,7 +611,7 @@ class BotTerminalTests(unittest.TestCase):
         self.job('PREVIEW_PLAN', {'draft': draft})
         self.consent(self.process())
         self.process(True)
-        def sample(engine, timers, records, *, terminal_read):
+        def sample(engine, timers, records, sessions, first_session, *, terminal_read, verified_at):
             return terminal_read, remaining_budget(60)
         with patch('agentrader.application.bot_worker._monitor_sessions', side_effect=sample):
             self.assertFalse(monitor(self.engine,{})[0])
@@ -942,7 +933,7 @@ class BotTerminalTests(unittest.TestCase):
         snap['mark']['markPrice'] = draft['entry']
         self.x = GridExchange()
         self.engine = BotEngine(self.settings, self.x, self.store, limits())
-        with patch('agentrader.bot.grid_runner.collect_flat_snapshot', return_value=snap):
+        with patch('agentrader.bot.v2_runner.collect_flat_snapshot', return_value=snap):
             self.job('PREVIEW_PLAN', {'draft':draft})
             preview = self.process()
             self.assertEqual(preview['state'], 'SUCCEEDED', preview)
@@ -1163,7 +1154,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertIn('PRICE_DRIFT_EXCEEDED',result['constraints'])
         self.assertFalse(result['execution_authorized']);self.assertEqual(snap,before)
         self.job('PREVIEW_PLAN',{'draft':draft},'small-grid-actual-preflight')
-        with patch('agentrader.bot.grid_runner.collect_flat_snapshot',return_value=copy.deepcopy(snap)):
+        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',return_value=copy.deepcopy(snap)):
             self.assertEqual(self.process()['state'],'FAILED')
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
 
@@ -1227,6 +1218,45 @@ class BotTerminalTests(unittest.TestCase):
         self.consent(p, 'second-tab')
         self.assertIsNone(self.process(True))
 
+    def test_new_post_only_review_preserves_exact_limit_through_confirm(self):
+        from types import SimpleNamespace
+        draft, snap = self.plan_fixture()
+        draft.update(orderType='LIMIT', entry='79000', options={'tif':'GTX'})
+        self.job('PREVIEW_PLAN', {'draft':draft})
+        p = self.process()
+        self.assertEqual(p['state'], 'SUCCEEDED', p)
+        self.consent(p)
+        result = process_bot_once(self.inbox, execute=True, factory=self.factory,
+                                  readiness=SimpleNamespace(admit=lambda *a,**kw: None))
+        self.assertEqual(result['state'], 'SUCCEEDED', result)
+        order, = [p for method, _, p in self.x.calls if method == 'POST']
+        self.assertEqual((order['timeInForce'],order['price']), ('GTX','79000'))
+
+    def test_single_session_write_failure_leaves_no_approval_or_symbol_lock(self):
+        draft, _ = self.plan_fixture()
+        self.job('PREVIEW_PLAN', {'draft':draft})
+        review = self.process()
+        plan_id = review['result']['payload']['plan_id']
+        self.consent(review)
+        create = self.store.create_session
+        observed = []
+
+        def fail_after_insert(session, *, _db):
+            create(session, _db=_db)
+            observed.append((_db.in_transaction,self.engine.plans.row(_db,plan_id,1)['state']))
+            raise ValueError('synthetic opening failure')
+
+        with patch.object(self.store,'create_session',side_effect=fail_after_insert) as insert:
+            result = self.process(True)
+        insert.assert_called_once()
+        self.assertEqual(observed,[(True,'EXECUTING')])
+        self.assertEqual(result['state'],'NEEDS_REVIEW')
+        self.assertEqual(self.engine.plans.show(plan_id,1)['state'],'PENDING_APPROVAL')
+        self.assertEqual(self.x.calls,[])
+        self.assertEqual(self.store.sessions(),[])
+        for table in ('plan_slots','plan_actions','risk_reservations'):
+            self.assertFalse(self.store.db.execute(f'SELECT 1 FROM {table}').fetchone())
+
     def test_final_runner_snapshot_cannot_change_reviewed_quantity_before_post(self):
         draft,snap=self.plan_fixture();draft['amount']='800'
         self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
@@ -1280,7 +1310,7 @@ class BotTerminalTests(unittest.TestCase):
                 self.assertEqual(self.x.calls,[])
                 self.assertEqual(self.store.sessions(),[])
 
-    def test_monitor_slack_is_for_verified_non_executing_reads_only(self):
+    def test_monitor_slack_is_only_for_reads_and_reviewed_single_entries(self):
         from agentrader.application.bot_worker import active_job_budget
         def budget(action='PREVIEW_PLAN', **kwargs):
             options = dict(slack=10, ready=True, protecting=False, timers={}, timer_budget=None)
@@ -1290,6 +1320,10 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(budget(slack=4.5), 4.5)
         for action in ('CONFIRM', 'RECONCILE', 'PREVIEW_COMMAND'):
             self.assertEqual(budget(action), 3)
+        self.assertEqual(budget('CONFIRM',single_review=True,slack=6),6)
+        self.assertEqual(budget('CONFIRM',single_review=True,protecting=True),3)
+        self.assertEqual(budget('CONFIRM',single_review=True,ready=False),3)
+        self.assertEqual(budget('CONFIRM',single_review=True,timers={'timer':1}),3)
         self.assertEqual(budget(protecting=True), 3)
         self.assertEqual(budget(ready=False), 3)
         self.assertEqual(budget(timers={'timer':1}, timer_budget=1.5), 1.5)
@@ -1315,7 +1349,10 @@ class BotTerminalTests(unittest.TestCase):
             if type(exc) is ValueError:self.assertNotIn('reason',result['result']['diagnostic'])
         review=self.preview();self.consent(review,'confirm-private')
         with patch.object(self.engine,'perform',side_effect=PreflightRejection('DAILY_LOSS_LIMIT','private')):result=self.process(True)
-        self.assertNotIn('reason',result['result']['diagnostic'])
+        self.assertEqual(result['state'],'NEEDS_REVIEW')
+        self.assertEqual(result['result']['diagnostic']['reason'],'DAILY_LOSS_LIMIT')
+        self.assertNotIn('private',json.dumps(result['result']))
+        self.assertIsNone(result['result'].get('delivery_status'))
         self.assertEqual(self.x.calls,[])
 
     def test_saved_plan_is_pending_without_account_reads_or_authority(self):

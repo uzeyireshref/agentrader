@@ -16,6 +16,7 @@ from collections import Counter
 from agentrader.bot.account_commands import AccountCommands
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.plans import canonical, digest, transaction
+from agentrader.bot.brackets import symbol_brackets
 from agentrader.bot.portfolio import isolated_liquidation_price
 from agentrader.bot.risk import number, RiskLimits
 from agentrader.bot.v2_preflight import fresh
@@ -131,7 +132,7 @@ class IsolatedMarginCommands:
         from agentrader.bot.account_runtime import runner_for
         from agentrader.bot.plans import PlanService
         from agentrader.bot.v2_preflight import collateral_usdt
-        from agentrader.bot.history import income_history
+        from agentrader.bot.history import trading_income_usdt
         from datetime import datetime,timezone
         started=self.clock()
         account=self.x.get('/fapi/v3/account')
@@ -141,10 +142,7 @@ class IsolatedMarginCommands:
         collateral=collateral_usdt(account,config)
         if params['type']==1:collateral-=number(params['amount'])
         midnight=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
-        incomes=income_history(self.x,int(midnight.timestamp()*1000))
-        relevant=[r for r in incomes if r['incomeType'] in ('REALIZED_PNL','COMMISSION','FUNDING_FEE')]
-        if any(r['asset']!='USDT' for r in relevant):raise ValueError('Ortak teminat günlük varlık dönüşümü gerekli.')
-        pnl=sum((number(r['income']) for r in relevant),number(0))
+        pnl=trading_income_usdt(self.x,int(midnight.timestamp()*1000))
         pnl+=min(number(next(a for a in account['assets'] if a['asset']=='USDT').get('unrealizedProfit',0)),number(0))
         if datetime.now(timezone.utc).date()!=midnight.date():raise ValueError('Günlük teminat görünümü yenilenmeli.')
         runner=runner_for(PlanService(self.store,self.owner),self.x,self.limits,
@@ -186,12 +184,10 @@ class IsolatedMarginCommands:
         q=abs(number(p['positionAmt']));price=number(mark['markPrice'])
         if price<=0:raise ValueError('Pozitif mark fiyatı gerekli.')
         rows=self.x.get('/fapi/v1/leverageBracket',{'symbol':params['symbol']})
-        rows=[rows]if isinstance(rows,dict)else rows
-        rows=[r for r in rows if r['symbol']==params['symbol']]
-        if len(rows)!=1 or number(rows[0].get('notionalCoef',1))!=1:raise ValueError('İzole risk basamağı doğrulanamadı.')
+        ladder=symbol_brackets(rows,params['symbol'])
         direction='LONG'if number(p['positionAmt'])>0 else'SHORT'
         fee_reserve=q*max(price,number(p['entryPrice']))*number('.002')
-        liq=isolated_liquidation_price(direction,q,q*number(p['entryPrice']),wallet-fee_reserve,rows[0]['brackets'])
+        liq=isolated_liquidation_price(direction,q,q*number(p['entryPrice']),wallet-fee_reserve,ladder)
         algos=self.x.get('/fapi/v1/openAlgoOrders',{'symbol':params['symbol']})
         for a in algos:
             if (a.get('symbol')!=params['symbol']or a.get('positionSide')!=params['positionSide']

@@ -79,7 +79,8 @@ class BotInbox:
                          and not execution.get('restore_required') and execution.get('storage')=='AVAILABLE'),
                     readiness=dict(state='READY' if ready else 'NOT_READY',
                     live=fresh,progressing=advancing,reasons=list(dict.fromkeys(reasons)),observed_at=proof.get('observed_at')),
-                    monitors=[{key: item[key] for key in ('session_id', 'symbol', 'monitor', 'monitor_paused') if key in item}
+                    settled_reductions=execution.get('settled_reductions', []),
+                    monitors=[{key: item[key] for key in ('session_id', 'symbol', 'monitor', 'monitor_paused','terminal_entry') if key in item}
                               for item in execution.get('active_sessions', [])]
                              if execution.get('storage')=='AVAILABLE' else None,
                     error_code=row['error_code'] if row else None,
@@ -280,7 +281,7 @@ class BotInbox:
             # Only bounded diagnostics and confirmation receipts can enrich the summary.
             diagnostic = (
                 "((j.state='FAILED' AND j.error_code='BOT_EXCHANGE_UNAVAILABLE')"
-                " OR (j.state='FAILED' AND j.action IN ('PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION')"
+                " OR (j.state IN ('FAILED','NEEDS_REVIEW') AND j.action IN ('CONFIRM','PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_COMMAND','ANALYZE_PLAN')"
                 " AND j.error_code='BOT_VALIDATION_OR_PREFLIGHT_REJECTED')"
                 " OR (j.action='CONFIRM' AND j.state='SUCCEEDED')) AND length(j.result)<=4096"
             )
@@ -306,14 +307,18 @@ class BotInbox:
                     try:
                         receipt = json.loads(body)
                         sid = receipt.get('session_id')
-                        if row['action'] == 'CONFIRM' and isinstance(sid, str) and 0 < len(sid) <= 128:
+                        confirmed = row['action'] == 'CONFIRM' and row['state'] == 'SUCCEEDED'
+                        if confirmed and isinstance(sid, str) and 0 < len(sid) <= 128:
                             extra['receipt_session_id'] = sid
                         diagnostic = receipt.get('diagnostic')
+                        reason = None
+                        if confirmed and receipt.get('state') == receipt.get('delivery_status') == 'NOT_SENT':
+                            reason = receipt.get('reason')
                         if (row['error_code'] == 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED'
                                 and isinstance(diagnostic, dict) and diagnostic.get('category') == 'PREFLIGHT'):
                             reason = diagnostic.get('reason')
-                            if isinstance(reason, str) and len(reason) <= 64 and reason.replace('_', '').isalnum():
-                                extra['preflight_reason'] = reason
+                        if isinstance(reason, str) and re.fullmatch('[A-Z0-9_]{1,64}', reason):
+                            extra['preflight_reason'] = reason
                         if (row['error_code'] == 'BOT_EXCHANGE_UNAVAILABLE'
                                 and isinstance(diagnostic, dict) and diagnostic.get('category') == 'EXCHANGE'):
                             status = diagnostic.get('delivery_status')
