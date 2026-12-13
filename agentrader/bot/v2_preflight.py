@@ -4,7 +4,7 @@ Multi-assets totals are USD values, not coin amounts. Restrict new capacity to
 verified USDT collateral and convert the aggregate USD ceiling conservatively.
 No settings or orders are changed here.
 """
-from agentrader.bot.history import trading_income_usdt
+from agentrader.bot.history import TERMINAL_ORDER_STATES, trading_income_usdt
 from agentrader.bot.brackets import select_bracket, symbol_brackets, symbol_row
 import time
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
@@ -92,7 +92,7 @@ def single_details(exchange, groups, filled_entry=None, *, entries=None):
     known = {}
     for session, ids in groups:
         sid = session['id']
-        if not (filled_entry and sid==filled_entry[0] and filled_entry[1]['status']=='FILLED'):
+        if not (filled_entry and sid==filled_entry[0] and filled_entry[1]['status'] in TERMINAL_ORDER_STATES):
             order = entries.get((exchange.mutation_sequence,sid,session['symbol'],session['entry_id'])) if entries else None
             if order is None:
                 requests[sid,None] = ('/fapi/v1/order',{'symbol':session['symbol'],'origClientOrderId':session['entry_id']})

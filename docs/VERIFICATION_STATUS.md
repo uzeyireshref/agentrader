@@ -1,5 +1,19 @@
 # Doğrulama durumu
 
+## 14 Aralık 2026 · 32. tur yerel kabul
+
+Önceki ağsız deneydeki aynı stopsuz BTC ve korumalı ETH ile izleme 27 okumadan 23–24’e, ilk kapanış POST öncesi 20 okumadan 16’ya indi. 310 ms ilk adayda NOT_SENT kaldı. Aynı turda yönetimi doğrulanan, giriş kalanı terminal ve stopu bilinçli kapalı eşin doğrulama zamanını kapanışta dikkate alınca beş gecikme koşusu da tek POST ile APPLIED oldu. İlk makbuz UNKNOWN, nihai durum iki ek izlemeye kadar ölçüldü. 15 özel senaryoyu içeren 636 kontrol geçti. Bu sonuç süre sınırlarını değiştirmez ve VPS kabulünün yerine geçmez.
+
+## 13 Aralık 2026 · 31. tur Demo sonucu
+
+Son durum · 31. turda oluşan giriş kilidi ayrı kullanıcı onayıyla tek seferlik kaldırıldı. Tek yazıcı altında aynı BTC oturumu, miktar, izole teminat, ETH dolumu, rezervler ve belirsizlik kontrolleri geçti. Ardından yalnız BTC, sıfır açık emir, READY, FRESH ve Guardian ARMED doğrulandı. Kalıcı otomatik kilit çözümü açık.
+
+Genişletilmiş ağsız deney önceki izlemeyi de geciktirdi. 27 izleme okumasından sonra aynı 20 kapanış okumasına 260 ms senaryosunda 4,98 sn kaldı. Emir gönderilmedi. 310 ms’de de NOT_SENT, 230 ms’de ilk tur sonunda RELEASED ve UNKNOWN görüldü. İki ek izlemede 230 ms senaryosu APPLIED oldu. 260 ve 310 ms’de yeni gönderim olmadı. Bu seri sentetik ölçüm paralel VPS gecikmesini bire bir temsil etmez. Sıradaki inceleme, izleme ile kapanışın ortak hesap kanıtını hangi koşullarda tekrar kullandığına odaklanmalı.
+
+[GitHub Actions](https://github.com/uzeyireshref/agentrader/actions/runs/49151375226) geçti. VPS `e9a4d58`, yerel tam kabul 2.723 Python testi. BTC değişmeden ETH girişi doldu ve iki koruma eşleşti. **Normal kapanış FAIL**. Üç onay 5,97 / 4,70 / 4,26 saniyede REQUEST_BUDGET_PRE_DISPATCH ve NOT_SENT verdi. İki farklı okuma noktasında iş bütçesi tükenmişti.
+
+Tek yazıcılı bakım kapanışı 13,87 sn sonunda UNKNOWN / FULL_FILL döndü. İşçi aynı komutu APPLIED / FULL_FILL olarak uzlaştırdı, ETH CLOSED ve rezerv RELEASED oldu. Binance’te yalnız önceki BTC ve sıfır açık emir doğrulandı. Geçici STALE sonrasında BTC FRESH oldu ancak hesapta yönetim durdurması kaldı. İzlemede openOrders süresinin tükenmesi görüldü, kilidi oluşturan çağrı kesinleşmedi. Yerel gecikme deneyi yalnız komut içindeki okumaları geciktirdi. Önceki izleme turunun tükettiği süreyi de içeren deney gerekli.
+
 ## 13 Aralık 2026 · 31. tur bakım
 
 VPS `cf4c800` üzerinde ETH kapanışı, çözülmüş rezerv, BTC sahipliği ve izole teminat yeniden doğrulandı. Guardian yazıcı kilidini bıraktığında işçi devri tamamlandı. Kullanıcı onayıyla yalnız önceki yönetim durdurması kaldırıldı. BTC değişmedi, başka pozisyon veya açık emir yok. İşçi READY, izleme FRESH, Guardian ARMED.

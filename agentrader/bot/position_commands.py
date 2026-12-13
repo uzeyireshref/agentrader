@@ -232,7 +232,7 @@ def _verify_active(runner,sid,*,closing=False):
     return abs(runner._owned(session,entry,_protections(runner,session,prove_unsent=closing)))
 
 
-def _protections(runner,session,*,include_native=False,prove_unsent=False):
+def _protections(runner,session,*,include_native=False,prove_unsent=False,details=None):
     from agentrader.bot.single_recovery import definitely_unsent, intent_for
 
     proposals=session['protections']+[t['proposal'] for t in session.get('stop_transitions',[])]
@@ -257,7 +257,7 @@ def _protections(runner,session,*,include_native=False,prove_unsent=False):
                 continue
             runner._require_absent(session,proposal, symbol_scoped=True)
         elif intent:
-            detail = runner.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+            detail = details[cid]() if details and cid in details else runner.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
             protections[cid] = journal.observe(proposal, detail, None)
     if include_native:
         from agentrader.bot.native_trailing import read, session_proposals
@@ -469,13 +469,15 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         if op == REVERSE:
             amount = reverse_amount
         else:
-            protections = _protections(runner,s,include_native=op in (CLOSE,REDUCE),prove_unsent=op==CLOSE)
             # A plain filled entry supplies a candidate lot only. The fresh ownership
             # proof below still has to match it before any intent can be recorded.
-            if (op==CLOSE and previous_action is None and entry['status']=='FILLED'
-                    and not s['exits'] and all(a['algoStatus']=='NEW' for a in protections.values())
+            candidate = (op==CLOSE and previous_action is None and entry['status']=='FILLED'
+                    and not s['exits'] and s['status']=='PROTECTED'
                     and len(commands.store.sessions())>1
-                    and not session_actions(commands.store,s,commands.account_ref,commands.owner)):
+                    and not session_actions(commands.store,s,commands.account_ref,commands.owner))
+            if not candidate:
+                protections = _protections(runner,s,include_native=op in (CLOSE,REDUCE),prove_unsent=op==CLOSE)
+            if candidate:
                 source = None
                 amount = number(entry['executedQty'])
             elif op in (CLOSE,REDUCE):
@@ -532,8 +534,9 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
                              prior_metadata=info if op==CLOSE else None)
         check_execution_authority(deadline,target_deadline)
         if op in (CLOSE,REDUCE,REVERSE):
-            final = _close_exposure(runner,s,runner._entry(s),
-                                    _protections(runner,s,include_native=True,prove_unsent=op==CLOSE),
+            details = {} if op==CLOSE and candidate else None
+            final = _close_exposure(runner,s,runner._entry(s,details),
+                                    _protections(runner,s,include_native=True,prove_unsent=op==CLOSE,details=details),
                                     allow_pending_entry=reducing_open_entry)
             latest = abs(final.amount)
             if q > final.available:
@@ -550,11 +553,13 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             reason='REVERSE_SOURCE_LOT_UNSUPPORTED' if exc.reason=='LOT_SIZE_REJECTED' else exc.reason
             return stop('PRECONDITION_FAILED',{'close_blocker':reason})
         if op==CLOSE and exc.reason=='LOT_SIZE_REJECTED' and 'info' in locals():
-            if 'q' in locals():
-                try:
+            try:
+                if source is None:
+                    protections = _protections(runner,s,include_native=True,prove_unsent=True)
+                if 'q' in locals():
                     info=next(i for i in commands.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol']==s['symbol'])
-                except (ValueError,KeyError,StopIteration,ExchangeError):
-                    return stop('PRECONDITION_FAILED',{'close_blocker':'LOT_SIZE_REJECTED'})
+            except (ValueError,KeyError,StopIteration,ExchangeError):
+                return stop('PRECONDITION_FAILED',{'close_blocker':'LOT_SIZE_REJECTED'})
             signed=amount if s['plan']['direction']=='LONG' else -amount
             status=close_status(s,s['prepared']['entry']['params']['positionSide'],signed,info,protections,runner.book.state(s['id']),
                                 store=commands.store,open_algos=read_open_protections(commands.x,protections),owner=commands.owner,

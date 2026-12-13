@@ -1163,7 +1163,7 @@ class V2Runner:
         own_algo = set(algos)
         if multi:
             AccountOwnership(self).verify(positions=positions, algos=algo_orders, snapshot_mode=mode,
-                                          snapshot_settings=settings, filled_entry=(s['id'],entry),
+                                          snapshot_settings=settings, filled_entry=(s['id'],entry), protection_details=algos,
                                           strategy_marks=strategy_marks if amount else None)
             if native and native_listing is not None:
                 native_listing.extend(algo_orders)

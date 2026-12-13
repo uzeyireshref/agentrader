@@ -438,7 +438,8 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
         if report.get('service_stopped') is True and pause is None:
             with engine.store.db:
                 engine.store.db.execute('INSERT OR IGNORE INTO control VALUES(?,?)',(pause_key,json.dumps({'reason':'SERVICE_STOPPED'})))
-        if verified_at is not None and report['state']=='MANAGING' and report.get('status')=='protected':
+        if (verified_at is not None and report['state']=='MANAGING'
+                and report.get('status') in ('protected','without_stop') and not report.get('service_stopped')):
             verified_at[sid] = time.monotonic()
         engine.store.runtime_health(sid,report,time.time(),pause=pause)
         tick_timers(engine,timers)
@@ -550,8 +551,11 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if single_review:
                 # Bound the age of the oldest verified position. No previous turn's
                 # health can grant time to a skipped, partial or paused entry.
-                deadline = min((verified_at.get(sid,started) if state=='FILLED' and not paused else started
-                                for sid,_,_,state,paused in active), default=started) + 12
+                closing = review['action']=='PREVIEW_COMMAND'
+                deadline = min((verified_at.get(sid,started) if not paused and (
+                    state=='FILLED' and status=='PROTECTED' or closing and status=='MANAGING_WITHOUT_STOP'
+                    and state in ('FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')) else started
+                    for sid,_,status,state,paused in active), default=started) + 12
                 next_monitor_at = started + 12
             return active_job_budget(job['action'], slack=deadline - time.monotonic(),
                                      ready=not readiness.reasons and worker_error is None,

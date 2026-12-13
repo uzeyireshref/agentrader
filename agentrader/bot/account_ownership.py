@@ -67,7 +67,7 @@ class AccountOwnership:
 
     def verify(self,*,positions=None,normal=None,algos=None,account_positions=None,verified_trades=None,
                closing_session=None, operator_orders=(), neutral_evidence=None, snapshot_mode=None, snapshot_settings=None,
-               filled_entry=None, strategy_marks=None):
+               filled_entry=None, protection_details=None, strategy_marks=None):
         observed_trades={}
         checkpoints=[]
         terminal_intents=[]
@@ -108,6 +108,9 @@ class AccountOwnership:
         scoped = []
         groups = []
         listed = {o.get('clientAlgoId') for o in opened if isinstance(o,dict)} if single_symbols else set()
+        # Only this session's details corroborated by the later account listing.
+        confirmed = {cid:raw_order(a) for cid,a in (protection_details or {}).items()
+                     if cid in listed and a.get('algoStatus')=='NEW'}
         for s in sessions:
             if (s.get('engine') not in ('v2','grid-v2','neutral-v2') or s.get('account_ref')!=self.runner.account_ref
                     or s['symbol'] in symbols):
@@ -136,10 +139,11 @@ class AccountOwnership:
                 raise ValueError('Eş oturumun risk rezervi planla uyuşmuyor; eski kayıt kendiliğinden devralınmaz.')
             reservation = peer.book.assert_binding(s['id'],self.runner.service.owner,s['plan_ref']['digest'],exposures)
             scoped.append((s,peer,setting,reservation,exposures))
-            if (s['engine']=='v2' and s['status']=='PROTECTED' and not s['exits']
+            if (s['engine']=='v2' and s['status'] in ('PROTECTED','MANAGING_WITHOUT_STOP') and not s['exits']
                     and closing_session is None and (account_positions is not None or filled_entry)):
+                needed = listed - confirmed.keys() if filled_entry and s['id']==filled_entry[0] else listed
                 groups.append((s,[p['params']['clientAlgoId'] for p in s['protections']
-                                  if p['params']['clientAlgoId'] in listed]))
+                                  if p['params']['clientAlgoId'] in needed]))
         entries = self.runner.monitor_entries if filled_entry and groups else None
         sequence = self.x.mutation_sequence if entries is not None else None
         pending_reads = single_details(self.x,groups,filled_entry,entries=entries)
@@ -153,6 +157,8 @@ class AccountOwnership:
             closing = s['id'] == closing_session
             external = bool(operator_orders and closing)
             known_orders, known_algos = {}, {}
+            if filled_entry and s['id']==filled_entry[0]:
+                known_algos = confirmed
             if s['engine'] == 'neutral-v2' and not external and neutral_evidence and s['id'] == neutral_evidence[0]:
                 _, known_orders, known_algos = neutral_evidence
             single_exits = {}
@@ -180,7 +186,7 @@ class AccountOwnership:
                 if cid in single_exits:
                     actual = single_exits[cid]
                 elif (filled_entry and s['id']==filled_entry[0] and cid==s['entry_id']
-                      and filled_entry[1]['status']=='FILLED'):
+                      and filled_entry[1]['status'] in TERMINAL_ORDER_STATES):
                     actual = raw_order(filled_entry[1])
                 elif cid in known_orders:
                     actual = known_orders[cid]
@@ -486,7 +492,7 @@ class AccountOwnership:
         if entries is not None and sequence == self.x.mutation_sequence:
             for s,_ in groups:
                 order = normal_map.get((s['symbol'],s['entry_id']))
-                if order and order['status']=='FILLED':
+                if order and order['status'] in TERMINAL_ORDER_STATES:
                     entries[sequence,s['id'],s['symbol'],s['entry_id']] = raw_order(order)
         return {'sessions':proofs,'funded_candidates':funded_candidates,
                 'positions':expected,'digest':digest(proofs),
