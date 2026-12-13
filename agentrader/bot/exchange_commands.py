@@ -295,7 +295,7 @@ class ExchangeCommands:
         if state=='APPLIED':result[field]=body['request']['parameters'][field]
         return self._finish(body['command_id'],mapping.get(state,'UNKNOWN'),result)
 
-    def apply(self,command_id,confirmed_digest,*,execute=False):
+    def apply(self,command_id,confirmed_digest,*,execute=False,defer_close_cleanup=False):
         from agentrader.shared.mutation_deadline import command_deadline, execution_authority
 
         row,body=self._row(command_id)
@@ -325,6 +325,9 @@ class ExchangeCommands:
                 cancel_prepared(self,body)
             return self.show(command_id)|{'duplicate':True}
         with execution_authority(deadline):
+            if body['request']['operation'] in ('INCREASE_POSITION','REDUCE_POSITION','CLOSE_POSITION','REVERSE_POSITION'):
+                from agentrader.bot.position_commands import run
+                return run(self,body,defer_close_cleanup=defer_close_cleanup)
             return self._apply_claimed(body,mutates)
 
     def _apply_claimed(self,body,mutates):
@@ -339,9 +342,6 @@ class ExchangeCommands:
             return run(self,body)
         if body['request']['operation'] in ('SET_CANCEL_TIMER','REFRESH_CANCEL_TIMER','DISABLE_CANCEL_TIMER','QUERY_CANCEL_TIMER'):
             from agentrader.bot.cancel_timers import run
-            return run(self,body)
-        if body['request']['operation'] in ('INCREASE_POSITION','REDUCE_POSITION','CLOSE_POSITION','REVERSE_POSITION'):
-            from agentrader.bot.position_commands import run
             return run(self,body)
         if body['request']['operation'] in ('CREATE_NATIVE_TRAILING','QUERY_NATIVE_TRAILING','CANCEL_NATIVE_TRAILING'):
             from agentrader.bot.native_trailing import run

@@ -1,5 +1,17 @@
 # Doğrulama durumu
 
+## 14 Aralık 2026 · 33. tur kapanış devri
+
+Yerel Ubuntu deneyinde 57917ed üzerinde sıfır pozisyondaki koruma iptalinin yetkisi gönderimden önce sona erince komut APPLIED ve rezerv RELEASED olmasına rağmen yönetim kilidi kaldı. Bu yol kanıtlandı. Önceki VPS kaydı istisna türünü kesinleştirmiyor. İlk geniş koşuda eski test sarmalayıcısı yeni parametreyi kabul etmedi. Parametreyi ileterek 34 saniyelik tek oturum beklentisini koruduk.
+
+Çoklu oturumda sade, tam dolan web kapanışında ilk makbuz UNKNOWN / FULL_FILL. Kapanış onayındaki sentetik çağrı sayısı 51’den 18’e indi. Temizliği ve rezerv çözümünü aynı işçinin izleme turu, nihai sonucu özgün komutun mutabakatı üstleniyor. Gönderilmediği kesin süre aşımında temizlik bekliyor. Onaylı RESUME_MONITOR tek stopsuz izole eş için mevcut hesap sahipliği ve rezerv kanıtını kullanıyor. Uyuşmayan cüzdan ve operatör kilidi örnekleri engelli kaldı. 637 odaklı kontrol geçti.
+
+## 14 Aralık 2026 · 32. tur Demo sonucu
+
+İşçinin durum yanıtında aynı komut settled_reductions listesinde görüldü. İlk iş makbuzu değişmedi. Tarayıcıdaki güncel sonuç görünümü ayrıca doğrulanmadı. BTC FRESH iken yeni giriş engeli ENTRY_HALTED olarak doğrulandı.
+
+[GitHub doğrulaması](https://github.com/uzeyireshref/agentrader/actions/runs/49157862240) geçti. Yerel tam kabulde 2.723 Python testi geçti. Etkin VPS `57917ed`. BTC açıkken ETH girişi doldu ve iki koruma eşleşti. Web işçisinin ilk kapanış onayında makbuz UNKNOWN kaldı. Aynı komut bakım veya ikinci satış olmadan APPLIED / FULL_FILL oldu. Gerçekleşen miktar istenene eşit. ETH CLOSED, rezerv RELEASED. Borsada yalnız önceki BTC ve sıfır açık emir doğrulandı. BTC izlemesi FRESH, belirsiz komut sayısı sıfır olduğu halde işçi yönetim kilidi nedeniyle NOT_READY kaldı. İlk makbuzdan güncel komut durumuna geçiş ve sonraki girişe otomatik hazırlık açık.
+
 ## 14 Aralık 2026 · 32. tur yerel kabul
 
 Önceki ağsız deneydeki aynı stopsuz BTC ve korumalı ETH ile izleme 27 okumadan 23–24’e, ilk kapanış POST öncesi 20 okumadan 16’ya indi. 310 ms ilk adayda NOT_SENT kaldı. Aynı turda yönetimi doğrulanan, giriş kalanı terminal ve stopu bilinçli kapalı eşin doğrulama zamanını kapanışta dikkate alınca beş gecikme koşusu da tek POST ile APPLIED oldu. İlk makbuz UNKNOWN, nihai durum iki ek izlemeye kadar ölçüldü. 15 özel senaryoyu içeren 636 kontrol geçti. Bu sonuç süre sınırlarını değiştirmez ve VPS kabulünün yerine geçmez.

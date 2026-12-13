@@ -334,6 +334,21 @@ class MultiSessionTests(unittest.TestCase):
             self.assertEqual(self.x.calls,before)
         self.x.orders[cid]['status']='CANCELED'
         auto,wallet,mismatch,maintenance,pending=False,'1.19',False,'0.12','0'
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.settings import WebSettings
+        from agentrader.shared.mutation_deadline import MutationDeadline
+        engine=BotEngine(WebSettings(owner='local:test'),self.x,self.store,self.limits)
+        def resume():
+            return engine._confirm_control(dict(kind='RESUME_MONITOR',session_id=sid),MutationDeadline.from_duration(30))
+        self.store.halt('operator')
+        self.assertFalse(resume()['entry_halt_cleared'])
+        self.assertEqual(self.store.halt_reason(),'operator')
+        self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
+        mismatch=True
+        self.assertFalse(resume()['entry_halt_cleared'])
+        mismatch=False
+        self.assertTrue(resume()['entry_halt_cleared'])
+        self.assertIsNone(self.store.halt_reason())
         runner.limits=replace(self.limits,max_positions=1)
         with self.assertRaises(PreflightRejection) as raised:runner.open(target,1,True)
         self.assertEqual(raised.exception.reason,'POSITION_COUNT_LIMIT')

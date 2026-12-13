@@ -407,18 +407,18 @@ def _finish_without_position_order(commands,body,evidence,phase,state='NOT_SENT'
     return commands._finish(body['command_id'],state,result)
 
 
-def run(commands,body):
+def run(commands,body,*,defer_close_cleanup=False):
     deadline=command_deadline(body)
     action=None
     ceiling=None
     while True:
-        result=_run_child(commands,body,deadline,action,ceiling)
+        result=_run_child(commands,body,deadline,action,ceiling,defer_close_cleanup)
         if not isinstance(result,tuple):
             return result
         action,ceiling=result
 
 
-def _run_child(commands,body,deadline,previous_action,ceiling):
+def _run_child(commands,body,deadline,previous_action,ceiling,defer_close_cleanup):
     from agentrader.bot.order_rules import validate_order
     from agentrader.bot.order_send_guard import validate_before_send
     from agentrader.bot.close_status import close_status, read_open_protections, unresolved_closes
@@ -632,6 +632,13 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             remaining=final.available-filled
             if remaining>0:
                 return action,amount-filled
+        elif (op==CLOSE and candidate and defer_close_cleanup and actual['status']=='FILLED'
+              and number(actual['executedQty'])==q==amount and not commands.store.db.execute(
+                  'SELECT 1 FROM control WHERE name=?',('bot_monitor_paused:'+s['id'],)).fetchone()):
+            # The worker immediately monitors this session first, outside the sale deadline.
+            return commands._finish(body['command_id'],'UNKNOWN',dict(phase='FULL_FILL',
+                child_order_id=actual['orderId'],child_status=actual['status'],automatic_resend=False,
+                filled_quantity=actual['executedQty'],requested_quantity=params['quantity']))
         outcome=runner.manage(s['id'],True)
         if op==REVERSE and outcome.get('state')=='CLOSED' and number(actual['executedQty'])==q:
             check_execution_authority(deadline,target_deadline)

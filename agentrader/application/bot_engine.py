@@ -722,6 +722,17 @@ class BotEngine:
                 raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
             mark = marks[-1] if marks else None
             from agentrader.bot.single_evidence import read_session_evidence
+            verified = baseline.get('status')=='protected' and baseline.get('protections_verified',0)>=2
+            if (management_halt and sole_session and s['engine']=='v2' and not closing
+                    and 'service_stop:'+s['id'] not in before and s['status']=='MANAGING_WITHOUT_STOP'
+                    and baseline.get('status')=='without_stop' and s['plan']['stop'] is None):
+                from agentrader.bot.account_ownership import AccountOwnership
+                account = self.x.get('/fapi/v3/account')
+                if not isinstance(account,dict) or not isinstance(account.get('positions'),list):
+                    raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
+                legs = AccountOwnership(runner).verify(account_positions=account['positions'])['sessions']
+                verified = (len(legs)==1 and legs[0]['session_id']==s['id']
+                            and legs[0].get('stop_disabled') and legs[0].get('isolated_risk_reserved'))
             with transaction(self.store) as db:
                 deadline.check()
                 evidence = read_session_evidence(db, s['id'])
@@ -739,14 +750,11 @@ class BotEngine:
                 except MarketDataDeferred:
                     raise BotError('MONITOR_RECONCILIATION_REQUIRED', 409) from None
                 db.execute('DELETE FROM control WHERE name IN (?,?)',(pause_key,'bot_monitor_retry:'+s['id']))
-                # Only this monitor's halt can be released, after an exact
-                # protected baseline for the sole active session.
                 active=self.store.sessions()
                 cleared=False
-                if (len(active)==1 and active[0]['id']==s['id'] and baseline.get('status')=='protected'
-                        and baseline.get('protections_verified',0)>=2 and not uncertain_financial(self.store)):
-                    cleared=db.execute('DELETE FROM control WHERE name=? AND value=?',
-                        ('halt','V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')).rowcount==1
+                if management_halt and sole_session and verified and len(active)==1 and active[0]['id']==s['id']:
+                    cleared=db.execute("DELETE FROM control WHERE name='halt' AND rowid=? AND value=?",
+                        (management_halt[0],before['halt'])).rowcount==1
                 deadline.check()
             return dict(state='MONITOR_RESUMED',session_id=s['id'],reconciled_state=baseline['state'],order_sent=False,entry_halt_cleared=cleared)
         if payload['kind']=='HALT_ENTRY':
@@ -807,7 +815,8 @@ class BotEngine:
         payload=r['payload']
         if r['kind']=='COMMAND':
             with execution_authority(deadline):
-                return self.commands.apply(payload['command_id'],payload['digest'],execute=True)
+                return self.commands.apply(payload['command_id'],payload['digest'],execute=True,
+                                           defer_close_cleanup=review_gate is not None)
         if r['kind']=='CONTROL':
             from agentrader.bot.history import IncompleteHistory
             from agentrader.bot.single_recovery import ProtectionEvidenceError

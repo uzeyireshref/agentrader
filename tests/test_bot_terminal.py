@@ -509,11 +509,11 @@ class BotTerminalTests(unittest.TestCase):
                 dispatch_time = mono
             return result
 
-        def position_run(commands, body):
+        def position_run(commands, body, **options):
             nonlocal in_close
             in_close = True
             try:
-                return run_position(commands, body)
+                return run_position(commands, body, **options)
             finally:
                 in_close = False
 

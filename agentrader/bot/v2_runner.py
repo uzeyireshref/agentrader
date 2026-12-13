@@ -2002,7 +2002,7 @@ class V2Runner:
 
     def _manage_exposure(self, s, entry, execute, restoring, protection_only, *, growing=False, details=None):
         from agentrader.shared.restore_fence import RestoreReviewRequired, verified_recovery_request
-        from agentrader.shared.mutation_deadline import MutationDeadline
+        from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired
         from agentrader.shared.transport import RequestBudgetExpired
         sid = s['id']
         algos = {}
@@ -2254,7 +2254,7 @@ class V2Runner:
                     try:
                         self._request_withdrawal(s, '/fapi/v1/algoOrder', {'clientAlgoId': cid})
                         current = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
-                    except (RequestBudgetExpired, LocalRateLimit) as error:
+                    except (RequestBudgetExpired, LocalRateLimit, MutationDeadlineExpired) as error:
                         if error.delivery_status not in ('NOT_SENT','READ_FAILED'):raise
                         return cleanup_pending()
                     proposal = next(p for p in all_protections if p['params']['clientAlgoId'] == cid)

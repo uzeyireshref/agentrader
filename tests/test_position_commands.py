@@ -377,14 +377,17 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
         self.assertTrue(all(a['algoStatus']=='CANCELED' for a in self.x.algos.values()))
 
-    def test_local_quota_before_cleanup_keeps_reservation_until_next_observation(self):
+    def test_unsent_cleanup_keeps_reservation_until_next_observation(self):
         from agentrader.shared.errors import LocalRateLimit
+        from agentrader.shared.mutation_deadline import MutationDeadlineExpired
         send=self.x.request
+        failures=iter([MutationDeadlineExpired(),LocalRateLimit('quota',delivery_status='NOT_SENT')])
         def blocked(method,path,params):
-            if method=='DELETE':raise LocalRateLimit('quota',delivery_status='NOT_SENT')
+            if method=='DELETE':raise next(failures)
             return send(method,path,params)
         with patch.object(self.x,'request',blocked):
             prepared,receipt=self.execute(CLOSE)
+            self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLEANUP_REQUIRED')
         self.assertEqual((receipt['state'],self.runner.book.state(self.sid)),('UNKNOWN','COMMITTED'))
         self.assertIsNone(self.store.halt_reason())
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
@@ -404,13 +407,11 @@ class PositionCommandTests(unittest.TestCase):
         created = self.service.create(peer, self.owner)
         self.service.authorize(peer['plan_id'], 1, created['authorization_token'], 'approve', self.owner)
         eth = self.runner.open(peer['plan_id'], 1, True)['session_id']
-        finish = self.commands._finish
-        def defer_receipt(cid, state, result):
-            return finish(cid, 'UNKNOWN' if state == 'APPLIED' else state, result)
-
-        with patch.object(self.commands, '_finish', side_effect=defer_receipt):
-            prepared, receipt = self.execute(CLOSE)
-        self.assertEqual(receipt['state'], 'UNKNOWN')
+        prepared = self.commands.prepare(self.request(CLOSE))
+        receipt = self.commands.apply(prepared['command_id'],prepared['digest'],execute=True,defer_close_cleanup=True)
+        self.assertEqual((receipt['state'],receipt['close_phase']), ('UNKNOWN','FULL_FILL'))
+        self.assertEqual(self.runner.book.state(self.sid), 'COMMITTED')
+        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
         self.assertEqual(self.runner.book.state(self.sid), 'RELEASED')
         writes = list(self.x.calls)
         # Quota pressure on the peer must neither clear UNKNOWN nor pause monitoring.
