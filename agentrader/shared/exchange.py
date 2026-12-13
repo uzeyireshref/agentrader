@@ -133,7 +133,7 @@ class DemoExchange:
 
     def _signed_request(self,method,path,params):
         headers = {}
-        if method == 'GET' and path == '/fapi/v1/exchangeInfo':
+        if method == 'GET' and not params and path in ('/fapi/v1/exchangeInfo','/fapi/v1/symbolConfig','/fapi/v1/leverageBracket'):
             headers['Accept-Encoding'] = 'gzip'
         values = dict(params or {})
         if path == '/fapi/v1/listenKey' and values:

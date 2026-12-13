@@ -20,12 +20,12 @@ from agentrader.shared.errors import ExchangeError
 
 
 def session_setting(session, rows):
-    matches = [r for r in rows if r['symbol']==session['symbol']]
+    from agentrader.bot.v2_preflight import symbol_setting
+    setting = symbol_setting(rows,session['symbol'],'PEER_SETTINGS_UNVERIFIED')
     expected = session['plan']['execution']
-    if (len(matches)!=1 or int(matches[0]['leverage'])!=expected['leverage']
-            or matches[0]['marginType']!=expected['margin_mode']):
+    if int(setting['leverage'])!=expected['leverage'] or setting['marginType']!=expected['margin_mode']:
         raise PreflightRejection('PEER_SETTINGS_UNVERIFIED','Oturum kaldıraç veya teminat modu doğrulanamadı.')
-    return matches[0]
+    return setting
 
 
 def _normal_reduce_only_matches(params, reply):
@@ -131,21 +131,18 @@ class AccountOwnership:
             setting = session_setting(s,settings)
             # Legacy sessions remain manageable alone; they are never silently
             # assigned an invented risk envelope to admit another live session.
-            reservation = peer.book.state(s['id'])
-            if reservation=='RELEASED':
-                raise ValueError('Etkin oturumun risk rezervi serbest bırakılamaz.')
-            reserved=self.store.db.execute('SELECT body FROM risk_reservations WHERE reservation_id=?',(s['id'],)).fetchone()
-            reserved=json.loads(reserved['body'])
             exposures=s['prepared'].get('exposures') if s['engine']=='v2' else s['compiled']['exposures']
-            if (not exposures or reserved['owner']!=self.runner.service.owner or
-                    reserved['plan_digest']!=s['plan_ref']['digest'] or reserved['exposures']!=exposures):
+            if not exposures:
                 raise ValueError('Eş oturumun risk rezervi planla uyuşmuyor; eski kayıt kendiliğinden devralınmaz.')
+            reservation = peer.book.assert_binding(s['id'],self.runner.service.owner,s['plan_ref']['digest'],exposures)
             scoped.append((s,peer,setting,reservation,exposures))
             if (s['engine']=='v2' and s['status']=='PROTECTED' and not s['exits']
                     and closing_session is None and (account_positions is not None or filled_entry)):
                 groups.append((s,[p['params']['clientAlgoId'] for p in s['protections']
                                   if p['params']['clientAlgoId'] in listed]))
-        pending_reads = single_details(self.x,groups,filled_entry)
+        entries = self.runner.monitor_entries if filled_entry and groups else None
+        sequence = self.x.mutation_sequence if entries is not None else None
+        pending_reads = single_details(self.x,groups,filled_entry,entries=entries)
         for s,peer,setting,reservation,exposures in scoped:
             proposals=([s['prepared']['entry']]+s['exits'] if s['engine']=='v2' else
                        [r['proposal'] for r in s['orders']])
@@ -372,6 +369,8 @@ class AccountOwnership:
                 mode = setting['marginType']
                 auto = setting.get('isAutoAddMargin')
                 if mode=='ISOLATED' and auto is not False and auto!='false':
+                    if amount and account_positions is not None and s['plan']['stop'] is None:
+                        raise PreflightRejection('SESSION_STOP_DISABLED','Stopsuz eşte otomatik teminat eklemenin kapalı olduğu doğrulanamadı.')
                     continue
                 if s['plan']['stop'] is None and mode=='ISOLATED':
                     if (terminal and filled and reservation=='COMMITTED' and len(exposures)==1
@@ -409,7 +408,9 @@ class AccountOwnership:
                 # A stopless plan reserves its entire isolated principal. Never credit it as free cash.
                 if (key in stopless_limits and entry>0 and 0<wallet*isolated[key]<=stopless_limits[key]
                         and p.get('marginAsset')=='USDT' and p.get('unRealizedProfit') is not None
-                        and 0<number(p.get('positionInitialMargin',0))<=wallet+number(p['unRealizedProfit'])):
+                        and 0<(maintenance:=number(p.get('maintMargin',0)))<number(p.get('positionInitialMargin',0))
+                        and number(p.get('openOrderInitialMargin',-1))==0
+                        and wallet+number(p['unRealizedProfit'])>maintenance):
                     stopless_wallets[key]=wallet
                 elif entry<=0 or wallet<=0 or wallet+opening_fees.get(key,0)<abs(q)*entry/isolated[key]:
                     if key in stopless_limits:
@@ -481,6 +482,12 @@ class AccountOwnership:
         if not operator_orders:
             save_trade_checkpoints(self.store.db, checkpoints)
         if verified_trades is not None:verified_trades.update(observed_trades)
+        # Only fully reconciled terminal entries can be shared within this monitor turn.
+        if entries is not None and sequence == self.x.mutation_sequence:
+            for s,_ in groups:
+                order = normal_map.get((s['symbol'],s['entry_id']))
+                if order and order['status']=='FILLED':
+                    entries[sequence,s['id'],s['symbol'],s['entry_id']] = raw_order(order)
         return {'sessions':proofs,'funded_candidates':funded_candidates,
                 'positions':expected,'digest':digest(proofs),
                 **({'terminal_intents':terminal_intents,'checkpoints':checkpoints} if operator_orders else {})}

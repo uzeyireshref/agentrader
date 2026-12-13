@@ -293,15 +293,15 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
     if cursor:
         start = next((i for i,s in enumerate(sessions) if s['id'] >= cursor[0]),0)
         sessions = sessions[start:] + sessions[:start]
-    if sessions:
-        # Give the new SINGLE its first protection pass, then resume the previous rotation.
-        if first_session:
-            sessions.sort(key=lambda s: not (s['id']==first_session and s.get('engine')=='v2'))
-        # Rotate the first slot even if the final session consumed the remainder.
-        with engine.store.db:
-            engine.store.db.execute("INSERT OR REPLACE INTO control VALUES('monitor_next_session',?)",(sessions[1%len(sessions)]['id'],))
+    if first_session:
+        sessions.sort(key=lambda s: not (s['id']==first_session and s.get('engine')=='v2'))
+    resume = None
+    filled_entries = {}
+    turn_started = time.monotonic()
     for index,session in enumerate(sessions):
         if remaining_budget(12) <= 0:
+            if resume is None:
+                resume = index
             for deferred in sessions[index:]:
                 engine.store.runtime_health(deferred['id'],dict(state='MONITOR_BUDGET_DEFERRED'),time.time())
             break
@@ -339,6 +339,9 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                     engine.x.sync_time()
                 engine.owned_session(sid)
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
+                if (session.get('engine')=='v2' and len(sessions)>1 and mutation_before is not None
+                        and not (retrying or halted) and time.monotonic()-turn_started < engine.limits.max_age_seconds):
+                    runner.monitor_entries = filled_entries
                 if halted and pause_key in flags and session.get('engine') in ('v2','grid-v2','neutral-v2'):
                     from agentrader.bot.halted_entries import manage_halted_risk
                     risk = manage_halted_risk(runner,session)
@@ -355,6 +358,8 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                     with request_budget(12 if terminal_read and not recovering else None):
                         report = next(monitor_session(runner, sid, execute=not recovering, iterations=1))
             if report['state'] == 'MONITOR_BUDGET_DEFERRED':
+                if remaining_budget(12)<=0:
+                    resume = index
                 from agentrader.shared.mutation_deadline import suspend_monitor_entries
                 suspend_monitor_entries()
                 if timers and remaining_budget(12)>0:
@@ -391,6 +396,8 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                 continue
             if ((isinstance(exc,RequestBudgetExpired) or remaining_budget(12)<=0 and isinstance(exc,ExchangeError)) and mutation_before is not None
                     and mutation_before==getattr(engine.x,'mutation_sequence',None) and not uncertain):
+                if remaining_budget(12)<=0:
+                    resume = index
                 engine.store.runtime_health(sid,dict(state='MONITOR_TIMER_DEFERRED' if timers and remaining_budget(12)>0 else 'MONITOR_BUDGET_DEFERRED',service_stopped=False),time.time())
                 tick_timers(engine,timers)
                 continue
@@ -435,6 +442,11 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
             verified_at[sid] = time.monotonic()
         engine.store.runtime_health(sid,report,time.time(),pause=pause)
         tick_timers(engine,timers)
+    if sessions:
+        # Resume the unfinished tail. Rotate if the first session alone exhausted the turn.
+        next_id = sessions[(resume or 1) % len(sessions)]['id']
+        with engine.store.db:
+            engine.store.db.execute("INSERT OR REPLACE INTO control VALUES('monitor_next_session',?)",(next_id,))
     return remaining_budget(12) > 0
 
 

@@ -1,5 +1,37 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 28. tur · 13 Aralık 2026
+
+Tam risk rezervli izole eş için açık zararın başlangıç teminatını azaltması tek başına başka sembolü engellemiyor. [Binance pozisyon alanları](https://developers.binance.com/docs/derivatives/usds-margined-futures/trade/rest-api/Position-Information-V3) üzerinden bakım teminatı ve açık emir yükü doğrulanıyor. Geçersiz plan zamanı ayrı ret kodu taşıyor.
+
+## 27. tur · 13 Aralık 2026
+
+Toplu hesap yanıtları da mevcut gzip yolunu kullanıyor. Çoklu SINGLE açılışında yalnız tam dolmuş tek girişin gerçekleşmelerini ortak sahiplik kontrolü doğruluyor. Strateji fiyatı açık emirlerle birlikte okunuyor. Son gönderim öncesi ayrı fiyat kontrolü korunuyor.
+
+## 26. tur · 13 Aralık 2026
+
+Web SINGLE son risk kontrolü hedef ve eşlerin basamaklarını tek güncel hesap yanıtından seçiyor. Tek eşe özel ayar sorgusu ayrımı kaldırıldı. Her rezervin kendi sembolü, nominali ve kaldıracı doğrulanıyor. Önizleme verisi gönderime taşınmıyor.
+
+## 25. tur · 13 Aralık 2026
+
+Fiyat, sembol ve teminat kontrollerindeki genel istisnalar ret nedenini kaybettiriyordu. Ortak doğrulamalar mevcut ön kontrol kodlarını kullanıyor. Beklenmeyen istisna metni kullanıcıya taşınmıyor.
+
+## 24. tur · 13 Aralık 2026
+
+İşçi sonraki turu önceden ikinci oturuma ayarlıyordu. İlk iki oturum tamamlandığında üçüncü oturum beklerken ikinci tekrar izleniyordu. Artık süre dolduğunda yarım kalan oturumdan devam ediliyor. İlk oturum bütün süreyi tek başına tüketirse sıra diğerlerine geçiyor. Yeni girişin ilk koruma önceliği korundu.
+
+Birden fazla korumalı SINGLE aynı turda birbirinin girişini yeniden okuyordu. İşçi artık sahipliği doğrulanmış FILLED girişini aynı oturum, sembol, istemci kimliği ve yazım sayacıyla eşleştiriyor. Paylaşım turla sona eriyor. Devam eden emirlerde ve değişebilen hesap verilerinde yeni okuma sürüyor. İlk koşuda eksik engine alanı eski kayıtları bozdu. Alan yoksa paylaşım uygulanmıyor.
+
+## 23. tur · 13 Aralık 2026
+
+Çoklu SINGLE yönetiminde tam dolmuş korumalı giriş tek normal emirse, bağlı dolum yoksa ve korumalar hâlâ NEW ise beklenen miktar girişten çıkarılıyor. Hesap sahipliği karardan önce gerçekleşme geçmişini yeniden doğruluyor. Kısmi dolum, toparlanma ve kapanış kanıtı yolları önceki okumayı koruyor.
+
+## 22. tur · 13 Aralık 2026
+
+Her okumada yeniden kurulan TLS bağlantısının maliyeti VPS’te ayrıştırıldı. Doğrudan GET için aynı süre bütçesinde, aynı sunucu ve TLS bağlamındaki boş bağlantılar yeniden kullanılıyor. Yanıt verisi saklanmıyor. Proxy ve yazma yolu aynı kaldı. Bütçe bitince bağlantılar kapanıyor.
+
+Rezerv durumu ve plan bağı tek satırdan doğrulanıyor. GRID ve eş oturum sahipliği aynı kontrolü kullanıyor. Toplu sembol ayarı zaten okunmuşsa hedef ayarı bu yanıttan seçiliyor. Eksik veya çift satır, onayda SYMBOL_SETTINGS_UNVERIFIED üretiyor. Tek sembol için bütün kaldıraç basamaklarını indirmek Demo ölçümünde daha pahalıydı.
+
 ## 21. tur · 13 Aralık 2026
 
 Kapanışta iptal sonrası son okumanın süresi dolduğunda bot aynı turdaki iptali belirsiz sayıp hesabı durdurabiliyordu. Artık yalnızca finansal belirsizlik yoksa son GET zaman aşımı mevcut CLEANUP_REQUIRED yoluna dönüyor. Kapanış yeniden doğrulanana kadar rezerv tutuluyor.

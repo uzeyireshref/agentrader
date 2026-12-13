@@ -5,7 +5,7 @@ verified USDT collateral and convert the aggregate USD ceiling conservatively.
 No settings or orders are changed here.
 """
 from agentrader.bot.history import trading_income_usdt
-from agentrader.bot.brackets import select_bracket, symbol_brackets
+from agentrader.bot.brackets import select_bracket, symbol_brackets, symbol_row
 import time
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from datetime import datetime, timezone
@@ -14,20 +14,13 @@ from fractions import Fraction
 from math import lcm
 
 from agentrader.bot.management import split_targets
-from agentrader.bot.order_rules import validate_order
+from agentrader.bot.order_rules import fresh, symbol_filters, validate_order
 from agentrader.bot.plan_v2 import validate_v2
 from agentrader.bot.plans import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.lot_rules import order_lots
 from agentrader.bot.stop_costs import budget_unit_cost, single_prices
 from agentrader.bot.risk import number
-
-
-def fresh(data, symbol, now_ms, max_age):
-    if data.get('symbol') != symbol or type(data.get('time')) is not int:
-        raise ValueError('Fiyat sembolü/zamanı eksik.')
-    if not -1000 <= now_ms-data['time'] <= max_age*1000:
-        raise ValueError('Fiyat veya varlık endeksi eski.')
 
 
 def usdt_eligibility(info):
@@ -38,31 +31,24 @@ def usdt_eligibility(info):
 def collateral_usdt(account, config, index=None, *, asset_eligibility=None):
     multi = config.get('multiAssetsMargin')
     if type(multi) is not bool:
-        raise ValueError('Çoklu varlık modu doğrulanamadı.')
-    assets = [a for a in account['assets'] if a['asset'] == 'USDT']
-    if len(assets) != 1:
-        raise ValueError('USDT teminat kaydı gerekli.')
-    asset = assets[0]
-    available = number(asset['availableBalance'])
-    if multi:
-        # Account v3 omits the V2 eligibility flag. Exchange information publishes
-        # the same asset property; any explicit denial still blocks valuation.
-        flags=[v for v in (asset.get('marginAvailable'),asset_eligibility) if v is not None]
-        if not flags or any(type(v) is not bool or v is False for v in flags) or index is None:
-            raise ValueError('USDT teminat uygunluğu/endeksi gerekli.')
-        # In Multi-Assets mode availableBalance can include other currencies.
-        # Cap capacity by actually held USDT, exclude positive unrealized PnL,
-        # and deduct existing initial margin instead of counting foreign assets.
-        own=number(asset['walletBalance'])+min(number(asset['unrealizedProfit']),Decimal(0))-number(asset['initialMargin'])
-        if number(asset['initialMargin'])<0:raise ValueError('USDT başlangıç teminatı geçersiz.')
-        available=min(available,own)
-        # USD needed to acquire one USDT: use the larger quoted rate.
-        rate = max(number(index['index']), number(index['askRate']))
-        if rate <= 0 or number(index['index']) <= 0 or number(index['askRate']) <= 0:
-            raise ValueError('USDT/USD dönüşüm fiyatı geçersiz.')
-        ceiling = number(account['availableBalance']) / rate
-    else:
+        raise PreflightRejection('MULTI_ASSETS_UNVERIFIED','Çoklu varlık modu doğrulanamadı.')
+    try:
+        asset, = (a for a in account['assets'] if a['asset']=='USDT')
+        available = number(asset['availableBalance'])
         ceiling = number(account['availableBalance'])
+        if multi:
+            # Account v3 may omit eligibility. Any explicit denial still wins.
+            flags = [v for v in (asset.get('marginAvailable'),asset_eligibility) if v is not None]
+            margin = number(asset['initialMargin'])
+            rates = number(index['index']), number(index['askRate'])
+            if not flags or any(v is not True for v in flags) or margin<0 or min(rates)<=0:
+                raise ValueError
+            # Exclude foreign assets and positive PnL, using the higher USD cost of one USDT.
+            own = number(asset['walletBalance']) + min(number(asset['unrealizedProfit']),Decimal(0)) - margin
+            available = min(available,own)
+            ceiling /= max(rates)
+    except (KeyError, TypeError, ValueError):
+        raise PreflightRejection('COLLATERAL_UNVERIFIED','USDT teminatı veya dönüşüm kuru doğrulanamadı.') from None
     value = min(available, ceiling)
     if value <= 0:
         raise PreflightRejection('COLLATERAL_INSUFFICIENT','Doğrulanmış kullanılabilir USDT teminatı yok.')
@@ -100,22 +86,36 @@ def read_results(exchange, requests):
     return tuple(partial(exchange.get,path,params) for path,params in requests)
 
 
-def single_details(exchange, groups, filled_entry=None):
+def single_details(exchange, groups, filled_entry=None, *, entries=None):
     """One bounded read group. Keep each result scoped to its session and order kind."""
     requests = {}
+    known = {}
     for session, ids in groups:
         sid = session['id']
         if not (filled_entry and sid==filled_entry[0] and filled_entry[1]['status']=='FILLED'):
-            requests[sid,None] = ('/fapi/v1/order',{'symbol':session['symbol'],'origClientOrderId':session['entry_id']})
+            order = entries.get((exchange.mutation_sequence,sid,session['symbol'],session['entry_id'])) if entries else None
+            if order is None:
+                requests[sid,None] = ('/fapi/v1/order',{'symbol':session['symbol'],'origClientOrderId':session['entry_id']})
+            else:
+                known[sid,None] = lambda row=order: row
         for cid in ids:
             requests[sid,cid] = ('/fapi/v1/algoOrder',{'clientAlgoId':cid})
-    return dict(zip(requests,read_results(exchange,requests.values())))
+    return known | dict(zip(requests,read_results(exchange,requests.values())))
 
 
-def symbol_metadata(exchange,symbol,quotes=()):
-    return read_many(exchange,(
-        ('/fapi/v1/symbolConfig',{'symbol':symbol}),
-        ('/fapi/v1/leverageBracket',{'symbol':symbol}),('/fapi/v1/exchangeInfo',None))+quotes)
+def symbol_setting(rows, symbol, reason='SYMBOL_SETTINGS_UNVERIFIED'):
+    row = symbol_row(rows,symbol,reason)
+    leverage = str(row.get('leverage'))
+    if row.get('marginType') in ('CROSSED','ISOLATED') and leverage.isascii() and leverage.isdecimal() and int(leverage)>0:
+        return row
+    raise PreflightRejection(reason,'Sembol hesap ayarı doğrulanamadı.')
+
+
+def symbol_metadata(exchange,symbol,quotes=(),*,account_settings=None,portfolio_brackets=False):
+    requests = (('/fapi/v1/leverageBracket',None if portfolio_brackets else {'symbol':symbol}),('/fapi/v1/exchangeInfo',None)) + quotes
+    if account_settings is not None:
+        return (account_settings, *read_many(exchange, requests))
+    return read_many(exchange, (('/fapi/v1/symbolConfig',{'symbol':symbol}),) + requests)
 
 
 def _cross_margin_matches(account, margin, pending, pnl):
@@ -199,15 +199,14 @@ def account_inventory(exchange, symbol, *, allow_target_owned=False):
 
 
 def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=None,allow_target_owned=False,
-                          decision_only=False,peer_symbol=None):
+                          decision_only=False,portfolio_brackets=False):
     if clock is None:clock = time.time
     start = clock()
     from agentrader.shared.exchange import sync_for_reads
     sync_for_reads(exchange)
     peer_settings = None
     if ownership is not None and decision_only:
-        config, peer_settings = read_many(exchange, (('/fapi/v1/accountConfig',None),
-            ('/fapi/v1/symbolConfig',{'symbol':peer_symbol} if peer_symbol else None)))
+        config, peer_settings = read_many(exchange, (('/fapi/v1/accountConfig',None),('/fapi/v1/symbolConfig',None)))
     else:
         config=exchange.get('/fapi/v1/accountConfig')
     if config.get('canTrade') is not True:
@@ -226,7 +225,7 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
                                snapshot_mode=config['dualSidePosition'], snapshot_settings=peer_settings)
         if not allow_target_owned and any(s['symbol']==symbol for s in proof['sessions']):
             raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut bot oturumu var.')
-        single_entry = decision_only and not allow_target_owned and config['multiAssetsMargin'] is False
+        single_entry = decision_only and not allow_target_owned and config.get('multiAssetsMargin') is False
         unprotected = [leg for leg in proof['sessions'] if not leg['protected']
                        and not (single_entry and leg.get('stop_disabled') and leg.get('isolated_risk_reserved'))]
         if not allow_target_owned and unprotected:
@@ -235,21 +234,19 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
             raise PreflightRejection('SESSION_PROTECTION_UNVERIFIED','Eş oturumların etkin stop koruması doğrulanmalı.')
         if allow_target_owned and (not any(s['symbol']==symbol and s['protected'] for s in proof['sessions']) or
                                    any(not s['protected'] for s in proof['sessions'])):
-            raise ValueError('Risk artışında hedef dahil bütün oturumların koruması doğrulanmalı.')
+            raise PreflightRejection('SESSION_PROTECTION_UNVERIFIED','Risk artışında hedef dahil bütün oturumların koruması doğrulanmalı.')
     # With a daily cap, sample prices after the potentially paginated income history.
     from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
     need_income = not decision_only or limits.max_daily_loss is not None
-    prices = (('/fapi/v1/assetIndex', {'symbol':'USDTUSD'}),) if config['multiAssetsMargin'] else ()
+    multi = config.get('multiAssetsMargin')
+    prices = (('/fapi/v1/assetIndex', {'symbol':'USDTUSD'}),) if multi is True else ()
     prices += (('/fapi/v1/premiumIndex',{'symbol':symbol}),)
     settings,brackets,info,*quotes = (exchange.read_symbol_metadata(symbol) if isinstance(exchange,ReadOnlyDemoAccount)
-                                     else symbol_metadata(exchange,symbol,() if need_income else prices))
-    selected = [s for s in settings if s['symbol'] == symbol]
-    if len(selected) != 1:
-        raise ValueError('Sembol hesap ayarı doğrulanamadı.')
+                                     else symbol_metadata(exchange,symbol,() if need_income else prices,
+                                                          account_settings=peer_settings,portfolio_brackets=portfolio_brackets))
+    selected = symbol_setting(settings,symbol)
     ladder = symbol_brackets(brackets, symbol)
-    symbols = [s for s in info['symbols'] if s['symbol'] == symbol]
-    if len(symbols) != 1:
-        raise ValueError('Sembol filtreleri gerekli.')
+    metadata = symbol_row(info.get('symbols') if isinstance(info,dict) else None,symbol,'SYMBOL_FILTERS_UNVERIFIED')
     server_offset=getattr(exchange,'offset_ms',0)/1000
     midnight = datetime.fromtimestamp(start+server_offset, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     pnl = None
@@ -258,33 +255,30 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
         if proof is not None and any(number(s['amount']) for s in proof['sessions']):
             usdt=[a for a in account['assets'] if a['asset']=='USDT']
             if len(usdt)!=1 or 'unrealizedProfit' not in usdt[0]:
-                raise ValueError('Çoklu oturum günlük riski için USDT gerçekleşmemiş sonuç gerekli.')
+                raise PreflightRejection('COLLATERAL_UNVERIFIED','Çoklu oturum günlük riski için USDT gerçekleşmemiş sonuç gerekli.')
             pnl+=min(number(usdt[0]['unrealizedProfit']),Decimal(0))
     if not quotes:
         quotes=read_many(exchange,prices)
-    index=quotes[0] if config['multiAssetsMargin'] else None
+    index=quotes[0] if multi is True else None
     mark=quotes[-1]
-    if index is not None and not isinstance(index, dict):
-        raise ValueError('Tek USDTUSD endeksi bekleniyor.')
     end = clock()
     now_ms = int(end*1000) + getattr(exchange, 'offset_ms', 0)
     fresh(mark, symbol, now_ms, limits.max_age_seconds)
-    if index is not None:
+    if multi is True:
         fresh(index, 'USDTUSD', now_ms, limits.max_age_seconds)
     if not 0 <= end-start <= limits.max_age_seconds:
         raise PreflightRejection('SNAPSHOT_STALE','Hesap görünümü toplanırken eskidi.')
     if pnl is not None and datetime.fromtimestamp(end+server_offset, timezone.utc).date() != midnight.date():
         raise PreflightRejection('SNAPSHOT_STALE','Gün değişti; günlük kayıp görünümü yenilenmeli.')
-    return {'symbol_info': symbols[0], 'mark': mark, 'settings': selected[0],
+    return {'symbol_info': metadata, 'mark': mark, 'settings': selected,
             'settings_source': 'BINANCE_USDM_SYMBOL_CONFIG',
             'position_mode': 'hedge' if config['dualSidePosition'] else 'one-way',
-            'multi_assets': config['multiAssetsMargin'],
+            'multi_assets': multi,
             'collateral': str(collateral_usdt(account, config, index,asset_eligibility=usdt_eligibility(info))),
             'daily_loss': None if pnl is None else str(max(-pnl, Decimal(0))),
             'funded_peers': (_funded_peers(proof,positions,account,normal)
-                             if decision_only and proof and not allow_target_owned
-                             and config['multiAssetsMargin'] is False else {}),
-            'brackets': ladder, 'observed_at': start,
+                             if proof and single_entry else {}),
+            'brackets': ladder, 'portfolio_brackets': brackets if portfolio_brackets else None, 'observed_at': start,
             'finished_at': end, 'now_ms': now_ms, 'flat_verified': flat,
             'target_flat_verified':not allow_target_owned,'ownership_verified':proof is not None,
             'ownership_digest':proof['digest'] if proof else None}
@@ -305,7 +299,7 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
     if plan['entry'].get('order_options', {}).get('price_match'):
         raise PreflightRejection('PRICE_MATCH_UNBOUNDED', 'Yeni risk için açık limit fiyatı gerekli.')
     if snapshot.get('flat_verified') is not True and not (snapshot.get('target_flat_verified') is True and snapshot.get('ownership_verified') is True):
-        raise ValueError('Boş hesap kanıtı gerekli.')
+        raise PreflightRejection('ACCOUNT_NOT_FLAT','Boş hesap kanıtı gerekli.')
     now = time.time() if now is None else now
     if not 0 <= now-snapshot['observed_at'] <= limits.max_age_seconds:
         raise PreflightRejection('SNAPSHOT_STALE','Hesap görünümü eskidi.')
@@ -319,9 +313,9 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
                                         'Kaldıraç/teminat ayarı planla uyuşmuyor; otomatik değiştirilmedi.')
     info, mark = snapshot['symbol_info'], snapshot['mark']
     if info.get('quoteAsset') != 'USDT' or info.get('contractType', 'PERPETUAL') != 'PERPETUAL':
-        raise ValueError('USDT perpetual sözleşmesi gerekli.')
-    if info['symbol'] != plan['symbol'] or mark['symbol'] != plan['symbol']:
-        raise ValueError('Plan ve görünüm sembolü uyuşmuyor.')
+        raise PreflightRejection('CONTRACT_UNSUPPORTED','USDT perpetual sözleşmesi gerekli.')
+    if info.get('symbol') != plan['symbol'] or mark.get('symbol') != plan['symbol']:
+        raise PreflightRejection('SNAPSHOT_STALE','Plan ve görünüm sembolü uyuşmuyor.')
     price = number(mark['markPrice'])
     direction = 1 if plan['direction'] == 'LONG' else -1
     stop = number(plan['stop']) if plan['stop'] is not None else None
@@ -345,7 +339,7 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
             continue
         if abs(value-number(plan['entry']['reference_price']))/number(plan['entry']['reference_price'])*10000 > number(plan['entry']['max_drift_bps']):
             raise PreflightRejection('PRICE_DRIFT_EXCEEDED','Fiyat onaylı tolerans dışında.')
-    filters = {f['filterType']: f for f in info['filters']}
+    filters = symbol_filters(info,'OPEN')
     lot = filters['LOT_SIZE']
     market_lot = filters.get('MARKET_LOT_SIZE', lot)
     amount = number(plan['sizing']['amount'])

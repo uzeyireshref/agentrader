@@ -56,6 +56,7 @@ class ExitObservationPending(ValueError):
 class V2Runner:
     def __init__(self, service, exchange, limits, *, decision_only=False):
         self.decision_only = decision_only
+        self.monitor_entries = None
         self.service, self.x, self.limits = service, exchange, limits
         self.store = service.store
         self.journal = OrderJournal(self.store)
@@ -99,11 +100,9 @@ class V2Runner:
     def _snapshot(self,symbol,exclude_session=None):
         from agentrader.bot.account_ownership import AccountOwnership
         options = {'decision_only': True} if self.decision_only else {}
-        peers = [s for s in self.store.sessions() if s['id'] != exclude_session]
-        if peers:
-            options['ownership'] = AccountOwnership(self,exclude_session)
-            if len(peers)==1 and peers[0]['account_ref']==self.account_ref:
-                options['peer_symbol'] = peers[0]['symbol']
+        if any(s['id'] != exclude_session for s in self.store.sessions()):
+            options.update(ownership=AccountOwnership(self,exclude_session),
+                           portfolio_brackets=self.decision_only and exclude_session is not None)
         try:
             return collect_flat_snapshot(self.x,symbol,self.limits,**options)
         except ProtectionEvidenceError as error:
@@ -780,7 +779,7 @@ class V2Runner:
             result = self._read_order('/fapi/v1/order', {'symbol': s['symbol'], 'origClientOrderId': s['entry_id']})
         else:
             ids = [p['params']['clientAlgoId'] for p in s['protections'] if self.store.intent(p['params']['clientAlgoId'])]
-            pending = single_details(self.x,[(s,ids)])
+            pending = single_details(self.x,[(s,ids)],entries=self.monitor_entries)
             details.update((cid,pending[s['id'],cid]) for cid in ids)
             result = OrderEvidence(pending[s['id'],None](), algo=False)
         expected = effective_params(self.store,s['entry_id'])
@@ -1107,11 +1106,17 @@ class V2Runner:
         normal_details = conditional_orders | {order['clientOrderId']: order for order in normal_orders}
         if normal_evidence is not None:
             normal_evidence.update(normal_details)
-        trades, checkpoint = checked_trades_after_protections(self,s,normal_orders + children,algos)
-        expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
-        ps = s['prepared']['entry']['params']['positionSide']
-        # Sample positions after fills. Multi-session ownership checks open orders after peer details.
         multi = len(self.store.sessions()) > 1
+        # A filled entry alone fixes the expected quantity. AccountOwnership still
+        # reconciles every fill after reading peer details, before any decision.
+        if (multi and s['status'] in ('OPENING','PROTECTED') and entry['status']=='FILLED'
+                and len(normal_orders)==1 and not children and not recovering and verified_trades is None
+                and all(a['algoStatus']=='NEW' for a in algos.values())):
+            expected = number(entry['executedQty']) * (1 if entry['side']=='BUY' else -1)
+        else:
+            trades, checkpoint = checked_trades_after_protections(self,s,normal_orders + children,algos)
+            expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
+        ps = s['prepared']['entry']['params']['positionSide']
         reads = [('/fapi/v1/accountConfig', None), ('/fapi/v3/positionRisk', None),
                  ('/fapi/v1/symbolConfig', None if multi else {'symbol':s['symbol']})]
         if not multi:
@@ -2130,7 +2135,7 @@ class V2Runner:
         observed_orders = {}
         native_listing = []
         native_failures = [] if not execute and not restoring else None
-        strategy_marks = [] if details is not None else None
+        strategy_marks = [] if not restoring and entry['status']=='FILLED' else None
         exposure = self._exposure(s, entry, algos, observed_orders, exit_orders=exit_orders,
                                   recovering=restoring, native_listing=native_listing,
                                   native_failures=native_failures, strategy_marks=strategy_marks)

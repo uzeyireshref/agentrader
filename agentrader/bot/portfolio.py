@@ -86,7 +86,7 @@ def evaluate_portfolio(exposures,available_collateral,daily_loss,observed_at,now
     if collateral<=0 or (day is not None and day<0) or not 0<=fee<=Decimal('.1') or not 0<=buffer<=1000:
         raise ValueError('Portföy girdileri geçersiz.')
     if not 0<=number(now)-number(observed_at)<=limits.max_age_seconds:
-        raise ValueError('Portföy görünümü eski veya gelecekte.')
+        raise PreflightRejection('SNAPSHOT_STALE','Portföy görünümü eski veya gelecekte.')
     if not exposures: raise ValueError('En az bir maruziyet gerekli.')
     groups={}
     for leg in exposures:

@@ -237,7 +237,7 @@ class PlanService:
         now = time.time() if now is None else now
         validate_plan(plan)
         if not timestamp(plan['created_at']) <= now < timestamp(plan['expires_at']):
-            raise ValueError('Plan zamanı geçersiz veya süresi dolmuş.')
+            raise PreflightRejection('PLAN_TIME_INVALID','Plan zamanı geçersiz veya süresi dolmuş.')
         token = secrets.token_urlsafe(24)
         state = 'PENDING_APPROVAL' if plan['mode'] == 'A' else 'PENDING_ACTIVATION'
         proof = capture_authority(sample, now, timestamp(plan['expires_at']))

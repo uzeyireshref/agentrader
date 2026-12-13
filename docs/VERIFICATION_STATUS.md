@@ -1,5 +1,69 @@
 # Doğrulama durumu
 
+## 13 Aralık 2026 · 29. tur adayı
+
+6d3aa16 üzerindeki uygulama, test ve arayüz farkı SHA-256 `83515b159e56ede731462ea98d58facea3ba6a32496d349b88e950aa7d8cc653`. Bağımsız ağsız Ubuntu kabulü 11 farklı olay dizisi dahil 296 testi geçti. İki dolum, kalan iptali ve depo yeniden açılışı sonrasında eski rezerv korundu. Son kontrolde otomatik teminat açılırsa SESSION_STOP_DISABLED döndü. Odaklı 372 test geçti. Önizleme zamanı reddi 18 tekrarda görülmedi. Saat farkında kayma gözlendi, ilk olayın sebebi kesinleşmedi. Bu kayıt dış Demo veya 674 kabulünü kapatmaz.
+
+## 13 Aralık 2026 · 28. tur
+
+6d3aa16 üzerinde uygulama, test ve arayüz farkı SHA-256 `9a5bea279cc4283ca6dab738a81236801a15476841149a44682d3d9e16b49e40`. VPS etkin oturumu Demo yön, miktar, giriş kimliği ve rezerviyle eşleşti. Bellek kopyasında eski koşul SESSION_STOP_DISABLED verdi. Yalnız yeni koşulla seri GET denemesi süreyi aştı. Paralel GET ve VPS risk profiliyle başka sembolün sahiplik ve boşluk kontrolü 4,81 sn’de geçti. VPS değişmedi, Demo emri gönderilmedi.
+
+Yerel r28-before aynı reddi üretti. after tek giriş, stop ve hedefi doğruladı. late deneyinde iki geçerli ve altı bozuk son kontrol senaryosu geçti. normal ilk koşuda plan zamanında bir önizleme reddetti. Nedeni açık. Tekrar 17/17, zorlanmış iki zaman hatası PLAN_TIME_INVALID. Zaman kodu öncesi 2.719 Python testi geçti. Son kaynakta 398 Python, 607 arayüz ve 5 Chromium senaryosu geçti.
+
+## 13 Aralık 2026 · 27. tur
+
+2.719 Python testi geçti. Tek uyarı Starlette TestClient httpx kullanımından geldi.
+
+6d3aa16 üzerinde uygulama, test ve arayüz farkı SHA-256 `23716ecb5f5c768a8e2d42a38f7d8c705191801aeefa894756801b3f855c2f4c`. Demo salt okunur deneyde toplu kaldıraç sorgusu 26,89 sn sürdü. Gzip ve bağlantı paylaşımıyla başka bir koşuda 1,16 sn ölçüldü. Ağ koşulları eşitlenmedi. Üç sembolün tekil ve toplu basamakları eşleşti. Geçici kayıtla ETH ön kontrolü POSITION_OWNERSHIP_UNVERIFIED verdi. Demo yazımı yok.
+
+Yerel ağsız Ubuntu’da r27-control ve follow yalnız iki izleme kararında ayrıldı. Tek eşte giriş, stop ve hedef gönderimi 12,08 / 20,56 / 46,37 sn ve 12,09 / 19,34 / 23,51 sn. first ilk turda OPENING kaldı. follow iki takip turunda tekrar yazmadan PROTECTED oldu. İki eşte ilk turda üç emir ve PROTECTED doğrulandı. Ters sıralı büyük yanıtlar, 17 işlem, 5 basamak ve 4 gerçekleşme veya fiyat karşı örneği sınandı.
+
+## 13 Aralık 2026 · Yerel 26. tur
+
+6d3aa16 üzerinde uygulama, test ve arayüz farkı SHA-256 `e5ab424c68ff4ff250fbb60d6ed6c05a88a9f6dfb94fdca58452039b8bcecf4e`. Ağsız Ubuntu 24.04, geçici DB, sentetik broker. `.tmp/R/emir-engelleri-20261213/r26-before.log` iki NOT_SENT kaydını koruyor. Onay işinde saat sorgusundan girişe kadar iki eşte 41 GET 39’a, tek eşte 34 GET 31’e indi.
+
+ab deneyinde yalnız toplu basamak okumasını kapatmak her iki girişte REQUEST_BUDGET_PRE_DISPATCH üretti. Açıkken onaydan giriş, stop ve hedefe süreler iki eşte 15,50 / 22,80 / 25,92 sn, tek eşte 12,10 / 20,57 / 46,39 sn. after ilk turda tek eşin hedefini bulamadı. follow ve ab iki takip turunda tek hedef ve tüm oturumlarda PROTECTED gördü. Sonuçlar VPS ölçümü değildir.
+
+2.719 Python testi geçti. Tek uyarı Starlette TestClient httpx kullanımından geldi. 17 işlem, 5 bozuk veya daralan basamak ve yaklaşık 800 KB yanıtlı 2 yerel TLS deneyi geçti. Demo ve bağımsız kabul açık.
+
+## 13 Aralık 2026 · Yerel 25. tur
+
+6d3aa16 üzerindeki uygulama, test ve arayüz farkı SHA-256 `cac11defe8fa3b51fcac32d97b03967f9b642c1b2146d4cb85e2d6880d8d571b`. Ağsız Ubuntu 24.04, sentetik broker. İlk 11 ret gerekçesizdi. Son 12 deneyde onay ve kayıt özeti eşleşti, hedefe emir gönderilmedi. Chromium’da kapalı sözleşme ve eksik basamak gerekçeleri yenilemeden sonra Kayıtlar’da da görüldü.
+
+Son iki sınıflandırma öncesi 2.718 Python testi ve 17 işlem senaryosu geçti. Son kaynakta 367 Python, 607 arayüz testi ve 5 seçili tarayıcı senaryosu geçti. Ek Chromium deneyinde stopsuz uyarı önizlemeden önce göründü. İşçi giriş sonrası durunca yenilemede tek onay ve tek emir kaldı. Deneyler `.tmp/R/emir-engelleri-20261213/r25-*` altında. Demo ve VPS değişmedi.
+
+## 13 Aralık 2026 · Yerel 24. tur
+
+Son sıra düzeltmesini içeren complete koşusunda 2.718 Python testi geçti. Tek uyarı Starlette TestClient için httpx kullanımından geldi. Arayüz kodu bu turda değişmedi. VPS 6d3aa16 üzerinde kaldı.
+
+rotation aynı ilk oturum sırası ve 254 GET ile yalnız sonraki oturum seçimini değiştirdi. Eski seçimle BTCUSDT için son başarılı rapor 3,37 sn, ertelenme 23,59 sn ve sonraki başarı 31,55 sn oldu. Yeni seçimle 3,38, 23,60 ve 27,26 sn ölçüldü. Başarılı rapor aralığı 28,18 sn’den 23,88 sn’ye indi. İki koşuda da MARKET, stop ve hedef birer kez yazıldı ve üç oturum PROTECTED kaldı. Yeni sırada giriş ve stop arasındaki 5,52 sn içinde 24 GET sayıldı. Birinci fiyat okuması strateji kararını, ikincisi gönderim öncesi kontrolü besliyor. Tek bir koşuyla dış ağda hız veya kesintisiz izleme garantisi verilmez.
+
+Son kaynakta izleme sırası da düzeltildi. Uygulama ve test farkı SHA-256 `f97409181bce9b73876cc373993957b78aaf78165356351559076c19e777fbdc`. cursorbefore üç ve dört oturumda önce 0, 1, 1 sırasını yakaladı. Düzeltmeden sonra cursor 217 odaklı testi geçti. fair kontrollü saatle 2–8 oturum arasında 25 örnekte herkese sıra geldiğini doğruladı. Bu, yük altında kısa izleme aralığı garantisi vermez. cursorrace tek iptal ve iki korumalı oturumla tamamlandı. İlk koruma sırasında ertelenme sürüyor. Aşağıdaki ölçümler sıra değişikliğinden önceki sorgu sadeleştirmesine aittir.
+
+network deneyi yerel TLS sunucusunda bağlantıya 475 ms, GET yanıtına 237 ms, sentetik yazıma 712 ms uyguladı. Paylaşım kapalı ve açık sırasıyla 271 ve 254 GET, giriş 11,84 ve 11,59 sn, ilk stop 17,41 ve 17,10 sn. İki koşuda da bir eş ertelendi. Geçen süreye göre izleme kesildiği için toplamlar compare deneyinden farklı. Bu VPS ölçümü veya borsa kabulü değildir.
+
+* Taban 6d3aa16. agentrader, tests ve frontend farkı SHA-256 `59d3bb3bd1a712acd2318260f15f0d9e9d0069d68145dfeaac90f967f4254d43`. Dış ağa kapalı Ubuntu 24.04, geçici SQLite, sentetik borsa. Kayıtlar `../R/emir-engelleri-20261213/r24-*.log`. before aynı turda iki sembolün her biri için iki giriş okuması gösterdi. İlk release koşusunda engine alanı olmayan kayıtlar 13 KeyError üretti. Alan yoksa paylaşım yapılmayacak şekilde düzeltildi.
+* compare üçüncü SINGLE onayından iki takip turu sonuna kadar yalnızca paylaşımı kapatarak karşılaştırdı. Paylaşım kapalı ve açık sırasıyla 274 ve 257 GET, 37 ve 20 normal emir sorgusu. İki koşuda da 20 TLS bağlantısı, 91 koşullu emir ve 36 gerçekleşme okuması. MARKET, stop ve hedef birer kez gönderildi. matrix 17 onay deneyi geçti.
+* between iki tam dolmuş girişte iki sorgu, arada yazım sayacı değiştiğinde dört sorgu gördü. partial bekleyen, kısmi, iptal edilmiş ve ilerleyen LIMIT emirlerinin yeniden okunduğunu gösterdi. Geç stop değişimi CRITICAL_UNPROTECTED, yabancı gerçekleşme, yabancı emir, kaldıraç veya pozisyon modu değişimi SESSION_REVIEW_REQUIRED üretti. stale karşı deneyinde açık emir ve hesap ayarları ilk oturumdan taşınınca son üç sorun MANAGING göründü. Bu veriler paylaşılmıyor.
+* wall ve wallbefore aynı 360 ms tabanlı sentetik gecikmede gerçek beklemeler kullandı. Paylaşım açıkken giriş 12,79 sn, stop 18,64 sn, hedef 21,13 sn. İki eski oturumun ilk korumada izlemesi ertelendi. Sonraki iki turda üçü de yönetildi. En uzun başarılı rapor aralığı 29,56 sn, paylaşım kapalıyken 33,30 sn. Oturum sırası değiştiğinden süre farkı yalnızca sorgu azalmasına bağlanamaz. race eski stop gerçekleşince tek iptal, kapanan rezervin çözülmesi ve iki korumalı oturum gösterdi. Kuyrukta ertelenen izlemeler devam ediyor.
+
+## 13 Aralık 2026 · Etkin Demo 6d3aa16 ve yerel 23. tur
+
+race deneyinde yeni giriş sırasında eski stop doldu. Bir iptalden sonra kapanan rezerv RELEASED, kalan iki oturum PROTECTED, hesap durdurulmadı. Son turda bir izleme MONITOR_BUDGET_DEFERRED oldu. Bu deney koruma ve kapanış sonucunu doğrular. Kesintisiz izleme hâlâ açık.
+
+* Kullanıcının etkinleştirme onayından sonra bakım aracı yedek aldı ve sürümü seçti. İlk sağlık kontrolü NOT_READY ve STALE ile kaldı. API yeniden başlatıldı. post, finish ve sonraki post geçti. Etkin bağlantı ve deployed.json 6d3aa16, sağlık sonucu success, API ve işçi etkin, READY, FRESH, Guardian ARMED. Aynı Demo oturumu ve rezervi korundu. Bu aktivasyon 22 ve 23. turları içermiyor.
+* Yerel agentrader, tests ve frontend farkı SHA-256 `7d5ed38ce06052ecb46a3460ba194b03e4c2ff1eedb5aaa20b6afea0fb6237bb`. Ağsız Ubuntu 24.04, geçici SQLite, sentetik borsa. `../R/emir-engelleri-20261213/r23-*.log` içinde before aynı sembol için beklenen tek userTrades yerine iki okuma gösterdi. final 354 odaklı test geçti, Starlette uyarısı sürüyor. Aynı net miktarı veren yabancı alış ve satış yakalandı. late 17 onay senaryosu ve geç stop değişimi, yabancı gerçekleşme, yanlış kaldıraç ve yabancı açık emir deneyi geçti.
+* compare aynı kaynakta yalnız ilk gerçekleşme okumasını geri açarak üçüncü SINGLE ve sonraki iki işçi turunu karşılaştırdı. Önce ve sonra GET 284 ve 274, userTrades 46 ve 36, TLS bağlantısı iki koşuda da 20. Giriş, stop, hedef birer kez gönderildi, üç oturum da PROTECTED. Bu tek deneyden VPS gecikme garantisi çıkarılamaz. replay deneyinde pozisyon okuması sonrasında değişen stopa eski yanıt verilince CRITICAL_UNPROTECTED yerine MANAGING görüldü. İkinci koşullu emir okuması korunuyor.
+
+## 13 Aralık 2026 · 21. tur yayını ve yerel 22. tur
+
+Son kaynakta release 2.718 Python testi geçti. Tek uyarı Starlette TestClient için httpx desteğinin gelecekte kaldırılacak olması. Test istemcisi dışında emir iletiminde kullanılmıyor. Mevcut kilit değiştirilmedi. finalfocus 65 testte bağlantı kopması, bütçe sonu, ilk yazım yetkisi, eksik ve çift sembol ayarları sınandı.
+
+* GitHub main `6d3aa16d3724fdf892108cbbf2b7800b8f3799cf`. [Derleme ve aktarım](https://github.com/uzeyireshref/agentrader/actions/runs/49121888069) geçti. VPS makbuzu STAGED_NOT_ACTIVE. Arşiv ve wheel özetleri eşleşti, ayrı dizinde kurulum ve pip check geçti. Son gözlenen etkin sürüm aafa52f, tek Demo oturumu, READY, FRESH, Guardian ARMED. Otomatik onay incelemesi yeniden başlatmayı durdurdu. Etkinleştirme ve son kontrol açık.
+* 22. tur yerel uygulama, test ve arayüz farkı SHA-256 `698a9dd637a027e6536a1b284cd09ee72bee635913945fda7061cc14c005f0aa`. Kayıtlar `../R/emir-engelleri-20261213/r22-*.log`. Ubuntu 24.04, dış ağa kapalı süreçler, geçici SQLite ve sentetik broker. matrix ilk koşusunda eksik ve çift ayar satırı genel hata verdi. result 17 senaryoda üçüncü girişte bu iki nedenin NOT_SENT ile SYMBOL_SETTINGS_UNVERIFIED, değişen kaldıracın ACCOUNT_SETTINGS_MISMATCH verdiğini ve iki eski oturumun korunduğunu doğruladı. ui 607 arayüz ve seçili 5 Chromium deneyi geçti.
+* VPS üzerinde yalnız okuma ile Demo saat uç noktasına 12 istek. Yeni bağlantı 469–477 ms, açık bağlantı üzerinden yanıt 234–239 ms. Tek örnekte hesap geneli kaldıraç yanıtı yaklaşık 900 KB ve 2,416 sn, tek sembol 1,4 KB ve 0,733 sn. Bunlar emir süreleri değildir.
+* parallel deneyinde 32 imzalı GET ve 32 kota kontrolü için 32 yerine 8 bağlantı. end ilk koşusunda sentetik sunucu sayısal sorgu alanlarını metin bıraktı. Deney düzeltilince endb ve endold aynı 284 GET ile üç korumalı oturuma ulaştı. Yalnız taşıma kodu geri alındı. Yerel sunucunun varsayılan TCP ayarında yeni yol daha yavaştı (onay işi 4,297 sn, eski 1,390). Sunucuda TCP_NODELAY ile nodelay 1,166 ve 1,403 sn. compare ek olarak bağlantıya 47,5 ms ve GET yanıtına 23,7 ms gecikme verdi. Yeni ve eski sırayla giriş 1,36 ve 2,99 sn, stop 1,90 ve 4,15 sn, hedef 2,06 ve 4,61 sn. İki ek işçi turu dahil 20 ve 284 bağlantı. Yazımlar sentetik. Tekil ölçümler VPS hız garantisi vermez. 34,75 sn izleme aralığı ve tek yazıcı üzerinden gerçek Demo kabulü açık.
+
 ## 13 Aralık 2026 · 21. tur
 
 * Kapanış düzeltmeli uygulama ve test farkı SHA-256 `2bda56e0a2d866587868dd579bcc67d7795ee71f02147c541fcda8352495422e`. release 2.718 Python testi (bir bağımlılık uyarısı), releaseui 607 arayüz ve 5 seçili tarayıcı deneyi geçti. Yalnız mevcut kapanış testi güçlendirildikten sonra fark `4f7b13c63436f8a19c87cc8655ce1bef5fb64586201306218c1bdf6fda527b3b`, releasefocus 216 geçti. Aşağıdaki ilk kaynak ölçümleri kapanış düzeltmesinden öncedir.

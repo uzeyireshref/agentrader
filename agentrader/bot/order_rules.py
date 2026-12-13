@@ -18,37 +18,39 @@ KNOWN_FILTERS={'PRICE_FILTER','LOT_SIZE','MARKET_LOT_SIZE','MIN_NOTIONAL',
 
 def symbol_filters(symbol,operation):
     rows=symbol.get('filters')
-    if not isinstance(rows,list) or any(not isinstance(r,dict) or not isinstance(r.get('filterType'),str) for r in rows):
-        raise ValueError('Sembol filtreleri doğrulanamadı.')
-    filters={r['filterType']:r for r in rows}
-    if len(filters)!=len(rows) or filters.keys()-KNOWN_FILTERS:
-        raise ValueError('Tekrarlı veya desteklenmeyen sembol filtresi.')
-    if not {'PRICE_FILTER','LOT_SIZE','MIN_NOTIONAL'}<=filters.keys():
-        raise ValueError('Zorunlu sembol filtreleri eksik.')
+    filters={}
     required_fields={'PRICE_FILTER':('minPrice','maxPrice','tickSize'),
                      'LOT_SIZE':('minQty','maxQty','stepSize'),
                      'MARKET_LOT_SIZE':('minQty','maxQty','stepSize'),
                      'MIN_NOTIONAL':('notional',),'PERCENT_PRICE':('multiplierDown','multiplierUp')}
-    for name,fields in required_fields.items():
-        if name in filters:
-            for field in fields:
-                if number(filters[name].get(field))<0:raise ValueError('Sembol filtresi negatif olamaz.')
+    try:
+        if not isinstance(rows,list):raise ValueError
+        for row in rows:
+            name=row['filterType']
+            if name not in KNOWN_FILTERS or name in filters:raise ValueError
+            if any(number(row[field])<0 for field in required_fields.get(name,())):raise ValueError
+            if name in ('MAX_NUM_ORDERS','MAX_NUM_ALGO_ORDERS') and (type(row['limit']) is not int or row['limit']<0):raise ValueError
+            filters[name]=row
+        if not {'PRICE_FILTER','LOT_SIZE','MIN_NOTIONAL'}<=filters.keys():raise ValueError
+    except (KeyError,TypeError,ValueError):
+        raise PreflightRejection('SYMBOL_FILTERS_UNVERIFIED','Sembol filtresi geçersiz.') from None
     control=filters.get('POSITION_RISK_CONTROL')
     if control is not None and (control.get('positionControlSide')!='NONE' and operation=='OPEN'):
         # The public schema does not define all non-NONE values. Do not guess
         # which opening side is permitted. Owned reductions stay available.
         raise PreflightRejection('SYMBOL_RISK_RESTRICTED','Sembol pozisyon risk kontrolünde; yeni giriş uygunluğu doğrulanamadı.')
-    for name in ('MAX_NUM_ORDERS','MAX_NUM_ALGO_ORDERS'):
-        if name in filters and (type(filters[name].get('limit')) is not int or filters[name]['limit']<0):
-            raise ValueError('Açık emir limiti doğrulanamadı.')
     return filters
 
 
-def _fresh_reference(value,symbol,now_ms,max_age_seconds):
+def fresh(value,symbol,now_ms,max_age_seconds):
     if (not isinstance(value,dict) or value.get('symbol')!=symbol or
             type(value.get('time')) is not int or
             not -1000<=now_ms-value['time']<=max_age_seconds*1000):
-        raise ValueError('Tetik fiyat kaynağı eksik, eski veya yanlış sembolde.')
+        raise PreflightRejection('SNAPSHOT_STALE','Fiyat kaynağı eksik, eski veya yanlış sembolde.')
+
+
+def _fresh_reference(value,symbol,now_ms,max_age_seconds):
+    fresh(value,symbol,now_ms,max_age_seconds)
     price=number(value.get('price'))
     if price<=0:raise ValueError('Pozitif contract fiyatı gerekli.')
     return price
@@ -80,10 +82,12 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
         raise ValueError('Emir türü/yönü/işlemi geçersiz.')
     if operation == 'OPEN' and 'priceMatch' in params:
         raise PreflightRejection('PRICE_MATCH_UNBOUNDED', 'Yeni risk için açık limit fiyatı gerekli.')
-    if params['symbol']!=symbol['symbol'] or symbol['status']!='TRADING':
-        raise ValueError('Sembol işleme açık değil.')
-    if kind not in symbol.get('orderTypes',list(TYPES)):
-        raise ValueError('Emir türü bu sözleşmede desteklenmiyor.')
+    if params['symbol']!=symbol.get('symbol') or not symbol.get('status'):
+        raise PreflightRejection('SYMBOL_FILTERS_UNVERIFIED','Sembol veya işlem durumu doğrulanamadı.')
+    if symbol['status']!='TRADING':
+        raise PreflightRejection('SYMBOL_NOT_TRADING','Sembol işleme açık değil.')
+    if kind not in symbol.get('orderTypes',TYPES):
+        raise PreflightRejection('ORDER_TYPE_UNSUPPORTED','Emir türü bu sözleşmede desteklenmiyor.')
     if position_mode=='one-way':
         if ps!='BOTH':raise ValueError('One-way için BOTH gerekli.')
     elif position_mode=='hedge':
@@ -101,9 +105,9 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
         if reduce!=(operation!='OPEN'):raise ValueError('Reduce-only işlem amacıyla uyuşmuyor.')
         if 'reduceOnly' in params:params['reduceOnly']=str(reduce).lower()
     filters=symbol_filters(symbol,operation)
-    pf=filters['PRICE_FILTER'];tick=number(pf['tickSize'])
+    pf=filters['PRICE_FILTER']
     low,high=number(pf['minPrice']),number(pf['maxPrice'])
-    if min(tick,low,high)<0 or (high and low>high):raise ValueError('Fiyat filtresi geçersiz.')
+    if high and low>high:raise PreflightRejection('SYMBOL_FILTERS_UNVERIFIED','Fiyat filtresi geçersiz.')
     mark=number(mark_price)
     if mark<=0:raise ValueError('Güncel mark fiyatı gerekli.')
     def check_price(field):
@@ -116,7 +120,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
     band=filters.get('PERCENT_PRICE')
     if band is not None:
         down,up=number(band.get('multiplierDown')),number(band.get('multiplierUp'))
-        if not 0<down<=up:raise ValueError('Dinamik fiyat bandı geçersiz.')
+        if not 0<down<=up:raise PreflightRejection('SYMBOL_FILTERS_UNVERIFIED','Dinamik fiyat bandı geçersiz.')
         if 'price' in params:
             price=number(params['price'])
             if (side=='BUY' and price>mark*up) or (side=='SELL' and price<mark*down):
@@ -124,7 +128,7 @@ def validate_order(intent,symbol,position_mode,operation,mark_price,now_ms,*,
     if order_counts is not None:
         if (not isinstance(order_counts,dict) or any(type(order_counts.get(k)) is not int or order_counts[k]<0 for k in ('normal','algo'))
                 or type(additional_order) is not bool):
-            raise ValueError('Açık emir sayısı doğrulanamadı.')
+            raise PreflightRejection('ORDER_COUNT_UNVERIFIED','Açık emir sayısı doğrulanamadı.')
         total=order_counts['normal']+order_counts['algo']+int(additional_order)
         algos=order_counts['algo']+int(additional_order and kind in CONDITIONAL)
         if ('MAX_NUM_ORDERS' in filters and total>filters['MAX_NUM_ORDERS']['limit'] or

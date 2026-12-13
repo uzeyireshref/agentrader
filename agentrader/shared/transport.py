@@ -9,7 +9,7 @@ import sqlite3
 import time
 from contextlib import closing
 from email.utils import parsedate_to_datetime
-from http.client import HTTPSConnection,HTTPResponse
+from http.client import HTTPException,HTTPSConnection,HTTPResponse
 from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -21,6 +21,7 @@ from agentrader.shared.errors import ExchangeError, LocalRateLimit
 from agentrader.shared.mutation_deadline import check_mutation_deadline
 
 _deadline=ContextVar('exchange_request_deadline',default=None)
+_reads=ContextVar('exchange_get_connections',default=None)
 
 def remaining_budget(maximum):
     deadline = _deadline.get()
@@ -43,7 +44,10 @@ def response_json(response,method):
         if sock is not None:
             sock.settimeout(remaining)
         chunk=response.read1(65536)
-        if not chunk:break
+        if not chunk:
+            if method == 'GET' and response.length:
+                raise EOFError('Incomplete HTTP response')
+            break
         body.extend(chunk)
     if compressed:
         body = gzip.decompress(body)
@@ -65,8 +69,15 @@ def request_budget(seconds=None):
     end=time.monotonic()+max(0,seconds)
     inherited=_deadline.get()
     token=_deadline.set(min(end,inherited) if inherited is not None else end)
+    pool = _reads.set(({}, [])) if inherited is None else None
     try:yield
-    finally:_deadline.reset(token)
+    finally:
+        _deadline.reset(token)
+        if pool is not None:
+            _, opened = _reads.get()
+            _reads.reset(pool)
+            for connection in opened:
+                connection.close()
 
 
 class _AuthorityHTTPSConnection(HTTPSConnection):
@@ -113,8 +124,27 @@ class _AuthorityHTTPSConnection(HTTPSConnection):
 
 class AuthorityHTTPSHandler(HTTPSHandler):
     def do_open(self, http_class, req, **kwargs):
-        # Keep urllib's HTTPS configuration, certificate validation and proxy handling.
-        return super().do_open(_AuthorityHTTPSConnection, req, **kwargs)
+        pool = _reads.get()
+        if pool is None or req.get_method() != 'GET' or req.has_proxy() or req._tunnel_host:
+            return super().do_open(_AuthorityHTTPSConnection, req, **kwargs)
+        # Parallel readers borrow exclusively. Only a fully consumed GET can return here.
+        idle, opened = pool
+        available = idle.setdefault((self._context, req.host), [])
+        try:
+            connection = available.pop()
+            connection.sock.settimeout(req.timeout)
+        except IndexError:
+            connection = HTTPSConnection(req.host, timeout=req.timeout, **kwargs)
+            opened.append(connection)
+        try:
+            connection.request('GET', req.selector, headers=dict(req.header_items()))
+            response = connection.getresponse()
+        except HTTPException as exc:
+            raise URLError(exc) from None
+        response.url, response.msg = req.full_url, response.reason
+        if response.status == 200 and not response.will_close:
+            response._read_slot = (available, connection)
+        return response
 
 
 def retry_after_seconds(headers, now=None):
@@ -225,6 +255,9 @@ class JsonTransport:
                                 delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None
                         phase = 'body'
                         result = response_json(response,method)
+                        if isinstance(response,HTTPResponse) and hasattr(response,'_read_slot') and response.isclosed():
+                            available, connection = response._read_slot
+                            available.append(connection)
                     if not isinstance(result,(dict,list)):
                         raise ValueError('Invalid root type')
                     if isinstance(result,dict) and type(result.get('code')) is int and result['code']<0:

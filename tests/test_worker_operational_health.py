@@ -37,8 +37,8 @@ def test_transport_at_expiry_never_sends():
 
 @pytest.mark.parametrize('count',[3,4])
 def test_deferred_tail_receives_a_full_turn(count):
-    result=measure('slow',count,5,turns=count)
-    assert set(result['checked'])=={str(index) for index in range(count)}
+    result=measure('slow',count,5,turns=2)
+    assert result['checked'][:count]==[str(index) for index in range(count)]
     assert max(result['turn_seconds'])<=13
 
 

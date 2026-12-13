@@ -45,16 +45,17 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(self.opener.open.call_count,2)
         self.sleep.assert_called_once_with(.25)
 
-    def test_demo_exchange_info_accepts_gzip_without_account_signature(self):
+    def test_bulk_gets_accept_gzip_and_preserve_signature_scope(self):
         exchange=DemoExchange(Config('key','secret'),transport=self.transport)
         exchange.opener=self.opener
-        response=io.BytesIO(gzip.compress(b'{"symbols":[]}'))
-        response.headers={'Content-Encoding':'gzip'}
-        self.opener.open.return_value=response
-        self.assertEqual(exchange.get('/fapi/v1/exchangeInfo'),{'symbols':[]})
-        request=self.opener.open.call_args.args[0]
-        self.assertEqual(request.get_header('Accept-encoding'),'gzip')
-        self.assertNotIn('signature',request.full_url)
+        for name in ('exchangeInfo','symbolConfig','leverageBracket'):
+            response=io.BytesIO(gzip.compress(b'{"symbols":[]}' if name=='exchangeInfo' else b'[]'))
+            response.headers={'Content-Encoding':'gzip'}
+            self.opener.open.return_value=response
+            self.assertEqual(exchange.get('/fapi/v1/'+name),{'symbols':[]} if name=='exchangeInfo' else [])
+            request=self.opener.open.call_args.args[0]
+            self.assertEqual(request.get_header('Accept-encoding'),'gzip')
+            self.assertEqual('signature=' in request.full_url,name!='exchangeInfo')
 
     def test_expired_response_body_is_read_budget_or_unknown_write(self):
         from http.client import HTTPResponse
@@ -164,8 +165,20 @@ class TransportTests(unittest.TestCase):
         after_connect=[101.0]
         drop_reply=[False]
         requests=[]
+        reads=[]
 
         class Endpoint(BaseHTTPRequestHandler):
+            def do_GET(self):
+                reads.append(self.client_address)
+                self.protocol_version='HTTP/1.1'
+                self.close_connection=False
+                self.send_response(200)
+                self.send_header('Content-Length','2')
+                self.end_headers()
+                self.wfile.write(b'{}')
+                if len(reads)==5:
+                    self.close_connection=True
+
             def do_POST(self):
                 requests.append((self.path,wall[0]))
                 if drop_reply[0]:
@@ -195,9 +208,21 @@ class TransportTests(unittest.TestCase):
                       patch('agentrader.shared.exchange.BASE_URL',f'https://127.0.0.1:{server.server_port}'),
                       patch.object(HTTPSConnection,'connect',finish_tls)):
                     exchange=DemoExchange(Config('loopback-key','loopback-secret'),transport=self.transport)
+                    from agentrader.shared.transport import request_budget
+                    for _ in range(2):
+                        with request_budget(5):
+                            for _ in range(2):
+                                self.assertEqual(exchange.get('/fapi/v1/time'),{})
+                    self.assertEqual(reads[0],reads[1])
+                    self.assertEqual(reads[2],reads[3])
+                    self.assertNotEqual(reads[1],reads[2])
+                    with request_budget(5):
+                        self.assertEqual(exchange.get('/fapi/v1/time'),{})
+                        self.assertEqual(exchange.get('/fapi/v1/time'),{})
+                    self.assertNotEqual(reads[4],reads[5])
                     for connected, drop, expected in ((101.0,False,'NOT_SENT'),(101.01,False,'NOT_SENT'),
                                                       (100.99,False,None),(100.99,True,'UNKNOWN')):
-                        with self.subTest(connected=connected,drop=drop):
+                        with self.subTest(connected=connected,drop=drop), request_budget(5):
                             wall[0]=100.0
                             after_connect[0]=connected
                             drop_reply[0]=drop

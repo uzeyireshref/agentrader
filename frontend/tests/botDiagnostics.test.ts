@@ -9,7 +9,8 @@ test('preflight reasons explain only explicit typed rejections and leave unknown
   assert.match(new BotApiError('WORKER_INTERRUPTED',diagnostic).message,/yeniden gönderilmedi/);
  }
  assert.match(preflightDiagnosticMessage({category:'PREFLIGHT',reason:'ACCOUNT_MODE_UNVERIFIED'}) ?? '', /Tek yön \/ Hedge bilgisi alınamadı/);
- for(const reason of ['PEER_SETTINGS_UNVERIFIED','SYMBOL_RISK_RESTRICTED','SYMBOL_ORDER_LIMIT','ORDER_COUNT_UNVERIFIED'])
+ for(const reason of ['PEER_SETTINGS_UNVERIFIED','SYMBOL_SETTINGS_UNVERIFIED','SYMBOL_RISK_RESTRICTED','SYMBOL_ORDER_LIMIT','ORDER_COUNT_UNVERIFIED',
+  'SYMBOL_FILTERS_UNVERIFIED','SYMBOL_NOT_TRADING','ORDER_TYPE_UNSUPPORTED','BRACKETS_UNVERIFIED','BRACKET_LIMIT','MULTI_ASSETS_UNVERIFIED','COLLATERAL_UNVERIFIED','PLAN_TIME_INVALID'])
   assert.ok(preflightDiagnosticMessage({category:'PREFLIGHT',reason}));
  for(const reason of ['UNKNOWN','__proto__','toString'])assert.equal(preflightDiagnosticMessage({category:'PREFLIGHT',reason}),null);
  assert.equal(preflightDiagnosticMessage({category:'EXCHANGE',reason:'DAILY_LOSS_LIMIT'}),null);
@@ -35,7 +36,7 @@ test('an intentionally disabled stop is distinct from missing protection',()=>{
  const disabled=preflightDiagnosticMessage({category:'PREFLIGHT',reason:'SESSION_STOP_DISABLED'});
  const missing=preflightDiagnosticMessage({category:'PREFLIGHT',reason:'SESSION_PROTECTION_UNVERIFIED'});
  assert.match(disabled!,/planında Stop Loss kapalı/);
- assert.match(disabled!,/başka bir sembolde/);
+ assert.match(disabled!,/başka bir sembolde.*bakım teminatını/);
  assert.match(missing!,/doğrulanamadı/);
 });
 

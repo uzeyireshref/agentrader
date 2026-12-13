@@ -4,7 +4,7 @@ Taban f2ffa5c (Demo uygulaması aafa52f). Hedef, tek onayın bir giriş üretmes
 
 | Sıra | Teslim ve değişiklik | Olumlu kabul | Karşı örnek ve durdurma koşulu |
 |---|---|---|---|
-| 1 | Bilet, giriş engelini ve kullanıcı eylemini gösterir | Geçerli bilette önizleme açık | Stopsuz eşin etkisi ilk onaydan önce görünür. Bekleyen işte ikinci onay yok |
+| 1 | Geçerli emri durduran hatalı koşulu bul ve kaynağında düzelt. Gerekli retlerin nedenini bilette göster | Aynı geçerli girdide önce yanlış ret, düzeltmeden sonra tek giriş ve plana uygun koruma doğrulanır | Geçersiz girdide sıfır emir ve doğru gerekçe. Stopsuz eşin etkisi onaydan önce görünür. Bekleyen işte ikinci onay yok |
 | 2 | Karar için gerekmeyen gelir sorgusu kaldırılır | Günlük sınır yokken bozuk gelir servisi ve sıfır gelir isteği | Sınır varken eksik geçmişte sıfır yazım. Rapor ve hazırlık yolları tam veri alır |
 | 3 | LIMIT uzaklığı ile MARKET sapması ayrılır | Bekleyen alış ve satış uzak fiyatı kabul eder | Hemen dolabilecek taraf, stop, hedef, fiyat filtresi ve eski onay geçilemez |
 | 4 | Tekil ve birleşik riskin kapsamı görünür olur | Önizleme ve rezerv aynı portföyü sınar | Yeni rezerv yarışı, kısmi dolum, 100/40/25 teminat örneği. Örtüşme kanıtı olmadan teminat geri eklenmez |
@@ -15,12 +15,12 @@ Taban f2ffa5c (Demo uygulaması aafa52f). Hedef, tek onayın bir giriş üretmes
 
 Her adımda ilk hatayı sakla, değişikliği aynı girdilerle yeniden dene. İstek sayısı, yazım sayısı, iş süresi ve kullanıcıya yansıyan son durum ayrı ölçülür. Deneyler ağsız Ubuntu 24.04 içinde geçici DB ve sentetik brokerla yapılır. Geri dönüşte yalnız ilgili değişiklik ayrılır, açık emir ve rezerv silinmez. 674-delivery ve önceki bağımsız FAIL kararları kendi kapanış deneylerini gerektirir.
 
-## Güncel durum · 21. tur
+## Güncel durum · 28. tur
 
 | Aşama | Yerel sonuç | Kalan iş |
 |---|---|---|
-| 1 | Hesap modu, eş oturum ayarı, sembol risk kısıtlaması, emir sınırı ve eski fiyat ayrı nedenlerle gösteriliyor. Belirsiz sonuçta yeniden gönderim uyarısı korunuyor. | Kodu olmayan hataları kaynağında sınıflandır. |
-| 2 | İki korumalı SINGLE için izleme ve hazırlık kontrolü 38 yerine 36 GET. Üç oturumun bir tam izleme turunda sembol ayarları 9 yerine 3 sorgu gerektiriyor. | 12 koruma ve 6 gerçekleşme okuması iki oturumda hâlâ mevcut. Gerçek taşıma ve kota maliyetini ölç. |
+| 1 | Açık. Demo pozisyonu etkin oturumla eşleşti. İzole eşte başlangıç teminatının tekrar istenmesi yerelde düzeltildi. Aday koşul Demo verisiyle salt okunur ön kontrolden geçti. | Sürüm kabulü ve çalışan işçi üzerinden Demo emir deneyi açık. Plan zamanı reddini izle. |
+| 2 | Tam dolmuş korumalı SINGLE girişleri aynı izleme turunda bir kez okunuyor. Üçüncü giriş ve iki takip turu 274 yerine 257 GET. | Değişebilir hesap verisini güncel tut. İlk korumada ertelenen eş oturumları izle. |
 | 3 | Yeni açık fiyatlı GTX planında bekleyen yön MARKET sapmasından ayrıldı. Yerel kabul geçti. | Eski yetki ve hemen dolabilecek tarafın karşı örneklerini koru. |
 | 4 | Hiç dolmamış veya kısmen dolmuş çapraz LIMIT için tüm miktar korunurken doğrulanmış pozisyon ve emir teminatı iki kez istenmiyor. Açık kâr mahsuptan düşülüyor. | Değiştirilen emirlerin yükünü ve son kontrolü ölç. |
 | 5 | Bilinçli stopsuz, girişi bitmiş ve izole riski rezervle doğrulanan SINGLE eş, başka sembolde web girişini tek başına engellemiyor. Eksik koruma ve sahiplik çelişkisi engel. | Demo işçisinde sürüm ve ağ koşullarını doğrula. |
@@ -30,10 +30,12 @@ Her adımda ilk hatayı sakla, değişikliği aynı girdilerle yeniden dene. İs
 
 ### Açık sorunların takibi
 
+24. turda normal emir sorguları 37’den 20’ye düştü. Kısmi ve bekleyen emirler, stop, hesap modu ve açık emirler aynı turda tekrar okunuyor. İlk oturumda okunan hesap ayarları ve açık emirler ikinci oturumda kullanıldığında değişen kaldıraç ve yabancı emir gözden kaçtı. Ayrıntılar [doğrulama kaydında](VERIFICATION_STATUS.md).
+
 | Öncelik | Gözlem | Kapanış deneyi |
 |---|---|---|
-| 1 | Eski süre hesabını tek başına geri almak 320 ms’de üçüncü girişi tekrar durdurdu. Yeni giriş sırasında eski stop gerçekleştiğinde temizleme ve rezerv çözümü yerelde doğrulandı. Gerçek beklemeli 360 ms koşusunda bir oturumun başarılı raporları arasında 34,75 sn geçti. | İlk koruma sırasında eski oturumların en uzun izleme aralığını kısalt. Aynı olay sırasını geç gerçekleşme ve kayıp iptal yanıtıyla tekrar çalıştır. |
-| 2 | Tek eşle 450 ms’de ilk POST 9,57 sn. 600 ms’de süre doluyor. | Son filtre ve risk okumalarının gecikmesini azalt. Eksik emir listesi, eski fiyat ve değişen filtreyle gönderim engelini koru. |
+| 1 | Yeni giriş sırasında eski stop gerçekleştiğinde temizleme ve rezerv çözümü yerelde doğrulandı. 24. turdaki aynı sıralı TLS deneyinde ertelenen oturumun iki başarılı raporu arasındaki süre 28,18 sn’den 23,88 sn’ye indi. | İlk erteleme sürüyor. Giriş ile stop arasındaki beklemeleri incele. Geç gerçekleşme ve kayıp iptal yanıtını tekrar sına. |
+| 2 | Her iki gecikme deneyinde giriş, stop ve hedef ilk turda gönderildi. Tek eşte hedef doğrulaması ertelendi. | Bekleyen makbuzu ilk kimlikle doğrula. Stop değişimi, dolum ve kayıp yanıtta ikinci emir çıkmamalı. |
 | 3 | Kayıp yanıtta ilk makbuz UNKNOWN. Sonraki izleme gerçekleşmeyi bulabiliyor. | Bileti yeniden açınca özgün kimlik üzerinden güncel sonucu ve korumaları doğrula. İkinci giriş olmamalı. |
 | 4 | Eksik veya çelişen eş korumasında yeni web girişinin NOT_SENT sonucu yerelde doğrulandı. | Demo ve bağımsız kontrolde hedef doluysa rezervin tutulduğunu, boşsa yalnız yeni rezervin çözüldüğünü doğrula. |
 

@@ -1,10 +1,11 @@
 """Refresh venue filters/references immediately before a new order or amendment."""
 import time
 
-from agentrader.bot.order_rules import CONDITIONAL,validate_order
+from agentrader.bot.order_rules import CONDITIONAL,fresh,validate_order
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import number
 from agentrader.bot.v2_preflight import read_many
+from agentrader.bot.brackets import symbol_row
 
 
 def _needs_counts(metadata):
@@ -40,11 +41,7 @@ def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,addi
             raise ValueError('Gönderim öncesi koşullu emir listesi hedef sembolle uyuşmuyor.')
         if check_open_algos is not None:
             check_open_algos(algos)
-    if not isinstance(info,dict) or not isinstance(info.get('symbols'),list) or any(not isinstance(s,dict) for s in info['symbols']):
-        raise ValueError('Gönderim öncesi sembol yanıtı geçersiz.')
-    selected=[s for s in info.get('symbols',[]) if s.get('symbol')==symbol]
-    if len(selected)!=1:raise ValueError('Gönderim öncesi sembol filtreleri gerekli.')
-    metadata=selected[0]
+    metadata = symbol_row(info.get('symbols') if isinstance(info,dict) else None,symbol,'SYMBOL_FILTERS_UNVERIFIED')
     counts=None
     if _needs_counts(metadata):
         if not have_orders:
@@ -60,8 +57,8 @@ def validate_before_send(exchange,proposals,position_mode,max_age_seconds,*,addi
         mark = exchange.get('/fapi/v1/premiumIndex', scoped)
     end=clock();now=int(end*1000)+getattr(exchange,'offset_ms',0)
     market_mark = market_guard(mark) if market_guard is not None else None
-    if (not 0<=end-start<=max_age_seconds or not isinstance(mark,dict) or mark.get('symbol')!=symbol or
-            type(mark.get('time')) is not int or not -1000<=now-mark['time']<=max_age_seconds*1000):
+    fresh(mark,symbol,now,max_age_seconds)
+    if not 0<=end-start<=max_age_seconds:
         raise PreflightRejection('SNAPSHOT_STALE','Gönderim öncesi fiyat/görünüm eskidi veya sembolü uyuşmuyor.')
     for proposal in proposals:
         validate_order(proposal['params'],metadata,position_mode,proposal['operation'],mark.get('markPrice'),now,

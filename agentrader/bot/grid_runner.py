@@ -44,7 +44,7 @@ class GridRunner(V2Runner):
                 or s['account_ref'] != self.account_ref):
             raise ValueError('Grid oturumu/planı/hesabı uyuşmuyor.')
         c=s['compiled'];core={k:c[k] for k in ('plan_digest','slots','seed_quantity','notional_ceiling','exposures')}
-        if c['plan_digest'] != row['digest'] or digest(core) != c['compiled_digest'] or self.book.state(s['id']) == 'RELEASED':
+        if c['plan_digest'] != row['digest'] or digest(core) != c['compiled_digest']:
             raise ValueError('Grid rezervasyon veya derleme özeti uyuşmuyor.')
         self.book.assert_binding(s['id'],self.service.owner,row['digest'],c['exposures'])
         from agentrader.bot.grid_native_stop import validate_transitions

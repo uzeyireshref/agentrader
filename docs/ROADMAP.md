@@ -2,7 +2,7 @@
 
 ## Web emri sadeleştirmesi · 13 Aralık 2026
 
-[Sekiz aşamalı kabul planı](EMIR_SADELESTIRME.md) 21. turda. 320 ve 360 ms değişken gecikmede üçüncü SINGLE açıldı ve sonraki iki turda üç oturum da yönetildi. Öncelik ilk koruma sırasında eski oturumların izleme aralığı ve girişten stopa kadar geçen süre. 450 ms, bağımsız kabul ve tek yazıcı üzerinden Demo gerçekleşmesi açık.
+[Sekiz aşamalı kabul planında](EMIR_SADELESTIRME.md) aşama 1 açık. Sahiplik ve izole eş ön kontrolü doğrulandı. Sırada adayın bağımsız kabulü, yetkili yayın ve tek Demo işçisiyle farklı sembolde giriş deneyi var. Hedef makbuzunun gecikmesini ayrıca izle.
 
 ## Uzun süreli Demo veya gerçek Binance öncesi
 

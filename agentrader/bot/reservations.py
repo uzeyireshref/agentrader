@@ -129,9 +129,12 @@ class ReservationBook:
         if exchange is not None or observed_ladder:
             tiers={}
             ladders={observed_symbol:observed_ladder} if observed_ladder and any(e.symbol==observed_symbol for e in combined) else {}
-            if exchange is not None:
+            missing=sorted({e.symbol for e in combined}-ladders.keys())
+            portfolio=snapshot.get('portfolio_brackets')
+            if portfolio is not None:
+                ladders.update((s,symbol_brackets(portfolio,s)) for s in missing)
+            elif exchange is not None and missing:
                 from agentrader.bot.v2_preflight import read_many
-                missing=sorted({e.symbol for e in combined}-ladders.keys())
                 rows=read_many(exchange,[('/fapi/v1/leverageBracket',{'symbol':s}) for s in missing])
                 ladders.update((s,symbol_brackets(r,s)) for s,r in zip(missing,rows))
             for symbol,ladder in ladders.items():
@@ -148,19 +151,23 @@ class ReservationBook:
         return evaluate_portfolio(combined,capacity,snapshot['daily_loss'],
             snapshot['observed_at'],self.clock(),limits,collateral_valuation_verified=True)
 
-    def state(self, reservation_id):
+    def _verified(self, reservation_id):
         row = self.store.db.execute('SELECT * FROM risk_reservations WHERE reservation_id=?', (reservation_id,)).fetchone()
         if row is None or row['account_ref'] != self.account_ref:
             raise ValueError('Hesaba ait rezervasyon bulunamadı.')
         if digest(json.loads(row['body'])) != row['digest']:
             raise ValueError('Rezervasyon bütünlüğü doğrulanamadı.')
-        return row['state']
+        return row
+
+    def state(self, reservation_id):
+        return self._verified(reservation_id)['state']
 
     def assert_binding(self,reservation_id,owner,plan_digest,exposures):
-        if self.state(reservation_id)=='RELEASED':raise ValueError('Etkin oturumun risk rezervi serbest bırakılamaz.')
+        row = self._verified(reservation_id)
+        if row['state']=='RELEASED':raise ValueError('Etkin oturumun risk rezervi serbest bırakılamaz.')
         body={'owner':owner,'plan_digest':plan_digest,'exposures':exposures}
-        row=self.store.db.execute('SELECT digest FROM risk_reservations WHERE reservation_id=?',(reservation_id,)).fetchone()
         if row['digest']!=digest(body):raise ValueError('Oturumun ortak risk rezervi plan içeriğiyle uyuşmuyor.')
+        return row['state']
 
     def list_reservations(self,owner):
         result=[]

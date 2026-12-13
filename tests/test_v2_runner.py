@@ -9,6 +9,7 @@ from unittest.mock import patch
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.plans import PlanService
+from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import RiskLimits, number
 from agentrader.shared.state import StateStore
 from agentrader.bot.v2_runner import V2Runner
@@ -284,7 +285,8 @@ class V2RunnerTests(unittest.TestCase):
             return result
         self.x.get=get
         self.authorize()
-        with self.assertRaisesRegex(ValueError,'eskidi'):self.open()
+        with self.assertRaises(PreflightRejection) as rejected:self.open()
+        self.assertEqual(rejected.exception.reason,'SNAPSHOT_STALE')
         self.assertEqual(self.x.calls,[])
         self.assertIsNone(self.store.halt_reason())
         self.assertEqual(self.runner.manage(self.store.sessions()[0]['id'],False)['state'],'CLOSED')
