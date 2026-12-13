@@ -311,6 +311,8 @@ class JsonTransport:
                                         retryable=exc.code in (500,502,503,504),rate_limit_headers=self.last_rate_headers)
                 except (URLError,TimeoutError,OSError,EOFError,sqlite3.Error) as exc:
                     cause = exc.reason if isinstance(exc, URLError) else exc
+                    if method=='GET' and isinstance(cause,TimeoutError) and deadline is not None and time.monotonic()>=deadline:
+                        raise RequestBudgetExpired(method) from None
                     if isinstance(cause, ssl.SSLError):
                         phase = 'tls'
                     elif isinstance(cause, socket.gaierror):

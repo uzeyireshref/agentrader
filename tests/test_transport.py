@@ -71,6 +71,16 @@ class TransportTests(unittest.TestCase):
                 response_json(response,'POST')
         self.assertEqual(caught.exception.delivery_status,'UNKNOWN')
 
+    def test_socket_timeout_at_read_deadline_preserves_budget_reason(self):
+        from agentrader.shared.transport import RequestBudgetExpired, request_budget
+        with patch('agentrader.shared.transport.time.monotonic',return_value=0) as now, request_budget(1):
+            def timeout(*args,**kwargs):
+                now.return_value=1
+                raise URLError(TimeoutError())
+            self.opener.open.side_effect=timeout
+            with self.assertRaises(RequestBudgetExpired):self.call()
+            self.opener.open.assert_called_once()
+
     def test_mutations_never_retry_timeout(self):
         for method in ('POST','PUT','DELETE'):
             with self.subTest(method=method):

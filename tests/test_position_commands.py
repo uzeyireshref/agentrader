@@ -377,6 +377,20 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
         self.assertTrue(all(a['algoStatus']=='CANCELED' for a in self.x.algos.values()))
 
+    def test_local_quota_before_cleanup_keeps_reservation_until_next_observation(self):
+        from agentrader.shared.errors import LocalRateLimit
+        send=self.x.request
+        def blocked(method,path,params):
+            if method=='DELETE':raise LocalRateLimit('quota',delivery_status='NOT_SENT')
+            return send(method,path,params)
+        with patch.object(self.x,'request',blocked):
+            prepared,receipt=self.execute(CLOSE)
+        self.assertEqual((receipt['state'],self.runner.book.state(self.sid)),('UNKNOWN','COMMITTED'))
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
+        self.assertEqual(self.commands.reconcile(prepared['command_id'])['state'],'APPLIED')
+        self.assertEqual((len(self.changes()),self.runner.book.state(self.sid)),(1,'RELEASED'))
+
     def test_worker_recovers_close_receipt_after_terminal_commit(self):
         from agentrader.application.bot_engine import BotEngine
         from agentrader.application.bot_worker import run_bot_worker
@@ -399,6 +413,14 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(receipt['state'], 'UNKNOWN')
         self.assertEqual(self.runner.book.state(self.sid), 'RELEASED')
         writes = list(self.x.calls)
+        # Quota pressure on the peer must neither clear UNKNOWN nor pause monitoring.
+        from agentrader.shared.errors import LocalRateLimit
+        self.x.mutation_sequence = len(writes)
+        with patch.object(self.x,'get',side_effect=LocalRateLimit('quota',delivery_status='NOT_SENT')):
+            self.assertEqual(self.runner.manage(eth,True)['state'],'MONITOR_BUDGET_DEFERRED')
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual(self.commands.show(prepared['command_id'])['state'],'UNKNOWN')
+        self.assertEqual(self.runner.book.state(eth),'COMMITTED')
         self.store.close()
         self.store = StateStore(self.path)
         settings = WebSettings(application_database=self.path.with_name('web.db'), execution_database=self.path,

@@ -618,10 +618,11 @@ class V2Runner:
             else:
                 send_mutation(self.x, 'DELETE', path, params, deadline)
         except ExchangeError as exc:
+            from agentrader.shared.transport import PreDispatchBudgetExpired
             state = 'NOT_SENT' if isinstance(exc, (MutationDeadlineExpired, SingleActionDenied)) else 'UNKNOWN'
             entry_cancel = (session is not None and session.get('engine') == 'v2'
                             and params.get('origClientOrderId') == session['entry_id'])
-            if entry_cancel and exc.delivery_status == 'NOT_SENT':
+            if exc.delivery_status == 'NOT_SENT' and (entry_cancel or isinstance(exc,(PreDispatchBudgetExpired,LocalRateLimit))):
                 state = 'NOT_SENT'
             if _on_state is not None and exc.delivery_status in ('NOT_SENT', 'REJECTED'):
                 state = exc.delivery_status
@@ -1232,13 +1233,19 @@ class V2Runner:
             # A proven GET-only transient failure is retried through the
             # worker's read-only barrier, without poisoning other sessions.
             from agentrader.bot.uncertainty import uncertain_financial
+            from agentrader.shared.transport import RequestBudgetExpired
             from agentrader.shared.error_records import capture_exception
             capture_exception(exc.__cause__ if isinstance(exc, ProtectionBudgetDeferred) and exc.__cause__ else exc,
                               'MONITOR_FAILED')
             after = getattr(self.x, 'mutation_sequence', None)
-            if isinstance(exc, (MarketDataDeferred, LocalRateLimit)) and not uncertain_financial(self.store):
-                state = 'MONITOR_BUDGET_DEFERRED' if isinstance(exc, LocalRateLimit) else exc.reason
-                return {'state': state, 'session_id': sid, 'executed': False, 'automatic_resend': False}
+            # A locally blocked read cannot resolve a pending command or justify
+            # pausing its peers. Leave the existing uncertainty barrier intact.
+            blocked_read = (isinstance(exc, LocalRateLimit) and exc.delivery_status=='NOT_SENT'
+                            or isinstance(exc, RequestBudgetExpired) and exc.delivery_status=='READ_FAILED')
+            if (blocked_read and before is not None and before==after
+                    or isinstance(exc, (MarketDataDeferred, LocalRateLimit)) and not uncertain_financial(self.store)):
+                return {'state': exc.reason if isinstance(exc, MarketDataDeferred) else 'MONITOR_BUDGET_DEFERRED',
+                        'session_id': sid, 'executed': False, 'automatic_resend': False}
             if isinstance(exc, ProtectionBudgetDeferred):
                 if execute and before is not None and after in (before, before + 1) and not uncertain_financial(self.store):
                     raise
@@ -2244,8 +2251,12 @@ class V2Runner:
                 if algo.get('algoStatus') not in ALGO_TERMINAL:
                     if not execute:
                         return {'state': 'CLEANUP_REQUIRED', 'executed': False, 'session_id': sid}
-                    self._request_withdrawal(s, '/fapi/v1/algoOrder', {'clientAlgoId': cid})
-                    current = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                    try:
+                        self._request_withdrawal(s, '/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                        current = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                    except (RequestBudgetExpired, LocalRateLimit) as error:
+                        if error.delivery_status not in ('NOT_SENT','READ_FAILED'):raise
+                        return cleanup_pending()
                     proposal = next(p for p in all_protections if p['params']['clientAlgoId'] == cid)
                     self._protection_journal(s).observe(proposal, current, None)
                     if isinstance(algo, OrderEvidence):
@@ -2270,10 +2281,8 @@ class V2Runner:
             verified_trades=[]
             try:
                 remaining = self._owned(s, self._entry(s), algos, verified_trades=verified_trades)
-            except RequestBudgetExpired as error:
-                from agentrader.bot.uncertainty import uncertain_financial
-                if error.delivery_status!='READ_FAILED' or uncertain_financial(self.store):
-                    raise
+            except (RequestBudgetExpired, LocalRateLimit) as error:
+                if error.delivery_status not in ('READ_FAILED','NOT_SENT'):raise
                 return cleanup_pending()
             if remaining != 0:
                 raise ValueError('V2 temizleme sırasında pozisyon değişti.')

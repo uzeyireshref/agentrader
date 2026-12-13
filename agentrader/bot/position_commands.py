@@ -470,7 +470,15 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             amount = reverse_amount
         else:
             protections = _protections(runner,s,include_native=op in (CLOSE,REDUCE),prove_unsent=op==CLOSE)
-            if op in (CLOSE,REDUCE):
+            # A plain filled entry supplies a candidate lot only. The fresh ownership
+            # proof below still has to match it before any intent can be recorded.
+            if (op==CLOSE and previous_action is None and entry['status']=='FILLED'
+                    and not s['exits'] and all(a['algoStatus']=='NEW' for a in protections.values())
+                    and len(commands.store.sessions())>1
+                    and not session_actions(commands.store,s,commands.account_ref,commands.owner)):
+                source = None
+                amount = number(entry['executedQty'])
+            elif op in (CLOSE,REDUCE):
                 source = _close_exposure(runner,s,entry,protections,allow_pending_entry=reducing_open_entry)
                 amount = abs(source.amount)
                 if source.reserved and not source.available:
@@ -487,7 +495,7 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             filters={f['filterType']:f for f in info['filters']}
         q=(number(p['quantity']) if op==INCREASE else number(p['reduction']['value']) if op==REDUCE and p['reduction']['kind']=='QUANTITY' else
            order_lots(filters,market=True).floor(Fraction(amount)*Fraction(p['reduction']['value'])/100) if op==REDUCE else
-           market_close_quantity(source.available,info) if op==CLOSE else amount)
+           market_close_quantity(source.available if source else amount,info) if op==CLOSE else amount)
         if op==REDUCE and q>source.available:
             return stop('PRECONDITION_FAILED', {'close_blocker':'CLOSE_ORDER_PENDING'})
         if q<=0 or op!=INCREASE and q>amount:raise ValueError('Pozisyon miktarı sıfır veya kalan pozisyonu aşıyor.')
@@ -520,7 +528,8 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
             mark=commands.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
             proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN' if op==INCREASE else 'REDUCE',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
         check_execution_authority(deadline,target_deadline)
-        validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds)
+        validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds,
+                             prior_metadata=info if op==CLOSE else None)
         check_execution_authority(deadline,target_deadline)
         if op in (CLOSE,REDUCE,REVERSE):
             final = _close_exposure(runner,s,runner._entry(s),

@@ -679,13 +679,19 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 defer_background_reads=protecting, queue_budget=queue_budget)
                         outcome = (result or {}).get('result') or {}
                         entry_submitted = outcome.get('state') in ('ENTRY_SUBMITTED','NEUTRAL_OPENING')
-                        if execute and (entry_submitted or once and result is not None):
+                        close_pending = ((result or {}).get('action')=='CONFIRM' and outcome.get('state')=='UNKNOWN'
+                                         and (outcome.get('request') or {}).get('operation')=='CLOSE_POSITION')
+                        if close_pending:
+                            next_close_check = 0
+                        if execute and (entry_submitted or close_pending or once and result is not None):
                             phase = 'MONITOR'
                             # Give a new MARKET fill the next monitor window without the idle sleep.
                             with request_budget(12 if timers else 45):
                                 publish('MONITORING')
                                 with phase_factory(settings) as engine:
-                                    _, _, _, worker_error = observe(engine, outcome.get('session_id') if entry_submitted else None)
+                                    first = (outcome['request']['parameters']['session_id'] if close_pending
+                                             else outcome.get('session_id') if entry_submitted else None)
+                                    _, _, _, worker_error = observe(engine, first)
                                     next_monitor_at = None
                         publish('IDLE')
                 except ExecutionBusy:

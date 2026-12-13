@@ -1,6 +1,18 @@
 # Doğrulama durumu
 
-## 13 Aralık 2026 · 30. tur yerel kabul
+## 13 Aralık 2026 · 31. tur bakım
+
+VPS `cf4c800` üzerinde ETH kapanışı, çözülmüş rezerv, BTC sahipliği ve izole teminat yeniden doğrulandı. Guardian yazıcı kilidini bıraktığında işçi devri tamamlandı. Kullanıcı onayıyla yalnız önceki yönetim durdurması kaldırıldı. BTC değişmedi, başka pozisyon veya açık emir yok. İşçi READY, izleme FRESH, Guardian ARMED.
+
+Yerel adayda stopsuz izole BTC yanında ETH kapanışının ilk POST öncesi okumaları 30’dan 20’ye indi. İlk denemede koruma iptali sırasında süre dolunca rezerv çözülse de hesap kilitli kaldı. Düzeltilmiş koşuda beş gecikme, yerel kota ve gönderim öncesi iptal kesintileri dahil 15 senaryo 635 odaklı kontrol içinde geçti. Belirsiz ilk makbuzda aynı komut izlenerek ikinci satış olmadan APPLIED doğrulandı. Ölçüm sentetik, dış kabul ayrıdır.
+
+## 13 Aralık 2026 · 30. tur VPS ve Binance Demo
+
+`cf4c800` GitHub main ve VPS’te etkin. Yerel tam koşu ve kabul betiği 2.721 testi geçti. [İlk GitHub koşusu](https://github.com/uzeyireshref/agentrader/actions/runs/49145163304/attempts/1) PYTHON_ACCEPTANCE_INCOMPLETE ile durdu, alt test belirlenemedi. Aynı kaynak ikinci koşuda geçti.
+
+BTC korunurken ETH girişi doldu, stop ve hedef eşleşti. Normal kapanış **açık FAIL**. İlk deneme LOCAL_RATE_LIMIT, sonraki ikisi yaklaşık 5,9 sn sonunda sıfır okuma bütçesiyle NOT_SENT oldu. Son iki neden makbuza taşınmadı. Bakımda FULL_FILL sonrası komut UNKNOWN kaldı. İki oturumun izlemesi durdu. Borsada yalnız BTC ve sıfır açık emir doğrulandı. ETH oturumu salt okunur yönetimle CLOSED, özgün komut mutabakatıyla APPLIED ve rezerv RELEASED. BTC izleme RESUME_MONITOR ile FRESH oldu. Bilinçli stopsuz oturum iki koruma koşulunu sağlayamadığından otomatik giriş kilidi kalkmadı.
+
+### Yerel kabul
 
 İki oturum ve aynı dört saniyelik gecikmede `de2819e` kapanışı NOT_SENT ile durdurdu. Adayda izleme turundan kalan süreyle FULL_FILL alındı. Kota ve süre reddinde rezerv korundu, neden iş özetine taşındı. Stopsuz izole eşin işlem geçmişi iki yerine bir kez okundu. Yanıtı gelen okumaların ağırlığı aynı pencerede eşleşti, bekleyen ve önceki pencereye ait okumalar ayrı sınandı. Ağsız Ubuntu’da 463 odaklı deney, arayüzde 608 test geçti. Bu koşular Demo kabulünü kapatmaz.
 
