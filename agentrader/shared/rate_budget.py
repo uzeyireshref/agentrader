@@ -1,8 +1,7 @@
 """Atomic local reservations for the documented shared UM/CM pools.
 
 UID is deliberately over-scoped to every local key: a key hash is not a UID.
-External clients/NAT traffic remain outside local reservations; observations
-are added conservatively, never used to refund an in-flight request.
+Only an acknowledged read can move its own debit into observed IP usage.
 """
 import json
 import math
@@ -138,6 +137,8 @@ def reserve(governor, rows):
                     local_count=local_count+excluded.local_count, ceiling=MIN(ceiling,excluded.ceiling)''',
                     (pool, kind, seconds, window, cost, ceiling))
             db.execute('DELETE FROM rate_buckets WHERE (window+2)*seconds<?', (now,))
+            pool,kind,seconds,_,cost=rows[0]
+            return pool,kind,seconds,int(now)//seconds,cost
 
 
 def _blocked(delay):
@@ -145,7 +146,7 @@ def _blocked(delay):
                          delivery_status='NOT_SENT', retry_after=delay)
 
 
-def observe(governor, host, limits=(), retry=None):
+def observe(governor, host, limits=(), retry=None, read=None):
     scope = context(host)
     if scope is None: return
     env, channel = scope; now = governor.clock()
@@ -171,10 +172,15 @@ def observe(governor, host, limits=(), retry=None):
                 pool = f'futures:{env}:ip:{channel}' if kind == 'REQUEST_WEIGHT' else f'futures:{env}:uid:LOCAL_ALL_KEYS'
                 db.execute('''INSERT INTO rate_dimensions VALUES (?,?,?,?) ON CONFLICT(pool,kind,seconds)
                     DO UPDATE SET ceiling=MIN(ceiling,excluded.ceiling)''',(pool,kind,seconds,ceiling))
+                key = (pool,kind,seconds,int(now)//seconds)
+                # Only absorb the matching debit if the cumulative counter advanced enough.
+                cost = read[4] if read and key == read[:4] else 0
+                if cost: read = None
                 db.execute('''INSERT INTO rate_buckets VALUES (?,?,?,?,0,?,?)
                     ON CONFLICT(pool,kind,seconds,window) DO UPDATE SET
+                    local_count=local_count-CASE WHEN local_count>=? AND observed+?<=excluded.observed THEN ? ELSE 0 END,
                     observed=MAX(observed,excluded.observed),ceiling=MIN(ceiling,excluded.ceiling)''',
-                    (pool, kind, seconds, int(now)//seconds, count, ceiling))
+                    (*key, count, ceiling, cost, cost, cost))
 
 
 def header_observations(headers):

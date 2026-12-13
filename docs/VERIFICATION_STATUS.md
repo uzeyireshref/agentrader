@@ -1,6 +1,16 @@
 # Doğrulama durumu
 
-## 13 Aralık 2026 · 29. tur adayı
+## 13 Aralık 2026 · 30. tur yerel kabul
+
+İki oturum ve aynı dört saniyelik gecikmede `de2819e` kapanışı NOT_SENT ile durdurdu. Adayda izleme turundan kalan süreyle FULL_FILL alındı. Kota ve süre reddinde rezerv korundu, neden iş özetine taşındı. Stopsuz izole eşin işlem geçmişi iki yerine bir kez okundu. Yanıtı gelen okumaların ağırlığı aynı pencerede eşleşti, bekleyen ve önceki pencereye ait okumalar ayrı sınandı. Ağsız Ubuntu’da 463 odaklı deney, arayüzde 608 test geçti. Bu koşular Demo kabulünü kapatmaz.
+
+## 13 Aralık 2026 · 29. tur VPS ve Binance Demo
+
+GitHub main ve etkin VPS sürümü `de2819e`. Yedekli geçişte BTC oturumu ve miktarı korundu. Web iş kuyruğundan ETH MARKET girişi doldu, iki koruma kimliği borsayla eşleşti. Üç kapanışta iş SUCCEEDED görünse de mali sonuç NOT_SENT oldu. İlk ikisinde 429, üçüncüde emir okumasında süre tükendi. Tek yazıcı kilidiyle bakım sırasında aynı komut motoru FULL_FILL verdi. ETH CLOSED, rezerv RELEASED. Yalnız önceki BTC kaldı, açık emir yok.
+
+Normal kapanış ve sürekli izleme kabulü açık. İki oturumda CLOSE_POSITION üç saniyeye düşüyor. Yerel kota izlemeyi de durdurdu, STALE sonrasında READY ve FRESH yeniden görüldü. Guardian ARMED. Sonraki deneyde yerel ve borsadan gözlenen ağırlığın örtüşmesini ve izleme devam ederken kapanışı ayrı ayrı doğrula.
+
+### Yerel kabul
 
 6d3aa16 üzerindeki uygulama, test ve arayüz farkı SHA-256 `83515b159e56ede731462ea98d58facea3ba6a32496d349b88e950aa7d8cc653`. Bağımsız ağsız Ubuntu kabulü 11 farklı olay dizisi dahil 296 testi geçti. İki dolum, kalan iptali ve depo yeniden açılışı sonrasında eski rezerv korundu. Son kontrolde otomatik teminat açılırsa SESSION_STOP_DISABLED döndü. Odaklı 372 test geçti. Önizleme zamanı reddi 18 tekrarda görülmedi. Saat farkında kayma gözlendi, ilk olayın sebebi kesinleşmedi. Bu kayıt dış Demo veya 674 kabulünü kapatmaz.
 

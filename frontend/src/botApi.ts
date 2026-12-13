@@ -229,7 +229,7 @@ export function jobProblem(job:BotJob):string|null {
  const result=job.result as {diagnostic?:unknown;state?:string;reason?:string;delivery_status?:string}|null;
  const reason=job.preflight_reason;
  if(job.action==='CONFIRM' && job.state==='SUCCEEDED' && (result?.state??job.result_state)==='NOT_SENT')
-  return preflightDiagnosticMessage({category:'PREFLIGHT',reason:result?.delivery_status==='NOT_SENT'?result.reason:reason});
+  return preflightDiagnosticMessage({category:'PREFLIGHT',reason:result?.delivery_status==='NOT_SENT'?result.reason:reason}) ?? 'Emir gönderilmedi. İşlem kaydını ve açık pozisyonu kontrol edin.';
  if(!job.error_code && job.state!=='FAILED')return null;
  const diagnostic=result?.diagnostic??(reason?{category:'PREFLIGHT',reason}:{category:'EXCHANGE',delivery_status:job.delivery_status});
  return new BotApiError(job.error_code??'BOT_JOB_FAILED',diagnostic).message;
@@ -241,6 +241,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
  const reasons:Record<string,string>={
   ENTRY_PRICE_DEFERRED:'Son kontrolde fiyat veya bütçe koşulu değişti. Güncel fiyatla önizlemeyi yenileyin.',
   REQUEST_BUDGET_PRE_DISPATCH:'Gönderim öncesi kontroller için ayrılan süre doldu. İşlem kayıtlarını ve hesap durumunu kontrol edin.',
+  LOCAL_RATE_LIMIT:'Ortak sorgu sınırına ulaşıldı. Emir gönderilmedi. Açık pozisyonu kontrol edin.',
   ENTRY_PREFLIGHT_READ_FAILED:'Gönderim öncesi borsa verileri okunamadı. Hesap görünümünü yenileyin.',
   SETTING_LEVERAGE_LIMIT:'Seçilen kaldıraç sözleşmenin bu hesap için izin verdiği en yüksek kaldıracı aşıyor. Daha düşük kaldıraç seçin.',
   SETTING_ACTIVE_SESSION:'Bot açık bir oturumu yönetiyor. Hesap ayarını değiştirmeden önce oturumun durumunu inceleyin.',

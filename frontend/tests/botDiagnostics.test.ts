@@ -1,6 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BotApiError,exchangeDiagnosticMessage,preflightDiagnosticMessage} from '../src/botApi';
+import {BotApiError,exchangeDiagnosticMessage,jobProblem,preflightDiagnosticMessage,type BotJob} from '../src/botApi';
+test('completed job preserves an unsent close reason after reload',()=>{
+ const job={action:'CONFIRM',state:'SUCCEEDED',result_state:'NOT_SENT'} as BotJob;
+ assert.match(jobProblem({...job,preflight_reason:'LOCAL_RATE_LIMIT'})??'',/sorgu sınırına/);
+ assert.match(jobProblem({...job,result:{state:'NOT_SENT',delivery_status:'NOT_SENT',reason:'REQUEST_BUDGET_PRE_DISPATCH'}})??'',/süre doldu/);
+ assert.match(jobProblem(job)??'',/gönderilmedi/);
+});
 test('preflight reasons explain only explicit typed rejections and leave unknown failures generic',()=>{
  for(const reason of ['GRID_BUDGET_TOO_SMALL','GRID_PRICE_OUTSIDE_BAND','ACCOUNT_NOT_ELIGIBLE','ACCOUNT_MODE_MISMATCH','ACCOUNT_SETTINGS_MISMATCH','ACCOUNT_NOT_FLAT','SNAPSHOT_STALE','COLLATERAL_INSUFFICIENT','BUDGET_TOO_SMALL','PRICE_OUTSIDE_PROTECTION','PRICE_DRIFT_EXCEEDED','NOTIONAL_LIMIT','POSITION_COUNT_LIMIT','TRADE_RISK_LIMIT','TOTAL_RISK_LIMIT','DAILY_LOSS_LIMIT','LIQUIDATION_BUFFER']){
   const diagnostic={category:'PREFLIGHT',reason,correlation_id:'job-test'};

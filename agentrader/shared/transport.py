@@ -185,14 +185,14 @@ class RequestGovernor:
             raise LocalRateLimit('İstek bekleme süresi devam ediyor; ağ çağrısı yapılmadı.',
                                  http_status=429,delivery_status='NOT_SENT',retry_after=row[0]-self.clock())
 
-    def record(self,host,headers,http_status=None):
+    def record(self,host,headers,http_status=None,*,read=None):
         retry = retry_after_seconds(headers,self.clock())
         limits = rate_headers(headers)
         if http_status in (418,429) and retry is None:
             retry = 300 if http_status==418 else 60
         from agentrader.shared.rate_budget import observe,header_observations
         if not limits and retry is None: return
-        observe(self,host,header_observations(limits),retry)
+        observe(self,host,header_observations(limits),retry,read)
         self.path.parent.mkdir(parents=True,exist_ok=True)
         until = self.clock()+retry if retry is not None else 0
         with closing(sqlite3.connect(self.path,timeout=remaining_budget(5))) as db:
@@ -231,10 +231,17 @@ class JsonTransport:
                     raise ExchangeError('İstek sınırı kaydı okunamadı; istek gönderilmedi.',delivery_status='NOT_SENT') from None
                 phase = 'request'
                 request = request_factory()
+                read = None
                 if isinstance(self.governor,RequestGovernor):
                     from agentrader.shared.rate_budget import reserve,rest_charges
                     phase = 'local_quota'
-                    try: reserve(self.governor,rest_charges(request))
+                    try:
+                        debit = reserve(self.governor,rest_charges(request))
+                        if method=='GET' and urlsplit(request.full_url).path in (
+                                '/fapi/v1/openOrders','/fapi/v1/openAlgoOrders','/fapi/v1/order',
+                                '/fapi/v1/algoOrder','/fapi/v1/accountConfig','/fapi/v1/symbolConfig',
+                                '/fapi/v3/positionRisk','/fapi/v1/userTrades','/fapi/v1/time'):
+                            read = debit
                     except (sqlite3.Error,OSError):
                         raise ExchangeError('Ortak istek bütçesi kaydedilemedi; istek gönderilmedi.',delivery_status='NOT_SENT') from None
                 try:
@@ -249,7 +256,9 @@ class JsonTransport:
                         headers = getattr(response,'headers',{})
                         self.last_rate_headers = rate_headers(headers)
                         phase = 'local_quota'
-                        try:self.governor.record(host,headers)
+                        try:
+                            if read: self.governor.record(host,headers,read=read)
+                            else: self.governor.record(host,headers)
                         except ExchangeError:
                             raise ExchangeError('İstek sınırı yanıtı kaydedilemedi; gönderim durumu doğrulanmalı.',
                                 delivery_status='READ_FAILED' if method=='GET' else 'UNKNOWN') from None

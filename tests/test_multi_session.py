@@ -295,7 +295,9 @@ class MultiSessionTests(unittest.TestCase):
         original = self.x.get
         auto, wallet, maintenance, pending = False, '1.19', '0.12', '0'
         mismatch=False
+        trade_reads=[]
         def read(path, params=None):
+            if path.endswith('/userTrades'):trade_reads.append(params['symbol'])
             rows = original(path, params)
             if path.endswith('/symbolConfig'):
                 for row in rows:
@@ -337,7 +339,9 @@ class MultiSessionTests(unittest.TestCase):
         runner.limits=self.limits
         self.assertEqual(runner.open(target,1,True)['status'],'protected')
         self.assertEqual(runner.book.state(sid),'COMMITTED')
+        trade_reads.clear()
         self.assertEqual(runner.manage(sid,True)['status'],'without_stop')
+        self.assertEqual(trade_reads.count('BTCUSDT'),1)
         self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0003'))
 
     def test_unprotected_peer_cannot_admit_new_entry(self):

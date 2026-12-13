@@ -157,6 +157,8 @@ class ExchangeCommands:
         if details:result['prepared_details']=details
         if row['operation'] in ('CLOSE_POSITION','REDUCE_POSITION') and isinstance(result['result'], dict):
             result.update(close_phase=result['result'].get('phase'), source_plan_state=result['result'].get('source_plan_state'))
+            if result['state']=='NOT_SENT' and result['result'].get('reason'):
+                result.update(delivery_status='NOT_SENT',reason=result['result']['reason'])
         return result
 
     def list(self,*,summary=False):

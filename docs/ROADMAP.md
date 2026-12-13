@@ -2,7 +2,7 @@
 
 ## Web emri sadeleştirmesi · 13 Aralık 2026
 
-[Sekiz aşamalı kabul planında](EMIR_SADELESTIRME.md) aşama 1 açık. Sahiplik ve izole eş ön kontrolü doğrulandı. Sırada adayın bağımsız kabulü, yetkili yayın ve tek Demo işçisiyle farklı sembolde giriş deneyi var. Hedef makbuzunun gecikmesini ayrıca izle.
+[Sekiz aşamalı kabul planında](EMIR_SADELESTIRME.md) aşama 1 açık. BTC açıkken ETH girişi ve korumaları Demo’da doğrulandı. Sıradaki kabul, aynı işçiyle ETH’yi kapatıp BTC izlemesini, kapanış makbuzunu ve rezervin çözülmesini doğrulamak.
 
 ## Uzun süreli Demo veya gerçek Binance öncesi
 

@@ -1107,9 +1107,10 @@ class V2Runner:
         if normal_evidence is not None:
             normal_evidence.update(normal_details)
         multi = len(self.store.sessions()) > 1
-        # A filled entry alone fixes the expected quantity. AccountOwnership still
-        # reconciles every fill after reading peer details, before any decision.
-        if (multi and s['status'] in ('OPENING','PROTECTED') and entry['status']=='FILLED'
+        # A terminal entry fixes its executed quantity even after partial cancellation.
+        # AccountOwnership still reconciles every fill before any decision.
+        if (multi and s['status'] in ('OPENING','PROTECTED','MANAGING_WITHOUT_STOP')
+                and entry['status'] in NORMAL_TERMINAL and number(entry['executedQty'])>0
                 and len(normal_orders)==1 and not children and not recovering and verified_trades is None
                 and all(a['algoStatus']=='NEW' for a in algos.values())):
             expected = number(entry['executedQty']) * (1 if entry['side']=='BUY' else -1)

@@ -558,11 +558,16 @@ def _run_child(commands,body,deadline,previous_action,ceiling):
         from agentrader.shared.error_records import capture_exception
         capture_exception(exc, 'PRECONDITION_FAILED')
         if op==CLOSE:
+            from agentrader.shared.errors import LocalRateLimit
+            from agentrader.shared.transport import RequestBudgetExpired
             try:
                 pending=unresolved_closes(commands.store,s,commands.account_ref,commands.owner)
             except ValueError:
                 pending=[]
             if pending:return stop('PRECONDITION_FAILED',{'close_status':pending})
+            if isinstance(exc,(LocalRateLimit,RequestBudgetExpired)):
+                reason='LOCAL_RATE_LIMIT' if isinstance(exc,LocalRateLimit) else 'REQUEST_BUDGET_PRE_DISPATCH'
+                return stop('PRECONDITION_FAILED',{'reason':reason})
         return stop('PRECONDITION_FAILED')
     child={'starting_quantity':str(amount),'proposal':proposal,'exposure':exposure_payload(exposure) if exposure else None}
     action=({'command_digest':digest(body),**child} if previous_action is None else

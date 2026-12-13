@@ -522,14 +522,15 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
         if not timers and job['action'] == 'CONFIRM':
             review = inbox.row(json.loads(job['payload'])['review_id'])
             if review['state'] == 'SUCCEEDED':
-                if single_session and review['action'] == 'PREVIEW_COMMAND':
+                if active and review['action'] == 'PREVIEW_COMMAND':
                     reviewed = json.loads(review['result'])
                     request = reviewed['data']['request']
-                    if request['operation'] == 'CLOSE_POSITION' and request['parameters']['session_id'] == single_session:
-                        # A reviewed close may need multiple broker reads and protection cancellations.
-                        seconds = command_deadline(reviewed, engine.clock).remaining()
-                        if seconds > 0:
-                            return seconds
+                    if request['operation'] == 'CLOSE_POSITION':
+                        target = request['parameters']['session_id']
+                        if target == single_session:
+                            return max(0, command_deadline(reviewed, engine.clock).remaining())
+                        # With peers, share only the same verified monitor slack as a SINGLE entry.
+                        single_review = any(sid == target and kind == 'v2' for sid,kind,*_ in active)
                 if review['action'] == 'PREVIEW_PLAN':
                     kind=json.loads(review['payload'])['draft']['kind']
                     if not active and kind in ('SINGLE','GRID','NEUTRAL'):

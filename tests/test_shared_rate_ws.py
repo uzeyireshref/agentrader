@@ -69,10 +69,29 @@ class SharedBudgetTests(unittest.TestCase):
         reserve(g,charges('production','REST',1))
         self.now+=91;reserve(g,charges('demo','REST',1))
 
+    def test_completed_reads_overlap_but_unanswered_requests_stay_reserved(self):
+        host='https://demo-fapi.binance.com'
+        reserve(self.g,charges('demo','REST',10))
+        for used in (40,2349,2389):
+            response=io.BytesIO(b'[]')
+            response.headers={'X-MBX-USED-WEIGHT-1M':str(used)}
+            opener=Mock()
+            opener.open.return_value=response
+            JsonTransport(self.g).perform(opener,lambda:Request(host+'/fapi/v1/openOrders'),'GET',host)
+        reserve(self.g,charges('demo','REST',1))
+        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
+
     def test_header_count_never_refunds_local_or_out_of_order_observations(self):
         reserve(self.g,charges('demo','REST',10))
         self.g.record('demo-dapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'2390'})
         self.g.record('demo-fapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'1'})
+        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
+
+    def test_late_read_cannot_spend_a_new_window_reservation(self):
+        debit=reserve(self.g,charges('demo','REST',40))
+        self.now+=60
+        reserve(self.g,charges('demo','REST',40))
+        self.g.record('demo-fapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'2360'},read=debit)
         with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
 
     def test_server_lower_limit_and_new_interval_are_enforced(self):
