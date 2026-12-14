@@ -526,9 +526,11 @@ def _run_child(commands,body,deadline,previous_action,ceiling,defer_close_cleanu
             if reverse_proposal is None or params!=reverse_proposal['params']:
                 raise ValueError('Ters yön kaynak önkoşulu gönderimden önce değişti.')
             proposal=reverse_proposal
-        else:
+        elif op==INCREASE:
             mark=commands.x.get('/fapi/v1/premiumIndex',{'symbol':s['symbol']})
-            proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN' if op==INCREASE else 'REDUCE',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
+            proposal=validate_order(params,info,s['plan']['position_mode'],'OPEN',mark['markPrice'],int(time.time()*1000)+getattr(commands.x,'offset_ms',0))
+        else:
+            proposal=dict(method='POST',path='/fapi/v1/order',params=params,operation='REDUCE',execution_authorized=False)
         check_execution_authority(deadline,target_deadline)
         validate_before_send(commands.x,[proposal],s['plan']['position_mode'],limits.max_age_seconds,
                              prior_metadata=info if op==CLOSE else None)

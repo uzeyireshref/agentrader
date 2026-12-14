@@ -67,7 +67,7 @@ class AccountOwnership:
 
     def verify(self,*,positions=None,normal=None,algos=None,account_positions=None,verified_trades=None,
                closing_session=None, operator_orders=(), neutral_evidence=None, snapshot_mode=None, snapshot_settings=None,
-               filled_entry=None, protection_details=None, strategy_marks=None):
+               filled_entry=None, protection_details=None, strategy_marks=None, action_details=None, read_normal=None):
         observed_trades={}
         checkpoints=[]
         terminal_intents=[]
@@ -159,6 +159,8 @@ class AccountOwnership:
             known_orders, known_algos = {}, {}
             if filled_entry and s['id']==filled_entry[0]:
                 known_algos = confirmed
+                known_orders = {cid:raw_order(order) for cid,order in (action_details or {}).items()
+                                if order['status']=='FILLED'}
             if s['engine'] == 'neutral-v2' and not external and neutral_evidence and s['id'] == neutral_evidence[0]:
                 _, known_orders, known_algos = neutral_evidence
             single_exits = {}
@@ -439,7 +441,9 @@ class AccountOwnership:
             if any(q and account_map.get(key,number(0))!=q for key,q in actual.items()):
                 raise ValueError('Hesap görünümü sahip olunan pozisyonları eksik gösteriyor.')
         if normal is None:
-            if strategy_marks is not None:
+            if read_normal is not None:
+                normal = read_normal('/fapi/v1/openOrders')
+            elif strategy_marks is not None:
                 opened, mark = read_results(self.x, (('/fapi/v1/openOrders',None),
                     ('/fapi/v1/premiumIndex',{'symbol':filled_entry[1]['symbol']})))
                 normal = opened()

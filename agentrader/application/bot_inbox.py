@@ -89,17 +89,18 @@ class BotInbox:
                                running_age_seconds=max(0,int(self.clock()-queue['started'])) if queue['started'] is not None else None,
                                oldest_pending_age_seconds=max(0,int(self.clock()-queue['oldest'])) if queue['oldest'] is not None else None))
 
-    def queue_delayed(self):
+    def queue_delayed(self, *, max_age=30):
         from agentrader.shared.transport import remaining_budget
         import sqlite3
         try:
             with closing(sqlite3.connect(self.settings.application_database.as_uri()+'?mode=ro',uri=True,timeout=remaining_budget(0.25))) as db:
+                cutoff = self.clock()-max_age if max_age else float('inf')
                 return bool(db.execute("""
                     SELECT 1 FROM app_bot_jobs WHERE owner=? AND state='PENDING' AND created_at<?
                     UNION ALL
                     SELECT 1 FROM app_bot_jobs WHERE owner=? AND state='RUNNING' AND updated_at<?
                     LIMIT 1""",
-                    (self.settings.owner,self.clock()-30,self.settings.owner,self.clock()-30)).fetchone())
+                    (self.settings.owner,cutoff,self.settings.owner,cutoff)).fetchone())
         except sqlite3.Error:
             return True
 

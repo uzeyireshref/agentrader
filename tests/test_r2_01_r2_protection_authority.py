@@ -295,9 +295,10 @@ def test_closing_status_observation_cannot_be_skipped_by_later_older_refresh(cas
     assert case.runner.manage(sid, False)['state'] == 'MANAGING'
     before = list(case.x.calls)
 
-    def newer_listing(exchange, algos):
+    read_listing = close_status.read_open_protections
+    def newer_listing(exchange, algos, *, symbol):
         return [row | {'triggerPrice': '77999', 'updateTime': 2000}
-                if row['clientAlgoId'] == cid else row for row in exchange.get('/fapi/v1/openAlgoOrders')]
+                if row['clientAlgoId'] == cid else row for row in read_listing(exchange,algos,symbol=symbol)]
 
     monkeypatch.setattr(close_status, 'read_open_protections', newer_listing)
     case.x.price = '78000'

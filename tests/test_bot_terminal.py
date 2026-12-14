@@ -611,7 +611,8 @@ class BotTerminalTests(unittest.TestCase):
         self.job('PREVIEW_PLAN', {'draft': draft})
         self.consent(self.process())
         self.process(True)
-        def sample(engine, timers, records, sessions, first_session, *, terminal_read, verified_at):
+        def sample(engine, timers, records, sessions, first_session, *, terminal_read, verified_at, inventory):
+            self.assertEqual(inventory, 'account')
             return terminal_read, remaining_budget(60)
         with patch('agentrader.application.bot_worker._monitor_sessions', side_effect=sample):
             self.assertFalse(monitor(self.engine,{})[0])
@@ -621,7 +622,7 @@ class BotTerminalTests(unittest.TestCase):
                 enabled, budget = monitor(self.engine,{})
                 self.assertTrue(enabled)
                 self.assertGreater(budget, 40)
-                enabled, budget = monitor(self.engine,{'timer'})
+                enabled, budget = monitor(self.engine,{'timer'},inventory='managed')
                 self.assertFalse(enabled)
                 self.assertLessEqual(budget, 12)
                 order['child_pending'] = True

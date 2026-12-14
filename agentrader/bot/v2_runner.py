@@ -57,6 +57,7 @@ class V2Runner:
     def __init__(self, service, exchange, limits, *, decision_only=False):
         self.decision_only = decision_only
         self.monitor_entries = None
+        self.focused_monitor = False
         self.service, self.x, self.limits = service, exchange, limits
         self.store = service.store
         self.journal = OrderJournal(self.store)
@@ -326,7 +327,7 @@ class V2Runner:
         from agentrader.bot.close_status import read_open_protections
         from agentrader.bot.native_trailing import session_proposals
 
-        listed = read_open_protections(self.x, algos)
+        listed = read_open_protections(self.x, algos, symbol=session['symbol'])
         if listed is None:
             return None
         journal = self._protection_journal(session)
@@ -448,11 +449,8 @@ class V2Runner:
                 if entry:
                     self.book.mark_submitted(session['id'])
                 if normal_evidence is not None and not initial_protection:
-                    opened, _ = refresh_normal_views(self.x, normal_evidence)
-                    if reduction_limit is not None and any(
-                            row['symbol'] == session['symbol'] and row['clientOrderId'] not in normal_evidence
-                            for row in opened):
-                        raise SingleActionDenied('Gönderim öncesi yeni bir açık emir görüldü.')
+                    refresh_normal_views(self.x, normal_evidence,
+                                         symbol=session['symbol'] if reduction_limit is not None else None)
                     if session.get('engine') == 'v2':
                         self._refresh_managed_protections(session, protection_evidence)
                     else:
@@ -546,8 +544,9 @@ class V2Runner:
                 if isinstance(exc, (MutationDeadlineExpired, MarketDataDeferred)):
                     record('REJECTED', evidence | {'reason': exc.reason})
                     raise
-                if entry and isinstance(exc, RequestBudgetExpired) and rejected:
-                    record('REJECTED', evidence | {'reason': 'REQUEST_BUDGET_PRE_DISPATCH'})
+                if entry and isinstance(exc, (RequestBudgetExpired, LocalRateLimit)) and rejected:
+                    reason = LocalRateLimit.reason if isinstance(exc, LocalRateLimit) else 'REQUEST_BUDGET_PRE_DISPATCH'
+                    record('REJECTED', evidence | {'reason': reason})
                     raise
                 if entry and not delivery_started and exc.delivery_status == 'READ_FAILED':
                     record('REJECTED', evidence | {'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
@@ -709,7 +708,7 @@ class V2Runner:
             if not isinstance(evidence, dict):
                 evidence = {}
             rejected_before_send = (
-                isinstance(error, (EntryPriceDeferred, PreflightRejection))
+                isinstance(error, (EntryPriceDeferred, PreflightRejection, LocalRateLimit))
                 and evidence.get('reason') == error.reason
                 or isinstance(error, RequestBudgetExpired)
                 and evidence.get('reason') == 'REQUEST_BUDGET_PRE_DISPATCH'
@@ -1023,7 +1022,7 @@ class V2Runner:
         return SingleExposure.observed(amount, entry, evidence, algos)
 
     def _owned(self, s, entry, algos, *, verified_trades=None, exit_orders=None, recovering=False,
-               normal_evidence=None, native_listing=None, native_failures=None, strategy_marks=None):
+               normal_evidence=None, native_listing=None, native_failures=None, strategy_marks=None, focused=False):
         observed=time.time()
         from agentrader.bot.native_trailing import session_proposals,read as read_native
         native={}
@@ -1035,7 +1034,21 @@ class V2Runner:
                            else read_native(self.x, self.store, proposal['params'], journal=evidence_journal,
                                             observe_listing=False))
         algos = dict(algos) | native
-        algo_orders = self.x.get('/fapi/v1/openAlgoOrders')
+        sessions = self.store.sessions()
+        multi = len(sessions) > 1
+        symbols = [row['symbol'] for row in sessions] if focused else []
+
+        def listing(path):
+            if not symbols:
+                return self.x.get(path)
+            rows = []
+            pages = read_many(self.x, [(path, {'symbol':symbol}) for symbol in symbols])
+            for symbol, page in zip(symbols, pages, strict=True):
+                if not isinstance(page,list) or any(not isinstance(o,dict) or o.get('symbol')!=symbol for o in page):
+                    raise ValueError('İzlenen sembolün emir listesi doğrulanamadı.')
+                rows.extend(page)
+            return rows
+        algo_orders = listing('/fapi/v1/openAlgoOrders')
         if not isinstance(algo_orders, list) or any(not isinstance(row, dict) for row in algo_orders):
             raise ValueError('SINGLE açık koşullu emir listesi doğrulanamadı.')
         proposals = [*declared_protections(s), *native_proposals]
@@ -1107,14 +1120,14 @@ class V2Runner:
         normal_details = conditional_orders | {order['clientOrderId']: order for order in normal_orders}
         if normal_evidence is not None:
             normal_evidence.update(normal_details)
-        multi = len(self.store.sessions()) > 1
-        # A terminal entry fixes its executed quantity even after partial cancellation.
-        # AccountOwnership still reconciles every fill before any decision.
+        # Terminal orders fix the candidate amount. AccountOwnership must still
+        # prove it from fresh fills, including after cancellation.
         if (multi and s['status'] in ('OPENING','PROTECTED','MANAGING_WITHOUT_STOP')
                 and entry['status'] in NORMAL_TERMINAL and number(entry['executedQty'])>0
-                and len(normal_orders)==1 and not children and not recovering and verified_trades is None
-                and all(a['algoStatus']=='NEW' for a in algos.values())):
-            expected = number(entry['executedQty']) * (1 if entry['side']=='BUY' else -1)
+                and not exit_orders and not children and not recovering
+                and all(o['status']=='FILLED' for o in changed_orders.values())
+                and all(a['algoStatus'] in ('NEW','CANCELED','EXPIRED') for a in algos.values())):
+            expected = sum(number(o['executedQty']) * (1 if o['side']=='BUY' else -1) for o in normal_orders)
         else:
             trades, checkpoint = checked_trades_after_protections(self,s,normal_orders + children,algos)
             expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
@@ -1122,7 +1135,7 @@ class V2Runner:
         reads = [('/fapi/v1/accountConfig', None), ('/fapi/v3/positionRisk', None),
                  ('/fapi/v1/symbolConfig', None if multi else {'symbol':s['symbol']})]
         if not multi:
-            reads.append(('/fapi/v1/openOrders', None))
+            reads.append(('/fapi/v1/openOrders', {'symbol':s['symbol']} if focused else None))
         mode_data, positions, settings, *others = read_many(self.x, reads)
         mode = mode_data.get('dualSidePosition')
         if mode is not (s['plan']['position_mode'] == 'hedge'):
@@ -1162,14 +1175,17 @@ class V2Runner:
         own_normal.update(changed_orders)
         own_algo = set(algos)
         if multi:
+            fills = {} if verified_trades is not None else None
             AccountOwnership(self).verify(positions=positions, algos=algo_orders, snapshot_mode=mode,
+                                          read_normal=listing if focused else None,
                                           snapshot_settings=settings, filled_entry=(s['id'],entry), protection_details=algos,
-                                          strategy_marks=strategy_marks if amount else None)
+                                          strategy_marks=strategy_marks if amount else None, action_details=changed_orders,
+                                          verified_trades=fills)
             if native and native_listing is not None:
                 native_listing.extend(algo_orders)
             if not 0<=time.time()-observed<=self.limits.max_age_seconds:
                 raise ValueError('Çoklu SINGLE sahiplik görünümü eskidi.')
-            if verified_trades is not None:verified_trades.extend(trades)
+            if verified_trades is not None:verified_trades.extend(fills[s['id']])
             return amount
         normal_orders, = others
         verify_normal_views(normal_details, normal_orders)
@@ -1861,7 +1877,8 @@ class V2Runner:
             else:self._save(s)
             return {'state': self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])['state'],
                     'session_id': sid, 'executed': False, 'entry_rejected': True}
-        details = {} if not restoring and s['status']=='PROTECTED' and saved_entry['state']=='FILLED' else None
+        details = {} if (not restoring and s['status'] in ('PROTECTED','MANAGING_WITHOUT_STOP')
+                         and saved_entry['state'] in NORMAL_TERMINAL) else None
         entry = self._entry(s, details)
         if restoring and entry['status'] not in NORMAL_TERMINAL:
             recovery_deadline = MutationDeadline(time.time() + self.limits.max_age_seconds)
@@ -2145,6 +2162,7 @@ class V2Runner:
         native_failures = [] if not execute and not restoring else None
         strategy_marks = [] if not restoring and entry['status']=='FILLED' else None
         exposure = self._exposure(s, entry, algos, observed_orders, exit_orders=exit_orders,
+                                  focused=self.focused_monitor and not (restoring or growing or protection_only),
                                   recovering=restoring, native_listing=native_listing,
                                   native_failures=native_failures, strategy_marks=strategy_marks)
         amount = exposure.amount
@@ -2161,7 +2179,7 @@ class V2Runner:
             return stop_growth('SAFETY')
 
         def closing_status(current, info=None, *, failure=None):
-            from agentrader.bot.close_status import close_status, pending_close_order, read_open_protections
+            from agentrader.bot.close_status import close_status, pending_close_order
 
             if info is None:
                 info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])

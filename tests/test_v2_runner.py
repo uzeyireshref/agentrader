@@ -292,10 +292,17 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(self.store.sessions()[0]['id'],False)['state'],'CLOSED')
 
     def test_send_guard_read_failure_is_proven_unsent_not_unknown_delivery(self):
+        self.check_entry_refusal(ExchangeError('read timeout',delivery_status='READ_FAILED'),'ENTRY_PREFLIGHT_READ_FAILED')
+
+    def test_entry_quota_refusal_is_proven_unsent(self):
+        from agentrader.shared.errors import LocalRateLimit
+        self.check_entry_refusal(LocalRateLimit('quota',delivery_status='NOT_SENT'),'LOCAL_RATE_LIMIT')
+
+    def check_entry_refusal(self,error,reason):
         import json
         original_get=self.x.get
         def get(path,params=None):
-            if path=='/fapi/v1/exchangeInfo':raise ExchangeError('read timeout',delivery_status='READ_FAILED')
+            if path=='/fapi/v1/exchangeInfo':raise error
             return original_get(path,params)
         self.x.get=get
         self.authorize()
@@ -303,7 +310,7 @@ class V2RunnerTests(unittest.TestCase):
         intent=self.store.intent(self.store.sessions()[0]['entry_id'])
         self.assertEqual(intent['state'],'REJECTED')
         self.assertEqual(json.loads(intent['response']),
-                         {'code': None, 'delivery_status': 'NOT_SENT', 'reason': 'ENTRY_PREFLIGHT_READ_FAILED'})
+                         {'code': None, 'delivery_status': 'NOT_SENT', 'reason': reason})
         self.assertIsNone(self.store.halt_reason())
         sid=self.store.sessions()[0]['id']
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'NEEDS_REVIEW')
@@ -436,7 +443,14 @@ class V2RunnerTests(unittest.TestCase):
     def test_crossed_stop_closes_reduce_only_then_cleans_protections(self):
         self.authorize();result=self.open();sid=result['session_id']
         self.x.price='78000'
-        self.assertEqual(self.runner.manage(sid,True)['state'],'EXIT_SUBMITTED')
+        with patch.object(self.x,'get',wraps=self.x.get) as reads:
+            self.assertEqual(self.runner.manage(sid,True)['state'],'EXIT_SUBMITTED')
+        for name in ('openOrders','openAlgoOrders'):
+            scopes=[call.args[1] if len(call.args)>1 else None for call in reads.call_args_list
+                    if call.args[0]=='/fapi/v1/'+name]
+            self.assertEqual(scopes[0],None)
+            self.assertEqual(scopes[1:],[{'symbol':'BTCUSDT'}]*(len(scopes)-1))
+            self.assertGreater(len(scopes),1)
         self.assertEqual(self.x.calls[-1][2]['reduceOnly'],'true')
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
         self.assertEqual(self.store.sessions(),[])

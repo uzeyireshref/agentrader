@@ -5,7 +5,7 @@ Taban f2ffa5c (Demo uygulaması aafa52f). Hedef, tek onayın bir giriş üretmes
 | Sıra | Teslim ve değişiklik | Olumlu kabul | Karşı örnek ve durdurma koşulu |
 |---|---|---|---|
 | 1 | Geçerli emri durduran hatalı koşulu bul ve kaynağında düzelt. Gerekli retlerin nedenini bilette göster | Aynı geçerli girdide önce yanlış ret, düzeltmeden sonra tek giriş ve plana uygun koruma doğrulanır | Geçersiz girdide sıfır emir ve doğru gerekçe. Stopsuz eşin etkisi onaydan önce görünür. Bekleyen işte ikinci onay yok |
-| 2 | Karar için gerekmeyen gelir sorgusu kaldırılır | Günlük sınır yokken bozuk gelir servisi ve sıfır gelir isteği | Sınır varken eksik geçmişte sıfır yazım. Rapor ve hazırlık yolları tam veri alır |
+| 2 | Gereksiz API sorgularını ve tekrarlanan hesaplamaları kaldır. Kota sayımını doğrula | Boşta, izlemede, girişte ve kapanışta toplam çağrı ve ağırlığı karşılaştır. Günlük sınır yokken gelir isteği yapılmaz | Günlük sınır varken eksik geçmişte sıfır yazım. Değişen hesap, yabancı emir, belirsiz teslimat ve kota sınırı korunur |
 | 3 | LIMIT uzaklığı ile MARKET sapması ayrılır | Bekleyen alış ve satış uzak fiyatı kabul eder | Hemen dolabilecek taraf, stop, hedef, fiyat filtresi ve eski onay geçilemez |
 | 4 | Tekil ve birleşik riskin kapsamı görünür olur | Önizleme ve rezerv aynı portföyü sınar | Yeni rezerv yarışı, kısmi dolum, 100/40/25 teminat örneği. Örtüşme kanıtı olmadan teminat geri eklenmez |
 | 5 | Eş oturumdan yayılan engeller ayrılır | Sağlıklı eşin koruma ve azaltması sürer | Sahipsiz emir, kayıp stop ve bilinçli kapalı stop ayrılır. Bilinmeyen hesap riskine izin yok |
@@ -15,7 +15,17 @@ Taban f2ffa5c (Demo uygulaması aafa52f). Hedef, tek onayın bir giriş üretmes
 
 Her adımda ilk hatayı sakla, değişikliği aynı girdilerle yeniden dene. İstek sayısı, yazım sayısı, iş süresi ve kullanıcıya yansıyan son durum ayrı ölçülür. Deneyler ağsız Ubuntu 24.04 içinde geçici DB ve sentetik brokerla yapılır. Geri dönüşte yalnız ilgili değişiklik ayrılır, açık emir ve rezerv silinmez. 674-delivery ve önceki bağımsız FAIL kararları kendi kapanış deneylerini gerektirir.
 
-## Güncel durum · 28. tur
+## 40. tur · Aşama 2 etkin, aşama 1 beklemede
+
+[38. turdaki](EMIR_MIMARI_INCELEME.md) iki döngü deneyi [40. turda](VERIFICATION_STATUS.md) 60/60 ve ek yükte 16/16 geçti. İşçi artık boşta beklerken stop kaybını kontrol ediyor. İki oturumda kontrol sırası hâlâ yenileme süresini etkiliyor. Sırada Demo'da gerçek kota sayımı, elle kilit açmadan iki işlem ve tarayıcıda güncel kapanış doğrulaması var. Aşama 1'e dönüldüğünde pozisyon miktarı değişikliğinin genel hata mesajına düşmesini düzelt.
+
+**Aşama 1 dönüş kaydı.** [33. tur kanıtında](VERIFICATION_STATUS.md) VPS 8f03f49 ile BTC korunurken iki ETH girişi doldu, stop ve hedef doğrulandı. İki kapanış aynı komutla kesinleşti, rezervler çözüldü ve işçi yeniden hazır oldu. İlk kapanış ve ikinci giriş için yeni önizleme gerekti. İkinci girişteki kalıcı kilit elle kaldırıldı. Kesin gönderilmeyen kota reddinin gerekçesini koruyan düzeltme yalnız yerelde sınandı.
+
+**Aşama 2 kabulü.** Aynı iş yükünde yerel borç ve borsa sayacını ayrı izle. Sıralı, ters sırada gelen, eksik ve pencere değiştiren yanıtları sına. Onaydan izlemeye devredilen sorguları toplamda say. Gereksiz sorgular azalırken koruma ve kapanış izleme verisinin güncelliğini, yazım sayısını ve mali sonucu doğrula.
+
+**Aşama 2 bittiğinde önce aşama 1'e dön.** Kota reddinde doğru neden, sıfır gönderim ve kalıcı kilit oluşmadığını doğrula. BTC açıkken müdahale, ek onay veya mükerrer emir olmadan iki ardışık ETH açma ve kapatma döngüsü tamamla. Her döngüde korumaları, rezerv çözümünü, BTC izlemesini ve READY durumunu denetle. Tarayıcıyı yeniden yükleyip aynı bilette ilk makbuzla güncel kapanışın eşleştiğini görmeden aşamayı kapatma.
+
+## Tarihsel durum · 28. tur
 
 | Aşama | Yerel sonuç | Kalan iş |
 |---|---|---|

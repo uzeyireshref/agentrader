@@ -451,8 +451,12 @@ def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()
 
     if symbol is not None and any(prior['symbol'] != symbol for prior in evidence.values()):
         raise ValueError('SINGLE normal emir kanıtı hedef sembolle uyuşmuyor.')
+    # Initial protection already has the bound fill. Still check the fresh
+    # listing for contradictions and re-read every mutable order.
+    refresh = {cid:row for cid,row in evidence.items()
+               if not (additional_reads and isinstance(row,OrderEvidence) and row['status']=='FILLED')}
     requests = tuple(('/fapi/v1/order', {'symbol': prior['symbol'], 'origClientOrderId': cid})
-                     for cid, prior in evidence.items())
+                     for cid, prior in refresh.items())
     listing = ('/fapi/v1/openOrders', {'symbol': symbol} if symbol else None)
     observations = read_many(exchange, (*additional_reads, *requests, listing))
     details = observations[len(additional_reads):-1]
@@ -461,8 +465,7 @@ def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()
             not isinstance(row, dict) or row.get('symbol') != symbol or row.get('clientOrderId') not in evidence
             for row in opened)):
         raise ValueError('SINGLE açık emir listesi hedef sembolün sahipliğiyle uyuşmuyor.')
-    current = {}
-    for (cid, prior), actual in zip(evidence.items(), details):
+    for (cid, prior), actual in zip(refresh.items(), details):
         before, after = _comparison_fields(prior, False), _comparison_fields(actual, False)
         if before != after:
             mutable = _FILL_TOTALS | {'status', 'executedQty', 'remainingQty'}
@@ -470,8 +473,7 @@ def refresh_normal_views(exchange, evidence, *, symbol=None, additional_reads=()
                     or any(before.get(k) != after.get(k) for k in (before.keys() | after.keys()) - mutable)):
                 raise ValueError('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
             raise ObservationChanged('SINGLE normal emir kanıtı gönderim öncesinde değişti.')
-        current[cid] = actual
-    verify_normal_views(current, opened)
+    verify_normal_views(evidence, opened)
     return opened, observations[:len(additional_reads)]
 
 

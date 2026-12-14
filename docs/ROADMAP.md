@@ -1,8 +1,8 @@
 # Yol haritası
 
-## Web emri sadeleştirmesi · 13 Aralık 2026
+## Web emri sadeleştirmesi · 14 Aralık 2026
 
-[Sekiz aşamalı kabul planında](EMIR_SADELESTIRME.md) aşama 1 açık. BTC açıkken ETH kapanışı ve rezervin çözülmesi 32. turda doğrulandı. Sıradaki kabul, müdahalesiz iki ardışık ETH giriş ve kapanışından sonra işçinin yeni girişe hazır olması ve aynı biletin güncel sonucu göstermesi.
+[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) etkin aşama 2. Kota hesabını ve yinelenen API sorgularını incele. Aşama 1 açık ve beklemede. Aşama 2 bittiğinde önce 1. aşamanın kalan kabulüne dön, ardından 3. aşamaya geç.
 
 ## Uzun süreli Demo veya gerçek Binance öncesi
 

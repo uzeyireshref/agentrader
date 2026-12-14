@@ -135,6 +135,52 @@ class MultiSessionTests(unittest.TestCase):
         p=self.authorize(symbol)
         return self.runner.open(p['plan_id'],1,True)['session_id']
 
+    def test_idle_worker_wakes_for_new_job_and_checks_account_before_claim(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.bot_inbox import BotInbox
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.application.settings import WebSettings
+        self.open('BTCUSDT')
+        self.open('ETHUSDT')
+        self.x.mutation_sequence=0
+        settings=WebSettings(application_database=self.path.with_name('app.db'),execution_database=self.path,
+                             market_database=self.path.with_name('market.db'),owner='local:test',token='a'*40,bot_enabled=True)
+        scans=[]
+        get=self.x.get
+        def read(path,params=None):
+            if path.endswith('/openOrders'):scans.append((now,(params or {}).get('symbol')))
+            if path.endswith('/algoOrder') and params['clientAlgoId'] not in self.x.algos:
+                raise ExchangeError('not found',-2013,400)
+            return get(path,params)
+        self.x.get=read
+        stop=next(a for a in self.x.algos.values() if a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET')
+        before=len(self.x.calls)
+        start,now=time.monotonic(),0
+        def wait(seconds):
+            nonlocal now
+            now+=seconds
+            self.assertLess(now,14)
+            if now==12:
+                stop.update(algoStatus='EXPIRED',updateTime=stop['updateTime']+1)
+            if now==13:
+                self.assertEqual(len(self.x.calls),before+1)
+                self.assertEqual(sum(a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET' and a['algoStatus']=='NEW'
+                                     for a in self.x.algos.values()),1)
+                BotInbox(settings).accept(dict(request_id='idle-wake',action='SAVE_PLAN',payload={'draft':{}}))
+        class Done(Exception):pass
+        def done(row):raise Done()
+        with patch('time.monotonic',lambda:start+now),self.assertRaises(Done):
+            run_bot_worker(settings,execute=True,sleep=wait,emit=done,
+                           factory=lambda s:nullcontext(BotEngine(s,self.x,self.store,self.limits)))
+        self.assertIn((0,None),scans)
+        self.assertTrue(any(0<t<=10 and symbol is None for t,symbol in scans))
+        self.assertEqual({symbol for t,symbol in scans if t==13},set(self.x.prices))
+        self.assertLess(sum(symbol is None for _,symbol in scans),6)
+        self.assertIsNone(self.store.halt_reason())
+        self.assertEqual([s['status'] for s in self.store.sessions()],['PROTECTED']*2)
+
     def test_web_preview_checks_existing_reservation_before_consent_without_income(self):
         from types import SimpleNamespace
         from agentrader.application.bot_engine import BotEngine
@@ -362,6 +408,11 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(trade_reads.count('BTCUSDT'),1)
         self.assertEqual(terminal_reads.count(cid),1)
         self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0003'))
+        from agentrader.application.bot_worker import monitor
+        self.x.mutation_sequence=0
+        terminal_reads.clear()
+        self.assertTrue(monitor(engine,{},first_session=next(s['id'] for s in self.store.sessions() if s['id']!=sid)))
+        self.assertEqual(terminal_reads.count(cid),1)
 
     def test_unprotected_peer_cannot_admit_new_entry(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)

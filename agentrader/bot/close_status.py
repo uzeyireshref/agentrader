@@ -90,10 +90,10 @@ def protection_status(store,session,position_side,observed,open_algos,*,owner=No
     return broker,local
 
 
-def read_open_protections(exchange, algos):
+def read_open_protections(exchange, algos, *, symbol=None):
     if algos:
         try:
-            opened=exchange.get('/fapi/v1/openAlgoOrders')
+            opened=exchange.get('/fapi/v1/openAlgoOrders', {'symbol':symbol} if symbol else None)
             if isinstance(opened,list):
                 return opened
         except ExchangeError:

@@ -659,7 +659,8 @@ class NeutralTests(unittest.TestCase):
         from agentrader.bot.v2_runner import V2Runner
         self.limits=replace(self.limits,max_positions=3,max_notional=Decimal('600'))
         self.runner=NeutralGridRunner(self.service,self.x,self.limits);sid=self.start()
-        p=plan_v2();p.update(plan_id='eth-peer',symbol='ETHUSDT',position_mode='hedge')
+        p=plan_v2();p.update(plan_id='eth-peer',symbol='ETHUSDT',position_mode='hedge',
+                             created_at=self.plan['created_at'],expires_at=self.plan['expires_at'])
         p['entry'].update(condition='IMMEDIATE',trigger_price=None)
         created=self.service.create(p,'local:test');self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
         peer=V2Runner(self.service,self.x,self.limits);peer_id=peer.open(p['plan_id'],1,True)['session_id']

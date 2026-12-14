@@ -327,7 +327,9 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
     if condition == 'MARK_AT_OR_BELOW' and price > trigger or condition == 'MARK_AT_OR_ABOVE' and price < trigger:
         return {'state': 'WAITING_CONDITION', 'execution_authorized': False}
     entry = trigger if condition == 'LIMIT' else price
-    for value in (price, entry):
+    reference = number(plan['entry']['reference_price'])
+    drift = number(plan['entry']['max_drift_bps'])
+    for value in (price,) if entry == price else (price, entry):
         if (stop is not None and direction*(value-stop) <= 0 or
                 plan['targets'] and direction*(number(plan['targets'][0]['price'])-value) <= 0):
             raise PreflightRejection('PRICE_OUTSIDE_PROTECTION','Fiyat stop ve hedef aralığı dışında.')
@@ -337,7 +339,7 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
                 and condition == 'LIMIT' and plan['entry'].get('order_options', {}).get('time_in_force') == 'GTX'
                 and direction * (price - entry) > 0):
             continue
-        if abs(value-number(plan['entry']['reference_price']))/number(plan['entry']['reference_price'])*10000 > number(plan['entry']['max_drift_bps']):
+        if abs(value-reference)/reference*10000 > drift:
             raise PreflightRejection('PRICE_DRIFT_EXCEEDED','Fiyat onaylı tolerans dışında.')
     filters = symbol_filters(info,'OPEN')
     lot = filters['LOT_SIZE']
@@ -345,9 +347,8 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
     amount = number(plan['sizing']['amount'])
     leverage = plan['execution']['leverage']
     kind = plan['sizing']['kind']
-    reference = number(plan['entry']['reference_price']) if condition != 'LIMIT' else None
-    risk_entry, worst_price = single_prices(plan['direction'], entry, price,
-                                           number(plan['entry']['max_drift_bps']), reference=reference)
+    risk_entry, worst_price = single_prices(plan['direction'], entry, price, drift,
+                                           reference=None if condition == 'LIMIT' else reference)
     unit_cost = budget_unit_cost(kind, risk_entry, stop, worst_price, leverage)
     quantity = order_lots(filters, market=True).floor(Fraction(amount) / unit_cost)
     if observation is not None:

@@ -264,7 +264,7 @@ def no_store_wait(store):
         db.execute(f'PRAGMA busy_timeout={int(previous)}')
 
 
-def monitor(engine,timers,*,error_records=None,first_session=None,verified_at=None):
+def monitor(engine,timers,*,error_records=None,first_session=None,verified_at=None,inventory='account'):
     sessions=engine.store.sessions()
     grid = any(s.get('engine') in ('grid-v2','neutral-v2') for s in sessions)
     terminal_recovery = (not timers and len(sessions)==1 and sessions[0].get('engine')=='v2'
@@ -278,12 +278,14 @@ def monitor(engine,timers,*,error_records=None,first_session=None,verified_at=No
             row.get('verified') == 'FINISHED' and row.get('child_id')
             and not row.get('child_pending') and not row.get('unresolved')
             for row in evidence[1]['orders'].values()))
+    if timers or terminal_read or not all(s.get('engine')=='v2' for s in sessions):
+        inventory = 'account'
     with request_budget(45 if not timers and (grid or terminal_recovery or terminal_read) else 12), no_store_wait(engine.store):
         return _monitor_sessions(engine, timers, error_records, sessions, first_session,
-                                 terminal_read=terminal_read, verified_at=verified_at)
+                                 terminal_read=terminal_read, verified_at=verified_at, inventory=inventory)
 
 
-def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, terminal_read=False, verified_at=None):
+def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, terminal_read=False, verified_at=None,inventory='account'):
     from agentrader.bot.account_runtime import runner_for
     from agentrader.bot.history import PendingTradeHistory, TradeHistoryCoverage
     from agentrader.shared.runtime import monitor_session
@@ -339,6 +341,8 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                     engine.x.sync_time()
                 engine.owned_session(sid)
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
+                if not (retrying or halted) and (inventory=='managed' or inventory=='last' and index+1<len(sessions)):
+                    runner.focused_monitor = session['status'] in ('PROTECTED','MANAGING_WITHOUT_STOP') or first_session==sid
                 if (session.get('engine')=='v2' and len(sessions)>1 and mutation_before is not None
                         and not (retrying or halted) and time.monotonic()-turn_started < engine.limits.max_age_seconds):
                     runner.monitor_entries = filled_entries
@@ -438,6 +442,10 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
         if report.get('service_stopped') is True and pause is None:
             with engine.store.db:
                 engine.store.db.execute('INSERT OR IGNORE INTO control VALUES(?,?)',(pause_key,json.dumps({'reason':'SERVICE_STOPPED'})))
+        # CLOSED already required a full inventory after the last cancellation.
+        # Still reconcile the remaining symbols with fresh orders and positions.
+        if inventory=='last' and first_session==sid and report['state']=='CLOSED':
+            inventory = 'managed'
         if (verified_at is not None and report['state']=='MANAGING'
                 and report.get('status') in ('protected','without_stop') and not report.get('service_stopped')):
             verified_at[sid] = time.monotonic()
@@ -507,12 +515,51 @@ def active_job_budget(action, *, slack, ready, protecting, timers, timer_budget,
     return 3
 
 
+def _idle_wait(engine, active, inbox, until, interval, sleep):
+    """A changed stop only wakes reconciliation. Never act on a probe."""
+    from agentrader.bot.single_evidence import has_timed_coverage, read_session_evidence
+    from agentrader.bot.v2_preflight import read_many
+    stops = {}
+    for sid,_,status,_,_ in active:
+        if status != 'PROTECTED':
+            continue
+        evidence = read_session_evidence(engine.store.db,sid)
+        if not evidence or not has_timed_coverage(evidence[1]):
+            sleep(interval)
+            return
+        proof = evidence[1]
+        for cid in proof['coverage']['cids']:
+            order = proof['orders'][cid]
+            stops[cid] = (order['params']['symbol'],order['algo_id'],order['detail_ms'])
+    requests = [('/fapi/v1/algoOrder',{'clientAlgoId':cid}) for cid in stops]
+    tick = time.monotonic()
+    while tick < until:
+        tick = min(until, tick+interval)
+        sleep(max(0,tick-time.monotonic()))
+        left = until-time.monotonic()
+        if left<=0 or inbox.queue_delayed(max_age=0):
+            return
+        try:
+            with request_budget(min(interval,left)):
+                rows = read_many(engine.x,requests)
+        except (ExchangeError,OSError,ValueError):
+            return
+        for cid,row in zip(stops,rows,strict=True):
+            if (not isinstance(row,dict) or row.get('clientAlgoId')!=cid or row.get('algoStatus')!='NEW'
+                    or (row.get('symbol'),row.get('algoId'),row.get('updateTime'))!=stops[cid]):
+                return
+        if time.monotonic() >= tick+interval:
+            return
+
+
 def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,timers,next_cleanup,error_records):
     from .worker_readiness import WorkerReadiness
     readiness = WorkerReadiness()
     idle_job_budget = 12
     close_cursor = ''
     next_close_check = 0.0
+    next_inventory = 0.0
+    idle_scan_cap = 10
     pending_completion = None
     worker_error = None
 
@@ -564,7 +611,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
         return idle_job_budget
 
     def observe(engine, first_session=None):
-        nonlocal close_cursor, next_close_check
+        nonlocal close_cursor, next_close_check, next_inventory
         started = time.monotonic()
         from agentrader.shared.mutation_deadline import monitor_entry_window
         window=readiness.deadline if readiness.account==engine.account_ref and not readiness.reasons else None
@@ -573,8 +620,13 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if delayed or window is not None and readiness.financial_blockers(engine,time.time()):
                 window=None
             verified_at.clear()
+            # Intermediate checks still read every managed symbol. No list is cached.
+            inventory = 'account'
+            if first_session or window is not None:
+                inventory = 'last' if first_session or started >= next_inventory else 'managed'
             with monitor_entry_window(window):
-                completed = monitor(engine,timers,error_records=error_records,first_session=first_session,verified_at=verified_at)
+                completed = monitor(engine,timers,error_records=error_records,first_session=first_session,
+                                    verified_at=verified_at,inventory=inventory)
             if engine.store.db.in_transaction:
                 engine.store.db.rollback()
             active = engine.store.db.execute("""
@@ -602,6 +654,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         with request_budget(3):
                             engine.commands.reconcile(command_id)
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
+            if inventory!='managed' and observed and not readiness.reasons and active and len(verified_at)==len(active):
+                next_inventory = started + min(idle_scan_cap, engine.limits.max_age_seconds)
             return active, single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
@@ -637,6 +691,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
         try:
             while True:
                 result=None
+                idle_until = None
+                waited = False
                 next_monitor_at = None
                 verified_at = {}
                 monitor_seconds, store_seconds = 0, None
@@ -664,7 +720,18 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 publish('MONITORING')
                                 started = time.monotonic()
                                 with phase_factory(settings) as engine:
+                                    sequence = getattr(engine.x, 'mutation_sequence', None)
                                     active, single_session, protecting, worker_error = observe(engine)
+                                    # A static SINGLE costs ~110 REST units per session per scan.
+                                    # Leave room for a preview and confirmation in the same minute.
+                                    if (active and not once and not timers and not readiness.reasons and not worker_error
+                                            and sequence is not None and sequence == engine.x.mutation_sequence
+                                            and all(kind=='v2' and sid in verified_at and not paused
+                                                    and state in ('FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')
+                                                    for sid,kind,_,state,paused in active)
+                                            and all(len(s['plan']['targets']) <= 1 and not s['plan']['management'].get('trailing')
+                                                    for s in engine.store.sessions())):
+                                        idle_until = min(next_inventory, started + 5 * len(active))
                                 monitor_seconds = time.monotonic() - started
                                 # Keep the previous proof out of the API readiness
                                 # view even while safe jobs are allowed to run.
@@ -698,6 +765,11 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                     _, _, _, worker_error = observe(engine, first)
                                     next_monitor_at = None
                         publish('IDLE')
+                        if idle_until and result is None and not worker_error and not retrying_completion and not timers:
+                            phase = 'MONITOR'
+                            with phase_factory(settings) as engine:
+                                _idle_wait(engine,active,inbox,idle_until,interval,sleep)
+                            waited = True
                 except ExecutionBusy:
                     worker_error = 'EXECUTION_BUSY'
                     readiness.invalidate(worker_error)
@@ -727,7 +799,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                     with request_budget(.25), suppress(sqlite3.Error):
                         removed = inbox.prune_readings(batch_size=200)
                         next_cleanup = time.monotonic() + (60 if removed == 200 else 3600)
-                sleep(interval if next_monitor_at is None else min(interval, max(0, next_monitor_at-time.monotonic())))
+                if not waited:
+                    sleep(interval if next_monitor_at is None else min(interval, max(0, next_monitor_at-time.monotonic())))
         finally:
             publish('STOPPED')
             with request_budget(.25), suppress(sqlite3.Error), closing(connect_inbox(settings.application_database)) as db,db:

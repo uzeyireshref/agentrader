@@ -1,5 +1,77 @@
 # Doğrulama durumu
 
+## 14 Aralık 2026 · 40. tur, boşta SINGLE stop kaybı
+
+Tam yerel kabul geçti (r40-full.log). 744 kaynak dosyası doğrulandı, 2725 Python testi, ön yüz derlemesi ve testleri, grafik tekrarı, güvenilirlik ve iki performans kontrolü geçti. Dış kabul bekliyor.
+
+8f03f49 üzerindeki yerel aday, ağsız Ubuntu 24.04 ve geçici SQLite. İşçi iş kuyruğuna bakarken korumalı SINGLE stoplarını da okuyor. Değişiklik veya okuma hatası normal mutabakatı uyandırıyor. Okuma tek başına yazım yetkisi vermiyor. Tek ve iki oturumda gerçek kayıp ilk kontrolde birer yenileme üretti. Beş yanıltıcı yanıt veya hata türünde 10/10 sıfır yazım ve kilitsiz sonuç.
+
+Her GET'e 125 ms ekleyen sanal saatle, ilk beklemenin 100 ms sonrasında kayıptan POST başlangıcına kadar geçen süre ölçüldü. Aynı kaynağın geçici kopyasında ara okumayı devre dışı bırakan karşılaştırmaya göre tek BTC 6,025 → 3,525 sn, BTC ve ETH birlikteyken ETH kaybı 9,900 → 4,525 sn, BTC kaybı 11,400 → 6,275 sn. Bunlar borsa kabul süresi değil. Gecikmesiz boşta iki korumalı oturumda dakika başına 169 → 277 çağrı ve 967 → 1075 birim. İki giriş ve kapanış 60/60, en yüksek dakika 2096/2400, ek yükte 16/16 geçti. .tmp/R/emir-engelleri-20261213/r40-{before,focus,wake,pair,bypass,wide,load}.log. İlk noprobe deneyi okumayı devreden çıkarmadığı için karşılaştırmada kullanılmadı. VPS, Demo ve tarayıcı doğrulaması açık.
+
+## 14 Aralık 2026 · 39. tur, SINGLE izleme ve emir kapasitesi
+
+8f03f49 üzerindeki yerel aday. Ağsız Ubuntu 24.04, geçici SQLite, sentetik borsa, çağrı başına 125 ms ve yerel kota defteri. [38. turdaki](EMIR_MIMARI_INCELEME.md) 12 başlangıçta önce 11 hata tekrarlandı. Son kaynakta 12/12, aynı deneyi kapsayan saniyelik taramada 60/60 geçti. En yüksek dakika 2096/2400 birim. Sekiz seçili başlangıçta her pencereye 100 ve 240 birim ek kullanım işlendiğinde 16/16 geçti. BTC açık kaldı, iki ETH girişinde stop ve hedef gözlendi, iki kapanış APPLIED ve rezervler RELEASED oldu. 20 saniye farkta ikinci girişten stop isteğine 21,25 → 2,50 sanal saniye. İlk kapanış 670 → 440 birim.
+
+İşçi ara izlemede aktif SINGLE sembollerinin listelerini taze alıyor. Tam tarama zamanı geldiğinde son oturum hesabı kontrol ediyor. Öncelikli kapanışın son kanıtı hesabı zaten doğruladıysa kalan semboller güncel okunuyor. İlk çalıştırma, giriş ve satış öncesi kontroller, iptal sonrası rezerv çözümü ve karma stratejilerde tam doğrulama korundu. Önceki sonuçlar gönderim yetkisi vermiyor. Boşta iki korumalı pozisyonda gecikmesiz bir dakikada 1347 → 967 birim, 159 → 169 çağrı. Etkin olmayan sembolde yabancı emir sonraki tam taramaya kadar görünmeyebilir. Önizleme sonrası eklenen yabancı normal ve koşullu emirler sıfır yeni gönderimle sonuçlandı.
+
+İlk ortak test sürecinde sanal saatler çakıştı. Zamanlama grupları ayrı süreçlerde tekrarlandı. Ara adayda 20/60 hata, sonraki adayın ek yükünde 2/16 hata kaydedildi. Son koşuda 111 odaklı kontrol ve 3 ek ölçüm/sınır deneyi geçti. Kayıtlar .tmp/R/emir-engelleri-20261213/r39-* altında. Dış stop kaybında tek ve iki oturumda 4 ve 9 saniye ek gecikme sürüyor. Üçüncü taraf yükü için garanti verilmedi. VPS, Demo ve tarayıcı çalıştırılmadı.
+
+Tam kabulün ilk koşularında izleme testinin yardımcısı inventory parametresini tanımadı. Zamanlayıcı varken tam hesap kapsamını da doğrulayacak şekilde düzeltildi. 174 karma kontrol ve ardından tam yerel kabul geçti. 2725 Python testi, 744 kaynak, arayüz derleme ve testleri, grafik tekrarı, güvenilirlik ve performans kontrolleri doğrulandı. Son kayıt r39-accepted.log. Dış kabul açık.
+
+## 14 Aralık 2026 · 38. tur, mimari inceleme
+
+8f03f49 ve 37. tur yerel adayı. Ürün ve test kodu değişmedi. [Çağrı dökümü ve 12 kota başlangıcı](EMIR_MIMARI_INCELEME.md) için ağsız Ubuntu'da 9 odaklı kontrol geçti. Sıfır ret ve iki tam döngü ölçütünde 11 koşu başarısız, 1 başarılı. İki OPENING durumunu ayıran ek gözlemler doğrulandı. Birinde dolum sonrası stop gecikti, diğerinde giriş gönderilmedi. Yayın ve dış kabul yapılmadı.
+
+## 14 Aralık 2026 · 37. tur, aşama 2
+
+8f03f49 üzerindeki 36. tur kaynağında yalnız işçi ve kuyruk kodunu değiştirerek karşılaştırdık. Ağsız Ubuntu 24.04, sentetik broker, sanal saat, geçici SQLite. ETH onayında iş öncesi BTC, rezerv, son gönderim kontrolü, ardından ETH ve BTC için beş ayrı hesap taraması var. Listeler paylaşılınca oturumlar arasında gelen yabancı emir kaçtı. Güncel okumalar korundu.
+
+Boş kuyruğun ilk 60 saniyesinde GET başına 125 ms ile hesaplanan talep, tek korumalı SINGLE için 2787 → 1263, iki korumalı için 3124 → 1347, bilerek stopsuz BTC ve korumalı ETH için 3508 → 1323 birim. Bunlar limit uygulanmadan sayılan talepler. Yeni aday yalnız sağlıklı, terminal girişli, sabit yönetimli SINGLE oturumlarında tarama başlangıçlarını tek oturumda 5, birden fazla oturumda 10 saniye aralıyor. Varsayılan kuyruk yoklaması bir saniye. Yeni iş geldiğinde yeniden izliyor.
+
+Ayrı kuyruk deneyinde BTC açıldıktan sonra yeni dakika başlatıldı. Her istek yerel kota defterine işlendi. Gecikmesiz eski işçi 22. saniyede kotaya takıldı, 56. saniyede önizleme başarısız oldu. Yeni işçi 2053/2400 ile önizlemeyi ve onayı tamamladı. 125 ms senaryosunda 42. saniyeden sonraki ilk yoklamada istek verildi. Eski işçide önizleme geçti ama onayda 2370 birimde sonraki istek reddedildi. Yeni işçide 1741 birimle 56,5. saniyede iki korumalı oturum ve toplam altı yazım görüldü. 48. saniyeden sonraki istekte yeni işçi başarıyla bitirdi ancak 62,5 saniyede ikinci pencereye geçti. İlk pencere kabulü sayılmadı.
+
+İlk saniyede dışarıdan kaldırılan stop önceki işçide aynı turda, adayda tek oturumda 5. ve iki oturumda 10. saniyede bir kez yenilendi. Bu gecikme yayın öncesi açık. İlk deney kayıtları saklandı. Eski kapanış betiğinde saat başlangıcı ve gönderilmeyen iş için hatalı rezerv beklentisi, yeni testte saat başlangıcı ve stop deneyinde eksik emir yanıtı düzeltildi. 16 kapanış senaryosu dahil 28 odaklı kontrol geçti. VPS, tarayıcı ve Demo sınanmadı.
+
+Ek deneyde aynı işçide BTC korunarak iki ETH açma ve kapatma tamamlandı. İlk betikte senaryo adı hatası düzeltildi. Hızlı ve aralıklı koşuda ilk UNKNOWN makbuzları için iki APPLIED komut, iki RELEASED rezerv ve tek korumalı BTC doğrulandı. Hızlı koşuda sıfır kota reddi beklentisi başarısız kaldı. İkinci dakikanın 2400 biriminden 1686'sı normal ve koşullu açık emir listelerine gitti. İkinci kapanışın sonunda 103,75. saniyede openOrders ile başlayan 13 okuma reddi görüldü. 134,375. saniyede BTC yeniden MANAGING idi. İşler ayrı dakikalara yayıldığında ret yoktu. Deney kayıtları yerel r37-cycles2–5 günlüklerinde. Sonraki inceleme kapanış sırasında ve hemen ardından yapılan hesap taramaları.
+
+Kesilen tam kabul, geçici Python ortamı kilitli paketlerle çevrimdışı yeniden kurulduktan sonra baştan geçti. 2725 Python testi, 744 kaynak dosyası, arayüz derlemesi ve testleri, grafik tekrarı, güvenilirlik ve performans kontrolleri doğrulandı. Yerel kabul, hızlı döngüdeki kota reddini veya stop gecikmesini kapatmıyor.
+
+## 14 Aralık 2026 · 36. tur, aşama 2
+
+8f03f49 üzerindeki yerel değişiklikler, ağsız Ubuntu 24.04 ve sentetik borsa. Çağrı sayısı ve yerel ağırlık birlikte ölçüldü. İşçinin izleme adımı dahil BTC onayı 49/342 → 47/340, BTC açıkken ETH onayı 85/582 → 83/580. Önizlemeler 10/108 ve 24/220 kaldı. İki pozisyonda boşta izleme sıraya göre 23–24/223–224 iken iki sırada da 23/223. ETH kapanışı 17/114 sabit, izleme 63/561 → 59/549. Stop çıkışı 21/118, temizlik dahil 43/328 kaldı. Bunlar VPS kota sayacı ölçümü değil.
+
+İlk koşuda aynı terminal giriş iki kez, kapanan sembolün işlem geçmişi dört kez okundu. Son koşuda giriş bir kez, geçmiş temizlik öncesi ve sonrası birer kez okundu. Ek deneyde ilk veri eski zaman damgasıyla sıralama kontrolünde durdu. Zamanı düzeltilen ikinci okumada neti sıfır olan iki yabancı gerçekleşme yakalandı, rezerv korundu ve tek satış kaldı. MARKET aynı fiyatta bir kez denetleniyor, farklı LIMIT fiyatları ayrı denetleniyor.
+
+Tam yerel kabul geçti. 2.724 Python testi ve 744 kaynak dosyası doğrulandı. Arayüz derlemesi ve testleri, grafik tekrarı, güvenilirlik ve performans kontrolleri geçti. GitHub, VPS, Demo ve fiziksel tarayıcı doğrulaması bu turda yapılmadı.
+
+## 14 Aralık 2026 · 35. tur, aşama 2
+
+Ürün tabanı 8f03f49. Yalnız ağsız Ubuntu ve sentetik borsa. SINGLE stop çıkışında hesap sahipliği için ilk iki liste tüm hesabı denetlemeye devam ediyor. Aynı çıkışın koruma ve normal emir son kontrolleri hedef sembolü sorguluyor. [USD-M emir listesi ağırlıkları](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade) ile satışa kadar 21 çağrı sabit, 196 → 118 birim. Temizlik dahil 43 çağrı ve 406 → 328 birim. Aynı oturumun dolmuş pozisyon emri aynı sahiplik kontrolünde tekrar okunmuyor. Temizlik öncesi ve sonrası bağımsız okumalar korunuyor. İlk koşularda ikinci listeler sembolsüzdü ve satış dört kez okunuyordu. Son koşuda iki kez okundu.
+
+BTC açıkken ETH web emri için sürekli işçi yolunda önizleme 24 çağrı / 220 birim, onay ve izleme 85 / 582. Tek seferlik işçinin fazladan izleme yaptığı önizleme 34 / 324. Onayda iş öncesi BTC, rezerv öncesi hesap, fiziksel gönderim öncesi hesap, ardından iki oturumun izlemesi beş çift liste kullandı. Son kontrolde yeni yabancı normal emir, yabancı koşullu emir ve farklı pozisyon miktarı ayrı ayrı sıfır gönderimle sonuçlandı. Miktar uyuşmazlığında genel BOT_VALIDATION_OR_PREFLIGHT_REJECTED mesajı kaldı. Aşama 1 dönüşüne kaydet.
+
+Boşta tek stopsuz BTC 8 / 102, iki oturum örneği 24 / 224. Aynı sırada onay ve izleme dahil manuel kapanış 8f03f49 üzerinde 82 / 677, 34. turda 81 / 676, 35. turda 79 / 674. İşçi giriş ve boşta izleme maliyeti düşmedi. Sıradaki inceleme, aynı işçi turundaki sahiplik ve gerçekleşme hesaplarının tekrarları. Değişen pozisyon ve yabancı emir kontrolleri korunmalı.
+
+İki oturum arasında eklenen yabancı normal ve koşullu emirler ayrı ayrı denendi. İlk listenin deney amaçlı tekrar kullanılması iki durumda da engeli kaçırdı. Ürün her iki değişikliği de yakaladı. Bu nedenle oturumlar arası liste paylaşılmadı.
+
+766 odaklı kontrol geçti. İlk tam koşuda koruma testi eski çağrı biçimiyle ve intrabar gösterge testi başarısız oldu. Koruma testinin yeni sembol parametresini gerçek sorguya iletmesi sağlandı. Gösterge hatası tekrar üretilemedi, nedeni açık. Son tam kabulde 2.724 Python testi, arayüz, güvenilirlik ve performans kontrolleri geçti. Yayın ve Demo deneyi yapılmadı.
+
+## 14 Aralık 2026 · 34. tur, aşama 2 yerel başlangıç
+
+Ürün tabanı 8f03f49 ve 33. turun yerel değişiklikleri. [Aşama 1 dönüş koşulları](EMIR_SADELESTIRME.md) saklandı. Ağsız Ubuntu 24.04'te geçici SQLite ile 667 odaklı kontrol, 2.724 Python testi, arayüz, güvenilirlik ve performans kontrolleri geçti. Bu turda yayın ve dış işlem yapılmadı.
+
+İlk koşuda beş GET yanıtı için artan sayaçta görünen 38 birim yerel borçta da kaldı. 2.349 gözlenen ve 10 yanıtsız birim varken sonraki 40 birimlik istek reddedildi. Mevcut eşleştirme exchangeInfo, sembol fiyatı, kaldıraç kademeleri, hesap ve pozisyon modu okumalarına genişletildi. Aynı koşuda 2.399'a ve ardından 2.400'e izin verildi, fazlası reddedildi. Önceki Demo reddinde kaç birimin örtüştüğü bilinmiyor.
+
+Aynı oturum sırasıyla sentetik kapanış onayı 18 çağrıdan 17'ye, REST ağırlığı 115'ten 114'e indi. Onay öncesi ve sonrası izleme dahil 83 çağrıdan 82'ye, 678 birimden 677'ye indi. Tek satış, ETH kapanışı ve rezerv çözümü doğrulandı. İlk boşta izleme ölçümünde kapanış sayacı sıfırlanmadığı için kapanış sonrası örnek ayrı tekrarlandı. Tek BTC izleme turu 8 çağrı ve 102 birim, BTC ve ETH birlikte 23–24 çağrı ve 223–224 birim. Açık emir listeleri sırasıyla 80 ve 160 birim. Bunlar yerel maliyet modeliyle hesaplandı. Sıradaki iş giriş akışını da ölçmek ve yabancı emir tespitini koruyarak hesap genelindeki okumaları azaltmak.
+
+## 14 Aralık 2026 · 33. tur Demo ve yerel kota düzeltmesi
+
+[GitHub kabulü](https://github.com/uzeyireshref/agentrader/actions/runs/49162012881) ve 2.723 testlik yerel kabul geçti. VPS 8f03f49. İki ETH girişi ve korumaları doğrulandı. İki satış onayı 6,38 ve 6,24 saniyede UNKNOWN / FULL_FILL verdi. Bunlar nihai süreler değil. İkisi de kendi komutunda APPLIED / FULL_FILL, CLOSED ve RELEASED oldu. İkinci kapanışta kota dolduğunda güncel komut geçici olarak UNRESOLVED_CHILD durumuna döndü. Son kontrolde BTC değişmedi, işçi READY, izleme FRESH, açık emir ve belirsiz komut yok. Web iş kuyruğu ve durum yanıtı kontrol edildi. Tarayıcı kabulü açık.
+
+Kesintisiz iki döngü geçmedi. İlk kapatmada gönderimden önce kota doldu. İkinci girişin ilk denemesinde kota reddi REJECTED / NOT_SENT iken gerekçe kayboldu ve hesap kilitlendi. Her iki reddin ardından gönderilmediği doğrulanarak yeni önizleme kullanıldı. Önceki tur kilidi ve ikinci giriş kilidi ayrı izinlerle kaldırıldı. Kapanışların kendisi kilit üretmedi.
+
+Yalnız yerelde SINGLE kota reddinin gerekçesini koruyan değişiklik aynı hatanın tekrarını geçti. İlk tam koşuda NEUTRAL testinin ikinci planı sentetik saate göre gelecekteydi. Testte aynı zaman aralığı kullanıldı. Son tam kabul 2.724 Python testi ve arayüz kontrolleriyle geçti. Ortak kota hesabı değişmedi. Sıradaki inceleme, yerel pencere ile borsa sayacının hangi çağrılarda ayrıştığı ve izleme payının neden tükendiği.
+
 ## 14 Aralık 2026 · 33. tur kapanış devri
 
 Yerel Ubuntu deneyinde 57917ed üzerinde sıfır pozisyondaki koruma iptalinin yetkisi gönderimden önce sona erince komut APPLIED ve rezerv RELEASED olmasına rağmen yönetim kilidi kaldı. Bu yol kanıtlandı. Önceki VPS kaydı istisna türünü kesinleştirmiyor. İlk geniş koşuda eski test sarmalayıcısı yeni parametreyi kabul etmedi. Parametreyi ileterek 34 saniyelik tek oturum beklentisini koruduk.

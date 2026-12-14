@@ -171,6 +171,7 @@ def test_binance_close_all_echo_keeps_both_protections_and_one_listing(position,
     monkeypatch.setattr(position.x, 'request', broker_request)
     opening = position.open()
     assert opening['state'] == 'MANAGING'
+    assert sum(path == '/fapi/v1/order' for path, _ in reads) == 1
     assert [p['type'] for method, _, p in position.x.calls if method == 'POST'] == [
         'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET',
     ]

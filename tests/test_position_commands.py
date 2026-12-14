@@ -411,7 +411,14 @@ class PositionCommandTests(unittest.TestCase):
         receipt = self.commands.apply(prepared['command_id'],prepared['digest'],execute=True,defer_close_cleanup=True)
         self.assertEqual((receipt['state'],receipt['close_phase']), ('UNKNOWN','FULL_FILL'))
         self.assertEqual(self.runner.book.state(self.sid), 'COMMITTED')
-        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
+        with patch.object(self.x,'get',wraps=self.x.get) as reads:
+            self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
+        # One bound sale observation before cleanup, one fresh observation after it.
+        child=self.changes()[0]['newClientOrderId']
+        self.assertEqual(sum(call.args[0]=='/fapi/v1/order' and call.args[1].get('origClientOrderId')==child
+                             for call in reads.call_args_list),2)
+        self.assertEqual(sum(call.args[0]=='/fapi/v1/userTrades' and call.args[1]['symbol']=='BTCUSDT'
+                             for call in reads.call_args_list),2)
         self.assertEqual(self.runner.book.state(self.sid), 'RELEASED')
         writes = list(self.x.calls)
         # Quota pressure on the peer must neither clear UNKNOWN nor pause monitoring.

@@ -72,12 +72,14 @@ class SharedBudgetTests(unittest.TestCase):
     def test_completed_reads_overlap_but_unanswered_requests_stay_reserved(self):
         host='https://demo-fapi.binance.com'
         reserve(self.g,charges('demo','REST',10))
-        for used in (40,2349,2389):
+        for route,used in (('v1/openOrders',40),('v1/exchangeInfo',41),('v1/premiumIndex?symbol=ETHUSDT',42),
+                           ('v1/leverageBracket',43),('v3/account',48),('v1/positionSide/dual',78),
+                           ('v1/openOrders',2349),('v1/openOrders',2389)):
             response=io.BytesIO(b'[]')
             response.headers={'X-MBX-USED-WEIGHT-1M':str(used)}
             opener=Mock()
             opener.open.return_value=response
-            JsonTransport(self.g).perform(opener,lambda:Request(host+'/fapi/v1/openOrders'),'GET',host)
+            JsonTransport(self.g).perform(opener,lambda:Request(host+'/fapi/'+route),'GET',host)
         reserve(self.g,charges('demo','REST',1))
         with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
 
