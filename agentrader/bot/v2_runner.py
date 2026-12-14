@@ -661,8 +661,14 @@ class V2Runner:
         guard_chart_entry(self.service, self.x, self.limits, plan)
         if execute and guardian_required(self.store.path, plan):
             require_guardian(self.store.path,self.service.owner,self.x,self.limits)
-        snapshot = self._snapshot(plan['symbol'])
-        prepared = prepare_single(plan, snapshot, self.limits)
+        try:
+            snapshot = self._snapshot(plan['symbol'])
+            prepared = prepare_single(plan, snapshot, self.limits)
+        except PreflightRejection as error:
+            if _authorize is None:
+                raise
+            return {'state':'NOT_SENT', 'executed':False, 'delivery_status':'NOT_SENT',
+                    'reason':error.reason, 'automatic_resend':False}
         if execute and expected_preflight is not None:
             from agentrader.bot.preflight_identity import preflight_fingerprint, PreflightChanged
             if prepared['state']!='READY' or preflight_fingerprint(prepared)!=expected_preflight:

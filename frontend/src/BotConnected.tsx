@@ -74,7 +74,8 @@ type Props = {
 type SessionStatus = { enabled: boolean; authenticated: boolean; local_auto_login?: boolean; session_owner?: string };
 type SessionWork = AbortController & { owner: string };
 
-function closePhase(phase?: string | null) {
+function closePhase({state, close_phase:phase}: CommandResult) {
+  if (state === 'UNKNOWN' && phase === 'FULL_FILL') return null;
   if (phase === 'NO_FILL') return 'Emir dolmadan sona erdi.';
   if (phase === 'PARTIAL_FILL') return 'Emir kısmen gerçekleşti.';
   if (phase === 'FULL_FILL') return 'Emir tamamen gerçekleşti.';
@@ -84,11 +85,6 @@ function closePhase(phase?: string | null) {
   if (phase === 'REDUCED_ENTRY_PENDING') return 'Pozisyon azaldı, giriş sonucu bekleniyor';
   if (phase === 'OTHER_REDUCTION_PENDING') return 'Kalan pozisyon için önceki azaltma emrinin sonucu bekleniyor';
   return phase;
-}
-
-function receiptOutcome(command: CommandResult) {
-  return command.state === 'FINAL_WITH_ERRORS' && command.close_phase === 'NO_FILL'
-    ? 'Gerçekleşme yok' : commandOutcome(command.state);
 }
 
 export default function BotConnected({
@@ -580,7 +576,7 @@ export default function BotConnected({
   const reductionsByJob = new Map(snapshot?.commands.filter(c => c.confirmation_id).map(c => [c.confirmation_id, c]));
   const receipts = jobs.map(j => {
     const confirm = j.action === 'CONFIRM';
-    const close = confirm ? reductionsByJob.get(j.job_id) : undefined;
+    const close = confirm && snapshot && snapshot.observed_at >= j.updated_at ? reductionsByJob.get(j.job_id) : undefined;
     const result = j.result as {state?:string;session_id?:string}|null;
     const submitted = confirm && j.state === 'SUCCEEDED' && (j.result_state ?? result?.state) === 'ENTRY_SUBMITTED';
     const interrupted = confirm && j.state === 'NEEDS_REVIEW' &&
@@ -589,7 +585,7 @@ export default function BotConnected({
     const live = sid || interrupted ? snapshot?.sessions.find(s => interrupted ? s.confirmation_id === j.job_id : s.session_id === sid) : undefined;
     const closed = sid || interrupted ? snapshot?.plans.find(p => p.state === 'CLOSED' && p.released_session_id &&
       (interrupted ? p.confirmation_id === j.job_id : p.released_session_id === sid)) : undefined;
-    const confirmedClose = close?.request.operation === 'CLOSE_POSITION' && close.state === 'APPLIED' && close.source_plan_state === 'CLOSED'
+    const confirmedClose = close?.request?.operation === 'CLOSE_POSITION' && close.state === 'APPLIED' && close.source_plan_state === 'CLOSED'
       && snapshot?.plans.some(p => p.state === 'CLOSED' && p.released_session_id && p.released_session_id === close.request.parameters?.session_id);
     const protectedFill = interrupted && live?.entry_observation?.status === 'FILLED' &&
       live.state === 'PROTECTED' && !live.monitor_paused && live.runtime_health?.state === 'MANAGING' &&
@@ -1229,7 +1225,7 @@ export default function BotConnected({
                 <>
                   <h2>Kalıcı iş günlüğü</h2>
                   <p>
-                    İlk yanıt emrin gerçekleştiğini göstermez. İptal bilgisi son hesap kaydından alınır. Belirsiz talepler otomatik yeniden gönderilmez.
+                    Emrin gerçekleşmesi ve oturumun kapanması ayrı doğrulanır. Belirsiz talepler otomatik yeniden gönderilmez.
                   </p>
                   <label className="bot-check"><input type="checkbox" checked={showReadings} onChange={e=>{setShowReadings(e.target.checked);void statusRefresh(e.target.checked);}}/>Otomatik okumaları ve hesaplamaları da göster</label><p className="bot-note">{showReadings?'Son 100 talep gösteriliyor.':'Son 100 işlem talebi gösteriliyor; otomatik okumalar ve hesaplamalar gizli.'}</p>
                   {jobsIssue && <p role="alert">{jobsIssue}</p>}
@@ -1241,14 +1237,14 @@ export default function BotConnected({
                     const problem = !resolved && jobProblem(j);
                     return (
                     <article className="bot-live-session" key={j.job_id}>
-                      <strong>{names[j.action] ?? j.action}{j.action === 'CONFIRM' && j.state === 'SUCCEEDED' && !cancellation && !observation && ' · İlk yanıt'}</strong>
+                      <strong>{names[j.action] ?? j.action}{j.action === 'CONFIRM' && j.state === 'SUCCEEDED' && !close && !cancellation && !observation && ' · İlk yanıt'}</strong>
                       {observation ? <p role="status"><strong>{live?.symbol}</strong> · {observation}</p> :
                       cancellation ? <p role="status"><strong>{closed?.plan.symbol}</strong> · {cancellation}</p> :
-                      <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
+                      close && j.state === 'SUCCEEDED' ? null : <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
                         {j.state === 'NEEDS_REVIEW' && resolved ? 'İlk yanıt alınamadı. Kapanış doğrulandı.' : submitted ? 'Giriş emri gönderildi. Gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
                       </span>}
                       {close && <p>
-                        {close.request.operation === 'REDUCE_POSITION' ? 'Güncel azaltma sonucu' : 'Güncel kapanış sonucu'} · {receiptOutcome(close)} {closePhase(close.close_phase)}
+                        {(close.operation ?? close.request?.operation) === 'REDUCE_POSITION' ? 'Güncel azaltma sonucu' : 'Güncel kapanış sonucu'} · {commandOutcome(close.state,close.close_phase)} {closePhase(close)}
                         <small>{close.command_id}</small>
                       </p>}
                       <time>
@@ -1289,7 +1285,7 @@ export default function BotConnected({
                   {snapshot?.commands.map((c) => (
                     <article className="bot-live-session" key={c.command_id}>
                       <strong>
-                        {c.operation ?? c.request?.operation} · {receiptOutcome(c)}
+                        {c.operation ?? c.request?.operation} · {commandOutcome(c.state,c.close_phase)}
                       </strong>
                       <small>{c.command_id}</small>
                       {(c.operation ?? c.request?.operation) === 'CLOSE_POSITION' && (
@@ -1297,8 +1293,8 @@ export default function BotConnected({
                           {c.state === 'APPLIED' && c.source_plan_state === 'CLOSED'
                           ? 'Oturum kapandı.'
                           : c.state === 'UNKNOWN' || c.state === 'SUBMITTING'
-                            ? 'Kapanışın borsa teyidi bekleniyor.'
-                            : 'Kapanış sonucu'} {closePhase(c.close_phase)}</p>
+                            ? c.close_phase === 'FULL_FILL' ? null : 'Kapanışın borsa teyidi bekleniyor.'
+                            : 'Kapanış sonucu'} {closePhase(c)}</p>
                       )}
                       <button
                         disabled={busy || !workerReady}

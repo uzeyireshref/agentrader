@@ -15,9 +15,9 @@ Taban f2ffa5c (Demo uygulaması aafa52f). Hedef, tek onayın bir giriş üretmes
 
 Her adımda ilk hatayı sakla, değişikliği aynı girdilerle yeniden dene. İstek sayısı, yazım sayısı, iş süresi ve kullanıcıya yansıyan son durum ayrı ölçülür. Deneyler ağsız Ubuntu 24.04 içinde geçici DB ve sentetik brokerla yapılır. Geri dönüşte yalnız ilgili değişiklik ayrılır, açık emir ve rezerv silinmez. 674-delivery ve önceki bağımsız FAIL kararları kendi kapanış deneylerini gerektirir.
 
-## 40. tur · Aşama 2 etkin, aşama 1 beklemede
+## 42. tur · Aşama 1, SINGLE onayı ve kapanış makbuzu
 
-[38. turdaki](EMIR_MIMARI_INCELEME.md) iki döngü deneyi [40. turda](VERIFICATION_STATUS.md) 60/60 ve ek yükte 16/16 geçti. İşçi artık boşta beklerken stop kaybını kontrol ediyor. İki oturumda kontrol sırası hâlâ yenileme süresini etkiliyor. Sırada Demo'da gerçek kota sayımı, elle kilit açmadan iki işlem ve tarayıcıda güncel kapanış doğrulaması var. Aşama 1'e dönüldüğünde pozisyon miktarı değişikliğinin genel hata mesajına düşmesini düzelt.
+[41. turda](VERIFICATION_STATUS.md) eski sürümde iki Demo işlemi ve Chrome'da kapanışlar doğrulandı. 42. tur yerel adayında pozisyon miktarı uyuşmazlığı gönderim öncesinde doğru gerekçeyle duruyor. Kapanışta dolum ile oturum ve rezerv sonucu ayrıldı. Dış kabulde aynı onayın ilk ve güncel sonucu Kayıtlar ekranında yeniden yüklemeden sonra eşleşmeli. Başka bir komut ilk uyarıyı kaldıramaz. Bu kontrol ve kesintisiz iki döngü tamamlanmadan aşamayı kapatma. [Aşama 2 izleme notları](EMIR_MIMARI_INCELEME.md) için bookTicker maliyeti ve stop kaybında kontrol sırası açık.
 
 **Aşama 1 dönüş kaydı.** [33. tur kanıtında](VERIFICATION_STATUS.md) VPS 8f03f49 ile BTC korunurken iki ETH girişi doldu, stop ve hedef doğrulandı. İki kapanış aynı komutla kesinleşti, rezervler çözüldü ve işçi yeniden hazır oldu. İlk kapanış ve ikinci giriş için yeni önizleme gerekti. İkinci girişteki kalıcı kilit elle kaldırıldı. Kesin gönderilmeyen kota reddinin gerekçesini koruyan düzeltme yalnız yerelde sınandı.
 

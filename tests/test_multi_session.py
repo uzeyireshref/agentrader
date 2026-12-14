@@ -325,8 +325,10 @@ class MultiSessionTests(unittest.TestCase):
 
     def test_foreign_position_or_mismatched_peer_fill_blocks_management(self):
         self.open('BTCUSDT');eth=self.open('ETHUSDT');count=len(self.x.calls)
-        self.x.amounts['BTCUSDT']+=number('.001')
-        with self.assertRaises(ValueError):self.runner.manage(eth,True)
+        for amount in (self.x.amounts['BTCUSDT']+number('.001'),number(0)):
+            self.x.amounts['BTCUSDT']=amount
+            with self.assertRaises(PreflightRejection) as caught:self.runner.manage(eth,True)
+            self.assertEqual(caught.exception.reason,'POSITION_QUANTITY_MISMATCH')
         self.assertEqual(len(self.x.calls),count)
 
     def test_restart_preserves_ownership_and_full_reservations(self):

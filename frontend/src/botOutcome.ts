@@ -25,7 +25,9 @@ const outcomes: Record<string, string> = {
   PREPARED: "Ön kontrol hazır",
   SUBMITTING: "Teslimat bekleniyor",
 };
-export function commandOutcome(state: string): string {
+export function commandOutcome(state: string, phase?: unknown): string {
+  if (state === 'UNKNOWN' && phase === 'FULL_FILL') return 'Emir tamamen gerçekleşti. Oturum ve rezerv durumu henüz doğrulanmadı. Tekrar emir göndermeyin.';
+  if (state === 'FINAL_WITH_ERRORS' && phase === 'NO_FILL') return 'Gerçekleşme yok';
   return Object.hasOwn(outcomes,state) ? outcomes[state] : 'Sonuç doğrulanamadı · ' + state;
 }
 
@@ -45,9 +47,9 @@ export function jobOutcome(job: BotJob): string {
     "state" in value &&
     typeof value.state === "string"
   )
-    return commandOutcome(value.state);
+    return commandOutcome(value.state, 'close_phase' in value ? value.close_phase : undefined);
   return job.result_state
-    ? commandOutcome(job.result_state)
+    ? commandOutcome(job.result_state, job.close_phase)
     : states.SUCCEEDED;
 }
 

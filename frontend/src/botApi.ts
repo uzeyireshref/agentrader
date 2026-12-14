@@ -11,6 +11,7 @@ export type BotJob<T = unknown> = {
   automatic_resend: false;
   result_loaded?: boolean;
   result_state?: string | null;
+  close_phase?: 'FULL_FILL';
   receipt_session_id?: string;
   preflight_reason?: string;
   delivery_status?: string | null;
@@ -253,6 +254,7 @@ export function preflightDiagnosticMessage(value:unknown):string|null{
   ACCOUNT_MODE_MISMATCH:'Planın Tek yön / Hedge seçimi hesapla uyuşmuyor. Hesap modunu kontrol edip plan ayarını düzeltin; hesap modu otomatik değiştirilmez.',
   ACCOUNT_SETTINGS_MISMATCH:'Planın kaldıraç veya teminat modu hesap ayarıyla uyuşmuyor. İşlem özetindeki ayar farkını inceleyip onaylayın veya hesaptaki ayarları taslağa aktarın.',
   ACCOUNT_NOT_FLAT:'Bu giriş için hesapta açık pozisyon veya emir bulunmamalı. Hesap ve Emirler sekmelerini inceleyin; mevcut işlemler otomatik kapatılmaz.',
+  POSITION_QUANTITY_MISMATCH:'Borsadaki pozisyon miktarı botun gerçekleşme kayıtlarıyla uyuşmuyor. Hesabı yenileyin ve açık pozisyonları işlem geçmişiyle karşılaştırın.',
   POSITION_OWNERSHIP_UNVERIFIED:'Hesaptaki açık bir pozisyon bot oturumuyla eşleştirilemedi. Hesap bölümünde diğer semboller dahil açık pozisyonları ve etkin oturumları karşılaştırın.',
   ORDER_OWNERSHIP_UNVERIFIED:'Açık bir normal emir bot oturumuyla eşleştirilemedi. Emirler bölümünde diğer semboller dahil açık emirleri kontrol edin.',
   ALGO_OWNERSHIP_UNVERIFIED:'Açık bir koşullu emir bot oturumuyla eşleştirilemedi. Emirler bölümünde diğer semboller dahil stop ve hedef emirlerini kontrol edin.',

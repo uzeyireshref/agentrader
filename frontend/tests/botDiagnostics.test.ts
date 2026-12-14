@@ -4,6 +4,7 @@ import {BotApiError,exchangeDiagnosticMessage,jobProblem,preflightDiagnosticMess
 test('completed job preserves an unsent close reason after reload',()=>{
  const job={action:'CONFIRM',state:'SUCCEEDED',result_state:'NOT_SENT'} as BotJob;
  assert.match(jobProblem({...job,preflight_reason:'LOCAL_RATE_LIMIT'})??'',/sorgu sınırına/);
+ assert.match(jobProblem({...job,preflight_reason:'POSITION_QUANTITY_MISMATCH'})??'',/pozisyon miktarı.*gerçekleşme kayıtları/);
  assert.match(jobProblem({...job,result:{state:'NOT_SENT',delivery_status:'NOT_SENT',reason:'REQUEST_BUDGET_PRE_DISPATCH'}})??'',/süre doldu/);
  assert.match(jobProblem(job)??'',/gönderilmedi/);
 });
@@ -48,7 +49,7 @@ test('an intentionally disabled stop is distinct from missing protection',()=>{
 
 test('exchange filter failures have specific public messages',()=>{
  for(const reason of ['PRICE_FILTER_REJECTED','LOT_SIZE_REJECTED','MIN_NOTIONAL_REJECTED','TARGET_SYMBOL_OCCUPIED','SYMBOL_PLAN_ACTIVE','SESSION_PROTECTION_UNVERIFIED','SESSION_ENTRY_CONFLICT',
-  'ORDER_OWNERSHIP_UNVERIFIED','ALGO_OWNERSHIP_UNVERIFIED','POSITION_OWNERSHIP_UNVERIFIED']){
+  'ORDER_OWNERSHIP_UNVERIFIED','ALGO_OWNERSHIP_UNVERIFIED','POSITION_OWNERSHIP_UNVERIFIED','POSITION_QUANTITY_MISMATCH']){
   const diagnostic={category:'PREFLIGHT',reason};
   assert.ok(preflightDiagnosticMessage(diagnostic));
   assert.equal(new BotApiError('BOT_VALIDATION_OR_PREFLIGHT_REJECTED',diagnostic).message,preflightDiagnosticMessage(diagnostic));

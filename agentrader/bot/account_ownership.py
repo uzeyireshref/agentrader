@@ -54,8 +54,9 @@ def _remaining_open_fees(trades, position_side):
     return fees
 
 
-class PositionQuantityMismatch(ValueError):
-    """An owned leg differs from its independently sampled position."""
+class PositionQuantityMismatch(PreflightRejection):
+    def __init__(self):
+        super().__init__('POSITION_QUANTITY_MISMATCH', 'Pozisyon miktarı oturumun gerçekleşme kayıtlarıyla uyuşmuyor.')
 
 
 class AccountOwnership:
@@ -410,7 +411,7 @@ class AccountOwnership:
             if key in actual:raise ValueError('Tekrarlanan hesap pozisyon kaydı.')
             actual[key]=q
             if key in expected and q != expected[key]:
-                raise PositionQuantityMismatch('Owned position quantity differs from fill history.')
+                raise PositionQuantityMismatch()
             if q and key in isolated:
                 entry=number(p.get('entryPrice',0));wallet=number(p.get('isolatedWallet',0))
                 # A stopless plan reserves its entire isolated principal. Never credit it as free cash.
@@ -426,8 +427,8 @@ class AccountOwnership:
                     raise ValueError('Eş izole pozisyonun gerçek cüzdanı başlangıç teminatını karşılamıyor.')
             if q and key not in expected:
                 raise PreflightRejection('POSITION_OWNERSHIP_UNVERIFIED','Hesapta yabancı veya eşleşmeyen pozisyon var.')
-        if any(actual.get(key,number(0))!=q for key,q in expected.items()):
-            raise PositionQuantityMismatch('Sahip olunan oturum pozisyonu borsada uyuşmuyor.')
+        if any(q and key not in actual for key,q in expected.items()):
+            raise PositionQuantityMismatch()
         if account_positions is not None:
             account_map={}
             for p in account_positions:

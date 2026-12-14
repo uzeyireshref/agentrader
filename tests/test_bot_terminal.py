@@ -437,6 +437,17 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(self.store.active_session(sid)['status'], 'MANAGING_WITHOUT_STOP')
         self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], ['MARKET'])
 
+    def test_single_rejection_before_reservation_is_unsent(self):
+        from agentrader.bot.account_ownership import PositionQuantityMismatch
+        self.job('PREVIEW_PLAN', {'draft': self.plan_fixture()[0]})
+        self.consent(self.process())
+        with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=PositionQuantityMismatch()):
+            job = self.process(True)
+        summary = next(j for j in self.inbox.recent(summary=True) if j['job_id']==job['job_id'])
+        self.assertEqual((job['state'],summary['result_state'],summary['preflight_reason']),
+                         ('SUCCEEDED','NOT_SENT','POSITION_QUANTITY_MISMATCH'))
+        self.assertFalse(self.x.calls or self.store.sessions() or self.store.halt_reason())
+
     def test_plan_preview_consent_opens_existing_runner_once(self):
         draft,_=self.plan_fixture();self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
         self.assertEqual(p['state'],'SUCCEEDED',p);self.assertEqual(self.x.calls,[])

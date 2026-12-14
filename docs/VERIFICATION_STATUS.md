@@ -1,5 +1,21 @@
 # Doğrulama durumu
 
+## 15 Aralık 2026 · 42. tur, SINGLE onayı ve kapanış makbuzu
+
+e1b9a8d tabanında yerel aday. Ağsız Ubuntu 24.04, geçici SQLite ve sentetik borsa. İlk tekrarda eş pozisyonun miktar farkı genel doğrulama hatasına düştü. PositionQuantityMismatch artık ön kontrol gerekçesi taşıyor. NEUTRAL aynı istisnayı yakalayıp kanıtını yenileyebiliyor. İlk odaklı deney gerekçeyi yalnız diagnostic içinde aradı. Gönderilmediği kanıtlanan emrin reason alanı ve iş özeti birlikte doğrulandı. Rezervden önceki okuma ve hazırlıkta açık bir ön kontrol reddi de artık web SINGLE için NOT_SENT dönüyor.
+
+Eksik ve farklı miktar iki aşamada da sıfır gönderim ve sıfır hesap kilidiyle durdu. Son kontroldeki geçici uyuşmazlık sonrasında boş pozisyon doğrulandı, rezerv çözüldü ve yeni onay tek girişle iki koruma üretti. Dolumdan sonraki hata ise NEEDS_REVIEW oldu, rezerv ve kilit korundu. 430 odaklı kontrol, iki ek karşı örnek ve ikişer tam işlemli 60 başlangıç geçti. En yüksek dakika 2096/2400. Her iki kapanışın ilk UNKNOWN / FULL_FILL özetiyle son APPLIED ve RELEASED sonucu ayrı sınandı.
+
+Tam yerel kabulde 744 kaynak dosyası, 2726 Python testi, ön yüz, güvenilirlik, grafik tekrarı ve performans kontrolleri geçti. Ardından yalnız arayüzde onaydan eski hesap görüntüsünün yeni makbuzu gizlemesi düzeltildi. Son derleme ve 608 proje testi geçti. İlk ayrı koşuda dosya adı nedeniyle atlanan geçici React deneyi de dahil edilince 609/609 geçti (verifiedui). Aynı deney zaman kontrolü kaldırıldığında başarısız oldu (stale-baseline). Özeti bozulmuş makbuzdan dolum bilgisi alınmıyor. Geçici senaryolar ve ilk başarısız çalışmalar .tmp/R/emir-engelleri-20261213/r42-* altında. Bu turda yayın ve Demo işlemi yapılmadı. Gerçek tarayıcıda kesintisiz kabul açık.
+
+## 14 Aralık 2026 · 41. tur, VPS ve Binance Demo
+
+[GitHub kabulü](https://github.com/uzeyireshref/agentrader/actions/runs/49321237960) geçti. main ve etkin Demo VPS e1b9a8d. Arşiv ve wheel SHA-256 eşleşti. Geçişten önce ve sonra aynı BTC oturumu, aynı miktar ve açık emir yok. Eski sürümde deney hazırlığı sırasında bookTicker okuması 934 yerel + 1460 bildirilen birimde durdu. Bu yol 100 birim varsayıyor. İki deneyde referans fiyatı SINGLE ön kontrolünün de kullandığı premiumIndex sağladı.
+
+Web iş kuyruğunda iki ETH MARKET açma ve kapatma, sekiz başarılı iş, sıfır emir tekrarı ve sıfır kilit müdahalesi. İki seferde de stop ve hedef kimlikleri açık Demo emirleriyle eşleşti. Giriş onayları 10,83 ve 10,58 sn, kapanış onayları 12,84 ve 14,38 sn. İki ilk kapanış yanıtı UNKNOWN / FULL_FILL, ardından kendi komutlarında APPLIED / FULL_FILL, CLOSED ve RELEASED. İlk deneyin gözlem betiği güncellenen BTC satırını da yeni saydı. Giriş tekrarlanmadı, oturum kimliğiyle devam edildi. İlk pozisyon bu yüzden daha uzun açık kaldı. İkinci döngünün başladığı dakika 174 yerel + 1164 bildirilen birimle tamamlandı. Bu örnek tüm dakika başlangıçlarını kanıtlamaz.
+
+Son durumda yalnız BTC, açık emir ve giriş kilidi yok, işçi READY, izleme FRESH. Chrome Hesap ekranı elle yenilendi ve sayfa yeniden yüklendi. İki yeni kapanış makbuzu da VPS oturum ve rezervleriyle eşleşti. İki eski inceleme kaydı duruyor. Deneyler tarayıcıdan başlatılmadı. Aşama 2'nin bu SINGLE kabulü geçti. Kesintisiz otomasyon ve diğer stratejiler ayrıca sınanmalı.
+
 ## 14 Aralık 2026 · 40. tur, boşta SINGLE stop kaybı
 
 Tam yerel kabul geçti (r40-full.log). 744 kaynak dosyası doğrulandı, 2725 Python testi, ön yüz derlemesi ve testleri, grafik tekrarı, güvenilirlik ve iki performans kontrolü geçti. Dış kabul bekliyor.

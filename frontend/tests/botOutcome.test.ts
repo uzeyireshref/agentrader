@@ -8,6 +8,9 @@ test('queue success does not hide uncertain, rejected or partial business result
  const job={state:'SUCCEEDED',result:null} as BotJob;
  assert.equal(jobOutcome(job),'Talep işlendi');
  assert.equal(jobOutcome({...job,result_state:'UNKNOWN'}),'Sonuç belirsiz · inceleme gerekiyor');
+ const filled=jobOutcome({...job,result:{state:'UNKNOWN',close_phase:'FULL_FILL'}});
+ assert.match(filled,/tamamen gerçekleşti.*henüz doğrulanmadı.*Tekrar emir göndermeyin/);
+ assert.equal(jobOutcome({...job,result_state:'UNKNOWN',close_phase:'FULL_FILL'}),filled);
  for(const [state,label] of [['UNKNOWN','Sonuç belirsiz · inceleme gerekiyor'],['FINAL_WITH_ERRORS','Kısmi sonuç · hata var'],['REJECTED','Borsa veya işlem kontrolü reddetti'],['APPLIED','Uygulandı']])assert.equal(jobOutcome({...job,result:{state}}),label);
  assert.equal(jobOutcome({...job,state:'NEEDS_REVIEW'}),'İnceleme gerekiyor');
 });

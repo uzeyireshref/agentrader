@@ -309,6 +309,8 @@ class BotInbox:
                         receipt = json.loads(body)
                         sid = receipt.get('session_id')
                         confirmed = row['action'] == 'CONFIRM' and row['state'] == 'SUCCEEDED'
+                        if confirmed and receipt.get('state') == 'UNKNOWN' and receipt.get('close_phase') == 'FULL_FILL':
+                            extra['close_phase'] = 'FULL_FILL'
                         if confirmed and isinstance(sid, str) and 0 < len(sid) <= 128:
                             extra['receipt_session_id'] = sid
                         diagnostic = receipt.get('diagnostic')

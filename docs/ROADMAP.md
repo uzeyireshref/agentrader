@@ -1,8 +1,8 @@
 # Yol haritası
 
-## Web emri sadeleştirmesi · 14 Aralık 2026
+## Web emri sadeleştirmesi · 15 Aralık 2026
 
-[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) etkin aşama 2. Kota hesabını ve yinelenen API sorgularını incele. Aşama 1 açık ve beklemede. Aşama 2 bittiğinde önce 1. aşamanın kalan kabulüne dön, ardından 3. aşamaya geç.
+[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) SINGLE için aşama 2 kabulü geçti. Aşama 1'in yeni onay ve kapanış sonucu gösterimini Demo ve Chrome'da doğrula. Kalan kabul geçince aşama 3'e dön.
 
 ## Uzun süreli Demo veya gerçek Binance öncesi
 
