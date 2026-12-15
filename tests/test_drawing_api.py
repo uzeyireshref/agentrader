@@ -83,9 +83,11 @@ class DrawingAPITests(unittest.TestCase):
         payload = {'request_id': 'r2', 'expected_revision': 1, 'geometry': moved}
         self.assertEqual(self.client.patch('/api/drawings/'+item['drawing_id'], json=payload, headers=self.auth).status_code, 200)
         payload['request_id'] = 'stale'
+        payload['geometry']['anchors'][0]['price'] = '82000'
         self.assertEqual(self.client.patch('/api/drawings/'+item['drawing_id'], json=payload, headers=self.auth).status_code, 409)
         reloaded = self.client.get('/api/workspaces/main/drawings', headers=self.auth).json()['drawings'][0]
         self.assertEqual(reloaded['geometry']['anchors'][0]['price'], '81000')
+        self.assertEqual((reloaded['drawing_id'], reloaded['revision']), (item['drawing_id'], 2))
 
     def test_actor_spoof_origin_and_extra_fields_have_no_effect(self):
         for headers, data, code in [

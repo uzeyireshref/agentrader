@@ -19,6 +19,7 @@ from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.shared.state import StateStore
 from agentrader.bot.single_runner import SingleRunner
 from test_orders import SYMBOL
+from test_v2_runner import algo_detail
 from test_plan_v2 import plan_v2
 
 
@@ -60,7 +61,7 @@ class MultiExchange:
             return [copy.deepcopy(o) for o in self.orders.values() if o['status'] in ('NEW','PARTIALLY_FILLED') and (not symbol or o['symbol']==symbol)]
         if path.endswith('/openAlgoOrders'):
             return [copy.deepcopy(o) for o in self.algos.values() if o['algoStatus']=='NEW' and (not symbol or o['symbol']==symbol)]
-        if path.endswith('/algoOrder'):return copy.deepcopy(self.algos[params['clientAlgoId']])
+        if path.endswith('/algoOrder'):return algo_detail(self.algos, params)
         if path.endswith('/order'):
             order=(self.orders.get(params['origClientOrderId']) if 'origClientOrderId' in params else
                    next((o for o in self.orders.values() if o['symbol']==symbol and o['orderId']==params['orderId']),None))
@@ -164,6 +165,9 @@ class MultiSessionTests(unittest.TestCase):
         with self.store.db:
             self.store.db.execute('INSERT INTO control VALUES(?,?)',('bot_monitor_paused:'+sid,'{"reason":"RECONCILIATION_REQUIRED"}'))
         send,read=self.x.request,self.x.get
+        btc = self.x.amounts['BTCUSDT']
+        peer = copy.deepcopy([a for a in self.x.algos.values() if a['symbol'] == 'BTCUSDT'])
+        self.assertGreater(self.x.amounts['ETHUSDT'], 0)
         budgets=[]
         interrupted=False
         def get(path,params=None):
@@ -183,6 +187,11 @@ class MultiSessionTests(unittest.TestCase):
                                                (result['command_id'],)).fetchone()[0],'APPLIED')
         self.assertEqual(len(budgets),1)
         self.assertGreater(budgets[0],3)
+        self.assertTrue(interrupted)
+        self.assertEqual(self.x.amounts, {'BTCUSDT': btc, 'ETHUSDT': 0})
+        self.assertEqual([a for a in self.x.algos.values() if a['symbol'] == 'BTCUSDT'], peer)
+        self.assertFalse(self.x.get('/fapi/v1/openOrders', {'symbol': 'ETHUSDT'}))
+        self.assertFalse(self.x.get('/fapi/v1/openAlgoOrders', {'symbol': 'ETHUSDT'}))
         self.assertEqual(self.store.halt_reason(),'monitor failed')
         self.assertEqual(self.runner.book.state(sid),'RELEASED')
         self.assertEqual([s['symbol'] for s in self.store.sessions()],['BTCUSDT'])
@@ -198,8 +207,6 @@ class MultiSessionTests(unittest.TestCase):
         get=self.x.get
         def read(path,params=None):
             if path.endswith('/openOrders'):scans.append((now,(params or {}).get('symbol')))
-            if path.endswith('/algoOrder') and params['clientAlgoId'] not in self.x.algos:
-                raise ExchangeError('not found',-2013,400)
             return get(path,params)
         self.x.get=read
         stop=next(a for a in self.x.algos.values() if a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET')
@@ -320,6 +327,25 @@ class MultiSessionTests(unittest.TestCase):
             self.runner.manage(eth,True)
         self.assertEqual(self.x.calls,before)
 
+    def assert_protected_single(self, symbol):
+        self.assertEqual(self.x.amounts[symbol], Decimal('.0007'))
+        active = self.x.get('/fapi/v1/openAlgoOrders', {'symbol': symbol})
+        self.assertCountEqual([(a['type'], a['side'], number(a['triggerPrice'])) for a in active],
+                              [('STOP_MARKET', 'SELL', 78400), ('TAKE_PROFIT_MARKET', 'SELL', 81600)])
+
+    def assert_flat(self, symbol):
+        self.assertEqual(self.x.amounts[symbol], 0)
+        for path in ('/fapi/v1/openOrders', '/fapi/v1/openAlgoOrders'):
+            self.assertFalse(self.x.get(path, {'symbol': symbol}))
+
+    def assert_draining_grid(self, symbol):
+        remaining = self.x.get('/fapi/v1/openOrders', {'symbol': symbol})
+        self.assertGreater(self.x.amounts[symbol], 0)
+        self.assertTrue(remaining)
+        self.assertTrue(all(o['side'] == 'SELL' and o['reduceOnly'] == 'true' for o in remaining))
+        self.assertEqual(sum(number(o['origQty']) - number(o['executedQty']) for o in remaining),
+                         self.x.amounts[symbol])
+
     def assert_second_rejected(self, limits, reason, *, first_limits=None):
         self.runner = SingleRunner(self.service,self.x,first_limits or limits)
         self.open('BTCUSDT')
@@ -329,12 +355,15 @@ class MultiSessionTests(unittest.TestCase):
             SingleRunner(self.service, self.x, limits).open(plan['plan_id'], 1, True)
         self.assertEqual(raised.exception.reason, reason)
         self.assertEqual(self.x.calls, before)
+        self.assert_protected_single('BTCUSDT')
+        self.assert_flat('ETHUSDT')
+        self.assertEqual([s['symbol'] for s in self.store.sessions()], ['BTCUSDT'])
         self.assertEqual(self.service.show(plan['plan_id'], 1)['state'], 'AUTHORIZED')
 
     def test_explicit_position_limit_still_blocks_second_before_post(self):
         self.assert_second_rejected(RiskLimits(max_positions=1),'POSITION_COUNT_LIMIT',first_limits=self.limits)
 
-    def test_default_position_limit_still_blocks_second_before_post(self):
+    def test_historical_notional_limit_precedes_position_count(self):
         """The historical profile hits notional before position count."""
         limits = RiskLimits(max_positions=1, max_notional=Decimal('100'), max_trade_loss=Decimal('5'),
                             max_total_loss=Decimal('10'), max_daily_loss=Decimal('25'))
@@ -364,6 +393,8 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.x.calls,writes)
         self.assertEqual(self.runner.book.state(btc),'RELEASED')
         self.assertEqual(self.runner.book.state(eth),'COMMITTED')
+        self.assert_flat('BTCUSDT')
+        self.assert_protected_single('ETHUSDT')
         self.assertEqual({cid:a for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'},peer)
         self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
 
@@ -390,6 +421,9 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(btc,True)['state'],'MANAGING')
         self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),count)
+        for sid, symbol in [(btc, 'BTCUSDT'), (eth, 'ETHUSDT')]:
+            self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+            self.assert_protected_single(symbol)
 
     def test_isolated_no_stop_peer_requires_a_bound_wallet_and_terminal_entry(self):
         original = self.x.get
@@ -549,6 +583,9 @@ class MultiSessionTests(unittest.TestCase):
         self.assertTrue(all(q==0 for q in self.x.amounts.values()))
         self.assertEqual(len(self.store.sessions()),2)
         self.assertEqual(self.store.db.execute("SELECT COUNT(*) FROM risk_reservations WHERE state='COMMITTED'").fetchone()[0],2)
+        pending = self.x.get('/fapi/v1/openOrders')
+        self.assertCountEqual([(o['symbol'], o['status'], number(o['price'])) for o in pending],
+                              [('BTCUSDT', 'NEW', 79900), ('ETHUSDT', 'NEW', 79900)])
 
     def test_changed_api_account_is_not_allowed_to_adopt_active_sessions(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
@@ -566,8 +603,10 @@ class MultiSessionTests(unittest.TestCase):
         p=self.authorize(symbol,grid=True);runner=GridRunner(self.service,self.x,self.limits)
         sid=runner.open(p['plan_id'],1,True)['session_id']
         for _ in range(4):
-            if runner.manage(sid,True)['state']=='GRID_RUNNING':break
-        return runner,sid
+            state = runner.manage(sid, True)['state']
+            if state == 'GRID_RUNNING':
+                return runner,sid
+        self.fail(f'GRID did not start, last state {state}')
 
     def test_single_and_grid_coexist_and_stop_only_cancels_grid_symbol(self):
         self.wide_limits();btc=self.open('BTCUSDT');self.x.limit_pending=True
@@ -576,6 +615,8 @@ class MultiSessionTests(unittest.TestCase):
         protected={cid:copy.deepcopy(a) for cid,a in self.x.algos.items() if a['symbol']=='BTCUSDT'}
         start=len(self.x.calls)
         grid.stop(eth,close_position=False,execute=True)
+        self.assert_draining_grid('ETHUSDT')
+        self.assertEqual(grid.book.state(eth), 'COMMITTED')
         changed=self.x.calls[start:]
         self.assertTrue(all(c[2].get('symbol','ETHUSDT')!='BTCUSDT' for c in changed))
         self.assertEqual({cid:a for cid,a in self.x.algos.items() if a['symbol']=='BTCUSDT'},protected)
@@ -592,6 +633,7 @@ class MultiSessionTests(unittest.TestCase):
         for _ in range(4):
             if btc.manage(bid,True)['state']=='CLOSED':break
         self.assertEqual(btc.book.state(bid),'RELEASED')
+        self.assert_flat('BTCUSDT')
         self.assertEqual(eth.book.state(eid),'COMMITTED')
         self.assertEqual({cid:o for cid,o in self.x.orders.items() if o['symbol']=='ETHUSDT'},peer_orders)
         self.assertEqual(eth.manage(eid,True)['state'],'GRID_RUNNING')
@@ -641,12 +683,17 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM risk_reservations').fetchone()[0],0)
         result=start_many(self.service,self.x,self.limits,refs,execute=True)
         self.assertEqual(result['state'],'STARTED');self.assertEqual(len(self.store.sessions()),2)
+        for session in self.store.sessions():
+            self.assert_protected_single(session['symbol'])
+            self.assertEqual(self.runner.book.state(session['id']), 'COMMITTED')
 
     def test_account_scheduler_manages_both_without_reopening(self):
         self.open('BTCUSDT');self.open('ETHUSDT');before=len(self.x.calls)
         rows=list(monitor_account(self.service,self.x,self.limits,execute=True,iterations=2,sleep=lambda _:None))
         self.assertEqual(len(rows),4)
         self.assertEqual(len({r['session_id'] for r in rows}),2)
+        for symbol in self.x.prices:
+            self.assert_protected_single(symbol)
         self.assertEqual(len(self.x.calls),before)
 
     def test_one_service_stop_does_not_resume_or_stop_peer(self):
@@ -671,14 +718,27 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(len(result['opened']),1)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['symbol']=='ETHUSDT']),1)
         self.assertTrue(any(a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET' and a['algoStatus']=='NEW' for a in self.x.algos.values()))
+        self.assert_protected_single('BTCUSDT')
+        self.assertEqual(self.x.amounts['ETHUSDT'], Decimal('.0007'))
+        entry, = [cid for cid, o in self.x.orders.items() if o['symbol'] == 'ETHUSDT']
+        self.assertEqual(self.store.intent(entry)['state'], 'UNKNOWN')
+        self.assertEqual(len(self.store.sessions()), 2)
+        for session in self.store.sessions():
+            self.assertEqual(self.runner.book.state(session['id']), 'COMMITTED')
 
     def test_finite_account_monitor_drains_each_grid_without_flattening(self):
         self.wide_limits();self.x.limit_pending=True
-        self.open_grid('BTCUSDT');self.open_grid('ETHUSDT')
+        _, btc = self.open_grid('BTCUSDT')
+        _, eth = self.open_grid('ETHUSDT')
         amounts=dict(self.x.amounts);rows=[]
         self.assertTrue(supervise_account(self.service,self.x,self.limits,execute=True,iterations=1,emit=rows.append))
-        self.assertTrue(all(s['phase']=='DRAINING' for s in self.store.sessions()))
+        self.assertCountEqual([(s['id'], s['phase']) for s in self.store.sessions()],
+                              [(btc, 'DRAINING'), (eth, 'DRAINING')])
+        for sid in (btc, eth):
+            self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
         self.assertEqual(self.x.amounts,amounts)
+        for symbol in self.x.prices:
+            self.assert_draining_grid(symbol)
 
     def test_corrupted_peer_risk_envelope_cannot_reduce_shared_budget(self):
         from agentrader.shared.records import canonical, digest
@@ -756,6 +816,9 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(rows[-1]['state'],'ACCOUNT_REVIEW_REQUIRED')
         self.assertEqual(len(self.x.calls),before)
         self.assertEqual(len(self.store.sessions()),2)
+        self.assertCountEqual([(a['symbol'], a['orderType']) for a in self.x.algos.values()],
+                              [(symbol, kind) for symbol in ('BTCUSDT', 'ETHUSDT')
+                               for kind in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')])
         self.assertTrue(all(a['algoStatus']=='NEW' for a in self.x.algos.values()))
 
     def test_missing_legacy_envelope_is_not_silently_adopted_for_multi_entry(self):
@@ -901,6 +964,7 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(reads[:2],[len(before)]*2)
         self.assertEqual(runner.book.state(prior),'COMMITTED')
         self.assertEqual(len(self.x.calls),len(before)+3)
+        self.assert_protected_single('ETHUSDT')
         if partial in ('new','open'):
             self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0003') if partial=='open' else 0)
             self.assertEqual(self.x.amounts['ETHUSDT'],Decimal('0.0007'))
@@ -1000,4 +1064,6 @@ class MultiSessionTests(unittest.TestCase):
         result=start_many(self.service,self.x,self.limits,[('btcusdt',1),('ethusdt',1)],execute=True)
         self.assertEqual(result['state'],'PARTIAL_START_REVIEW_REQUIRED')
         self.assertEqual(result['failure']['kind'],'CONDITION_CHANGED')
+        self.assertEqual(self.store.sessions(), [])
+        self.assertFalse(self.store.db.execute('SELECT 1 FROM risk_reservations').fetchone())
         self.assertEqual(self.x.calls,[])

@@ -68,6 +68,11 @@ class GridCompilerTests(unittest.TestCase):
         p=grid_plan();p['grid']['spacing']='GEOMETRIC'
         r=compile_grid(p,grid_snapshot(),limits(),now=1001)
         self.assertEqual(r['geometric_rounding'],'FLOOR_TO_TICK')
+        slots = r['slots']
+        self.assertEqual(len(slots), 4)
+        self.assertEqual((Decimal(slots[0]['lower']), Decimal(slots[-1]['upper'])), (73000, 78000))
+        for left, right in zip(slots, slots[1:]):
+            self.assertEqual(Decimal(left['upper']), Decimal(right['lower']))
         for s in r['slots']:
             self.assertEqual(Decimal(s['lower'])%Decimal('.1'),0)
             self.assertLess(Decimal(s['lower']),Decimal(s['upper']))
@@ -140,14 +145,21 @@ class ReservationTests(unittest.TestCase):
 
     def test_release_requires_flat_and_terminal_proof_and_cannot_reopen(self):
         self.reserve()
-        with self.assertRaises(ValueError):self.book.release('one',flat_verified=True,orders_terminal=False)
+        for flat, terminal in [(True, False), (False, True), (False, False)]:
+            with self.subTest(flat=flat, terminal=terminal), self.assertRaises(ValueError):
+                self.book.release('one', flat_verified=flat, orders_terminal=terminal)
+            self.assertEqual(self.book.state('one'), 'RESERVED')
         self.book.release('one',flat_verified=True,orders_terminal=True)
+        self.assertEqual(self.book.state('one'), 'RELEASED')
         with self.assertRaises(ValueError):self.reserve()
         self.assertEqual(self.reserve('two')['state'],'RESERVED')
 
     def test_stale_snapshot_does_not_reserve(self):
         self.book.clock=lambda:1100
         with self.assertRaises(ValueError):self.reserve()
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0], 0)
+        self.book.clock = lambda: 1001
+        self.assertFalse(self.reserve().get('duplicate'))
 
     def test_different_symbols_still_share_account_nominal_capacity(self):
         self.reserve()

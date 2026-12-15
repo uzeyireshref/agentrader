@@ -52,7 +52,8 @@ def test_old_store_cannot_dispatch_with_another_authority_directory(tmp_path, ov
     result = subprocess.run([sys.executable,'-c',CHILD,str(settings.execution_database)],
                             env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() != 'DISPATCHED'
+    expected = 'EXECUTION_AUTHORITY_DIRECTORY_MISMATCH' if override else 'EXECUTION_STORE_NOT_ACTIVE'
+    assert result.stdout.strip() == expected
 
 
 def test_lost_authority_file_cannot_auto_authorize_old_store(tmp_path):

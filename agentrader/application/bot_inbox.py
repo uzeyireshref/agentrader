@@ -281,7 +281,7 @@ class BotInbox:
         if summary:
             # Only bounded diagnostics and confirmation receipts can enrich the summary.
             diagnostic = (
-                "((j.state='FAILED' AND j.error_code='BOT_EXCHANGE_UNAVAILABLE')"
+                "((j.state IN ('FAILED','NEEDS_REVIEW') AND j.error_code='BOT_EXCHANGE_UNAVAILABLE')"
                 " OR (j.state IN ('FAILED','NEEDS_REVIEW') AND j.action IN ('CONFIRM','PREVIEW_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_COMMAND','ANALYZE_PLAN')"
                 " AND j.error_code='BOT_VALIDATION_OR_PREFLIGHT_REJECTED')"
                 " OR (j.action='CONFIRM' AND j.state='SUCCEEDED')) AND length(j.result)<=4096"

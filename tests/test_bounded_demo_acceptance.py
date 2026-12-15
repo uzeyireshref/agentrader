@@ -91,14 +91,32 @@ class BoundedDemoAcceptanceTests(unittest.TestCase):
             self.assertEqual(collect.call_count,3)
 
     def test_no_reduction_is_sent_if_cancelled_entry_never_filled(self):
-        runner=Mock();runner.store.sessions.return_value=[]
-        flatten_owned(runner,'owned-session')
-        runner.stop.assert_called_once_with('owned-session',execute=True)
-        runner._post.assert_not_called()
+        import test_v2_runner as fixtures
+
+        case = fixtures.V2RunnerTests()
+        case.setUp()
+        self.addCleanup(case.tearDown)
+        case.limit_plan()
+        sid = case.open()['session_id']
+        entry = case.store.active_session(sid)['entry_id']
+        self.assertEqual(case.x.orders[entry]['status'], 'NEW')
+        with (patch.object(case.runner, 'stop', wraps=case.runner.stop) as stop,
+              patch.object(case.runner, '_post', wraps=case.runner._post) as post):
+            flatten_owned(case.runner, sid)
+        stop.assert_called_once_with(sid, execute=True)
+        post.assert_not_called()
+        self.assertEqual([method for method, _, _ in case.x.calls], ['POST', 'DELETE'])
+        self.assertEqual(case.x.orders[entry]['status'], 'CANCELED')
+        self.assertEqual(case.x.amount, 0)
+        self.assertFalse(case.store.sessions())
+        self.assertEqual(case.runner.book.state(sid), 'RELEASED')
 
     def test_unverified_ownership_cannot_send_reduction(self):
         runner=Mock();runner.store.sessions.return_value=[{'id':'owned-session'}]
         runner._session.return_value={'protections':[]}
         runner._owned.side_effect=ValueError('foreign fill')
-        with self.assertRaises(ValueError):flatten_owned(runner,'owned-session')
+        with self.assertRaisesRegex(ValueError, 'foreign fill'):
+            flatten_owned(runner, 'owned-session')
+        runner._save.assert_not_called()
+        runner.x.request.assert_not_called()
         runner._post.assert_not_called()

@@ -1,4 +1,6 @@
 import os
+import sys
+import subprocess
 import io
 import json
 import tempfile
@@ -28,8 +30,25 @@ class DemoRestartTests(unittest.TestCase):
                 store.reserve('partial', '/fapi/v1/order', {'side': 'SELL', 'reduceOnly': 'true'})
                 session = {'id': 'session', 'entry_id': 'entry', 'plan': {'stop': '80000'}}
                 before = {'session_id': 'session', 'entry_id': 'entry', 'stop': '80000', 'pid': -1}
-                self.assertEqual(restart_proof(store, session, before)['buy_intents'], 1)
-                for change in ({'pid': os.getpid()}, {'stop': '79999'}, {'session_id': 'other'}):
+                store.close()
+                before['pid'] = os.getpid()
+                child = subprocess.run([sys.executable, '-c', '''
+import json, sys
+from contextlib import closing
+from pathlib import Path
+from agentrader.shared.state import StateStore
+from scripts.bot.watch_approved_demo import restart_proof
+with closing(StateStore(Path(sys.argv[1]))) as store:
+    print(json.dumps(restart_proof(store, json.loads(sys.argv[2]), json.loads(sys.argv[3]))))
+''', str(Path(folder) / 'state.sqlite3'), json.dumps(session), json.dumps(before)],
+                                       text=True, capture_output=True, check=True, timeout=20)
+                proof = json.loads(child.stdout)
+                self.assertNotEqual(proof['current_pid'], os.getpid())
+                self.assertEqual(proof, dict(session_id='session', entry_id='entry', stop='80000',
+                                             current_pid=proof['current_pid'], previous_pid=os.getpid(), buy_intents=1))
+                store = StateStore(Path(folder) / 'state.sqlite3')
+                before['pid'] = proof['current_pid']
+                for change in ({'pid': os.getpid()}, {'entry_id':'partial'}, {'stop': '79999'}, {'session_id': 'other'}):
                     with self.subTest(change=change), self.assertRaises(ValueError):
                         restart_proof(store, session, before | change)
                 store.reserve('duplicate', '/fapi/v1/order', {'side': 'BUY'})

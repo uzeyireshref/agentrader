@@ -1,4 +1,5 @@
 import gzip
+import hmac
 import io
 import json
 import os
@@ -155,6 +156,9 @@ class TransportTests(unittest.TestCase):
         urls=[c.args[0].full_url for c in self.opener.open.call_args_list]
         self.assertIn('timestamp=1000',urls[0]);self.assertIn('timestamp=2000',urls[1])
         self.assertNotEqual(urls[0],urls[1])
+        for url in urls:
+            query, signature = urlsplit(url).query.rsplit('&signature=', 1)
+            self.assertEqual(signature, hmac.digest(b'secret', query.encode(), 'sha256').hex())
 
     def test_authority_expiry_after_verified_tls_blocks_the_first_http_write(self):
         folder=Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -269,6 +273,7 @@ class GovernorTests(unittest.TestCase):
                 clock.monotonic.return_value,clock.time.return_value=elapsed,wall
                 sync_for_reads(x)
                 self.assertEqual(x.get.call_count,calls)
+                self.assertEqual(x.offset_ms, {0: 0, 9: 0, 10: -10000, 11: -9000}[elapsed])
 
     def test_timestamp_rejection_refreshes_only_reads_once(self):
         for method,path,count in [('GET','/fapi/v3/account',2),('POST','/fapi/v1/order',1)]:

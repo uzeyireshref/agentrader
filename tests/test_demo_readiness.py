@@ -46,17 +46,24 @@ class DemoReadinessTests(unittest.TestCase):
         self.assertEqual(r['position_count'],2);self.assertFalse(r['plan_review_ready'])
         self.assertIn('EXISTING_ACCOUNT_POSITIONS',r['review_blockers'])
         self.assertTrue(all(v['automatic_management_authority'] is False for v in r['positions']))
+        self.assertCountEqual(r['positions'], [dict(row, automatic_management_authority=False) for row in rows])
         self.assertEqual(self.x.data,before);self.assertFalse(self.settings.execution_database.exists())
 
     def test_disagreeing_endpoint_cannot_hide_a_position(self):
         self.x.data['/fapi/v3/positionRisk']=[dict(symbol='BTCUSDT',positionSide='BOTH',positionAmt='0.1')]
         r=self.check();self.assertIn('ACCOUNT_POSITION_SNAPSHOTS_DISAGREE',r['review_blockers'])
         self.assertEqual(r['position_count'],1);self.assertFalse(r['plan_review_ready'])
+        self.assertFalse(r['execution_authorized'])
+        self.assertFalse(r['order_authority'])
+        self.assertEqual(r['order_requests'], 0)
 
     def test_failed_private_read_is_not_reported_as_empty_account_or_secret_text(self):
         self.x.get=lambda *a:(_ for _ in ()).throw(ValueError('https://signed-url/secret'))
         r=self.check();self.assertIn('DEMO_ACCOUNT_AUDIT_FAILED',r['review_blockers'])
         self.assertIsNone(r['position_count']);self.assertFalse(r['account_verified'])
+        self.assertFalse(r['execution_authorized'])
+        self.assertFalse(r['order_authority'])
+        self.assertEqual(r['order_requests'], 0)
         self.assertNotIn('signed-url',json.dumps(r));self.assertNotIn('never-expose-secret',json.dumps(r))
 
     def test_local_halt_history_and_open_orders_all_remain_blockers(self):
@@ -67,11 +74,17 @@ class DemoReadinessTests(unittest.TestCase):
         for reason in ('LOCAL_ENTRY_HALT_ACTIVE','LOCAL_INTENTS_NEED_RECONCILIATION','EXISTING_NORMAL_ORDERS','EXISTING_ALGO_ORDERS'):
             self.assertIn(reason,r['review_blockers'])
         self.assertTrue(self.local['entry_halted']);self.assertEqual(len(self.x.data['/fapi/v1/openAlgoOrders']),1)
+        self.assertFalse(r['execution_authorized'])
+        self.assertFalse(r['order_authority'])
+        self.assertEqual(r['order_requests'], 0)
 
     def test_expired_snapshot_and_failed_continuity_never_become_ready(self):
         times=iter([1000,1016,1016]);r=self.check(clock=lambda:next(times),continuity=lambda:False)
         self.assertIn('ACCOUNT_AUDIT_EXPIRED',r['review_blockers'])
         self.assertIn('DEMO_CONTINUITY_ACCEPTANCE_REQUIRED',r['review_blockers'])
+        self.assertFalse(r['execution_authorized'])
+        self.assertFalse(r['order_authority'])
+        self.assertEqual(r['order_requests'], 0)
 
     def test_readonly_wrapper_denies_all_mutating_methods(self):
         x=AuditExchange(self.x)

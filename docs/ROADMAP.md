@@ -6,7 +6,9 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 ## Güncel sıra
 
-**50. tur sonrası · SINGLE dış kabulü.** [Yerel kapanış ve kimlik deneyleri](VERIFICATION_STATUS.md#50-tur--kilitli-kapanış) geçti. Yayın öncesi kaynağı sabitle. Ayrı yetkiyle Demo kilidinin kaynağını, hesap mutabakatını ve BTC izlemesini doğrula. İki ardışık normal kapanış, koruma kimlikleri ve yenileme sonrası makbuzlar doğrulanmadan kabulü kapatma. Aralıklı Chrome önizleme reddi ayrıca açık.
+[53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklatılmış izleme ve [davranış incelemesindeki](VERIFICATION_STATUS.md#davranış-incelemesi) dört başarısız kontrol yerelde düzeltildi. NEUTRAL kalan emri, yabancı emir ve yanlış sembol bulguları ile seçili inceleme dışındaki testlerin elle doğrulanması açık.
+
+[SINGLE koruma okuması](VERIFICATION_STATUS.md#52-tur--etkin-koruma) için Demo'daki -2013 sorgusunun hangi korumaya ve kimliğe ait olduğu belirsiz. Dış kabulde açık BTC yanında iki müdahalesiz döngüden sonra yeni girişe hazır olmayı doğrula. Demo kilidini ayrı yetki olmadan kaldırma.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 

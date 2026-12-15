@@ -11,8 +11,11 @@ class OrderRuleTests(unittest.TestCase):
         return validate_order(p or self.order,SYMBOL,mode,operation,'75000',1000000,
                               contract_price={'symbol':'BTCUSDT','price':'75000','time':1000000})
     def test_long_and_short_open_orders(self):
-        self.assertEqual(self.build()['path'],'/fapi/v1/order')
-        self.assertEqual(self.build(self.order|{'side':'SELL'})['operation'],'OPEN')
+        for side in ('BUY', 'SELL'):
+            proposal = self.build(self.order | {'side': side})
+            self.assertEqual((proposal['path'], proposal['operation']), ('/fapi/v1/order', 'OPEN'))
+            self.assertEqual(proposal['params']['side'], side)
+            self.assertFalse(proposal['execution_authorized'])
     def test_hedge_side_and_reduce_only_rules(self):
         p=self.order|{'positionSide':'SHORT','side':'SELL'}
         self.build(p,'hedge')

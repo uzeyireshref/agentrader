@@ -6,6 +6,8 @@
 
 ## SINGLE web kararları · 13 Aralık 2026
 
+* 16 Aralık ek kararı. İzleme duraklatıldığında başarılı risk kontrolü hizmeti başlatmaz. Giriş kilitliyken çoklu SINGLE kapanışı, yalnız hedef duraklatılmışsa ve inceleme dışında başka engel yoksa, bu turda hedef ve tüm eşler doğrulanmış olmak koşuluyla kalan izleme süresini kullanabilir. Hedefin yeniden doğrulanması ve gönderim sınırları korunur.
+
 * Demo adaptörü aynı okuma aşamasında 10 saniyeden genç saat ölçümünü, duvar ve monoton saat farkı 50 ms altında kaldığında kullanabilir. Açık saat eşitlemesi her defasında borsayı sorgular. Hesap, fiyat ve koruma verileri bu yolla saklanmaz.
 
 * Kesin NOT_SENT kanıtı kayıtlı SINGLE girişine bağlıysa kullanılmayan rezervi kapatmak için hedef sembolün iki pozisyon görünümünde ve iki açık emir listesinde boş olduğu taze verilerle doğrulanır. Diğer semboller için yeni risk kabulü çalıştırılmaz. Teslimi belirsiz girişlerde bu yol kullanılmaz. Yeni giriş yeni onay gerektirir.

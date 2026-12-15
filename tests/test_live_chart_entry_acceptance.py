@@ -62,7 +62,9 @@ class LiveChartEntryAcceptanceTests(unittest.TestCase):
             while not server.started and time.time()<until:time.sleep(.01)
             url=f'http://127.0.0.1:{port}/api/workspaces/main/shadow-events/event/preview?version=1'
             with httpx.Client(trust_env=False) as client:
-                self.assertEqual(client.get(url).status_code,200)
+                response = client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {'state':'PREVIEW_ONLY'})
                 self.assertEqual(client.post(url).status_code,405)
                 self.assertEqual(client.get(url,headers={'Host':'evil.invalid'}).status_code,403)
                 self.assertEqual(client.get(url,headers={'Origin':'https://evil.invalid'}).status_code,403)

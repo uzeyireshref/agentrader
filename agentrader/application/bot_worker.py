@@ -609,7 +609,9 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             # A halt blocks entries. Only a reviewed exit with freshly monitored peers
             # may use the same bounded slack; it still rechecks the target before sending.
             exit_ready = (closing and 'ENTRY_HALTED' in readiness.reasons
-                          and set(readiness.reasons) <= {'ENTRY_HALTED', 'MANAGING'}
+                          and (set(readiness.reasons) == {'ENTRY_HALTED'} or (
+                              set(readiness.reasons) == {'ENTRY_HALTED', 'SESSION_REVIEW_REQUIRED'}
+                              and any(sid == target and paused for sid, *_, paused in active)))
                           and all(kind == 'v2' and sid in verified_at and (sid == target or not paused)
                                   for sid,kind,_,_,paused in active))
             return active_job_budget(job['action'], slack=deadline - time.monotonic(),

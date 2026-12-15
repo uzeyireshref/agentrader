@@ -68,6 +68,13 @@ class Timeline:
         return self.engine._confirm_control({'kind':'RESUME_MONITOR','session_id':self.case.sid},
                                             MutationDeadline(time.time()+20))
 
+    def assert_resumed(self):
+        result = self.resume()
+        assert result['state'] == 'MONITOR_RESUMED' and not result['order_sent']
+        assert result['entry_halt_cleared'] and not self.case.store.halt_reason()
+        assert not self.snapshot()['monitor_paused']
+        self.assert_finance()
+
     def paused(self):
         session = self.snapshot()
         health = session['runtime_health']
@@ -104,7 +111,7 @@ def test_scoped_recovery_ordering(request,tmp_path,source):
             t.resume()
         assert t.paused() == initial
     t.views(300,300)
-    assert t.resume()['entry_halt_cleared']
+    t.assert_resumed()
     monitor(t.engine,{})
     assert t.snapshot()['runtime_health']['state'] == 'MANAGING'
     monitor(t.engine,{})  # The same resolved broker revision remains valid.
@@ -128,8 +135,7 @@ def test_new_conflict_seen_while_recovering_advances_saved_boundary(request,tmp_
         t.resume()
     assert t.paused()['broker_observations'][0]['broker_update_time_ms'] == t.start_ms + 400
     t.views(500,500)
-    assert t.resume()['entry_halt_cleared']
-    t.assert_finance()
+    t.assert_resumed()
 
 
 def test_recovery_cannot_commit_over_replaced_review(request,tmp_path,monkeypatch):
@@ -194,8 +200,7 @@ def test_preexisting_review_survives_sqlite_backup(request,tmp_path):
         t.resume()
     t.paused()
     t.views(300,300)
-    assert t.resume()['entry_halt_cleared']
-    t.assert_finance()
+    t.assert_resumed()
 
 
 @pytest.mark.parametrize('strategy', ['GRID','NEUTRAL'])

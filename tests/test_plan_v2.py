@@ -36,6 +36,10 @@ class PlanV2Tests(unittest.TestCase):
     def test_short_targets_and_stop_are_mirrored(self):
         p=plan_v2();p.update(direction='SHORT',stop='81600',targets=[{'price':'78400','fraction':'1'}])
         self.assertEqual(validate_v2(p)['direction'],'SHORT')
+        wrong = copy.deepcopy(p)
+        wrong['targets'][0]['price'] = '81000'
+        with self.assertRaises(ValueError):
+            validate_v2(wrong)
         p['stop']='78000'
         with self.assertRaises(ValueError):validate_v2(p)
 
@@ -50,6 +54,10 @@ class PlanV2Tests(unittest.TestCase):
         for field,value in [('environment','live'),('position_mode','unknown'),('max_runs',2)]:
             p=plan_v2();p[field]=value
             with self.assertRaises(ValueError):validate_v2(p)
+        implicit = plan_v2()
+        del implicit['execution']['margin_mode']
+        with self.assertRaises(ValueError):
+            validate_v2(implicit)
         p=plan_v2();p['execution']['leverage']=True
         with self.assertRaises(ValueError):validate_v2(p)
 

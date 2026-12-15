@@ -22,6 +22,11 @@ class V3CollateralContractTests(unittest.TestCase):
     def test_positive_pnl_and_other_asset_capacity_never_expand_usdt_cap(self):
         self.assertEqual(self.value(self.account(unrealizedProfit='100',initialMargin='200')),4245)
         self.assertEqual(self.value(self.account(unrealizedProfit='-100',initialMargin='200')),4145)
+        self.assertEqual(self.value(self.account(availableBalance='19')), 19)
+        account = self.account() | {'availableBalance': '105'}
+        for index, ask in [('1.05', '1'), ('1', '1.05')]:
+            self.assertEqual(collateral_usdt(account, {'multiAssetsMargin': True},
+                                             {'index': index, 'askRate': ask}, asset_eligibility=True), 100)
 
     def test_explicit_account_or_exchange_denial_blocks_even_if_other_source_is_true(self):
         with self.assertRaises(ValueError):self.value(self.account(marginAvailable=False),True)
@@ -50,4 +55,5 @@ class V3CollateralContractTests(unittest.TestCase):
                 s=collect_flat_snapshot(wrapper(x),'BTCUSDT',RiskLimits(),clock=lambda:86300)
             self.assertEqual(s['now_ms'],86420000)
             income=[params for path,params in x.calls if path=='/fapi/v1/income']
+            self.assertEqual(len(income), 1)
             self.assertEqual(income[0]['startTime'],86400000);self.assertEqual(income[0]['endTime'],86420000)

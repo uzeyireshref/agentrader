@@ -74,6 +74,10 @@ class OrderJournalTests(unittest.TestCase):
         self.journal.observe('sell-1', 'a', status='FILLED', cumulative_filled='.001', observed_ms=2)
         self.assertEqual(self.journal.inventory('grid', 'BTCUSDT'), Decimal('.003'))
         self.assertEqual(self.journal.inventory('other', 'BTCUSDT'), 0)
+        self.journal.register('eth', 'grid', 'ETHUSDT', 'BUY', '.02')
+        self.journal.observe('eth', 'a', status='FILLED', cumulative_filled='.02', observed_ms=3)
+        self.assertEqual(self.journal.inventory('grid', 'ETHUSDT'), Decimal('.02'))
+        self.assertEqual(self.journal.inventory('grid', 'BTCUSDT'), Decimal('.003'))
 
     def test_terminal_rejection_releases_unknown_order(self):
         self.assertEqual(len(self.journal.unresolved('grid')), 1)

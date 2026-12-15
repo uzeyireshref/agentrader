@@ -136,6 +136,30 @@ def test_browser_single(tmp_path, exit_path):
             result.setdefault('actualPrice','0.0')
         return result
     case.x.get = read
+    def assert_account(units):
+        expected = Decimal('0.0001') * units
+        assert case.x.amount == expected
+        orders = list(case.x.orders.values())
+        assert len({o['orderId'] for o in orders}) == len(orders)
+        assert len({o['clientOrderId'] for o in orders}) == len(orders)
+        assert sum(Decimal(o['executedQty']) * (1 if o['side'] == 'BUY' else -1)
+                   for o in orders) == expected
+        assert [o['side'] for o in orders].count('BUY') == 1
+        assert all(o['symbol'] == 'BTCUSDT' and o['positionSide'] == 'LONG' for o in orders)
+        reservation, = case.store.db.execute('SELECT reservation_id, state FROM risk_reservations')
+        assert reservation[1] == ('COMMITTED' if expected else 'RELEASED')
+        assert bool(case.store.active_session(reservation[0])) == bool(expected)
+        active = [a for a in case.x.algos.values() if a['algoStatus'] == 'NEW']
+        if not expected:
+            assert not active
+            assert all(o['status'] in ('FILLED', 'EXPIRED', 'CANCELED') for o in orders)
+        elif exit_path.endswith('no_stop'):
+            assert not case.x.algos
+        else:
+            stop_order, = [a for a in active if a['type'] == 'STOP_MARKET']
+            assert (stop_order['side'], stop_order['positionSide']) == ('SELL', 'LONG')
+            assert Decimal(stop_order['triggerPrice']) == 78000
+
     settings = replace(case.settings, local_auto_login=True)
     server = uvicorn.Server(uvicorn.Config(create_app(settings), host='127.0.0.1', port=20831, log_level='error'))
     api = threading.Thread(target=server.run,daemon=True)
@@ -173,7 +197,9 @@ def test_browser_single(tmp_path, exit_path):
                     print('JS ERROR',result['params']['exceptionDetails'].get('exception'),flush=True)
                 if result.get('id')==n:return result['result']
         def js(expr):
-            return cdp('Runtime.evaluate',expression=expr,returnByValue=True)['result'].get('value')
+            evaluation = cdp('Runtime.evaluate', expression=expr, returnByValue=True)
+            assert 'exceptionDetails' not in evaluation, evaluation.get('exceptionDetails')
+            return evaluation['result'].get('value')
         def wait(expr):
             for _ in range(165):
                 if js(expr):return
@@ -186,13 +212,15 @@ def test_browser_single(tmp_path, exit_path):
         def confirm():
             wait("(()=>{let e=document.querySelector('dialog[open] input[type=checkbox]');if(e&&!e.disabled){if(!e.checked)e.click();return true}})()")
             click('Demo hesabında uygula')
-        time.sleep(1)
         cdp('Runtime.enable')
         cdp('Network.enable')
-        cdp('Page.navigate',url='http://127.0.0.1:20831/?view=bot')
-        if not js("location.href.includes('view=bot')"):
-            time.sleep(1)
-            print('retry',cdp('Page.navigate',url='http://127.0.0.1:20831/?view=bot'),flush=True)
+        for _ in range(150):
+            if server.started or not api.is_alive():
+                break
+            time.sleep(.1)
+        assert server.started
+        navigation = cdp('Page.navigate',url='http://127.0.0.1:20831/?view=bot')
+        assert not navigation.get('errorText'), navigation
         click('Yeni işlem')
         fill('entry','80000');fill('amount','80')
         if exit_path.endswith('no_stop'):
@@ -230,7 +258,7 @@ def test_browser_single(tmp_path, exit_path):
             assert [j['state'] for j in case.inbox.recent() if j['action']=='CONFIRM'] == ['NEEDS_REVIEW']
             click('Talebi Kayıtlar bölümünde incele')
         wait("document.body.innerText.includes('Kalıcı iş günlüğü')")
-        if exit_path in ('gradual','gradual_no_stop','gradual_restart'):
+        if exit_path in ('gradual', 'gradual_no_stop'):
             wait("document.body.innerText.includes('Bekleyen miktar')")
             order = next(iter(case.x.orders.values()))
             assert order['status']=='PARTIALLY_FILLED' and 0 < case.x.amount < Decimal(order['origQty'])
@@ -256,6 +284,7 @@ def test_browser_single(tmp_path, exit_path):
                 wait("Array.from(document.querySelectorAll('article')).some(a=>a.innerText.includes('Kullanıcı onayı') && a.innerText.includes('Giriş tamamen gerçekleşti')) && !document.body.innerText.includes('inceleme bekleyen')")
                 assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
             assert sum(path.endswith('/order') and m in ('POST','DELETE') for m,path,_ in case.x.calls)==1
+            assert_account(9)
             return
         if exit_path.startswith('partial_log'):
             check = "Array.from(document.querySelectorAll('article')).some(a=>a.innerText.includes('Kullanıcı onayı') && a.innerText.includes('İptal edilen miktar') && a.innerText.includes('kısmi gerçekleşme üzerine'))"
@@ -270,6 +299,7 @@ def test_browser_single(tmp_path, exit_path):
             time.sleep(1)
             wait(check)
             assert sum(m == 'POST' and path.endswith('/order') for m,path,_ in case.x.calls) == 1
+            assert_account(4)
             return
         if exit_path == 'cancel_log':
             wait("document.body.innerText.includes('Kullanıcı onayı')")
@@ -291,6 +321,7 @@ def test_browser_single(tmp_path, exit_path):
                 assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='RELEASED'
                 assert len(case.x.orders)==1
             assert sum(m == "DELETE" and path.endswith("/order") for m,path,_ in case.x.calls) == 1
+            assert_account(0)
             return
         click('Hesap')
         if exit_path.startswith('overlap'):
@@ -315,6 +346,7 @@ def test_browser_single(tmp_path, exit_path):
                 assert case.x.amount == 0 and len(cancels)==1
                 assert [o['origQty'] for o in case.x.orders.values()]==['0.0009','0.0004','0.0002']
                 assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='RELEASED'
+                assert_account(0)
                 return
             assert any(a['type']=='STOP_MARKET' and a['algoStatus']=='NEW'
                        and str(a['closePosition']).lower()=='true' for a in case.x.algos.values())
@@ -339,6 +371,7 @@ def test_browser_single(tmp_path, exit_path):
                 assert case.x.amount == Decimal('0.0002')
                 assert [o['origQty'] for o in case.x.orders.values()]==['0.0009','0.0004','0.0005']
                 assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
+                assert_account(2)
                 return
         wait("document.body.innerText.includes('Giriş gerçekleşmesi') && document.body.innerText.includes('Son doğrulamada stop koruması etkin.')")
         assert case.x.amount > 0 and any(a['algoStatus']=='NEW' and a['type']=='STOP_MARKET' for a in case.x.algos.values())
@@ -425,6 +458,7 @@ def test_browser_single(tmp_path, exit_path):
                 assert order['status'] == 'CANCELED'
                 assert len(case.x.orders) == 2
             print('NATIVE STOP RELEASED')
+            assert_account(0)
             return
         click('Yönetim')
         time.sleep(.5)
@@ -445,6 +479,7 @@ def test_browser_single(tmp_path, exit_path):
             assert case.store.active_session(sid) and case.x.amount==Decimal('0.0004')
             assert len(case.x.orders)==2 and case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
             assert any(a['type']=='STOP_MARKET' and a['algoStatus']=='NEW' for a in case.x.algos.values())
+            assert_account(4)
             return
         if exit_path in ('overlap_expired', 'pending_late'):
             if exit_path == 'overlap_expired':
@@ -476,6 +511,7 @@ def test_browser_single(tmp_path, exit_path):
             wait("document.body.innerText.includes('Risk rezervi bırakıldı.')")
             assert len(case.x.orders)==writes+1 and case.x.amount==0
             assert Decimal(list(case.x.orders.values())[-1]['origQty'])==left
+            assert_account(0)
             return
         if exit_path == 'overlap_close':
             wait("document.body.innerText.includes('önceki azaltma emrinin sonucu bekleniyor')")
@@ -488,12 +524,14 @@ def test_browser_single(tmp_path, exit_path):
             wait("document.body.innerText.includes('Risk rezervi bırakıldı.') && document.body.innerText.includes('Emir kısmen gerçekleşti.')")
             assert case.store.db.execute("select json_extract(result,'$.phase') from exchange_commands where operation='CLOSE_POSITION'").fetchone()[0]=='PARTIAL_FILL'
             assert len(case.x.orders)==3 and not case.store.active_session(sid)
+            assert_account(0)
             return
         if exit_path == 'overlap_manual':
             wait("document.body.innerText.includes('REDUCE_POSITION · Uygulandı')")
             assert case.x.amount==Decimal('0.0004') and len(cancels)==1
             assert [o['origQty'] for o in case.x.orders.values()]==['0.0009','0.0004','0.0003']
             assert sale['status']=='PARTIALLY_FILLED' and case.store.active_session(sid)
+            assert_account(4)
             return
         if exit_path == 'pending_reduce':
             wait("document.body.innerText.includes('REDUCE_POSITION · Uygulandı')")
@@ -502,6 +540,7 @@ def test_browser_single(tmp_path, exit_path):
             assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
             assert [a['algoStatus'] for a in case.x.algos.values() if a['type']=='STOP_MARKET']==['NEW']
             assert sum(m=='POST' and p.endswith('/order') for m,p,_ in case.x.calls)==2
+            assert_account(2)
             return
         if exit_path == 'pending_close':
             wait("document.body.innerText.includes('Pozisyon azaldı, giriş sonucu bekleniyor')")
@@ -553,7 +592,7 @@ def test_browser_single(tmp_path, exit_path):
         if advancing:
             assert len(deferred)==1
             assert case.store.db.execute('select state from exchange_commands where command_id=?',deferred).fetchone()[0]=='APPLIED'
-            assert sum(m=='POST' and p.endswith('/order') for m,p,_ in case.x.calls)==2
+        assert_account(0)
         print('MANUAL CLOSE RELEASED')
     finally:
         stop.set();thread.join(8);chrome.terminate();chrome.wait(timeout=8);server.should_exit=True

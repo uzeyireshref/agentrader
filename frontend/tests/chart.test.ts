@@ -12,13 +12,24 @@ test('interleaved corrections retain untouched bars and enforce the rolling limi
   assert.deepEqual(next.candles, [rows[2], tail[1], ...rows.slice(3), tail[2]]);
   assert.equal(state.candles[1].closed, false);
 });
-test('old symbol and timeframe responses never enter current chart',()=>{const s=initialState('ETHUSDT','4h');assert.equal(applyPacket(s,packet()),s);});
+test('old symbol and timeframe responses never enter current chart',()=>{
+ const source = packet();
+ for (const target of [initialState('ETHUSDT','4h'),initialState('ETHUSDT','15m'),initialState('BTCUSDT','4h')]) {
+   assert.equal(applyPacket(target, source), target);
+ }
+ assert.deepEqual(applyPacket(initialState('BTCUSDT','15m'), source).candles, source.candles);
+});
 test('stale generations and out-of-order packets cannot overwrite data',()=>{const s=applyPacket(initialState('BTCUSDT','15m'),packet({sequence:10}));assert.equal(applyPacket(s,packet({sequence:9})),s);assert.equal(applyPacket(s,packet({generation:0,sequence:100})),s);});
-test('two-bar tail retains final close when next bar arrives in the same UI update',()=>{const s=applyPacket(initialState('BTCUSDT','15m'),packet());const next=applyPacket(s,packet({type:'update',sequence:2,tail:[c(1800000000,true),c(1800000900)]}));assert.equal(next.candles.length,2);assert.equal(next.candles[0].closed,true);});
+test('two-bar tail retains final close when next bar arrives in the same UI update',()=>{const s=applyPacket(initialState('BTCUSDT','15m'),packet());const next=applyPacket(s,packet({type:'update',sequence:2,tail:[c(1800000000,true),c(1800000900)]}));assert.deepEqual(next.candles,[c(1800000000,true),c(1800000900)]);});
 test('closed bar cannot be reopened by delayed update',()=>{const s=applyPacket(initialState('BTCUSDT','15m'),packet({candles:[c(1800000000,true)]}));assert.equal(applyPacket(s,packet({type:'update',sequence:2,candle:c(1800000000)})),s);});
-test('reconnect snapshot replaces tail but keeps explicitly loaded older history',()=>{let s=applyPacket(initialState('BTCUSDT','15m'),packet());s={...s,candles:[c(1799999100,true),...s.candles]};const next=applyPacket(s,packet({generation:2,candles:[{...c(1800000000),close:106}]}));assert.equal(next.candles.length,2);assert.equal(next.candles[1].close,106);});
-test('history does not replace a newer live candle at same timestamp',()=>{const merged=mergeHistory([{...c(1800000000),close:108}],[c(1799999100,true),c(1800000000)]);assert.equal(merged[1].close,108);});
-test('invalid numeric candles are rejected',()=>{const s=initialState('BTCUSDT','15m');assert.equal(applyPacket(s,packet({candles:[{...c(1800000000),high:NaN}]})),s);});
+test('reconnect snapshot replaces tail but keeps explicitly loaded older history',()=>{let s=applyPacket(initialState('BTCUSDT','15m'),packet());s={...s,candles:[c(1799999100,true),...s.candles]};const next=applyPacket(s,packet({generation:2,candles:[{...c(1800000000),close:106}]}));assert.deepEqual(next.candles,[c(1799999100,true),{...c(1800000000),close:106}]);});
+test('history does not replace a newer live candle at same timestamp',()=>{const merged=mergeHistory([{...c(1800000000),close:108}],[c(1799999100,true),c(1800000000)]);assert.deepEqual(merged,[c(1799999100,true),{...c(1800000000),close:108}]);});
+test('invalid numeric candles are rejected',()=>{
+ const state = initialState('BTCUSDT','15m');
+ for (const invalid of [{high:NaN},{close:Infinity},{volume:-1},{low:106},{close_time:1}]) {
+   assert.equal(applyPacket(state,packet({candles:[{...c(1800000000),...invalid}]})),state);
+ }
+});
 test('absolute zone times project correctly after timeframe changes',()=>{const time=1800000450;assert.equal(timeToLogical([c(1800000000),c(1800000900)],time),.5);assert.equal(timeToLogical([c(1800000000),c(1800014400)],time),.03125);});
 test('non-power-of-ten tick sizes preserve executable decimal precision',()=>{assert.equal(pricePrecision(.25),2);assert.equal(roundPrice(100.26,.25),'100.25');assert.equal(roundPrice(.0000123,.0000001),'0.0000123');});
 

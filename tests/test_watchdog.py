@@ -107,6 +107,11 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls), count)
         self.assertEqual(self.store.sessions(), [])
 
+    def assert_active_pair(self):
+        self.assertCountEqual([(a['type'], a['side'], a['closePosition']) for a in self.x.algos.values()
+                               if a['algoStatus'] == 'NEW'],
+                              [(kind, 'SELL', 'true') for kind in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')])
+
     def test_canceled_stop_repaired_once_and_remaining_position_covered(self):
         self.watch.open('BTCUSDT')
         s = self.store.sessions()[0]
@@ -117,6 +122,7 @@ class WatchdogTests(unittest.TestCase):
         stops = [a for a in self.x.algos.values() if a['type'] == 'STOP_MARKET']
         self.assertEqual(len(stops), 2)
         self.assertEqual(sum(a['algoStatus'] == 'NEW' for a in stops), 1)
+        self.assert_active_pair()
 
     def test_repair_failure_closes_owned_position(self):
         self.watch.open('BTCUSDT')
@@ -146,6 +152,7 @@ class WatchdogTests(unittest.TestCase):
             self.watch.tick(True)
         self.assertEqual(len(self.x.calls), count)
         self.assertTrue(all(a['algoStatus'] == 'NEW' for a in self.x.algos.values()))
+        self.assert_active_pair()
         self.assertIsNotNone(self.store.halt_reason())
 
     def test_readonly_does_not_repair_or_close(self):
@@ -160,6 +167,8 @@ class WatchdogTests(unittest.TestCase):
         with patch('agentrader.bot.watchdog.time.sleep') as sleep:
             result = list(watch_loop(self.watch, True, iterations=3, interval=1))
         self.assertEqual(len(result), 3)
+        self.assertEqual([r['status'] for r in result], ['protected'] * 3)
+        self.assert_active_pair()
         self.assertEqual(sleep.call_count, 2)
 
     def test_loop_retries_after_network_error(self):
@@ -174,6 +183,7 @@ class WatchdogTests(unittest.TestCase):
         with patch.object(self.watch, 'tick', side_effect=tick), patch('agentrader.bot.watchdog.time.sleep'):
             result = list(watch_loop(self.watch, True, iterations=2, interval=1))
         self.assertEqual([r['status'] for r in result], ['alarm', 'protected'])
+        self.assert_active_pair()
 
     def test_partial_entry_cancels_remainder_and_protects_actual_position(self):
         self.watch.open('BTCUSDT')
@@ -185,6 +195,7 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(result['position'], '0.0004')
         self.assertEqual(self.x.orders[s['entry_id']]['status'], 'CANCELED')
         self.assertTrue(all(a['closePosition'] == 'true' for a in self.x.algos.values()))
+        self.assert_active_pair()
 
     def test_unknown_position_quantity_is_not_closed(self):
         self.watch.open('BTCUSDT')
@@ -198,7 +209,10 @@ class WatchdogTests(unittest.TestCase):
         self.x.drop_protection_response = True
         self.assertEqual(self.watch.open('BTCUSDT')['status'], 'protected')
         self.assertEqual(len(self.x.algos), 2)
+        self.assert_active_pair()
+        before = list(self.x.calls)
         self.watch.tick(True)
+        self.assertEqual(self.x.calls, before)
         self.assertEqual(len(self.x.algos), 2)
 
     def test_repair_intent_survives_crash_before_submission(self):
@@ -215,3 +229,4 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(restarted.tick(True)['status'], 'protected')
         self.assertIn(pending['clientAlgoId'], self.x.algos)
         self.assertEqual(len(self.x.algos), 3)
+        self.assert_active_pair()

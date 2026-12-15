@@ -58,7 +58,9 @@ def test_single_trailing_active_proof_requires_consistent_listing(request,overri
     case.x.prices['BTCUSDT']='78000'
     before=list(case.x.calls)
     leg,=case.runner.manage(case.sid,False)['close_status']
-    assert next(row for row in leg['broker_verified']['protections'] if row['client_algo_id']==cid)['state']=='NEW'
+    active, = [row for row in leg['broker_verified']['protections'] if row['client_algo_id']==cid]
+    assert active['state']=='NEW' and active['broker_algo_id']==case.x.algos[cid]['algoId']
+    assert any(case.x.algos[cid].get(key) != value for key, value in override.items())
     get=case.x.get
 
     def conflict(path,params=None):

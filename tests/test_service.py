@@ -26,6 +26,8 @@ class ServiceTests(unittest.TestCase):
     def test_stop_request_is_owner_checked_and_revokes_future_entries_atomically(self):
         self.store.save_session(dict(id='s',entry_id='entry',engine='grid-v2',active=True))
         with self.assertRaises(ValueError):request_stop(self.store,'s','foreign')
+        self.assertIsNone(self.store.service_stop_request('s'))
+        self.assertIsNone(self.store.db.execute("SELECT 1 FROM control WHERE name='entry_revoked:entry'").fetchone())
         request_stop(self.store,'s','owner')
         self.assertTrue(self.store.service_stop_request('s')['requested'])
         self.assertIsNotNone(self.store.db.execute("SELECT 1 FROM control WHERE name='entry_revoked:entry'").fetchone())
@@ -37,6 +39,7 @@ class ServiceTests(unittest.TestCase):
         supervise_session(runner,'s',emit=Mock(),execute=True,iterations=0,drain_on_exit=True)
         runner.stop.assert_called_once_with('s',close_position=False,execute=True)
         runner.open.assert_not_called();runner.manage.assert_not_called()
+        self.assertEqual(service_status(self.store,'s')['health'], 'STOPPED')
         self.assertIsNone(self.store.service_stop_request('s'))
 
     def test_read_only_stop_does_not_clear_unexecuted_grid_cancellation(self):
@@ -63,3 +66,7 @@ class ServiceRunnerTests(unittest.TestCase):
         self.assertEqual(len([c for c in self.x.calls if c[0]=='DELETE']),1)
         self.assertEqual(self.x.amount,0)
         self.assertEqual(self.store.sessions(),[])
+        entry, = self.x.orders.values()
+        self.assertEqual(entry['status'], 'CANCELED')
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
+        self.assertIsNone(self.store.service_stop_request(sid))

@@ -49,13 +49,20 @@ class GridNativeStopTests(unittest.TestCase):
         self.enable();sid=self.start();self.x.price='78000';before=len(self.x.calls)
         self.assertEqual(self.runner.manage(sid,False)['state'],'GRID_STOP_MOVE_REQUIRED')
         self.assertEqual(len(self.x.calls),before);self.assertNotIn('stop_transitions',self.store.sessions()[0])
+    def assert_flat_after_stop(self, sid):
+        for _ in range(4):
+            state = self.runner.manage(sid, True)['state']
+            if state == 'CLOSED':
+                break
+        self.assertEqual(state, 'CLOSED')
+        fixtures.assert_closed(self, sid)
+
     def test_lost_post_only_queries_same_client_id(self):
         self.enable();sid=self.start();self.x.price='78000';self.x.algo_timeout=True
         with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
         before=len([c for c in self.x.calls if c[0]=='POST' and c[1].endswith('algoOrder')])
         # Halt keeps entries stopped; stop cleanup queries the already accepted protection.
-        for _ in range(4):
-            if self.runner.manage(sid,True)['state']=='CLOSED':break
+        self.assert_flat_after_stop(sid)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST' and c[1].endswith('algoOrder')]),before)
     def test_lost_cancel_is_not_sent_twice_after_restart(self):
         sid=self.first();self.x.price='79000';self.x.cancel_timeout=True
@@ -65,6 +72,7 @@ class GridNativeStopTests(unittest.TestCase):
         self.runner=GridRunner(self.service,self.x,self.runner.limits)
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='DELETE' and c[2].get('clientAlgoId')==previous]),before)
     def test_retired_stop_with_native_child_is_not_ignored(self):
         sid=self.first();self.x.price='79000';self.runner.manage(sid,True)
@@ -97,9 +105,7 @@ class GridNativeStopTests(unittest.TestCase):
             return original(method,path,params)
         with patch.object(self.x,'request',side_effect=request),self.assertRaises(ExchangeError):self.runner.manage(sid,True)
         self.assertEqual(self.store.sessions()[0]['phase'],'STOPPING')
-        for _ in range(4):
-            if self.runner.manage(sid,True)['state']=='CLOSED':break
-        self.assertEqual(self.x.amount,0)
+        self.assert_flat_after_stop(sid)
     def test_short_hedge_move_uses_buy_close_all(self):
         self.enable();self.plan.update(direction='SHORT',position_mode='hedge',stop='79000',targets=[{'price':'72000','fraction':'1'}])
         self.plan['management']['trailing']['activation_price']='75000'
@@ -108,6 +114,10 @@ class GridNativeStopTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_STOP_MOVED')
         p=self.transitions()[0]['proposal']['params'];self.assertEqual((p['side'],p['positionSide']),('BUY','SHORT'))
         self.assertEqual(number(p['triggerPrice']),74740)
+        self.assertEqual(p['closePosition'], 'true')
+        self.assertNotIn('quantity', p)
+        self.assertNotIn('reduceOnly', p)
+        self.assertEqual(self.x.algos[p['clientAlgoId']]['algoStatus'], 'NEW')
     def test_tampered_transition_or_unapproved_native_mode_blocks(self):
         sid=self.first();s=self.store.sessions()[0];s['stop_transitions'][0]['proposal']['params']['side']='BUY';self.store.save_session(s)
         before=len(self.x.calls)
@@ -141,6 +151,7 @@ class GridNativeStopTests(unittest.TestCase):
         sid=self.first();cid=self.transitions()[0]['proposal']['params']['clientAlgoId']
         self.x.algos[cid]['algoStatus']='CANCELED'
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
+        self.assert_flat_after_stop(sid)
     def test_gap_below_stop_before_replacement_post_cleans_without_new_algo(self):
         sid=self.first();self.x.price='79000';original=self.x.get;calls=0
         def get(path,params=None):
@@ -153,6 +164,7 @@ class GridNativeStopTests(unittest.TestCase):
         with patch.object(self.x,'get',side_effect=get):
             self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(before,len([c for c in self.x.calls if c[0]=='POST' and c[1].endswith('algoOrder')]))
+        self.assert_flat_after_stop(sid)
     def fire_child(self,quantity):
         cid=self.transitions()[-1]['proposal']['params']['clientAlgoId']
         self.x.algos[cid].update(algoStatus='TRIGGERED',actualOrderId='900')
@@ -164,6 +176,7 @@ class GridNativeStopTests(unittest.TestCase):
         sid=self.first();self.fire_child(abs(self.x.amount))
         before=len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET'])
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
         self.assertEqual(before,len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET']))
     def test_partial_native_child_is_cancelled_before_residual_close(self):
         sid=self.first();self.fire_child(number('.0004'));remaining=abs(self.x.amount)
@@ -171,6 +184,7 @@ class GridNativeStopTests(unittest.TestCase):
         self.assertEqual(self.x.orders['native-900']['status'],'CANCELED')
         close=[c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET'][-1]
         self.assertEqual(number(close[2]['quantity']),remaining)
+        self.assert_flat_after_stop(sid)
 
 
 class MultiGridNativeStopTests(unittest.TestCase):
@@ -190,15 +204,21 @@ class MultiGridNativeStopTests(unittest.TestCase):
         for price in ('82000','83000'):
             self.x.prices['ETHUSDT']=price
             self.assertEqual(grid.manage(sid,True)['state'],'GRID_STOP_MOVED')
-        proof=AccountOwnership(grid).verify();self.assertTrue(all(s['protected'] for s in proof['sessions']))
+        proof = AccountOwnership(grid).verify()
+        self.assertCountEqual([s['session_id'] for s in proof['sessions']], [btc, sid])
+        self.assertTrue(all(s['protected'] for s in proof['sessions']))
         self.assertEqual(self.runner.manage(btc,True)['state'],'MANAGING')
         self.assertEqual(peer,{k:a for k,a in self.x.algos.items() if a['symbol']=='BTCUSDT'})
         self.assertEqual(grid.manage(sid,True)['state'],'GRID_RUNNING')
     def test_native_grid_close_preserves_peer_orders_and_reservation(self):
         self.wide_limits();btc=self.open('BTCUSDT');self.x.limit_pending=True;grid,sid=self.open_grid('ETHUSDT')
         self.x.prices['ETHUSDT']='82000';grid.manage(sid,True)
+        peer = copy.deepcopy({k:a for k,a in self.x.algos.items() if a['symbol']=='BTCUSDT'})
+        self.assertTrue(peer)
         self.x.prices['ETHUSDT']='81000'
         self.assertEqual(grid.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(grid.manage(sid,True)['state'],'CLOSED')
+        self.assertEqual(grid.book.state(sid), 'RELEASED')
+        self.assertEqual(peer, {k:a for k,a in self.x.algos.items() if a['symbol']=='BTCUSDT'})
         self.assertEqual(self.runner.book.state(btc),'COMMITTED')
         self.assertEqual(self.runner.manage(btc,True)['state'],'MANAGING')

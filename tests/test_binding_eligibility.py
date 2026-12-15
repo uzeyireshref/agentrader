@@ -23,10 +23,15 @@ class EligibilityTests(unittest.TestCase):
   self.context=dict(transport_state='LIVE',identity=self.b['definition']['market'],rows=rows,market=market,quality=quality,stream_epoch='a'*32,generation=1,data_revision=1,data_proof=capture(rows,market,quality).view(),timing=dict(schema='chart-time-proof/1',policy=dict(POLICY),state='FRESH',reason=None,data_age_ms=1,upstream_age_upper_ms=2,uncertainty_ms=1,upstream_event_time=rows[-1]['time']*1000+3000))
   t=self.b['definition']['target'];self.target={**t,'deleted':False};self.evidence=catalog()
  def run_eval(self,b=None,c=None,t=None,e=None):
-  return evaluate_binding(self.b if b is None else b,owner='owner',workspace_id='main',target=self.target if t is None else t,context=self.context if c is None else c,traceability=self.evidence if e is None else e)
+  result = evaluate_binding(self.b if b is None else b,owner='owner',workspace_id='main',target=self.target if t is None else t,context=self.context if c is None else c,traceability=self.evidence if e is None else e)
+  self.assertIs(result['order_authority'], False)
+  self.assertIs(result['execute_rule'], False)
+  self.assertIs(result['live_eligible'], False)
+  self.assertEqual(result['activation'], 'DISABLED')
+  return result
  def rehash(self,b):b['definition_hash']=binding_hash(b['definition']);return b
  def test_valid_price_is_eligible_without_activation_or_order_authority(self):
-  before=copy.deepcopy((self.b,self.context,self.target,self.evidence));r=self.run_eval();self.assertEqual(r['state'],'EVALUATION_ELIGIBLE_NOT_ORDER_AUTHORITY');self.assertEqual(r['reasons'],[]);self.assertTrue(all(c['passed'] for c in r['checks']));self.assertEqual(before,(self.b,self.context,self.target,self.evidence));self.assertEqual(r['activation'],'DISABLED');self.assertFalse(r['live_eligible']);self.assertFalse(r['rule_evaluated']);self.assertFalse(r['order_authority']);self.assertEqual(r,self.run_eval())
+  before=copy.deepcopy((self.b,self.context,self.target,self.evidence));r=self.run_eval();self.assertEqual(r['state'],'EVALUATION_ELIGIBLE_NOT_ORDER_AUTHORITY');self.assertEqual(r['reasons'],[]);self.assertTrue(r['checks']);self.assertTrue(all(c['passed'] for c in r['checks']));self.assertEqual(before,(self.b,self.context,self.target,self.evidence));self.assertEqual(r['activation'],'DISABLED');self.assertFalse(r['live_eligible']);self.assertFalse(r['rule_evaluated']);self.assertFalse(r['order_authority']);self.assertEqual(r,self.run_eval())
  def test_signed_drawing_is_never_trade_eligible(self):
   for value in ['0','-10']:
    b=copy.deepcopy(self.b);b['definition']['target']['snapshot']['anchors'][0]['price']=value

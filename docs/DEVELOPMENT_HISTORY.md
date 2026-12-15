@@ -1,6 +1,84 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · Duraklatılmış izleme ve onay takibi
+
+[53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklama sırasında olumlu risk okumasının inceleme kaydını ezmesi önlendi. İşçi risk kontrolüne devam eder. Başarı zamanını hesaplarken açıkça boş kayıt korunur. Özet sorgusu NEEDS_REVIEW durumundaki doğrulanmış borsa tanısını da okur. İstemci ilk işin kimliği ve eylemi uyuşmadan yeni sonucu göstermez. Eksik alanlarla başarılı yanıt üreten testler API sözleşmesine uyarlandı.
+
+## 16 Aralık 2026 · SINGLE izleme
+
+[52. turda](VERIFICATION_STATUS.md#52-tur--etkin-koruma) ilk gönderim ve sonraki etkin koruma okuması aynı yöntemde birleştirildi. Önceden izleme ilk -2013 yanıtında korumayı kayıp sayabiliyordu. HTTP 400 ve READ_FAILED eşleştiğinde kayıtlı, onaylanmış borsa kimliğiyle bir ayrıntı okuması yapılır. Kimlik, emir içeriği ve açık liste doğrulaması korunur. Yeni emir, otomatik kilit kaldırma veya süre değişikliği yok.
+
+## 16 Aralık 2026 · Demo kabulü, grafik, alarm ve piyasa testleri
+
+15–18. gruplarda 85 örnek değişti. Önizleme miktarı gerçek sentetik dolumla karşılaştırıldı. Yeniden başlatma ayrı süreçte doğrulandı. Gözlemi bozuk 36 grafik sonucunun tümü başarı etiketi değişmeden yakalandı. Bildirim makbuzu, mum kimliği ve kota hata kodu kontrol edildi. Üretim kodu değişmedi.
+
+## 16 Aralık 2026 · Terminal ve geçmiş sonuçları
+
+İşlem sayısı aynı kalırken kimlik kaybını, reddedilmiş girişin başarı görünmesini ve uygulanmayan kaldıracı sınadık. Bozuk önizleme worker tarafından reddedildi.
+
+## 16 Aralık 2026 · Frontend denetimi
+
+Kayıp POST kontrolünü tek yerde topladık. Plan özeti, fiyat adımı, teslimat, süre ve bağımsız sekme kontrollerini güçlendirdik. 25 seçili örnekte bozulmayı kaçıran 10 test düzeltildi. Üç runBotJob doğrulama hatası sürüyor.
+
+## 16 Aralık 2026 · SINGLE tarayıcı testleri
+
+Hesap görünümündeki işlem sonucunu sentetik emirlerin net miktarı, açık stop ve risk rezervi ile karşılaştırdık.
+
+## 16 Aralık 2026 · API ve akış testleri
+
+Kota yarışını ayrı süreçlere genişlettik. İkinci geçmiş isteği bitmeden durabilen GAP testi artık sağlıklı veriyle LIVE geçişini doğruluyor.
+
+## 16 Aralık 2026 · Worker ve Guardian testleri
+
+Yanıtı kaybolmuş uygulamayı, okunamayan hesabı ve yeniden başlatma sonrası gerçek koruma çiftini sınadık. İşin tamamlanması ile finansal sonucu ayrı kontrol ettik. Sentetik iptal yarışında dolan giriş artık FILLED kalıyor.
+
+## 16 Aralık 2026 · Yetki ve süre testleri
+
+İş kuyruğu ve emir yetkisi ayrımını, ilk LIMIT girişini ve kısmi IOC korumasını sınadık. Açık ürün bulgusu olarak DurableExchange.request yeniden açılan depoda BTC sorgusuna dönen yabancı ETH yanıtını FILLED kaydetti. Kapanış için yanlış kimlik ve sembolde dolum yazılmamalı, eşleşen emir kurtarılmalı ve yeni POST olmamalı.
+
+## 16 Aralık 2026 · Emir ve pozisyon testleri
+
+Toplu iptal, dolum, zaman politikası ve geçmiş tutarlarını sınadık. Açık ürün bulgusu var. İzole order_cycle deneyinde son sorgu başka kimlikli, sıfır dolumlu iptal döndürünce sonuç passed oldu. Kapanış için emir kimliği uyuşmazlığında başarı engellenmeli ve doğru kimlik kabul edilmeli. Demo ile bağlantısı doğrulanmadı.
+
+## 16 Aralık 2026 · Risk ve hesap testleri
+
+Nominal sınırın işlem kaybı testini maskelemesini düzelttik. Hesap geri okumasını, teminat geçmişini, serbest bakiyeyi, eş cüzdanları ve GRID giriş durdurmayı ayrı sınadık. [Kapsam](VERIFICATION_STATUS.md#davranış-incelemesi) yerel sentetik testlerle sınırlıdır.
+
+## 16 Aralık 2026 · NEUTRAL testleri ve kısmi iptal
+
+Hücre ve koruma fiyatlarını sabit örnekten bağımsız beklentilerle denetledik. Kısmi azaltmada eski emir kimliğini yeniden seçebilen bekleme yardımcısını düzelttik. Brüt bacaklar, koruma değişim sırası, yeniden başlatma ve geçici -2013 sınandı. Kısmi toplu iptalde açık kalan girişleri [doğrulama durumuna](VERIFICATION_STATUS.md#davranış-incelemesi) kaydettik. Üretim kodu değişmedi.
+
+## 16 Aralık 2026 · GRID emir ve kapanış testleri
+
+Giriş, kısmi dolum ve kapanışta durum kodlarını sentetik açık emirlerle, pozisyonla ve kalıcı rezervle karşılaştırdık. İptal yarışında tamamen dolan emri iptal edilmiş gösteren test brokerını düzelttik. Kaldıraç geri okuması, rezerv bırakma koşulları ve bekleyen emre yapılacak işlem için bellek içi mutasyonlar kullandık. Kapanış ve hücre beklentilerini ortaklaştırdık. Üretim kodu değişmedi. [Davranış incelemesi](VERIFICATION_STATUS.md#davranış-incelemesi) yerel kapsamı ve açık kabulleri gösterir.
+
+## 16 Aralık 2026 · SINGLE, planlar ve ön kontrol testleri
+
+[Önizleme](../tests/test_preview_preflight.py) alt metot çağrılarını izlemiyordu. [Teminat testi](../tests/test_v2_preflight.py) kur ve izin kararlarından önce eksik veri nedeniyle hata verebiliyordu. [Kurtarmada](../tests/test_single_recovery_delivery.py) tek teslimden sonra miktar ve özgün kimlik, [yürütücüde](../tests/test_v2_runner.py) kayıp yanıt sonrası açık koruma ve rezerv doğrulandı. Plan iptali artık gerçek depo açılışından da geçiyor. [Grup 4 kabulü](VERIFICATION_STATUS.md#davranış-incelemesi) yerel sentetik kapsamla sınırlıdır.
+
+## 16 Aralık 2026 · Koruma davranış incelemesinin tamamlanması
+
+[Parçalı kapanışta](../tests/protection/test_market_close_limits.py) boş bir koruma kümesi durum kontrolünü geçebiliyordu. Artık iki orijinal kimlik, kalan miktar ve rezerv birlikte doğrulanıyor. [İzleme](../tests/protection/test_protection_recovery_ordering.py) devam yanıtından sonra kayıtlı giriş kilidini de okuyor. [Yokluk çelişkisinde](../tests/protection/test_protection_authority.py) ilk karar yerel NOT_SENT bilgisini saklıyor. Borsa gözlemi yokluk yetkisini kaldırıyor. Eski kanıt tekrar geldiğinde UNKNOWN doğrulandı. [Denetim sonuçları](VERIFICATION_STATUS.md#davranış-incelemesi).
+
+## 16 Aralık 2026 · Koruma testlerinde davranış incelemesi
+
+[Liste kesintisi testi](../tests/protection/test_canonical_order_evidence.py) çelişkili ayrıntıda erken duruyordu. İlk erişim kontrolü başarısız oldu. Çelişkiyi kaydettikten sonra daha yeni, uyumlu ayrıntıda liste kesintisi üretildi. Önceki kayıt eski kanıtla aşılamadı. [Stop kurtarma](../tests/protection/test_stop_recovery.py) ikinci okumada istisnayı yutmuyor ve yeniden açılışta iki aktif korumanın kimliğini doğruluyor. [Alan kontrolleri](../tests/protection/test_single_evidence_fields.py) geçerli girdiyi de sınar. [Kapsam](VERIFICATION_STATUS.md#davranış-incelemesi).
+
+## 16 Aralık 2026 · Worker ve onay sonucunun izlenmesi
+
+Bağlantı kaybı testi kayıtlı işin kimliğinde bitiyordu. Aynı işin işleniyor durumundan kesin redde geçişi ve yeniden gönderimin kapalı kalması doğrulandı. Koruma testinde hatalı izleme devam talebinden sonra da duraklatma, giriş kilidi, son başarı ve rezerv kontrol edildi. İki eski test grubu bu alanlardaki seçili mutasyonları kaçırdı. [Üçüncü geçiş](VERIFICATION_STATUS.md#bot-test-denetimi-üçüncü-geçiş) ürün sorunlarını açık bıraktı.
+
+## 16 Aralık 2026 · Test denetiminin ikinci geçişi
+
+[İkinci geçişte](VERIFICATION_STATUS.md#bot-test-denetimi-ikinci-geçiş) aynı NEUTRAL testi iki adla keşfedildi. Eski varsayılan sınır adı kaldırıldı. Worker onayı ile doğrudan onayın korumaları farklı zamanda oluşturduğu doğrulandı. GRID ve NEUTRAL başlangıçları artık beklenen faza ulaşamadığında başarısız olur. 17 saniyelik gecikmede kayan nokta farkı üreten sentetik saatin başlangıcı tam saniyeye yuvarlandı. Eşitlikler korundu. İstemcinin hatalı iş kimliklerini başarı olarak kabul etmesi üç yeni karşı örnekle açık tutuldu.
+
+## 15 Aralık 2026 · Bot testlerinin bağımsız denetimi
+
+[Denetimde](VERIFICATION_STATUS.md#bot-test-denetimi) 49. turdaki kısa süre sınırı deney kopyasına geri kondu. İzleme sırasında eklenen gecikme hatayı kaçırdı. Onayın hesap ayarı okumasında aynı gecikme gönderimi durdurdu. 51. tur için ilk koruma onayı ile etkin korumanın sonraki okuması ayrıldı. Tek ayrıntı kaybından sonra yeniden başlatma tek başına izlemeyi düzeltmedi. Demo sorgusunun kimliği bilinmiyor. Ürün ve kilit değiştirilmedi.
+
 ## 15 Aralık 2026 · Risk denetimi
+
+[51. turda](VERIFICATION_STATUS.md#51-tur--iki-demo-kapanışı) `273f5bd` VPS üzerinde iki ETH kapanışını tek gönderimle tamamladı. İkinci ETH izleme kaydı -2013 ile durakladı. Kapanış bu kez kilit altında kesinleşti. Yeni girişlerin kendiliğinden devam etmesi hâlâ açık.
 
 [50. turda](VERIFICATION_STATUS.md#50-tur--kilitli-kapanış) ETH kapanışı giriş kilidi nedeniyle kısa süre alıyordu. Tam dolan satışın belirsiz komutu, duraklatılmış oturumun sıfır pozisyonu doğrulamasını da engelliyordu. Eş izleme ve kesin dolum koşullarıyla iki engel yerelde giderildi. İlk koruma okumasında ikinci sorgu için borsanın onayladığı kimlik kullanılıyor.
 

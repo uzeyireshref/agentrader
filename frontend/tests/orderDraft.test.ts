@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {previewBotDraft, defaultGrid, defaultExecution, updateBotDraft, priceMatches} from '../src/trading/orderDraft';
-import {draftError} from '../src/trading/orderValidation';
+import {draftError,draftValidation} from '../src/trading/orderValidation';
 
 test('prototype rejects invalid amounts and prices instead of showing an approval',()=>{
  for(const value of ['','0','-1','NaN','Infinity','1e309','1,2'])for(const key of ['entry','amount','stop','target'])assert.notEqual(draftError({...previewBotDraft,[key]:value}),'');
@@ -13,7 +13,12 @@ test('prototype long and short stop/target orientation is checked',()=>{
  assert.notEqual(draftError({...previewBotDraft,stop:previewBotDraft.entry}),'');
 });
 test('grid and neutral cannot reuse a single ticket for approval',()=>{
- for(const kind of ['GRID','NEUTRAL'] as const)assert.notEqual(draftError({...previewBotDraft,kind}),'');
+ for(const kind of ['GRID','NEUTRAL'] as const) {
+  const draft = {...previewBotDraft,kind};
+  assert.notEqual(draftError(draft),'');
+  assert.ok(draftValidation(draft).fields['grid.budget']);
+  assert.equal(draftError({...draft, grid:{...defaultGrid}}),'');
+ }
 });
 
 test('directional grid uses budget, band and exit boundary rules',()=>{
@@ -60,6 +65,9 @@ test('market and grid transitions remove limit-only authority from the draft',()
  assert.notEqual(draftError({...market,options:limit.options}),'');
 });
 test('all supported price matching methods retain a risk reference',()=>{
+ assert.deepEqual([...priceMatches].sort(), [
+   'OPPONENT','OPPONENT_10','OPPONENT_20','OPPONENT_5','QUEUE','QUEUE_10','QUEUE_20','QUEUE_5',
+ ]);
  for(const priceMatch of priceMatches){
   const d={...previewBotDraft,options:{tif:'GTC' as const,stp:'' as const,expires:'',priceMatch}};
   assert.equal(draftError(d),'');

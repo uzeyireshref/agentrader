@@ -72,6 +72,7 @@ def test_worker_and_snapshot_keep_current_protection_failure(request, tmp_path, 
     monitor(engine, {})
     snapshot, session = session_snapshot()
     health = session['runtime_health']
+    assert session['monitor_paused'] and snapshot['entry_halted']
     assert health['state'] == 'SESSION_REVIEW_REQUIRED' and health['service_stopped']
     assert health['last_success_at'] == success_time
     assert health['diagnostic']['category'] == 'PROTECTION_EVIDENCE'
@@ -99,12 +100,19 @@ def test_worker_and_snapshot_keep_current_protection_failure(request, tmp_path, 
     payload = {'kind': 'RESUME_MONITOR', 'session_id': case.sid}
     with pytest.raises(ProtectionEvidenceError):
         engine._confirm_control(payload, MutationDeadline(time.time() + 15))
+    blocked, pending = session_snapshot()
+    assert pending['monitor_paused'] and blocked['entry_halted']
+    assert pending['runtime_health']['last_success_at'] == success_time
+    assert case.runner.book.state(case.sid) == 'COMMITTED'
+    assert case.x.calls == before
     case.x.get = original
     case.x.algos[cid]['updateTime'] = 30
     resumed = engine._confirm_control(payload, MutationDeadline(time.time() + 15))
     assert resumed['state'] == 'MONITOR_RESUMED' and not resumed['order_sent']
     monitor(engine, {})
-    _, recovered = session_snapshot()
+    after, recovered = session_snapshot()
+    current, = [p for p in after['positions'] if p['symbol'] == 'BTCUSDT']
+    assert current['positionAmt'] == position['positionAmt']
     assert recovered['runtime_health']['state'] == 'MANAGING'
     assert recovered['runtime_health']['last_success_at'] > success_time
     assert not recovered['monitor_paused']

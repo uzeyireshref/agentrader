@@ -99,9 +99,21 @@ class GuardianRecoveryTests(unittest.TestCase):
 
     def recover(self,execute=True):return recover_once(self.f.store,'local:test',self.f.x,RiskLimits(),execute=execute)
 
+    def assert_owned_protection(self):
+        entry, = self.f.x.orders.values()
+        self.assertGreater(self.f.x.amount, 0)
+        self.assertEqual(self.f.x.amount, number(entry['executedQty']))
+        self.assertCountEqual(
+            [(a['orderType'], a['algoStatus'], a['symbol'], a['side'], a['closePosition'])
+             for a in self.f.x.algos.values()],
+            [(kind, 'NEW', entry['symbol'], 'SELL', 'true') for kind in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')],
+        )
+
     def test_pending_limit_is_revoked_cancelled_and_never_reentered(self):
         sid=self.opened(pending=True);result=self.recover()
         self.assertEqual(result['sessions'][0]['state'],'CLOSED')
+        self.assertEqual(self.f.runner.book.state(sid), 'RELEASED')
+        self.assertEqual([o['status'] for o in self.f.x.orders.values()], ['CANCELED'])
         self.assertEqual(self.f.x.amount,0);self.assertEqual(self.f.store.sessions(),[])
         self.assertEqual(len([c for c in self.f.x.calls if c[0]=='POST']),1)
         self.assertEqual(len([c for c in self.f.x.calls if c[0]=='DELETE']),1)
@@ -113,21 +125,28 @@ class GuardianRecoveryTests(unittest.TestCase):
         self.recover(False)
         self.assertEqual(self.f.x.calls,before)
         wrapped=RecoveryExchange(self.f.x,self.f.store,sid,False)
-        with self.assertRaises(ValueError):wrapped.request('DELETE','/fapi/v1/order',{'symbol':'BTCUSDT','origClientOrderId':'x'})
+        entry = self.f.store.active_session(sid)['entry_id']
+        for cid in (entry, 'x'):
+            with self.subTest(cid=cid), self.assertRaisesRegex(ValueError, 'RECOVERY_OBSERVATION_ONLY'):
+                wrapped.request('DELETE', '/fapi/v1/order', {'symbol': 'BTCUSDT', 'origClientOrderId': cid})
+        self.assertEqual(self.f.x.calls, before)
+        self.assertEqual(self.f.x.orders[entry]['status'], 'NEW')
+        self.assertEqual(self.f.runner.book.state(sid), 'COMMITTED')
 
     def test_native_protections_survive_repeated_takeover(self):
-        self.opened();before=copy.deepcopy(self.f.x.calls)
-        for _ in range(3):self.assertEqual(self.recover()['sessions'][0]['state'],'MANAGING')
-        self.assertEqual(self.f.x.calls,before);self.assertEqual(len(self.f.x.algos),2)
-
-    def test_single_takeover_reconciles_open_protections_once(self):
-        self.opened()
+        sid = self.opened()
         before = copy.deepcopy(self.f.x.calls)
-        with patch.object(self.f.x, 'get', wraps=self.f.x.get) as read:
-            self.assertEqual(self.recover()['sessions'][0]['state'], 'MANAGING')
-        self.assertEqual(sum(call.args[0] == '/fapi/v1/order' for call in read.call_args_list), 1)
-        self.assertEqual(sum(call.args[0] == '/fapi/v1/openAlgoOrders' for call in read.call_args_list), 1)
-        self.assertEqual(self.f.x.calls, before)
+        protections = copy.deepcopy(self.f.x.algos)
+        self.assertEqual(len(protections), 2)
+        for turn in range(3):
+            with self.subTest(turn=turn), patch.object(self.f.x, 'get', wraps=self.f.x.get) as read:
+                self.assertEqual(self.recover()['sessions'][0]['state'], 'MANAGING')
+                paths = [call.args[0] for call in read.call_args_list]
+                self.assertEqual(paths.count('/fapi/v1/order'), 1)
+                self.assertEqual(paths.count('/fapi/v1/openAlgoOrders'), 1)
+                self.assertEqual(self.f.x.calls, before)
+                self.assertEqual(self.f.x.algos, protections)
+                self.assertEqual(self.f.runner.book.state(sid), 'COMMITTED')
 
     def test_fill_during_cancel_is_reconciled_and_protected(self):
         self.opened(pending=True)
@@ -136,20 +155,32 @@ class GuardianRecoveryTests(unittest.TestCase):
             if method=='DELETE' and path.endswith('/order'):
                 order=self.f.x.orders[params['origClientOrderId']]
                 order['executedQty']=order['origQty'];order['avgPrice']='80000'
+                order['status'] = 'FILLED'
                 self.f.x.amount=number(order['origQty'])
                 self.f.x.trades.append(dict(orderId=order['orderId'],qty=order['origQty'],side=order['side']))
+                self.f.x.calls.append((method, path, dict(params)))
+                raise fixtures.ExchangeError('already filled', -2011, 400, delivery_status='REJECTED')
             return original(method,path,params)
         self.f.x.request=fill
         self.assertEqual(self.recover()['sessions'][0]['state'],'MANAGING')
         self.assertEqual(len(self.f.x.algos),2)
         self.assertEqual(len([c for c in self.f.x.calls if c[0]=='POST' and c[1].endswith('/order')]),1)
 
+        self.assertEqual([o['status'] for o in self.f.x.orders.values()], ['FILLED'])
+        self.assert_owned_protection()
+
     def test_lost_entry_response_queries_then_protects_without_second_entry(self):
         self.f.authorize();self.f.x.timeout=True
-        with self.assertRaises(Exception):self.f.open()
+        with self.assertRaises(fixtures.ExchangeError) as lost:
+            self.f.open()
+        self.assertEqual(lost.exception.delivery_status, 'UNKNOWN')
         self.assertEqual(self.recover()['sessions'][0]['state'],'MANAGING')
         self.assertEqual(len([c for c in self.f.x.calls if c[0]=='POST' and c[1].endswith('/order')]),1)
         self.assertEqual(len(self.f.x.algos),2)
+        self.assertEqual({(a['orderType'], a['algoStatus']) for a in self.f.x.algos.values()},
+                         {('STOP_MARKET', 'NEW'), ('TAKE_PROFIT_MARKET', 'NEW')})
+
+        self.assert_owned_protection()
 
     def test_unverifiable_entry_authority_does_not_block_guardian_protection(self):
         from agentrader.shared.errors import ExchangeError
@@ -169,6 +200,8 @@ class GuardianRecoveryTests(unittest.TestCase):
         self.assertTrue(self.f.store.sessions())
         self.assertNotEqual(self.f.runner.book.state(session['id']),'RELEASED')
 
+        self.assert_owned_protection()
+
     def test_foreign_position_blocks_all_exchange_mutations(self):
         self.opened();before=copy.deepcopy(self.f.x.calls);self.f.x.amount+=number(1)
         self.assertEqual(self.recover()['state'],'NEEDS_REVIEW')
@@ -177,15 +210,23 @@ class GuardianRecoveryTests(unittest.TestCase):
     def test_adapter_denies_entries_settings_and_unowned_cancellations(self):
         sid=self.opened(pending=True);wrapped=RecoveryExchange(self.f.x,self.f.store,sid,True)
         s=self.f.store.sessions()[0]
+        before = copy.deepcopy(self.f.x.calls)
         for method,path,params in [('POST','/fapi/v1/order',s['prepared']['entry']['params']),('POST','/fapi/v1/leverage',{'symbol':'BTCUSDT','leverage':50}),
                                    ('DELETE','/fapi/v1/order',{'symbol':'BTCUSDT','origClientOrderId':'foreign'}),('DELETE','/fapi/v1/algoOrder',{'clientAlgoId':'foreign'})]:
             with self.assertRaises(ValueError):wrapped.request(method,path,params)
 
+        self.assertEqual(self.f.x.calls, before)
+        self.assertEqual(self.f.x.orders[s['entry_id']]['status'], 'NEW')
+
     def test_stop_crossing_allows_only_owned_reduce_market(self):
         self.opened();self.f.x.price='78000'
+        amount = self.f.x.amount
+        before = len(self.f.x.calls)
         result=self.recover()
         self.assertEqual(result['sessions'][0]['state'],'EXIT_SUBMITTED')
         params=self.f.x.calls[-1][2];self.assertEqual(params['reduceOnly'],'true');self.assertEqual(params['side'],'SELL')
+        self.assertEqual(self.f.x.calls[before:], [('POST', '/fapi/v1/order', params)])
+        self.assertEqual((params['type'], number(params['quantity'])), ('MARKET', amount))
         self.assertEqual(self.f.x.amount,0)
 
     def test_orphan_claim_keeps_risk_and_blocks_instead_of_inventing_session(self):

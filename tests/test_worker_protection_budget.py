@@ -382,7 +382,9 @@ def test_first_protection_resumes_after_local_quota_before_background_reads(posi
     clock[0] += 1
     worker_turn(position.path, position.x, clock, 'healthy')
     assert health(position.store, sid) == 'MANAGING'
-    assert inbox.row(background['job_id'])['state'] != 'PENDING'
+    assert inbox.show(background['job_id'])['state'] == 'SUCCEEDED', inbox.show(background['job_id'])
+    assert {(a['type'], a['algoStatus']) for a in position.x.algos.values()} == {
+        ('STOP_MARKET', 'NEW'), ('TAKE_PROFIT_MARKET', 'NEW')}
     assert [p['type'] for _, _, p in position.x.calls] == ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET']
     assert position.x.calls[-1][2]['clientAlgoId'] == target_id
     assert position.runner.book.state(sid) == 'COMMITTED'
@@ -550,7 +552,12 @@ def test_worker_process_kill_after_not_sent(tmp_path, position):
     for _ in range(2):
         child = subprocess.run(argv+['healthy'],capture_output=True,timeout=20)
         assert child.returncode == 0, child.stderr
-        assert len(json.loads(snapshot.read_text())['calls']) == 1
+        broker = json.loads(snapshot.read_text())
+        (method, path, params), = broker['calls']
+        assert (method, path, params['type']) == ('POST', '/fapi/v1/algoOrder', 'STOP_MARKET')
+        assert params['clientAlgoId'] != failed['client_id']
+        assert broker['algos'][params['clientAlgoId']]['algoStatus'] == 'NEW'
+        assert params['reduceOnly'] == 'true' and params['quantity'] == broker['amount']
     assert position.store.intent(failed['client_id'])['response'] == failed['response']
     assert position.runner.book.state(sid) == 'COMMITTED'
 

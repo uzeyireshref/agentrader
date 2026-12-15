@@ -61,5 +61,6 @@ class ApprovedReductionTests(unittest.TestCase):
                 with self.assertRaises(ExchangeError):durable.request('POST','/fapi/v1/order',p)
                 self.assertEqual(store.intent(p['newClientOrderId'])['state'],'UNKNOWN')
                 self.assertEqual(durable.request('POST','/fapi/v1/order',p)['status'],'FILLED')
+                self.assertEqual((x.amounts['AAVEUSDT'], x.amounts['TRUMPUSDT']), ('0', '1000.00'))
                 self.assertEqual(len(x.posts),1);self.assertIsNotNone(store.halt_reason())
             finally:store.close()

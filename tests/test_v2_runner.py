@@ -18,6 +18,16 @@ from test_plan_v2 import plan_v2
 from test_v2_preflight import SnapshotExchange, snapshot
 
 
+def algo_detail(algos, params):
+    if 'clientAlgoId' in params:
+        order = algos.get(params['clientAlgoId'])
+    else:
+        order = next((a for a in algos.values() if a['algoId'] == params['algoId']), None)
+    if order is None:
+        raise ExchangeError('missing', -2013, 400, delivery_status='READ_FAILED')
+    return copy.deepcopy(order)
+
+
 class ExecutionExchange:
     config = Config('demo-key', 'secret-never-output')
     offset_ms = 0
@@ -44,9 +54,7 @@ class ExecutionExchange:
                 raise ExchangeError('missing', -2013)
             return copy.deepcopy(order)
         if path == '/fapi/v1/algoOrder':
-            if params['clientAlgoId'] not in self.algos:
-                raise ExchangeError('missing', -2013)
-            return copy.deepcopy(self.algos[params['clientAlgoId']])
+            return algo_detail(self.algos, params)
         if path == '/fapi/v1/accountConfig':
             return {'canTrade':True,'multiAssetsMargin':True,'dualSidePosition':self.hedge}
         if path == '/fapi/v1/positionSide/dual':
@@ -166,6 +174,13 @@ class V2RunnerTests(unittest.TestCase):
         created=self.service.create(self.plan,'local:test')
         self.service.authorize(self.plan['plan_id'],1,created['authorization_token'],'approve','local:test')
 
+    def restart(self):
+        self.store.close()
+        self.store = StateStore(self.path)
+        self.service = PlanService(self.store, 'local:test')
+        self.runner = SingleRunner(self.service, self.x, self.runner.limits)
+        return self.runner
+
     def open(self, execute=True):
         return self.runner.open(self.plan['plan_id'],1,execute)
 
@@ -183,7 +198,7 @@ class V2RunnerTests(unittest.TestCase):
         session = self.store.active_session(sid)
         self.assertEqual(projected_status(self.store.db, session), 'MANAGING_WITHOUT_STOP')
         self.assertIsNone(self.store.halt_reason())
-        restarted = SingleRunner(self.service, self.x, self.runner.limits)
+        restarted = self.restart()
         sends = list(self.x.calls)
         self.assertEqual(restarted.manage(sid, True)['status'], 'without_stop')
         self.assertEqual(self.x.calls, sends)
@@ -253,11 +268,14 @@ class V2RunnerTests(unittest.TestCase):
             self.runner.manage(sid, True)
         self.assertEqual(self.x.calls, [])
         self.assertIsNotNone(self.store.active_session(sid))
-        self.assertNotEqual(self.store.db.execute('SELECT state FROM risk_reservations').fetchone()[0], 'RELEASED')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
 
     def test_preview_does_not_claim_or_send(self):
         self.authorize()
         self.assertEqual(self.open(False)['state'],'READY')
+        self.assertEqual(self.store.sessions(), [])
+        self.assertEqual(self.store.intents(), [])
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0], 0)
         self.assertEqual(self.x.calls,[])
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'AUTHORIZED')
 
@@ -316,6 +334,8 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'NEEDS_REVIEW')
         self.x.get=original_get
         self.assertEqual(self.runner.manage(sid,False)['state'],'CLOSED')
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
+        self.assertEqual(self.x.amount, 0)
         self.assertEqual(self.x.calls,[])
 
     def test_dense_trade_history_reconciles_and_foreign_fill_on_later_page_halts(self):
@@ -341,6 +361,20 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls), count)
         self.assertIsNotNone(self.store.halt_reason())
 
+    def assert_protected_long(self, sid):
+        session = self.store.active_session(sid)
+        entry = self.x.orders[session['entry_id']]
+        self.assertEqual(self.x.amount, number(entry['executedQty']))
+        self.assertGreater(self.x.amount, 0)
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        active = self.x.get('/fapi/v1/openAlgoOrders')
+        self.assertCountEqual([a['clientAlgoId'] for a in active],
+                              [p['params']['clientAlgoId'] for p in session['protections']])
+        self.assertCountEqual([(a['orderType'], a['side']) for a in active],
+                              [('STOP_MARKET', 'SELL'), ('TAKE_PROFIT_MARKET', 'SELL')])
+        for order in active:
+            self.assertEqual(self.store.intent(order['clientAlgoId'])['state'], 'NEW')
+
     def test_authorized_long_protects_and_restart_never_reenters(self):
         self.authorize()
         result=self.open()
@@ -348,18 +382,23 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(result['protections_verified'],2)
         self.assertEqual(len(self.x.calls),3)
         sid=result['session_id']
-        self.store.close();self.store=StateStore(self.path)
-        self.service=PlanService(self.store,'local:test')
-        self.runner=SingleRunner(self.service,self.x,RiskLimits())
+        self.restart()
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),3)
         with self.assertRaises(ValueError):self.open()
+        self.assert_protected_long(sid)
 
     def test_short_hedge_uses_correct_entry_and_protection_sides(self):
         self.plan.update(direction='SHORT',position_mode='hedge',stop='81600',targets=[{'price':'78400','fraction':'1'}])
         self.snap['position_mode']='hedge'
         self.x.short=True;self.x.hedge=True
-        self.authorize();self.open()
+        self.authorize()
+        sid = self.open()['session_id']
+        self.assertLess(self.x.amount, 0)
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.assertCountEqual([(a['orderType'], a['side'], a['positionSide'])
+                               for a in self.x.get('/fapi/v1/openAlgoOrders')],
+                              [('STOP_MARKET', 'BUY', 'SHORT'), ('TAKE_PROFIT_MARKET', 'BUY', 'SHORT')])
         self.assertEqual(self.x.calls[0][2]['side'],'SELL')
         self.assertEqual(self.x.calls[1][2]['side'],'BUY')
         self.assertEqual(self.x.calls[1][2]['positionSide'],'SHORT')
@@ -371,6 +410,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         entries=[c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']
         self.assertEqual(len(entries),1)
+        self.assert_protected_long(sid)
 
     def test_ack_response_can_be_minimal_and_result_is_reconciled_by_query(self):
         self.plan['entry']['order_response_type']='ACK'
@@ -388,6 +428,7 @@ class V2RunnerTests(unittest.TestCase):
         entry=self.x.calls[0][2]
         self.assertEqual(entry['newOrderRespType'],'ACK')
         self.assertEqual(self.store.intent(entry['newClientOrderId'])['state'],'FILLED')
+        self.assert_protected_long(result['session_id'])
 
     def test_result_preference_survives_lost_reply_and_restart_without_reposting(self):
         import json
@@ -395,15 +436,14 @@ class V2RunnerTests(unittest.TestCase):
         self.authorize();self.x.timeout=True
         with self.assertRaises(ExchangeError):self.open()
         sid=self.store.sessions()[0]['id']
-        self.store.close();self.store=StateStore(self.path)
-        self.service=PlanService(self.store,'local:test')
-        self.runner=SingleRunner(self.service,self.x,RiskLimits())
+        self.restart()
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         entries=[c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']
         self.assertEqual(len(entries),1)
         params=entries[0][2]
         self.assertEqual(params['newOrderRespType'],'RESULT')
         self.assertEqual(json.loads(self.store.intent(params['newClientOrderId'])['params'])['newOrderRespType'],'RESULT')
+        self.assert_protected_long(sid)
 
     def test_changed_prepared_response_type_is_rejected_before_further_delivery(self):
         self.plan['entry']['order_response_type']='RESULT'
@@ -432,6 +472,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(result['state'],'MANAGING')
         self.assertEqual(self.x.calls[1][0],'DELETE')
         self.assertEqual(self.x.calls[2][1],'/fapi/v1/algoOrder')
+        self.assert_protected_long(result['session_id'])
 
     def test_foreign_trade_prevents_automatic_management(self):
         self.authorize();result=self.open()
@@ -455,7 +496,9 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
         self.assertEqual(self.store.sessions(),[])
         self.assertEqual(self.x.amount,0)
+        self.assertEqual(len(self.x.algos), 2)
         self.assertTrue(all(a['algoStatus']=='CANCELED' for a in self.x.algos.values()))
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
 
     def test_read_only_manage_never_submits_missing_protection(self):
         self.authorize();self.x.timeout=True
@@ -468,19 +511,43 @@ class V2RunnerTests(unittest.TestCase):
         self.authorize();result=self.open()
         self.x.config=Config('another-key','secret')
         runner=SingleRunner(self.service,self.x,RiskLimits())
+        writes = list(self.x.calls)
         with self.assertRaises(ValueError):runner.manage(result['session_id'],True)
+        self.assertEqual(self.x.calls, writes)
+        self.assert_protected_long(result['session_id'])
 
     def test_unapproved_and_unsupported_scope_never_submit(self):
+        with self.assertRaises(ValueError):
+            self.service.create(self.plan | {'environment': 'live'}, 'local:test')
+        self.assertEqual(self.store.sessions(), [])
         self.service.create(self.plan,'local:test')
         with self.assertRaises(ValueError):self.open()
         self.assertEqual(self.x.calls,[])
 
     def test_price_or_budget_change_after_claim_blocks_entry(self):
-        self.authorize()
-        changed=copy.deepcopy(self.snap);changed['mark']['markPrice']='81000'
-        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=[self.snap,changed]):
-            with self.assertRaises(ValueError):self.open()
-        self.assertEqual(self.x.calls,[])
+        from contextlib import closing
+        for field in ('price', 'collateral'):
+            with self.subTest(field=field), closing(StateStore(self.path.with_name(field+'.db'))) as store:
+                service = PlanService(store, 'local:test')
+                plan_id = self.plan['plan_id']
+                token = service.create(self.plan, 'local:test')['authorization_token']
+                service.authorize(plan_id, 1, token, 'approve', 'local:test')
+                runner = SingleRunner(service, self.x, self.runner.limits)
+                changed = copy.deepcopy(self.snap)
+                if field == 'price':
+                    changed['mark']['markPrice'] = '81000'
+                else:
+                    changed['collateral'] = '0.01'
+                with patch('agentrader.bot.execution_runner.collect_flat_snapshot',
+                           side_effect=[self.snap, changed]) as reads:
+                    with self.assertRaises(PreflightRejection) as denied:
+                        runner.open(plan_id, 1, True)
+                expected = 'PRICE_DRIFT_EXCEEDED' if field == 'price' else 'COLLATERAL_INSUFFICIENT'
+                self.assertEqual(denied.exception.reason, expected)
+                self.assertEqual(reads.call_count, 2)
+                self.assertIsNotNone(service.show(plan_id, 1)['action_id'])
+                self.assertEqual(self.x.calls, [])
+                self.assertEqual(self.x.amount, 0)
 
     def test_partial_close_expires_before_residual_close(self):
         self.authorize();sid=self.open()['session_id']
@@ -514,6 +581,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         stop_posts=[c for c in self.x.calls if c[0]=='POST' and c[2].get('type')=='STOP_MARKET']
         self.assertEqual(len(stop_posts),1)
+        self.assert_protected_long(sid)
 
     def test_modified_saved_protection_is_rejected_before_mutation(self):
         self.authorize();sid=self.open()['session_id']
@@ -544,6 +612,7 @@ class V2RunnerTests(unittest.TestCase):
         sid=self.store.sessions()[0]['id']
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         self.assertEqual(len([c for c in self.x.calls if c[0]=='DELETE']),1)
+        self.assert_protected_long(sid)
 
     def test_limit_fill_racing_cancel_protects_and_reconciles_terminal_entry(self):
         from agentrader.bot.uncertainty import uncertain_financial
@@ -599,6 +668,7 @@ class V2RunnerTests(unittest.TestCase):
             self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         repeated_ownership.assert_not_called()
         self.assertEqual([p['type'] for method,path,p in self.x.calls],['MARKET','STOP_MARKET','TAKE_PROFIT_MARKET'])
+        self.assert_protected_long(sid)
 
     def test_target_budget_expiry_after_verified_stop_keeps_single_entry_and_stop(self):
         from agentrader.shared.transport import PreDispatchBudgetExpired
@@ -621,6 +691,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'MANAGING')
         self.assertEqual([p['type'] for method, _, p in self.x.calls],
                          ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        self.assert_protected_long(report['session_id'])
 
     def test_stop_ack_is_reconciled_after_budget_expires_during_its_verification(self):
         from agentrader.shared.transport import RequestBudgetExpired
@@ -641,6 +712,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'MANAGING')
         self.assertEqual([p['type'] for method, _, p in self.x.calls],
                          ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        self.assert_protected_long(report['session_id'])
 
     def test_unknown_missing_entry_is_not_retired_as_unsent(self):
         self.authorize();self.x.timeout=True
@@ -649,6 +721,9 @@ class V2RunnerTests(unittest.TestCase):
         self.x.orders.clear()
         with self.assertRaises(ExchangeError):self.runner.manage(sid,False)
         self.assertEqual(len(self.store.sessions()),1)
+        self.assertIn(self.runner.book.state(sid), ('RESERVED','COMMITTED'))
+        self.assertEqual(self.store.intent(self.store.active_session(sid)['entry_id'])['state'], 'UNKNOWN')
+        self.assertEqual(len(self.x.calls), 1)
 
     def limit_plan(self, *, partial=False):
         self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
@@ -657,9 +732,13 @@ class V2RunnerTests(unittest.TestCase):
         self.authorize()
 
     def test_limit_pending_restart_does_not_cancel_or_reenter(self):
-        self.limit_plan();sid=self.open()['session_id']
-        self.assertEqual(len(self.x.calls),1)
+        self.limit_plan()
+        sid = self.open()['session_id']
+        self.assertEqual(len(self.x.calls), 1)
+        self.restart()
         self.assertEqual(self.runner.manage(sid,True)['state'],'ENTRY_PENDING')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.assertEqual(self.x.amount, 0)
         self.assertEqual(len(self.x.calls),1)
 
     def test_halt_cancels_only_pending_single_entry(self):
@@ -721,12 +800,15 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(order['status'], 'PARTIALLY_FILLED')
         self.assertEqual([p.get('type',m) for m,_,p in self.x.calls],
                          ['LIMIT','STOP_MARKET','TAKE_PROFIT_MARKET'])
+        self.assertCountEqual([(a['orderType'], a['algoStatus']) for a in self.x.algos.values()],
+                              [('STOP_MARKET','NEW'), ('TAKE_PROFIT_MARKET','NEW')])
         self.assertTrue(all(a['closePosition']=='true' for a in self.x.algos.values()))
+        self.assertEqual(self.runner.book.state(report['session_id']), 'COMMITTED')
         return report['session_id'],order
 
     def test_growing_limit_survives_restart_and_two_more_fills(self):
         sid,order=self._growing_entry()
-        self.runner=SingleRunner(self.service,self.x,RiskLimits())
+        self.restart()
         delta=number('0.0001')
         self.x.amount+=delta
         self.x.trades.append(dict(orderId=order['orderId'],qty=str(delta),side=order['side']))
@@ -1051,7 +1133,7 @@ class V2RunnerTests(unittest.TestCase):
             self.runner.manage(sid, True)
         except ExchangeError as error:
             self.assertEqual(error.delivery_status, 'UNKNOWN')
-        runner = SingleRunner(self.service, self.x, self.runner.limits)
+        runner = self.restart()
         # The worker will not call manage while delivery is unresolved.
         from agentrader.bot.uncertainty import uncertain_financial
         self.assertTrue(uncertain_financial(self.store))

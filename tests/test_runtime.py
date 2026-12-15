@@ -12,6 +12,7 @@ class RuntimeTests(unittest.TestCase):
         sleep=Mock()
         rows=list(monitor_session(runner,'session',execute=True,iterations=0,interval=3,sleep=sleep))
         self.assertEqual([r['monitor_turn'] for r in rows],[1,2,3])
+        self.assertEqual([r['state'] for r in rows], ['ENTRY_PENDING', 'MANAGING', 'CLOSED'])
         self.assertEqual(sleep.call_count,2)
         runner.open.assert_not_called()
         runner.manage.assert_called_with('session',execute=True)
@@ -26,7 +27,8 @@ class RuntimeTests(unittest.TestCase):
     def test_single_read_only_turn_does_not_sleep(self):
         runner=Mock();runner.manage.return_value={'state':'PROTECTION_REQUIRED'}
         sleep=Mock()
-        self.assertEqual(len(list(monitor_session(runner,'session',sleep=sleep))),1)
+        rows = list(monitor_session(runner, 'session', sleep=sleep))
+        self.assertEqual([r['state'] for r in rows], ['PROTECTION_REQUIRED'])
         runner.manage.assert_called_once_with('session',execute=False)
         sleep.assert_not_called()
 
@@ -41,6 +43,9 @@ class RuntimeTests(unittest.TestCase):
         runner.stop.return_value={'state':'GRID_DRAINING'};emit=Mock()
         supervise_session(runner,'s',emit=emit,execute=True,drain_on_exit=True)
         runner.stop.assert_called_once_with('s',close_position=False,execute=True)
+        self.assertEqual([c.args[0]['state'] for c in emit.call_args_list], ['GRID_RUNNING', 'GRID_DRAINING'])
+        self.assertEqual([c.args[1]['state'] for c in runner.store.runtime_health.call_args_list],
+                         ['GRID_RUNNING', 'GRID_DRAINING'])
 
     def test_closed_grid_does_not_attempt_second_stop(self):
         runner=Mock();runner.manage.return_value={'state':'CLOSED'}
@@ -110,6 +115,8 @@ class StreamRuntimeTests(unittest.TestCase):
         self.run_monitor(iterations=2)
         self.runner.store.save_stream_observation.assert_called_once_with('s', event)
         self.assertEqual(self.runner.manage.call_count, 4)
+        self.assertEqual([c.kwargs['execute'] for c in self.runner.manage.call_args_list],
+                         [False, True, False, True])
 
     def test_malformed_event_stops_and_persists_halt(self):
         self.stream.wait.side_effect = StreamProtocolError('invalid')
@@ -144,12 +151,20 @@ class StreamRuntimeTests(unittest.TestCase):
         return result
 
     def test_rest_lag_waits_for_fill_before_next_execution(self):
-        self.stream.wait.return_value = self.event()
-        self.runner.x.get.side_effect = [self.order(status='NEW', executedQty='0'), self.order()]
-        self.run_monitor(iterations=2)
-        self.assertEqual(self.runner.x.get.call_count, 2)
-        self.sleep.assert_called_once_with(1)
-        self.assertEqual([c.kwargs['execute'] for c in self.runner.manage.call_args_list], [False, True, False, True])
+        for lag in (self.order(status='NEW', executedQty='0'), ExchangeError('missing', -2013)):
+            with self.subTest(lag=lag):
+                self.runner.reset_mock()
+                self.sleep.reset_mock()
+                self.stream.wait.return_value = self.event()
+                self.runner.x.get.side_effect = [lag, self.order()]
+                rows = self.run_monitor(iterations=2)
+                self.assertEqual(self.runner.x.get.call_count, 2)
+                self.sleep.assert_called_once_with(1)
+                self.assertEqual([c.kwargs['execute'] for c in self.runner.manage.call_args_list],
+                                 [False, True, False, True])
+                self.runner.x.request.assert_not_called()
+                self.runner.store.clear_stream_observation.assert_called_once_with('s', 'safe-hash')
+                self.assertEqual(rows[-1]['state'], 'MANAGING')
 
     def test_persistent_missing_fill_stops_without_second_execution(self):
         self.stream.wait.return_value = self.event()
@@ -181,17 +196,17 @@ class StreamRuntimeTests(unittest.TestCase):
 
     def test_stream_order_identity_mismatch_cannot_authorize_management(self):
         self.stream.wait.return_value = self.event()
-        self.runner.x.get.return_value = self.order(orderId=999)
-        with self.assertRaises(StreamProtocolError): self.run_monitor(iterations=2)
-        self.assertEqual(self.runner.x.get.call_count, 1)
-        self.assertEqual(self.runner.manage.call_count, 2)
-
-    def test_temporary_missing_order_is_read_only_until_visible(self):
-        self.stream.wait.return_value = self.event()
-        self.runner.x.get.side_effect = [ExchangeError('missing', -2013), self.order()]
-        self.run_monitor(iterations=2)
-        self.assertEqual(self.runner.x.get.call_count, 2)
-        self.runner.x.request.assert_not_called()
+        for mismatch in (dict(orderId=999), dict(clientOrderId='foreign'), dict(symbol='ETHUSDT'),
+                         dict(side='SELL')):
+            with self.subTest(mismatch=mismatch):
+                self.runner.reset_mock()
+                self.runner.x.get.return_value = self.order(**mismatch)
+                with self.assertRaises(StreamProtocolError):
+                    self.run_monitor(iterations=2)
+                self.assertEqual(self.runner.x.get.call_count, 1)
+                self.assertEqual([c.kwargs['execute'] for c in self.runner.manage.call_args_list], [False, True])
+                self.runner.store.halt.assert_called_once()
+                self.runner.store.clear_stream_observation.assert_not_called()
 
     def test_rest_failure_does_not_reconnect_or_resend_orders(self):
         self.stream.wait.return_value = self.event()
@@ -225,16 +240,29 @@ class StreamRuntimeTests(unittest.TestCase):
                    symbol='BTCUSDT',side='SELL',algo_id=7,algo_status='FINISHED',
                    actual_order_id=42,actual_filled='0.002')
         self.stream.wait.return_value=event
-        self.runner.x.get.return_value=dict(clientAlgoId='agt-stop',symbol='BTCUSDT',side='SELL',
-                                           algoId=7,algoStatus='FINISHED',actualOrderId='99',actualQty='0.002')
-        with self.assertRaises(StreamProtocolError):self.run_monitor(iterations=2)
-        self.assertEqual(self.runner.manage.call_count,2)
+        matched = dict(clientAlgoId='agt-stop', symbol='BTCUSDT', side='SELL', algoId=7,
+                       algoStatus='FINISHED', actualOrderId='42', actualQty='0.002')
+        for mismatch in (dict(actualOrderId='99'), dict(actualQty='0.001'), dict(actualQty=None),
+                         dict(clientAlgoId='foreign'), dict(algoId=8), dict(symbol='ETHUSDT'), dict(side='BUY')):
+            with self.subTest(mismatch=mismatch):
+                self.runner.reset_mock()
+                self.runner.x.get.return_value = matched | mismatch
+                with self.assertRaises(StreamProtocolError):
+                    self.run_monitor(iterations=2)
+                self.assertEqual([c.kwargs['execute'] for c in self.runner.manage.call_args_list], [False, True])
+                self.runner.store.halt.assert_called_once()
+                self.runner.store.clear_stream_observation.assert_not_called()
 
     def test_interrupt_attempts_to_cancel_grid_entries_then_propagates(self):
-        runner=Mock();runner.manage.side_effect=KeyboardInterrupt
+        runner = Mock()
+        runner.manage.side_effect = KeyboardInterrupt
+        runner.stop.return_value = {'state': 'GRID_DRAINING'}
+        reports = []
         with self.assertRaises(KeyboardInterrupt):
-            supervise_session(runner,'s',emit=Mock(),execute=True,drain_on_exit=True)
-        runner.stop.assert_called_once_with('s',close_position=False,execute=True)
+            supervise_session(runner, 's', emit=reports.append, execute=True, drain_on_exit=True)
+        runner.stop.assert_called_once_with('s', close_position=False, execute=True)
+        self.assertEqual(reports, [{'state': 'GRID_DRAINING'}])
+        self.assertEqual([c.args[1] for c in runner.store.runtime_health.call_args_list], reports)
 
     def test_uncertain_failure_is_not_masked_by_an_automatic_stop_retry(self):
         runner=Mock();runner.manage.side_effect=ExchangeError('unknown')

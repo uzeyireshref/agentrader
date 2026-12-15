@@ -1,4 +1,5 @@
 import copy
+from decimal import Decimal
 import unittest
 from unittest.mock import Mock
 
@@ -21,6 +22,14 @@ class MarketGuardTests(unittest.TestCase):
         for change in ({'markPrice': '81000'}, {'time': 1}, {'symbol': 'ETHUSDT'}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 market_guard_check(self.plan, self.demo | change, self.live, 100100)
+        for price in ('79600', '80400'):
+            result = market_guard_check(self.plan, self.demo | {'markPrice': price}, self.live, 110000)
+            self.assertEqual(Decimal(result['divergence_bps']), 50)
+        live = self.live.get.return_value
+        for change in ({'symbol': 'ETHUSDT'}, {'time': 90099}, {'time': 101101}, {'markPrice': '0'}):
+            self.live.get.return_value = live | change
+            with self.subTest(live=change), self.assertRaises(ValueError):
+                market_guard_check(self.plan, self.demo, self.live, 100100)
 
     def test_invalid_guard_is_rejected_and_legacy_plan_needs_no_live_client(self):
         self.assertIsNone(market_guard_check(example_plan(), self.demo, None))

@@ -1,4 +1,5 @@
 import unittest
+from decimal import Decimal
 
 from agentrader.bot.history import account_trades, income_history, IncompleteHistory
 
@@ -19,10 +20,13 @@ class HistoryExchange:
 class IncomeHistoryTests(unittest.TestCase):
     def test_dense_history_preserves_inclusive_boundaries_and_all_amounts(self):
         rows = [income(i, i//3) for i in range(2501)]
+        rows[-1].update(time=900, income='2.75')
         x = HistoryExchange(rows)
         result = income_history(x, 0, 900)
         self.assertEqual(len(result), len(rows))
         self.assertEqual({r['tranId'] for r in result}, set(range(2501)))
+        self.assertEqual(sum(Decimal(r['income']) for r in result), Decimal('-247.25'))
+        self.assertEqual({r['time'] for r in result if r['tranId'] in (0, 2500)}, {0, 900})
         self.assertGreater(len(x.calls), 1)
         self.assertTrue(all(p['endTime'] <= 900 for _, p in x.calls))
 
@@ -40,7 +44,8 @@ class IncomeHistoryTests(unittest.TestCase):
     def test_ids_are_scoped_by_income_type_and_duplicates_not_double_counted(self):
         a = income(1, 1)
         x = HistoryExchange([a, dict(a), income(1, 1, 'REALIZED_PNL')])
-        self.assertEqual(len(income_history(x, 0, 2)), 2)
+        self.assertCountEqual([(r['incomeType'], r['income']) for r in income_history(x, 0, 2)],
+                              [('COMMISSION', '-0.1'), ('REALIZED_PNL', '-0.1')])
         x.rows.append(dict(a, income='-9'))
         with self.assertRaises(IncompleteHistory):
             income_history(x, 0, 2)
@@ -87,12 +92,14 @@ class AccountTradeHistoryTests(unittest.TestCase):
         x = TradeExchange([trade(i*2) for i in range(2501)])
         result = account_trades(x, 'BTCUSDT', 0, 20)
         self.assertEqual(len(result), 2501)
+        self.assertEqual({r['id'] for r in result}, set(range(0, 5002, 2)))
+        self.assertEqual(sum(Decimal(r['qty']) for r in result), Decimal('2.501'))
         self.assertEqual(len(x.calls), 3)
         self.assertEqual(x.calls[1][1], dict(symbol='BTCUSDT', fromId=1999, limit=1000))
 
     def test_frozen_end_excludes_new_trades_on_id_continuation(self):
         x = TradeExchange([trade(i) for i in range(1000)]+[trade(1000, 21)])
-        self.assertEqual(len(account_trades(x, 'BTCUSDT', 0, 20)), 1000)
+        self.assertCountEqual([r['id'] for r in account_trades(x, 'BTCUSDT', 0, 20)], range(1000))
         self.assertEqual(len(x.calls), 2)
 
     def test_repeated_cursor_and_conflicting_duplicate_fail_closed(self):
@@ -127,7 +134,7 @@ class AccountTradeHistoryTests(unittest.TestCase):
 
     def test_exact_full_last_page_requires_empty_confirmation(self):
         x = TradeExchange([trade(i) for i in range(1000)])
-        self.assertEqual(len(account_trades(x, 'BTCUSDT', 0, 20)), 1000)
+        self.assertCountEqual([r['id'] for r in account_trades(x, 'BTCUSDT', 0, 20)], range(1000))
         self.assertEqual(len(x.calls), 2)
 
 

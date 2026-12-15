@@ -12,8 +12,8 @@ test('stationary hover uses latest candle and exact source decimals; missing can
  assert.equal(currentUiCrosshair([{...row,closed:true,exact:{close:'106.0000'}}],hover).hover_candle?.closed,true);
  assert.deepEqual(currentUiCrosshair([],hover),emptyCrosshair());
 });
-function fixture(){
- let count=0,state={x:1},env:{visibility:'visible'|'hidden';online:boolean;clientTime:number}={visibility:'visible',online:true,clientTime:1000};
+function fixture(seed=0){
+ let count=seed,state={x:1},env:{visibility:'visible'|'hidden';online:boolean;clientTime:number}={visibility:'visible',online:true,clientTime:1000};
  const calls:{id:string;key:string;value:UiEnvelope;keepalive:boolean}[]=[],statuses:string[]=[];
  let reply:UiReply={status:200},sender:((value:UiEnvelope)=>Promise<UiReply>)|null=null;
  const client=new UiPublisher({policy:{...policy},collect:()=>({...state}),environment:()=>env,
@@ -75,9 +75,14 @@ test('server epoch refresh rotates publisher; failed network waits then recovers
 });
 
 test('two publishers never combine tabs and unauthorized/throttled responses back off',async()=>{
- const a=fixture(),b=fixture();a.state.x=2;b.state.x=3;await a.client.step(0);await b.client.step(0);
+ const a=fixture(),b=fixture(4);a.state.x=2;b.state.x=3;await a.client.step(0);await b.client.step(0);
+ assert.notEqual(a.calls[0].id,b.calls[0].id);
+ assert.notEqual(a.calls[0].key,b.calls[0].key);
  assert.equal(a.calls[0].value.snapshot.x,2);assert.equal(b.calls[0].value.snapshot.x,3);
  a.setReply({status:401});a.state.x=4;a.client.markDirty();await a.client.step(500);assert.equal(a.statuses.at(-1),'tab-1:UNAUTHORIZED');
  await a.client.step(1000);assert.equal(a.calls.length,2);a.setReply({status:429});await a.client.step(5500);
  await a.client.step(6000);assert.equal(a.calls.length,3);a.setReply({status:200});await a.client.step(6500);assert.equal(a.calls.length,4);
+ assert.equal(a.calls[3].value.snapshot.x,4);
+ assert.equal(b.calls.length,1);
+ assert.equal(b.statuses.at(-1),'tab-5:READY');
 });

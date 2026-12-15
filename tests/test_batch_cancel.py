@@ -8,6 +8,7 @@ from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.state import StateStore
 from test_grid_runner import GridExchange
+from agentrader.bot.risk import number
 
 
 class BatchExchange(GridExchange):
@@ -34,29 +35,49 @@ class BatchCancelTests(unittest.TestCase):
             reply=self.x.request('POST','/fapi/v1/order',p);self.store.update(cid,reply['status'],reply)
         self.x.calls.clear()
     def tearDown(self):self.store.close();self.temp.cleanup()
-    def cancel(self):return self.helper.cancel('BTCUSDT',self.ids,owned_client_ids=set(self.ids))
+    def cancel(self, helper=None):
+        result = (helper or self.helper).cancel('BTCUSDT', self.ids, owned_client_ids=set(self.ids))
+        self.assertCountEqual(
+            [(row['client_id'], row['status']) for row in result['orders']],
+            [(cid, self.x.orders[cid]['status']) for cid in self.ids],
+        )
+        return result
+
     def batches(self):return [c for c in self.x.calls if c[1]=='/fapi/v1/batchOrders']
+
+    def assert_members(self, first='CANCELED', second='CANCELED'):
+        for cid, status in zip(self.ids, (first, second)):
+            self.assertEqual(self.x.orders[cid]['status'], status)
+            self.assertEqual(self.store.intent(cid)['state'], status)
+        self.assertEqual(self.x.amount, (first, second).count('FILLED') * number('.001'))
 
     def test_native_batch_is_sent_once_and_every_order_is_verified(self):
         r=self.cancel();self.assertEqual(r['state'],'RECONCILED')
         self.assertEqual(r['submitted_count'],2);self.assertEqual(len(self.batches()),1)
-        self.assertTrue(all(o['status']=='CANCELED'for o in r['orders']))
+        self.assertCountEqual([(o['client_id'], o['status']) for o in r['orders']],
+                              [(cid, 'CANCELED') for cid in self.ids])
+        self.assert_members()
         self.cancel();self.assertEqual(len(self.batches()),1)
     def test_partial_errors_do_not_mean_whole_batch_succeeded(self):
         self.x.reject_ids={'batch-1'}
         r=self.cancel();self.assertEqual(r['state'],'PARTIAL');self.assertEqual(r['unresolved'],['batch-1'])
+        self.assert_members(second='NEW')
         self.assertEqual(self.cancel()['state'],'PARTIAL');self.assertEqual(len(self.batches()),1)
         self.x.fill('batch-1')
         self.assertEqual(self.cancel()['state'],'RECONCILED')
+        self.assert_members(second='FILLED')
         self.assertEqual(self.store.db.execute('SELECT state FROM batch_cancellations').fetchone()[0],'RECONCILED')
     def test_lost_response_is_read_only_reconciled_without_another_delete(self):
         self.x.lost=True
         with self.assertRaises(ExchangeError):self.cancel()
         self.assertEqual(self.cancel()['state'],'RECONCILED');self.assertEqual(len(self.batches()),1)
+        self.assert_members()
     def test_cancel_fill_race_reports_actual_cumulative_fill(self):
         self.x.late_fill='batch-0';r=self.cancel()
         row=next(o for o in r['orders']if o['client_id']=='batch-0')
         self.assertEqual(row['executed_quantity'],'0.001');self.assertEqual(r['state'],'RECONCILED')
+        self.assertEqual(row['status'], 'FILLED')
+        self.assert_members(first='FILLED')
     def test_unowned_duplicate_and_oversized_selections_never_write(self):
         for ids,owned in [(['foreign'],set()),(self.ids*2,set(self.ids)),(['x'+str(i)for i in range(11)],set())]:
             with self.assertRaises(ValueError):self.helper.cancel('BTCUSDT',ids,owned_client_ids=owned)
@@ -82,6 +103,9 @@ class BatchCancelTests(unittest.TestCase):
     def test_restart_preserves_no_resend_guarantee(self):
         self.x.lost=True
         with self.assertRaises(ExchangeError):self.cancel()
+        self.store.close()
+        self.store = StateStore(Path(self.temp.name) / 'state.db')
         restarted=OwnedBatchCancel(self.x,self.store)
-        self.assertEqual(restarted.cancel('BTCUSDT',self.ids,owned_client_ids=self.ids)['state'],'RECONCILED')
+        self.assertEqual(self.cancel(restarted)['state'],'RECONCILED')
         self.assertEqual(len(self.batches()),1)
+        self.assert_members()

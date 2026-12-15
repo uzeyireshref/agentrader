@@ -1,4 +1,5 @@
 import copy
+import json
 from contextlib import closing
 from pathlib import Path
 import sqlite3
@@ -51,6 +52,8 @@ class HistoryReconciliationTests(unittest.TestCase):
         r=self.run_check(True);self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['updated_count'],1)
         self.assertEqual(self.store.intent('entry')['state'],'FILLED');self.assertEqual(self.store.halt_reason(),'preserve-this-halt')
         self.assertTrue(all(method=='GET' for method,path in self.x.calls))
+        saved = json.loads(self.store.intent('entry')['response'])
+        self.assertEqual((saved['orderId'], saved['executedQty'], saved['updateTime']), (11, '0.001', 101))
         with closing(sqlite3.connect(self.backup)) as db:self.assertEqual(db.execute('SELECT state FROM intents').fetchone()[0],'NEW')
 
     def test_preview_never_writes_local_ledger_or_backup(self):
@@ -90,6 +93,8 @@ class HistoryReconciliationTests(unittest.TestCase):
                                     closePosition=True,workingType='MARK_PRICE',algoType='CONDITIONAL',quantity='0.001',actualQty='0.001',algoStatus='FINISHED',updateTime=101)
         r=self.run_check(True);self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['updated_count'],2)
         self.assertEqual(self.store.intent('stop')['state'],'FINISHED')
+        saved = json.loads(self.store.intent('stop')['response'])
+        self.assertEqual((saved['algoId'], saved['quantity'], saved['actualQty']), (22, '0.001', '0.001'))
 
     def test_repeat_is_no_change_and_terminal_records_are_not_requeried(self):
         self.run_check(True);self.x.calls.clear();r=self.run_check(True)

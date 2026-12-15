@@ -233,13 +233,18 @@ class StagedTests(unittest.TestCase):
             return result
         with patch.object(self.x, 'request', side_effect=lost):
             self.watcher().tick(True)
-        self.restart().tick(True)
+        report = self.restart().tick(True)
         self.assertEqual(len(self.reductions()), 1)
+        self.assertEqual(report['status'], 'protected')
+        self.assertEqual(self.x.qty, Decimal('.0004'))
+        self.assertEqual(self.store.sessions()[0]['target_management']['targets'][0]['status'], 'COMPLETED')
 
     def test_unknown_reserved_exit_not_found_never_resubmits(self):
         self.open()
         self.x.price = '81000'
         watcher = self.watcher()
+        before = copy.deepcopy(self.x.algos)
+        self.assertTrue(before)
         original = self.store.reserve
         def reserve_then_crash(*args):
             result = original(*args)
@@ -250,6 +255,8 @@ class StagedTests(unittest.TestCase):
         with self.assertRaises(ExchangeError):
             self.restart().tick(True)
         self.assertEqual(len(self.reductions()), 0)
+        self.assertEqual(self.x.algos, before)
+        self.assertEqual(self.x.qty, Decimal('.0008'))
         self.assertTrue(all(a['algoStatus'] == 'NEW' for a in self.x.algos.values()))
 
     def test_stop_replacement_rejection_closes_without_dropping_old_first(self):
@@ -262,7 +269,9 @@ class StagedTests(unittest.TestCase):
         calls = self.x.calls
         final_sell = max(i for i, (m, path, p) in enumerate(calls) if m == 'POST' and path.endswith('/order'))
         cancellations = [i for i, (m, path, p) in enumerate(calls) if m == 'DELETE' and path.endswith('algoOrder')]
+        self.assertTrue(cancellations)
         self.assertTrue(all(i > final_sell for i in cancellations))
+        self.assertFalse(self.x.get('/fapi/v1/openAlgoOrders'))
 
     def test_no_permission_no_break_even(self):
         self.plan['management']['break_even_after_target'] = None

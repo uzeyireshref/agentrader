@@ -85,6 +85,11 @@ class UISessionTests(unittest.TestCase):
         self.error('UI_SESSION_UNKNOWN',lambda:self.put(2,sid='unknown'))
         restarted=UISessions(self.database,'owner')
         self.error('UI_SESSION_SERVER_RESTARTED',lambda:restarted.put('main','tab-a',self.key,self.packet(4)))
+        self.assertEqual(self.service.show('main','tab-a')['snapshot']['theme'], 'dark')
+        self.assertEqual(restarted.list('main')['sessions'], [])
+        self.mono[0] += .5
+        self.put(4)
+        self.assertEqual(self.service.show('main','tab-a')['snapshot']['theme'], 'light')
 
     def test_capacity_bounded_and_retired_rows_evicted_without_accepting_delayed_sequence(self):
         self.store.max_sessions=2;self.put();self.put(sid='tab-b')
@@ -93,6 +98,9 @@ class UISessionTests(unittest.TestCase):
         self.assertEqual(len(self.store.rows),2)
         self.error('UI_SESSION_EXPIRED',lambda:self.put(3))
         self.error('UI_SESSION_EXPIRED',lambda:self.put())
+        self.assertEqual(self.service.show('main','tab-a')['reason'], 'MISSING_OR_HIDDEN')
+        for sid in ('tab-b', 'tab-c'):
+            self.assertEqual(self.service.show('main',sid)['snapshot']['theme'], 'dark')
 
     def test_exact_hover_and_schema_validation_rejects_stack_and_nonfinite_values(self):
         self.assertEqual(snapshot(self.value)['crosshair']['hover_candle']['open'],'100.00')

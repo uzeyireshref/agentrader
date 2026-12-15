@@ -1,6 +1,5 @@
 """SINGLE SL-rejection recovery through the normal runner and guardian."""
 import json
-from unittest.mock import patch
 
 import pytest
 
@@ -15,6 +14,12 @@ from agentrader.shared.state import StateStore
 from stop_rejection import ALGO, NORMAL, case, failed_open
 
 
+@pytest.fixture
+def synthetic_rejection(monkeypatch):
+    # Exercise the repair policy without granting this authority in the real runner.
+    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0})
+
+
 def test_unverified_rejection_keeps_monitoring_after_stop_crossing(case):
     sid, original, posts, lookups = failed_open(case)
     case.x.price = '78000'
@@ -23,7 +28,7 @@ def test_unverified_rejection_keeps_monitoring_after_stop_crossing(case):
     assert all(turn['operator_required'] and not turn['automatic_resend'] for turn in turns)
     assert (ALGO, {'clientAlgoId': original}) in lookups
     assert len(posts) == 2 and case.store.halt_reason()
-    assert case.runner.book.state(sid) != 'RELEASED'
+    assert case.runner.book.state(sid) == 'COMMITTED'
     assert not definitely_unsent(case.store.intent(original))
     with pytest.raises(ValueError, match='teslimatı belirsiz'):
         require_absent(case.store, case.x, case.store.sessions()[0]['protections'][0])
@@ -32,11 +37,19 @@ def test_unverified_rejection_keeps_monitoring_after_stop_crossing(case):
 @pytest.mark.parametrize('seen', [False, True], ids=['not-visible', 'active-by-original-cid'])
 def test_unknown_stop_queries_original_identity_without_second_stop(case, seen):
     sid, original, posts, lookups = failed_open(case, 'UNKNOWN', -1007, accepted=seen)
+    owned = case.x.amount
+    lookups.clear()
     result = case.runner.manage(sid, True)
+    assert case.x.amount == owned > 0 and case.runner.book.state(sid) == 'COMMITTED'
     assert (ALGO, {'clientAlgoId': original}) in lookups
     assert sum(path == ALGO and cid == original for path, cid in posts) == 1
     if seen:
         assert result['state'] == 'MANAGING' and case.store.intent(original)['state'] == 'NEW'
+        target = case.store.active_session(sid)['protections'][1]['params']['clientAlgoId']
+        assert posts[2:] == [(ALGO, target)]
+        assert {cid: row['orderType'] for cid, row in case.x.algos.items() if row['algoStatus'] == 'NEW'} == {
+            original: 'STOP_MARKET', target: 'TAKE_PROFIT_MARKET',
+        }
     else:
         assert result['state'] == 'CRITICAL_UNPROTECTED' and len(posts) == 2
         assert case.store.intent(original)['state'] == 'UNKNOWN'
@@ -51,7 +64,7 @@ def test_guardian_keeps_unverified_rejection_in_observation(case):
         assert report['sessions'][0]['executed'] is False
         assert report['state'] == 'NEEDS_REVIEW'
     assert (ALGO, {'clientAlgoId': original}) in lookups
-    assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_observation_retains_risk_when_broker_reads_fail(case):
@@ -67,12 +80,10 @@ def test_observation_retains_risk_when_broker_reads_fail(case):
     result = case.runner.manage(sid, True)
     assert result['state'] == 'CRITICAL_UNPROTECTED' and result['reconciliation_pending']
     assert len(posts) == 2 and case.store.intent(original)['state'] == 'REJECTED'
-    assert case.runner.book.state(sid) != 'RELEASED'
+    assert case.runner.book.state(sid) == 'COMMITTED'
 
 
-def test_verified_test_fixture_repair_uses_a_single_new_cid(case, monkeypatch):
-    # This capability exists only in the synthetic test environment.
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_verified_test_fixture_repair_uses_a_single_new_cid(case, synthetic_rejection):
     sid, original, posts, _ = failed_open(case)
     case.runner.manage(sid, True)
     replacement = case.store.active_session(sid)['protections'][0]['params']['clientAlgoId']
@@ -81,11 +92,12 @@ def test_verified_test_fixture_repair_uses_a_single_new_cid(case, monkeypatch):
     restarted = SingleRunner(case.service, case.x, case.runner.limits)
     restarted.manage(sid, True)
     assert sum(cid == replacement for _, cid in posts) == 1
+    assert case.x.algos[replacement]['algoStatus'] == 'NEW'
+    assert restarted.book.state(sid) == 'COMMITTED' and case.x.amount > 0
     assert sum(cid == original for _, cid in posts) == 1
 
 
-def test_verified_test_fixture_crossed_stop_only_reduces_owned_amount(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_verified_test_fixture_crossed_stop_only_reduces_owned_amount(case, synthetic_rejection):
     sid, original, posts, _ = failed_open(case)
     owned = case.x.amount
     case.x.price = '78000'
@@ -93,17 +105,20 @@ def test_verified_test_fixture_crossed_stop_only_reduces_owned_amount(case, monk
     assert len(posts) == 3 and posts[-1][0] == NORMAL
     exit_order = case.x.orders[posts[-1][1]]
     assert exit_order['reduceOnly'] == 'true' and exit_order['side'] == 'SELL'
-    assert fixtures.number(exit_order['origQty']) <= owned
+    assert fixtures.number(exit_order['origQty']) == owned > 0
+    assert case.x.amount == 0
     assert case.runner.manage(sid, True)['state'] == 'CLOSED'
+    assert case.runner.book.state(sid) == 'RELEASED'
     assert len(posts) == 3 and sum(cid == original for _, cid in posts) == 1
 
 
-def test_verified_test_fixture_target_contact_does_not_authorize_exit(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_verified_test_fixture_target_contact_does_not_authorize_exit(case, synthetic_rejection):
     sid, _, posts, _ = failed_open(case)
+    owned = case.x.amount
     case.x.price = '100000'
     case.runner.manage(sid, True)
     assert [endpoint for endpoint, _ in posts].count(NORMAL) == 1
+    assert case.x.amount == owned > 0 and case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_original_not_sent_uses_existing_absence_contract(case):
@@ -112,12 +127,13 @@ def test_original_not_sent_uses_existing_absence_contract(case):
     case.runner.manage(sid, True)
     replacement = case.store.sessions()[0]['protections'][0]['params']['clientAlgoId']
     assert (ALGO, replacement) in posts and replacement != original
+    assert case.x.algos[replacement]['algoStatus'] == 'NEW'
+    assert case.runner.book.state(sid) == 'COMMITTED' and case.x.amount > 0
     assert sum(cid == original for _, cid in posts) == 1
 
 
 @pytest.mark.parametrize('delivery', ['REJECTED', 'NOT_SENT', 'UNKNOWN'])
-def test_repair_attempt_is_not_replenished_after_database_reopen(case, monkeypatch, delivery):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_repair_attempt_is_not_replenished_after_database_reopen(case, synthetic_rejection, delivery):
 
     def followup(path, params):
         if path == ALGO and params['type'] == 'STOP_MARKET':
@@ -133,12 +149,11 @@ def test_repair_attempt_is_not_replenished_after_database_reopen(case, monkeypat
         assert restarted.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
     attempts = [cid for endpoint, cid in posts if endpoint == ALGO]
     assert len(attempts) == len(set(attempts)) == 2 and attempts[0] == original
-    assert restarted.book.state(sid) != 'RELEASED'
+    assert restarted.book.state(sid) == 'COMMITTED'
 
 
 @pytest.mark.parametrize('delivery', ['REJECTED', 'NOT_SENT', 'UNKNOWN'])
-def test_exit_with_unresolved_or_zero_fill_delivery_never_posts_again(case, monkeypatch, delivery):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_exit_with_unresolved_or_zero_fill_delivery_never_posts_again(case, synthetic_rejection, delivery):
 
     def followup(path, params):
         if path == NORMAL and params.get('reduceOnly') == 'true':
@@ -151,11 +166,10 @@ def test_exit_with_unresolved_or_zero_fill_delivery_never_posts_again(case, monk
     for _ in range(2):
         assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
     assert (NORMAL, {'symbol': 'BTCUSDT', 'origClientOrderId': exit_cid}) in lookups
-    assert len(posts) == 3 and case.runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 3 and case.runner.book.state(sid) == 'COMMITTED'
 
 
-def test_guardian_repair_uses_the_shared_durable_allowance(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_guardian_repair_uses_the_shared_durable_allowance(case, synthetic_rejection):
     sid, original, posts, _ = failed_open(case, chart=True)
     for _ in range(3):
         recover_once(case.store, case.service.owner, case.x, case.runner.limits, execute=True)
@@ -163,20 +177,18 @@ def test_guardian_repair_uses_the_shared_durable_allowance(case, monkeypatch):
                     and case.x.algos.get(cid, {}).get('type') == 'STOP_MARKET']
     assert len(replacements) == 1
     assert case.store.intent(replacements[0])['state'] == 'NEW'
-    assert case.runner.book.state(sid) != 'RELEASED'
+    assert case.runner.book.state(sid) == 'COMMITTED'
 
 
-def test_foreign_inventory_blocks_recovery_mutations(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_foreign_inventory_blocks_recovery_mutations(case, synthetic_rejection):
     sid, _, posts, _ = failed_open(case)
     case.x.price = '78000'
     case.x.amount += fixtures.number('0.001')
     assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
-    assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
 
 
-def test_missing_detail_with_visible_original_open_order_records_conflict(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_missing_detail_with_visible_original_open_order_records_conflict(case, synthetic_rejection):
     sid, original, posts, _ = failed_open(case)
     get_order = case.x.get
 
@@ -189,11 +201,10 @@ def test_missing_detail_with_visible_original_open_order_records_conflict(case, 
     assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
     row = case.store.intent(original)
     assert row['state'] == 'UNKNOWN' and json.loads(row['response'])['broker_observed']
-    assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
 
 
-def test_exit_partial_fill_needs_terminal_evidence_before_reducing_remainder(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_exit_partial_fill_needs_terminal_evidence_before_reducing_remainder(case, synthetic_rejection):
     sid, _, posts, _ = failed_open(case)
     owned = case.x.amount
     case.x.price = '78000'
@@ -206,16 +217,16 @@ def test_exit_partial_fill_needs_terminal_evidence_before_reducing_remainder(cas
     case.x.orders[first]['updateTime'] += 1
     remaining = case.x.amount
     case.x.partial = False
-    assert 0 < remaining < owned and case.runner.book.state(sid) != 'RELEASED'
+    assert 0 < remaining < owned and case.runner.book.state(sid) == 'COMMITTED'
     assert case.runner.manage(sid, True)['state'] == 'EXIT_SUBMITTED'
     second = posts[-1][1]
     assert second != first and fixtures.number(case.x.orders[second]['origQty']) == remaining
     assert case.x.orders[second]['reduceOnly'] == 'true' and case.x.amount == 0
     assert case.runner.manage(sid, True)['state'] == 'CLOSED'
+    assert case.runner.book.state(sid) == 'RELEASED'
 
 
-def test_retreated_final_stop_prevents_a_recovery_exit(case, monkeypatch):
-    monkeypatch.setattr(single_recovery, 'CONFIRMED_SL_REJECTIONS', {(-2021, 400): 0}, raising=False)
+def test_retreated_final_stop_prevents_a_recovery_exit(case, synthetic_rejection):
     sid, _, posts, _ = failed_open(case)
     case.x.price = '78000'
     original_mark = case.runner._read_strategy_mark
@@ -230,7 +241,8 @@ def test_retreated_final_stop_prevents_a_recovery_exit(case, monkeypatch):
 
     case.runner._read_strategy_mark = read
     assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
-    assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+    assert marks >= 2 and case.x.amount > 0
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_visible_terminal_sl_reject_does_not_authorize_exit(case):
@@ -240,4 +252,4 @@ def test_visible_terminal_sl_reject_does_not_authorize_exit(case):
     case.x.price = '78000'
     for _ in range(2):
         assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
-        assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+        assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'

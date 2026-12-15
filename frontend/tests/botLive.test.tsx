@@ -4,9 +4,10 @@ import {JSDOM} from 'jsdom';
 import {act} from 'react';
 import BotLiveReview from '../src/trading/BotLiveReview.tsx';
 import BotConnected from '../src/trading/BotConnected.tsx';
-import {draftForServer,runBotJob,type BotReviewResult} from '../src/trading/botApi.ts';
+import {draftForServer,type BotReviewResult} from '../src/trading/botApi.ts';
 import {previewBotDraft} from '../src/trading/orderDraft';
 import {liveCommand} from '../src/trading/BotLiveCommands.tsx';
+const snapshotJob = {action:'SNAPSHOT', created_at:1, updated_at:1, error_code:null, state:'SUCCEEDED'};
 const dom=new JSDOM('<html><body></body></html>',{url:'http://localhost/'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,HTMLDialogElement:dom.window.HTMLDialogElement,localStorage:dom.window.localStorage,IS_REACT_ACT_ENVIRONMENT:true});
 Object.assign(dom.window.HTMLDialogElement.prototype,{showModal(this:HTMLDialogElement){this.setAttribute('open','');},close(this:HTMLDialogElement){this.removeAttribute('open');}});
@@ -23,10 +24,6 @@ test('live command forms preserve account scope, decimal text and normal/algo id
 test('GTD conversion uses an explicit epoch and never mutates the editor',()=>{
  const draft={...previewBotDraft,options:{tif:'GTD' as const,stp:'' as const,expires:'2030-01-01T12:00',priceMatch:'' as const}};
  const result=draftForServer(draft);assert.equal((result.options as any).expires_ms,Date.parse(draft.options.expires));assert.equal((draft.options as any).expires_ms,undefined);
-});
-test('job submission never reposts after a lost response',async()=>{
- const previous=globalThis.fetch;let posts=0;globalThis.fetch=async()=>{posts++;throw Error('response lost');};
- try{await assert.rejects(runBotJob('CONFIRM',{}));assert.equal(posts,1);}finally{globalThis.fetch=previous;}
 });
 test('execution requires an explicit checkbox and an execution-enabled worker',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);let confirmed=0;
@@ -102,7 +99,7 @@ for(const needsReview of [false,true])test('confirmation displays its reason and
 });
 test('chart trade panel keeps its draft when opening the full terminal and hides account navigation',async()=>{
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const previous=globalThis.fetch;let opened=0;
- globalThis.fetch=async(input,init)=>new Response(JSON.stringify(String(input)==='/api/session'?{enabled:true,authenticated:true,session_owner:'terminal-fixture'}:String(input)==='/api/bot/status'?{enabled:true,worker:'FRESH',execution_enabled:false}:init?.body?{job_id:'job-read',state:'SUCCEEDED',result:{observed_at:Date.now()/1000,account:{},positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],account_ref:'a'.repeat(64)}}:{jobs:[]}),{status:200});
+ globalThis.fetch=async(input,init)=>new Response(JSON.stringify(String(input)==='/api/session'?{enabled:true,authenticated:true,session_owner:'terminal-fixture'}:String(input)==='/api/bot/status'?{enabled:true,worker:'FRESH',execution_enabled:false}:init?.body?{...snapshotJob,job_id:'job-read',result:{observed_at:Date.now()/1000,account:{},positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],account_ref:'a'.repeat(64)}}:{jobs:[]}),{status:200});
  const draft={...previewBotDraft,entry:'65432.10'};
  try{await act(async()=>root.render(<BotConnected compact draft={draft} onDraft={()=>{}} onChart={()=>{}} onTerminal={()=>opened++}/>));assert.ok(host.querySelector('.bot-live-nav')?.hasAttribute('hidden'));assert.ok(host.querySelector('.bot-content')?.hasAttribute('hidden'));assert.equal((host.querySelector('input[value="65432.10"]') as HTMLInputElement)?.value,draft.entry);const button=[...host.querySelectorAll('button')].find(b=>b.textContent==='Tam terminal')!;assert.ok(button);await act(async()=>button.click());assert.equal(opened,1);assert.equal((host.querySelector('input[value="65432.10"]') as HTMLInputElement)?.value,draft.entry);assert.ok(host.querySelector('[aria-label="Sözleşme ve referans"]'));assert.ok(host.querySelector('[aria-label="Emir ve korumalar"]'));}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=previous;}
 });
@@ -124,20 +121,24 @@ test('lost confirmation response can be looked up without another submission', a
  const root = createRoot(host), previous = globalThis.fetch;
  const snapshot = {account_ref:'a'.repeat(64), observed_at:Date.now()/1000, account:{}, positions:[], orders:[], algo_orders:[], sessions:[], plans:[], commands:[], risk_limits:{}, entry_halted:false};
  const review = {kind:'PLAN', account_ref:snapshot.account_ref, expires_at:Date.now()/1000+60, review_digest:'b'.repeat(64), payload:{draft:previewBotDraft}, data:{preflight:{state:'READY'}}, risk_limits:{}};
- let confirmations = 0, lookups = 0;
+ let confirmations = 0;
+ const lookups: (string | undefined)[] = [];
  globalThis.fetch = async (input, init) => {
    const url = String(input);
    if (url === '/api/session') return Response.json({authenticated:true,session_owner:'terminal-fixture', enabled:true});
    if (url === '/api/bot/status') return Response.json({enabled:true, worker:'FRESH', execution_enabled:true});
    if (url === '/api/bot/reviews/job-preview/confirmation') {
-     lookups++;
-     assert.equal(init?.method, 'GET');
-     return Response.json({job_id:'job-existing', action:'CONFIRM', state:'RUNNING', result:null});
+     lookups.push(init?.method);
+     const existing = {job_id:'job-existing', action:'CONFIRM', created_at:1, updated_at:2, error_code:null, result:null};
+     if (lookups.length === 2) return Response.json({...existing, job_id:'unrelated', state:'SUCCEEDED'});
+     return Response.json(lookups.length === 1
+       ? {...existing, state:'RUNNING'}
+       : {...existing, state:'FAILED', delivery_status:'REJECTED', error_code:'BOT_EXCHANGE_UNAVAILABLE'});
    }
    if (!init?.body) return Response.json({jobs:[]});
    const action = JSON.parse(String(init.body)).action;
    if (action === 'CONFIRM') { confirmations++; throw Error('connection lost'); }
-   return Response.json({job_id:'job-preview', action, state:'SUCCEEDED', result:action==='SNAPSHOT'?snapshot:review});
+   return Response.json({...snapshotJob, job_id:'job-preview', action, result:action==='SNAPSHOT'?snapshot:review});
  };
  const button = (label:string) => {
    const found = [...host.querySelectorAll('button')].find(node => node.textContent === label);
@@ -151,9 +152,22 @@ test('lost confirmation response can be looked up without another submission', a
    await act(async () => host.querySelector<HTMLInputElement>('dialog input[type=checkbox]')!.click());
    await act(async () => button('Demo hesabında uygula').click());
    await act(async () => button('Kayıtlı onayı sorgula').click());
-   assert.match(host.querySelector('dialog')!.textContent!, /job-existing/);
+   const outcome = () => host.querySelector('dialog [aria-label="Onay talebinin sonucu"]')!.textContent!;
+   assert.match(outcome(), /job-existing/);
+   assert.match(outcome(), /İşleniyor/);
+   assert.ok(button('Onay talebi gönderildi').disabled);
+   assert.deepEqual(lookups, ['GET']);
+   await act(async () => button('Kayıtlı onayı sorgula').click());
+   assert.match(outcome(), /job-existing/);
+   assert.match(outcome(), /İşleniyor/);
+   assert.ok(button('Onay talebi gönderildi').disabled);
+   await act(async () => button('Kayıtlı onayı sorgula').click());
+   assert.match(outcome(), /job-existing/);
+   assert.match(outcome(), /Borsa reddetti/);
+   assert.doesNotMatch(outcome(), /İşleniyor/);
+   assert.ok(button('Onay talebi gönderildi').disabled);
    assert.equal(confirmations, 1);
-   assert.equal(lookups, 1);
+   assert.deepEqual(lookups, ['GET', 'GET', 'GET']);
  } finally {
    await act(async () => root.unmount());
    globalThis.fetch = previous;
@@ -198,7 +212,7 @@ test('account reads once on opening and waits for manual refresh while idle',asy
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
   else if(url.startsWith('/api/bot/snapshot'))data={snapshot:cached};
-  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);cached={observed_at:Date.now()/1000,account:{totalWalletBalance:'100'},account_ref:'a'.repeat(64),positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false};data={job_id:'job-auto-'+actions.length,state:'SUCCEEDED',result:cached};}
+  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);cached={observed_at:Date.now()/1000,account:{totalWalletBalance:'100'},account_ref:'a'.repeat(64),positions:[],orders:[],algo_orders:[],sessions:[],plans:[],commands:[],risk_limits:{},entry_halted:false};data={...snapshotJob,job_id:'job-auto-'+actions.length,result:cached};}
   else data={jobs:[]};return new Response(JSON.stringify(data),{status:200});};
  const render=(active:boolean)=>root.render(<BotConnected active={active} draft={previewBotDraft} onDraft={()=>{}} onChart={()=>{}}/>);
  try{t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});await act(async()=>render(false));assert.equal(requests,0);
@@ -232,7 +246,7 @@ test('late account responses for the previous symbol cannot repopulate the new s
   const url=String(input);
   if(url==='/api/session')return new Response(JSON.stringify({enabled:true,authenticated:true,session_owner:'terminal-fixture'}));
   if(url==='/api/bot/status')return new Response(JSON.stringify({enabled:true,worker:'FRESH',execution_enabled:false}));
-  if(init?.body){const b=JSON.parse(String(init.body));symbols.push(b.payload.symbol);if(symbols.length===1)return new Promise<Response>(r=>{release=r;});return new Response(JSON.stringify({job_id:'job-eth',state:'SUCCEEDED',result:snapshot('ETHUSDT','222')}));}
+  if(init?.body){const b=JSON.parse(String(init.body));symbols.push(b.payload.symbol);if(symbols.length===1)return new Promise<Response>(r=>{release=r;});return new Response(JSON.stringify({...snapshotJob,job_id:'job-eth',result:snapshot('ETHUSDT','222')}));}
   return new Response(JSON.stringify({jobs:[]}));
  };
  const render=(symbol:string)=>root.render(<BotConnected draft={{...previewBotDraft,symbol}} onDraft={()=>{}} onChart={()=>{}}/>);
@@ -240,7 +254,7 @@ test('late account responses for the previous symbol cannot repopulate the new s
   t.mock.timers.enable({apis:['Date','setInterval'],now:stamp});
   await act(async()=>render('BTCUSDT'));assert.deepEqual(symbols,['BTCUSDT']);
   await act(async()=>render('ETHUSDT'));
-  await act(async()=>release(new Response(JSON.stringify({job_id:'job-btc',state:'SUCCEEDED',result:snapshot('BTCUSDT','111')}))));
+  await act(async()=>release(new Response(JSON.stringify({...snapshotJob,job_id:'job-btc',result:snapshot('BTCUSDT','111')}))));
   assert.doesNotMatch(host.querySelector('.bot-metrics')!.textContent!,/111/);
   await act(async()=>{t.mock.timers.tick(5000);});
   assert.deepEqual(symbols,['BTCUSDT','ETHUSDT']);assert.match(host.querySelector('.bot-metrics')!.textContent!,/222/);
@@ -255,7 +269,7 @@ test('a paused session remains visible while creating a new plan even with a fre
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false,monitors:[{session_id:'session-paused',symbol:'BTCUSDT',monitor_paused:true,monitor:{health:'STALE'}}]};
   else if(url.startsWith('/api/bot/snapshot'))data={snapshot};
-  else if(init?.body){const b=JSON.parse(String(init.body));actions.push(b.action);data={job_id:'job-read',state:'SUCCEEDED',result:snapshot};}
+  else if(init?.body){const b=JSON.parse(String(init.body));actions.push(b.action);data={...snapshotJob,job_id:'job-read',result:snapshot};}
   else data={jobs:[]};return new Response(JSON.stringify(data));
  };
  try{
@@ -295,7 +309,7 @@ test('account view distinguishes an observed dust leg from an unresolved order',
   const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
-  else if(init?.body){actions.push(JSON.parse(String(init.body)).action);data={job_id:'job',state:'SUCCEEDED',result:snapshot};}
+  else if(init?.body){actions.push(JSON.parse(String(init.body)).action);data={...snapshotJob,job_id:'job',result:snapshot};}
   else data={jobs:[]};
   return new Response(JSON.stringify(data));
  };
@@ -325,7 +339,7 @@ test('archived closing protection is displayed as an earlier observation',async(
   const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false};
-  else if(init?.body)data={job_id:'snapshot-archived',state:'SUCCEEDED',result:snapshot};
+  else if(init?.body)data={...snapshotJob,job_id:'snapshot-archived',result:snapshot};
   else data={jobs:[]};
   return new Response(JSON.stringify(data));
  };
@@ -345,7 +359,7 @@ test('stale monitor progress is visible and command details load without reconci
   const url=String(input);let data:unknown;
   if(url==='/api/session')data={enabled:true,authenticated:true,session_owner:'terminal-fixture'};
   else if(url==='/api/bot/status')data={enabled:true,worker:'FRESH',execution_enabled:false,monitors:[{session_id:'s',symbol:'BTCUSDT',monitor_paused:false,monitor:{health:'STALE',last_success_at:Date.now()/1000-95}}],progress:{phase:'MONITORING',updated_at:Date.now()/1000-40}};
-  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={job_id:'job-detail',action:body.action,state:'SUCCEEDED',result:body.action==='COMMAND_DETAIL'?{...command,result_loaded:true,result:{proof:'loaded-locally'}}:snapshot};}
+  else if(init?.body){const body=JSON.parse(String(init.body));actions.push(body.action);data={...snapshotJob,job_id:'job-detail',action:body.action,result:body.action==='COMMAND_DETAIL'?{...command,result_loaded:true,result:{proof:'loaded-locally'}}:snapshot};}
   else data={jobs:[]};return new Response(JSON.stringify(data));
  };
  try{

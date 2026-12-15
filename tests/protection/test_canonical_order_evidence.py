@@ -38,6 +38,8 @@ def test_first_sl_observation_without_complete_time_does_not_admit_tp(case, deta
 
     case.x.get = read_with_independent_list
     before = list(case.x.calls)
+    owned = case.x.amount
+    lookups.clear()
     report = case.runner.manage(sid, True)
     session = case.store.active_session(sid)
     assert report['state'] == 'CRITICAL_UNPROTECTED'
@@ -54,7 +56,10 @@ def test_first_sl_observation_without_complete_time_does_not_admit_tp(case, deta
     assert case.store.intent(cid)['state'] == 'NEW'
     assert projected_status(case.store.db, case.store.active_session(sid)) == 'PROTECTED'
     assert len(case.x.calls) == len(before) + 1
-    assert case.x.calls[-1][2]['type'] == 'TAKE_PROFIT_MARKET'
+    method, path, target = case.x.calls[-1]
+    assert (method, path, target['type']) == ('POST', ALGO, 'TAKE_PROFIT_MARKET')
+    assert target['clientAlgoId'] != cid and case.x.amount == owned > 0
+    assert case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_peer_validation_persists_newer_conflict_before_rejecting_it():
@@ -137,19 +142,26 @@ def test_newer_detail_conflict_survives_a_failed_open_list(case, monkeypatch):
     before = list(case.x.calls)
     from agentrader.shared.errors import ExchangeError
     get = case.x.get
-    related_detail_seen = False
+    journal = case.runner._protection_journal(session)
+    assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
+    assert journal.order(cid)['floor'] == 2000
+    # A conflicting detail fails before the list read. Retry with a consistent detail.
+    case.x.algos[cid] = dict(valid, updateTime=2100)
+    related_detail_seen = list_failed = False
 
     def broken_list(path, params=None):
-        nonlocal related_detail_seen
+        nonlocal related_detail_seen, list_failed
         if path == ALGO and params.get('clientAlgoId') == cid:
             related_detail_seen = True
         if path == '/fapi/v1/openAlgoOrders' and related_detail_seen:
+            list_failed = True
             raise ExchangeError('synthetic read failure', delivery_status='READ_FAILED', retryable=True)
         return get(path, params)
 
     with monkeypatch.context() as fault:
         fault.setattr(case.x, 'get', broken_list)
         assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
+    assert related_detail_seen and list_failed
     assert case.runner._protection_journal(session).order(cid)['floor'] == 2000
     case.x.algos[cid] = dict(valid, updateTime=1500)
     assert case.runner.manage(sid, True)['state'] == 'CRITICAL_UNPROTECTED'
@@ -179,3 +191,4 @@ def test_untimed_refresh_does_not_reuse_prior_authority(case, replayed):
     case.x.algos[cid] = dict(valid, updateTime=2000)
     assert case.runner.manage(sid, True)['state'] == 'MANAGING'
     assert projected_status(case.store.db, case.store.active_session(sid)) == 'PROTECTED'
+    assert case.x.calls == before and case.runner.book.state(sid) == 'COMMITTED'

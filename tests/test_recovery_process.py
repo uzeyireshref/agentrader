@@ -1,6 +1,7 @@
 """Actual killed executor + independent guardian + shared loopback fake exchange."""
 from contextlib import ExitStack, closing
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from decimal import Decimal
 import json
 import os
 from pathlib import Path
@@ -127,6 +128,23 @@ class RecoveryProcessTests(unittest.TestCase):
                         self.assertEqual(state.execute('SELECT state FROM plan_versions').fetchone(), ('AUTHORIZED',))
                     else:
                         self.assertIsNotNone(halt)
+                    if expected in ('MANAGING', 'CLOSED'):
+                        reservation = state.execute('SELECT state FROM risk_reservations').fetchall()
+                        self.assertEqual(reservation, [('COMMITTED' if expected == 'MANAGING' else 'RELEASED',)])
+                        if expected == 'MANAGING':
+                            self.assertGreater(x.amount, 0)
+                            order, = x.orders.values()
+                            self.assertEqual(x.amount, Decimal(order['executedQty']))
+                            self.assertEqual(order['status'], 'CANCELED' if partial else 'FILLED')
+                            self.assertEqual(x.amount < Decimal(order['origQty']), partial)
+                            self.assertEqual({o['clientAlgoId'] for o in x.get('/fapi/v1/openAlgoOrders')},
+                                             {c[2]['clientAlgoId'] for c in algos})
+                            self.assertCountEqual([a['orderType'] for a in x.get('/fapi/v1/openAlgoOrders')],
+                                                  ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+                        else:
+                            self.assertEqual(x.amount, 0)
+                            self.assertFalse(x.get('/fapi/v1/openOrders'))
+                            self.assertFalse(x.get('/fapi/v1/openAlgoOrders'))
                     if expected == 'NEEDS_REVIEW':
                         self.assertEqual(state.execute('SELECT state FROM intents LIMIT 1').fetchone()[0],'SUBMITTING')
                 self.assertTrue(guardian.poll() is None)

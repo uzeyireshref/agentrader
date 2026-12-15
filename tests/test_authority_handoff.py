@@ -42,6 +42,14 @@ def test_first_send_uses_review_and_fresh_monitor(expired, monkeypatch):
         with monitor_entry_window(MutationDeadline.from_duration(30)):
             outcome = runner.manage(sid, True)
         assert len(case.x.orders) == (0 if expired else 1), outcome
+        if expired:
+            assert not case.x.calls
+            assert not case.store.intents()
+        else:
+            order, = case.x.orders.values()
+            assert (order['type'], order['status'], order['executedQty']) == ('LIMIT', 'NEW', '0')
+            assert case.store.intent(order['clientOrderId'])['state'] == 'NEW'
+            assert not any(case.x.legs.values())
     finally:
         case.tearDown()
         case.doCleanups()

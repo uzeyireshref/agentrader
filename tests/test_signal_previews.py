@@ -140,10 +140,20 @@ class PreviewTests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda _:self.create(),range(2)))
         self.assertEqual([r['version'] for r in results],[1,1])
+        stored = self.service.show('main', self.event)
+        for result in results:
+            self.assertEqual(result['plan'], stored['plan'])
+            self.assertEqual(result['expires_at'], stored['expires_at'])
+            self.assertFalse(result['order_authority'])
+            self.assertFalse(result['execution_eligible'])
         with closing(connect(self.h.db)) as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM app_signal_previews').fetchone()[0],1)
 
     def test_no_client_authority_or_auto_direction_is_accepted(self):
         p=inputs();p['order_authority']=True
         with self.assertRaises(PreviewError):self.create(p)
+        with closing(connect(self.h.db)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM app_signal_previews').fetchone()[0], 0)
         p=inputs();p['direction']='AUTO'
         with self.assertRaises(PreviewError):self.create(p)
+        with closing(connect(self.h.db)) as db:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM app_signal_previews').fetchone()[0], 0)

@@ -85,6 +85,9 @@ class PlansTests(unittest.TestCase):
         entries = [p for m, path, p in self.x.calls if path.endswith('/order') and p.get('reduceOnly') != 'true']
         self.assertEqual(len(entries), 1)
         self.assertEqual(Decimal(entries[0]['quantity']), Decimal('.0007'))
+        self.assertEqual(self.x.qty, Decimal('.0007'))
+        self.assertCountEqual([a['type'] for a in self.x.algos.values() if a['algoStatus']=='NEW'],
+                              ['STOP_MARKET','TAKE_PROFIT_MARKET'])
 
     def test_mode_b_requires_activation_not_approval(self):
         request = self.create('B')
@@ -98,6 +101,9 @@ class PlansTests(unittest.TestCase):
         for actor, token in [('intruder', request['authorization_token']), ('owner', 'wrong')]:
             with self.assertRaises(ValueError):
                 self.service.authorize(self.plan['plan_id'], 1, token, 'approve', actor)
+            self.assertEqual(self.service.show(self.plan['plan_id'], 1)['state'], 'PENDING_APPROVAL')
+            with self.assertRaisesRegex(ValueError, 'yetkili'):
+                self.run_plan()
         self.assertEqual(self.x.calls, [])
 
     def test_expired_approval_cannot_be_refreshed_by_duplicate_click(self):
@@ -161,10 +167,15 @@ class PlansTests(unittest.TestCase):
         self.authorize()
         self.run_plan()
         count = len(self.x.calls)
+        owned = self.x.qty
+        active = copy.deepcopy(self.x.algos)
+        self.assertCountEqual([a['type'] for a in active.values()], ['STOP_MARKET','TAKE_PROFIT_MARKET'])
         result = self.service.cancel(self.plan['plan_id'], 1, 'owner')
         self.assertTrue(result['entry_revoked'])
         self.assertEqual(len(self.x.calls), count)
         self.assertGreater(self.x.qty, 0)
+        self.assertEqual(self.x.qty, owned)
+        self.assertEqual(self.x.algos, active)
         self.assertTrue(all(a['algoStatus'] == 'NEW' for a in self.x.algos.values()))
 
     def test_reject_and_cancel_prevent_execution(self):
@@ -181,15 +192,20 @@ class PlansTests(unittest.TestCase):
         self.authorize()
         self.run_plan()
         Watchdog(self.x, self.store).tick(True, close=True)
+        self.assertEqual(self.x.qty, 0)
+        self.assertEqual(self.x.get('/fapi/v1/openAlgoOrders'), [])
         self.assertEqual(self.service.show(self.plan['plan_id'], 1)['state'], 'CLOSED')
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM plan_slots').fetchone()[0], 0)
+
+    def reopen_plans(self):
+        self.store.close()
+        self.store = StateStore(self.path)
+        self.service = PlanService(self.store, 'owner')
 
     def test_claim_survives_restart_and_cannot_be_claimed_twice(self):
         self.authorize()
         action = self.service.claim(self.plan['plan_id'], 1, 'session-crash')
-        self.store.close()
-        self.store = StateStore(self.path)
-        self.service = PlanService(self.store, 'owner')
+        self.reopen_plans()
         with self.assertRaises(ValueError):
             self.service.claim(self.plan['plan_id'], 1, 'other')
         self.assertEqual(self.service.show(self.plan['plan_id'], 1)['action_id'], action)
@@ -271,11 +287,14 @@ class PlansTests(unittest.TestCase):
 
     def test_unsubmitted_claim_can_be_explicitly_canceled_after_restart(self):
         self.authorize()
-        self.service.claim(self.plan['plan_id'], 1, 'never-submitted')
+        action = self.service.claim(self.plan['plan_id'], 1, 'never-submitted')
+        self.reopen_plans()
+        self.assertEqual(self.service.show(self.plan['plan_id'], 1)['action_id'], action)
         self.assertEqual(self.service.cancel(self.plan['plan_id'], 1, 'owner')['state'], 'CANCELED')
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM plan_slots').fetchone()[0], 0)
         with self.assertRaises(ValueError):
             self.run_plan()
+        self.assertEqual(self.x.calls, [])
 
     def test_plan_owner_cannot_be_replaced(self):
         with self.assertRaisesRegex(ValueError, 'başka'):

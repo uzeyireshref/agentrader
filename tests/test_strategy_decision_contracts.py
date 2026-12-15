@@ -90,7 +90,15 @@ def test_grid_latest_band_is_same_for_single_and_batch(direction, count, latest,
             case.x.price = '75725'
             restart(case)
             assert case.runner.manage(sid, True)['state'] in ('GRID_ORDER_SUBMITTED', 'GRID_BATCH_SUBMITTED')
-            assert len(post_calls(case.x, start)) == count
+            posts = post_calls(case.x, start)
+            assert len(posts) == count
+        ids = {p['newClientOrderId'] for p in posts}
+        assert len(ids) == count and set(case.x.orders) - known_orders == ids
+        for cid in ids:
+            order = case.x.orders[cid]
+            assert order['status'] == 'NEW' and order['side'] == ('BUY' if direction == 'LONG' else 'SELL')
+            assert case.store.intent(cid)['state'] == 'NEW'
+        assert case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_grid_late_band_defers_mixed_open_but_sends_the_reducer():

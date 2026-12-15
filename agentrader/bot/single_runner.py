@@ -1561,6 +1561,22 @@ class SingleRunner(ExecutionRunner):
         state = self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])['state']
         return {'state': state, 'executed': execute, 'session_id': sid}
 
+    def _protection_detail(self, session, cid, *, details=None, monitoring=False, just_sent=False):
+        path = '/fapi/v1/algoOrder'
+        try:
+            return details[cid]() if details and cid in details else self.x.get(path, {'clientAlgoId': cid})
+        except ExchangeError as exc:
+            if (not (monitoring or just_sent) or exc.code != -2013
+                    or exc.http_status != 400 or exc.delivery_status != 'READ_FAILED'):
+                raise
+            order = self._protection_journal(session).order(cid)
+            if (order.get('delivery') != 'ACKNOWLEDGED' or not order.get('algo_id')
+                    or order.get('unresolved') or order.get('ever_active') != monitoring
+                    or monitoring and order.get('verified') != 'NEW'):
+                raise
+            # Journal and open-list checks still apply to the alternate detail.
+            return self.x.get(path, {'algoId': order['algo_id']})
+
     def _manage_exposure(self, s, entry, execute, restoring, protection_only, *, growing=False, details=None):
         from agentrader.shared.restore_fence import RestoreReviewRequired, verified_recovery_request
         from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired
@@ -1624,8 +1640,9 @@ class SingleRunner(ExecutionRunner):
                         algos[cid] = read_native(self.x, self.store, proposal['params'], journal=journal,
                                                  observe_listing=journal.order(cid).get('child_pending', False))
                     else:
-                        algos[cid] = (details[cid]() if details and cid in details else
-                                      self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid}))
+                        monitoring = (not restoring and saved['state'] in ALGO_ACTIVE
+                                      and not pending_sl and proposal not in retired)
+                        algos[cid] = self._protection_detail(s, cid, details=details, monitoring=monitoring)
                 except ExchangeError as exc:
                     if exc.code != -2013:
                         raise
@@ -1646,9 +1663,7 @@ class SingleRunner(ExecutionRunner):
                 params = proposal['params']
                 result = algos[cid]
                 if params['type'] != 'TRAILING_STOP_MARKET':
-                    if (not restoring and saved['state'] in ALGO_ACTIVE
-                            and result.get('algoStatus') in ALGO_ACTIVE and not pending_sl
-                            and proposal not in retired):
+                    if monitoring and result.get('algoStatus') in ALGO_ACTIVE:
                         # _owned pairs each active detail with the same account listing.
                         result = self._protection_journal(s).observe(proposal, result, None)
                     else:
@@ -1976,19 +1991,7 @@ class SingleRunner(ExecutionRunner):
                                     'executed': True, 'automatic_resend': False}
                     # A successful HTTP POST is not proof of an active protection.
                     try:
-                        try:
-                            observed = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
-                        except ExchangeError as exc:
-                            if (exc.code != -2013 or exc.http_status != 400
-                                    or exc.delivery_status != 'READ_FAILED'):
-                                raise
-                            order = self._protection_journal(s).order(cid)
-                            if (order.get('delivery') != 'ACKNOWLEDGED' or not order.get('algo_id')
-                                    or order.get('ever_active') or order.get('unresolved')):
-                                raise
-                            # Read the acknowledged broker ID once. The journal still
-                            # binds both IDs, the proposal and the open-order view.
-                            observed = self.x.get('/fapi/v1/algoOrder', {'algoId': order['algo_id']})
+                        observed = self._protection_detail(s, cid, just_sent=True)
                         result = self._review_protection(s, proposal, observed)
                     except RequestBudgetExpired:
                         # The POST outcome is saved. The next turn queries this identity.

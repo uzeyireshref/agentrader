@@ -85,6 +85,8 @@ def test_result_write_recovery_never_replays_confirmed_job(terminal, delivery):
     restarted = run_bot_worker(case.settings, execute=True, once=True, factory=case.factory)
     assert restarted is None and len(case.x.calls) == 1
     assert case.inbox.show(jid) == done
+    assert case.x.leverage == (20 if delivery == 'APPLIED' else 10)
+    assert case.x.calls == [('POST', '/fapi/v1/leverage', {'symbol': 'BTCUSDT', 'leverage': 20})]
     if delivery == 'UNKNOWN':
         assert 'FINANCIAL_DELIVERY_UNCERTAIN' in case.inbox.status()['readiness']['reasons']
 
@@ -197,6 +199,8 @@ def test_readiness_fault_does_not_gate_existing_risk_reduction(terminal):
     apply.assert_called_once()
     assert result['result']['state'] == 'APPLIED'
     assert len([call for call in case.x.calls if call[0] == 'DELETE']) == 1
+    assert case.x.orders['manual']['status'] == 'CANCELED'
+    assert case.inbox.show(jid)['result']['state'] == 'APPLIED'
 
 
 def test_numeric_overflow_is_rejected_without_queue_side_effects(terminal):
@@ -229,3 +233,5 @@ def test_domain_commit_without_a_result_is_reviewable_without_replay(terminal):
     assert case.engine.commands.show(command)['state'] == 'APPLIED'
     assert run_bot_worker(case.settings, execute=True, once=True, factory=case.factory) is None
     assert len(case.x.calls) == 1
+    assert case.x.leverage == 20
+    assert not case.inbox.show(jid)['automatic_resend']

@@ -29,6 +29,10 @@ class DurableStreamRecoveryTests(unittest.TestCase):
         list(stream_monitor_session(runner,'session',stream=stream,execute=True,iterations=1))
         self.assertEqual([c.kwargs['execute'] for c in runner.manage.call_args_list],[False,True])
         self.assertFalse(self.store.unresolved_account_command())
+        self.store.close()
+        self.store = StateStore(self.path)
+        self.assertIsNone(self.store.pending_stream_observation('session'))
+        self.assertFalse(self.store.unresolved_account_command())
 
     def test_failed_rest_barrier_remains_durable_and_never_executes(self):
         event=dict(kind='ORDER_TRADE_UPDATE',event_id='safe-id',symbol='BTCUSDT',
@@ -44,6 +48,10 @@ class DurableStreamRecoveryTests(unittest.TestCase):
         runner.manage.assert_not_called()
         self.assertEqual(self.store.pending_stream_observation('session'),event)
         self.assertTrue(self.store.unresolved_account_command())
+        self.assertIsNotNone(self.store.halt_reason())
+        self.store.close()
+        self.store = StateStore(self.path)
+        self.assertEqual(self.store.pending_stream_observation('session'), event)
         self.assertIsNotNone(self.store.halt_reason())
 
     def test_mismatched_clear_cannot_remove_newer_event(self):

@@ -30,6 +30,11 @@ class AccountBridgeTests(unittest.TestCase):
         self.assertEqual(result['approval_state'], 'NOT_REQUESTED')
         self.assertIsInstance(self.collect.call_args.args[0], ReadOnlyDemoAccount)
         self.exchange.assert_not_called()
+        self.assertEqual(self.exchange.mock_calls, [])
+        self.assertTrue(result['read_only'])
+        self.assertFalse(result['executed'])
+        self.assertEqual(result['plan_digest'], self.body['plan_digest'])
+        self.assertEqual(result['account_preflight']['state'], 'READY')
 
     def test_expiry_during_account_io_blocks_result(self):
         self.collect.side_effect = lambda *args: self.fixture.clock.__setitem__(1, self.body['expires_at'] + 1) or {}
@@ -64,8 +69,12 @@ class AccountBridgeTests(unittest.TestCase):
 
     def test_failed_account_check_does_not_recheck_or_approve(self):
         self.prepare.side_effect = ValueError('account settings incompatible')
-        with self.assertRaises(ValueError):
-            self.run_check()
+        provider = Mock(return_value=self.body)
+        with self.assertRaisesRegex(ValueError, 'account settings incompatible'):
+            self.run_check(provider)
+        provider.assert_called_once_with()
+        self.assertEqual(self.exchange.mock_calls, [])
+        self.assertEqual(self.fixture.service.show('main', self.fixture.event)['approval_state'], 'NOT_REQUESTED')
 
     def test_real_risk_preparer_accepts_matching_account_and_rejects_leverage(self):
         from test_v2_preflight import snapshot

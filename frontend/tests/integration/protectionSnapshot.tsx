@@ -20,9 +20,17 @@ for (const [variant, source] of [['listing', 'Açık emir listesi'], ['detail', 
     const [trailing] = leg.local_protections!.filter(row => row.type === 'TRAILING_STOP_MARKET');
     t.mock.timers.enable({apis:['Date'], now:snapshot.observed_at * 1000 + 1000});
     const dom = new JSDOM('<body><div id="root"></div></body>', {url:'http://localhost/?view=bot&section=Hesap'});
-    Object.assign(globalThis, {window:dom.window,document:dom.window.document,
-      HTMLElement:dom.window.HTMLElement,HTMLDialogElement:dom.window.HTMLDialogElement,
-      localStorage:dom.window.localStorage,IS_REACT_ACT_ENVIRONMENT:true});
+    const globals = {window:dom.window, document:dom.window.document,
+      HTMLElement:dom.window.HTMLElement, HTMLDialogElement:dom.window.HTMLDialogElement,
+      localStorage:dom.window.localStorage, IS_REACT_ACT_ENVIRONMENT:true};
+    for (const [key, value] of Object.entries(globals)) {
+      const previous = Object.getOwnPropertyDescriptor(globalThis, key);
+      t.after(() => {
+        if (previous) Object.defineProperty(globalThis, key, previous);
+        else Reflect.deleteProperty(globalThis, key);
+      });
+      Object.defineProperty(globalThis, key, {value, writable:true, configurable:true});
+    }
     const host = document.getElementById('root')!;
     const root = createRoot(host);
     const original = globalThis.fetch;
@@ -34,7 +42,8 @@ for (const [variant, source] of [['listing', 'Açık emir listesi'], ['detail', 
       else if (url === '/api/bot/status') data = {enabled:true,worker:'FRESH',execution_enabled:false};
       else if (init?.body) {
         actions.push(JSON.parse(String(init.body)).action);
-        data = {job_id:'protection-snapshot',state:'SUCCEEDED',result:snapshot};
+        data = {job_id:'protection-snapshot', action:'SNAPSHOT', state:'SUCCEEDED',
+          created_at:1, updated_at:1, error_code:null, automatic_resend:false, result:snapshot};
       }
       return new Response(JSON.stringify(data));
     };
@@ -49,6 +58,7 @@ for (const [variant, source] of [['listing', 'Açık emir listesi'], ['detail', 
       assert.ok(text.includes('Doğrulanamayan borsa gözlemi ' + trailing.observed_broker_record!.algo_id + ' / NEW'));
       assert.ok(text.includes('reduceOnly kayıtlı korumayla uyuşmuyor.'));
       assert.ok(text.includes('Kaynak ' + source));
+      assert.ok(!text.includes('Kaynak ' + (variant === 'listing' ? 'Emir ayrıntısı' : 'Açık emir listesi')));
       assert.match(text, /· Gözlem /);
       assert.doesNotMatch(text, /Doğrulanan borsa korumaları[^·]*TRAILING_STOP_MARKET/);
     } finally {

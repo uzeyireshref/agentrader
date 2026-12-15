@@ -18,7 +18,9 @@ class OrderContextTests(unittest.TestCase):
     def test_percent_price_is_directional_and_inclusive(self):
         self.symbol['filters'].append(dict(filterType='PERCENT_PRICE',multiplierUp='1.1',multiplierDown='.9'))
         for side,price in [('BUY','110'),('BUY','80'),('SELL','90'),('SELL','120')]:
-            self.validate(self.order|dict(side=side,price=price))
+            result = self.validate(self.order|dict(side=side,price=price))
+            self.assertEqual((result['params']['side'], result['params']['price']), (side, price))
+            self.assertFalse(result['execution_authorized'])
         for side,price in [('BUY','110.1'),('SELL','89.9')]:
             with self.subTest(side=side),self.assertRaisesRegex(ValueError,'bandın dışında'):
                 self.validate(self.order|dict(side=side,price=price))

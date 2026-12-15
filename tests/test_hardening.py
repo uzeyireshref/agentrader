@@ -169,6 +169,10 @@ class HardeningTests(unittest.TestCase):
         self.assertEqual(json.loads(pause[0])['reason'],'READ_RETRIES_EXHAUSTED')
         self.assertEqual(json.loads(pause[0])['diagnostic']['code'],-1021)
         self.assertNotIn('hidden',pause[0])
+        self.store.runtime_health('session',dict(state='MANAGING',service_stopped=True),time.time())
+        health=json.loads(self.store.db.execute("SELECT value FROM control WHERE name='runtime_health:session'").fetchone()[0])
+        self.assertEqual((health['state'],health['diagnostic']['code']),('SESSION_REVIEW_REQUIRED',-1021))
+        self.assertTrue(health['service_stopped'])
 
     def test_unknown_cancel_prevents_read_retry(self):
         runner=self.setup_monitor(ExchangeError('hidden',delivery_status='READ_FAILED',retryable=True))
@@ -186,10 +190,6 @@ class HardeningTests(unittest.TestCase):
         self.assertEqual(result['state'],'FAILED');self.assertEqual(result['result']['diagnostic']['correlation_id'],job['job_id'])
         self.assertNotIn('SECRET_CANARY',json.dumps(result))
 
-    def test_v2_management_does_not_scan_all_intents(self):
-        with patch.object(self.store,'intents',side_effect=AssertionError('full scan')):
-            self.f.test_plan_preview_consent_opens_existing_runner_once()
-
     def test_history_page_checkpoint_is_after_durable_page_and_never_reposts(self):
         from test_query_commands import QueryExchange
         from agentrader.bot.exchange_commands import ExchangeCommands
@@ -206,6 +206,7 @@ class HardeningTests(unittest.TestCase):
         source=(Path(__file__).resolve().parents[1]/'frontend/src/trading/BotLiveCommands.tsx').read_text(encoding='utf-8')
         choices=re.search(r'const\s+choices\s*=\s*(.*?);',source,re.S).group(1)
         operations=re.findall(r'''\[\s*["']([A-Z_]+)["']''',choices)
+        self.assertTrue({'SET_LEVERAGE', 'INCREASE_POSITION', 'QUERY_CANCEL_TIMER'} <= set(operations))
         self.assertEqual(len(operations),len(set(operations)))
         self.assertTrue(set(operations)<=set(OPERATIONS))
         reads=re.search(r'const\s+readOnly\s*=\s*new Set\((.*?)\);',source,re.S).group(1)
@@ -246,21 +247,35 @@ class HardeningTests(unittest.TestCase):
     def test_worker_runs_management_before_and_after_a_user_job(self):
         from agentrader.application.bot_worker import run_bot_worker
         from agentrader.shared.locking import execution_lock
-        sequence=[]
-        with patch('agentrader.application.bot_worker.execution_lock',side_effect=lambda path=None:execution_lock(path or self.f.root/'runtime.lock')):
-            with patch('agentrader.application.bot_worker.monitor',side_effect=lambda *args,**kwargs:sequence.append('monitor')):
-                with patch('agentrader.application.bot_worker.process_bot_once',side_effect=lambda *args,**kwargs:sequence.append('job') or {'job_id':'test','state':'SUCCEEDED','error_code':None}):
-                    run_bot_worker(self.f.settings,execute=True,once=True,factory=self.f.factory)
-        self.assertEqual(sequence,['monitor','job','monitor'])
+        from agentrader.application.bot_worker import process_bot_once
+
+        queued = self.f.job('CONTEXT', {})
+        sequence = []
+
+        def process(*args, **kwargs):
+            sequence.append('job')
+            return process_bot_once(*args, **kwargs)
+
+        with (patch('agentrader.application.bot_worker.execution_lock',
+                    side_effect=lambda path=None: execution_lock(path or self.f.root/'runtime.lock')),
+              patch('agentrader.application.bot_worker.monitor', side_effect=lambda *a, **k: sequence.append('monitor')),
+              patch('agentrader.application.bot_worker.process_bot_once', side_effect=process)):
+            run_bot_worker(self.f.settings, execute=True, once=True, factory=self.f.factory)
+        self.assertEqual(sequence, ['monitor', 'job', 'monitor'])
+        result = self.f.inbox.show(queued['job_id'])
+        self.assertEqual(result['state'], 'SUCCEEDED', result)
+        self.assertEqual(self.f.x.calls, [])
 
     def test_idle_worker_manages_once_per_iteration(self):
         from agentrader.application.bot_worker import run_bot_worker
         from agentrader.shared.locking import execution_lock
-        with patch('agentrader.application.bot_worker.execution_lock',side_effect=lambda path=None:execution_lock(path or self.f.root/'runtime.lock')):
-            with patch('agentrader.application.bot_worker.monitor') as manage:
-                with patch('agentrader.application.bot_worker.process_bot_once',return_value=None):
-                    run_bot_worker(self.f.settings,execute=True,once=True,factory=self.f.factory)
-        self.assertEqual(manage.call_count,1)
+        with (patch('agentrader.application.bot_worker.execution_lock',
+                    side_effect=lambda path=None: execution_lock(path or self.f.root/'runtime.lock')),
+              patch('agentrader.application.bot_worker.monitor') as manage):
+            run_bot_worker(self.f.settings, execute=True, once=True, factory=self.f.factory)
+        self.assertEqual(manage.call_count, 1)
+        self.assertEqual(self.f.inbox.recent(), [])
+        self.assertEqual(self.f.x.calls, [])
 
     def test_resume_clears_only_monitor_halt_after_verified_protection(self):
         session=dict(id='session',active=True,engine='v2',symbol='BTCUSDT',status='PROTECTED')

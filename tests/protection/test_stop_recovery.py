@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from stop_rejection import ALGO, NORMAL, case, failed_open
+from stop_rejection import ALGO, case, failed_open
 from agentrader.application.bot_engine import BotEngine
 from agentrader.application.queries import execution_status
 from agentrader.bot import single_recovery
@@ -34,17 +34,10 @@ def test_unconfirmed_terminal_sl_does_not_authorize_exit(case, detail_status, en
         report = case.runner.manage(sid, True)
     new_posts = posts[2:]
     wire = case.x.calls[before:]
-    if new_posts:
-        path, cid = new_posts[0]
-        order = case.x.orders[cid]
-        assert wire == [('POST', NORMAL, {k: order[k] for k in (
-            'symbol', 'side', 'positionSide', 'type', 'reduceOnly', 'quantity', 'newClientOrderId')})]
-        assert case.store.intent(cid)['state'] == 'FILLED'
-        assert case.x.amount == 0 and owned > 0 and order['origQty'] == str(owned)
-    print('terminal', detail_status, entrypoint, 'report', report['state'], 'wire', wire, 'post_position', case.x.amount)
-    assert not new_posts
+    assert owned > 0
+    assert not new_posts, f'Unexpected post after unconfirmed stop: {new_posts}'
     assert report['state'] == 'CRITICAL_UNPROTECTED'
-    assert not wire and case.x.amount == owned and case.runner.book.state(sid) != 'RELEASED'
+    assert not wire and case.x.amount == owned and case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_original_conflict_keeps_reconciling(case):
@@ -62,14 +55,13 @@ def test_original_conflict_keeps_reconciling(case):
     assert case.store.intent(original)['state'] == 'UNKNOWN'
     case.x.algos[original] = dict(params, algoId=1, algoStatus='NEW', orderType='STOP_MARKET')
     before = lookups.count((ALGO, {'clientAlgoId': original}))
-    try:
-        result = case.runner.manage(sid, True)
-    except ValueError as exc:
-        result = str(exc)
+    result = case.runner.manage(sid, True)
+    assert result['state'] == 'CRITICAL_UNPROTECTED' and result['reconciliation_pending']
+    assert result['operator_required'] and not result['executed'] and not result['automatic_resend']
     live = recover_once(case.store, case.service.owner, case.x, case.runner.limits, execute=True)
     delta = lookups.count((ALGO, {'clientAlgoId': original})) - before
-    print('conflict', result, 'guardian', live['sessions'][0]['state'], 'new_cid_lookups', delta, 'posts', len(posts))
-    assert delta >= 2
+    assert delta >= 2 and len(posts) == 2
+    assert case.runner.book.state(sid) == 'COMMITTED' and case.x.amount > 0
     assert [cid for path, cid in posts if path == ALGO].count(original) == 1
     assert live['sessions'][0]['state'] == 'CRITICAL_UNPROTECTED'
 
@@ -85,13 +77,9 @@ def test_initial_sl_submitting_outage_preserves_observation(case):
         return get_order(path, query)
 
     case.x.get = get
-    try:
-        turns = list(monitor_session(case.runner, sid, execute=True, iterations=2, sleep=lambda _: None))
-    except ExchangeError as exc:
-        turns = ('raised', exc.delivery_status)
+    turns = list(monitor_session(case.runner, sid, execute=True, iterations=2, sleep=lambda _: None))
     live = recover_once(case.store, case.service.owner, case.x, case.runner.limits, execute=True)
-    print('initial submitting', turns, 'guardian', live['sessions'][0]['state'], 'posts', len(posts))
-    assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
     assert len(turns) == 2
     assert all(isinstance(turn, dict) and turn['state'] == 'CRITICAL_UNPROTECTED' for turn in turns)
     assert live['sessions'][0]['state'] == 'CRITICAL_UNPROTECTED'
@@ -123,8 +111,7 @@ def test_critical_stop_loss_is_not_published_as_protected(case):
     stored = case.store.active_session(sid)['status']
     assert case.x.amount > 0 and len(case.x.calls) == calls_before
     assert result['state'] == projected['runtime_health']['state'] == 'CRITICAL_UNPROTECTED'
-    print('runner', result['state'], 'session', stored, 'bot_snapshot', projected['state'], 'local_status', local['state'])
-    assert all(state != 'PROTECTED' for state in (stored, projected['state'], local['state']))
+    assert stored == projected['state'] == local['state'] == 'CRITICAL_UNPROTECTED'
     case.store.close()
     case.store = StateStore(case.path)
     assert case.store.active_session(sid)['status'] == 'CRITICAL_UNPROTECTED'
@@ -148,14 +135,22 @@ def test_conflict_across_restart_requires_newer_matching_stop_views(case):
     report = recover_once(case.store, owner, case.x, runner.limits, execute=True)
     assert lookups.count((ALGO, {'clientAlgoId': original})) > before
     assert report['sessions'][0]['state'] == 'CRITICAL_UNPROTECTED'
-    assert len(posts) == 2 and runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 2 and runner.book.state(sid) == 'COMMITTED'
 
+    owned = case.x.amount
     stop['updateTime'] += 1
     case.x.algos[original] = stop.copy()
     case.x.get = get_order
     assert runner.manage(sid, True)['state'] == 'MANAGING'
     assert case.store.intent(original)['state'] == 'NEW'
-    assert case.store.active_session(sid)['status'] == 'PROTECTED'
+    current = case.store.active_session(sid)
+    assert current['status'] == 'PROTECTED'
+    target = current['protections'][1]['params']['clientAlgoId']
+    assert len(posts) == 3 and posts[-1] == (ALGO, target)
+    assert {cid: row['orderType'] for cid, row in case.x.algos.items() if row['algoStatus'] == 'NEW'} == {
+        original: 'STOP_MARKET', target: 'TAKE_PROFIT_MARKET',
+    }
+    assert case.x.amount == owned > 0 and runner.book.state(sid) == 'COMMITTED'
     assert [cid for path, cid in posts if path == ALGO].count(original) == 1
 
 
@@ -177,7 +172,7 @@ def test_recovery_does_not_treat_permanent_errors_as_transient(case, error):
     with pytest.raises(type(error)) as raised:
         case.runner.manage(sid, True)
     assert raised.value is error
-    assert len(posts) == 2 and case.runner.book.state(sid) != 'RELEASED'
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
 
 
 @pytest.mark.parametrize('status', ['CANCELED', 'EXPIRED'])
@@ -199,7 +194,7 @@ def test_restore_fence_does_not_authorize_exit_after_unverified_sl_failure(case,
         case.runner.manage(sid, True)
     assert len(posts) == 2 and case.x.amount > 0
     assert case.store.active_session(sid)['status'] == 'CRITICAL_UNPROTECTED'
-    assert case.runner.book.state(sid) != 'RELEASED'
+    assert case.runner.book.state(sid) == 'COMMITTED'
 
 
 def test_conflicted_original_is_still_checked_after_repair_proposal(case, monkeypatch):
@@ -225,4 +220,5 @@ def test_conflicted_original_is_still_checked_after_repair_proposal(case, monkey
     assert lookups.count((ALGO, {'clientAlgoId': original})) > before
     assert report['sessions'][0]['state'] == 'CRITICAL_UNPROTECTED'
     assert len(posts) == 3 and posts[-1] == (ALGO, replacement)
+    assert case.x.amount > 0 and case.runner.book.state(sid) == 'COMMITTED'
     assert case.store.active_session(sid)['sl_repair']['params']['clientAlgoId'] == original

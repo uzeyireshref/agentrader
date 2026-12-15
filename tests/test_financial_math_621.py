@@ -277,7 +277,14 @@ def test_compiler_uses_broker_price_and_quantity_grid_origins():
     assert exc.value.reason=='LOT_SIZE_REJECTED'
     snap['mark']['markPrice']='109.01'
     p['entry']['reference_price']='109.01'
-    assert compile_grid(p,snap,LIMITS,now=NOW)['state']=='READY'
+    result = compile_grid(p, snap, LIMITS, now=NOW)
+    assert result['state'] == 'READY'
+    assert F(result['seed_quantity']) == 0
+    assert len(result['slots']) == 4
+    for slot in result['slots']:
+        qty = F(slot['quantity'])
+        assert qty >= F('.03') and (qty - F('.03')) % F('.02') == 0
+        assert qty * 4 * F('110.01') <= 480
 
 
 def test_common_stage_lot_and_partial_native_fallback():

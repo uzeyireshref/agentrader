@@ -124,7 +124,7 @@ test('payload market quality grid and proof metadata tampering all fail',()=>{
 test('independent older loaded history does not alter verified producer window',()=>{
  const p=packet();const old={...p.candles![0],time:p.candles![0].time-900,close_time:p.candles![0].close_time-900000};
  const initial={...initialState('BTCUSDT','15m'),candles:[old]};const state=applyPacket(initial,p);
- assert.equal(state.candles.length,p.candles!.length+1);assert.equal(state.data_proof!.snapshot_hash,p.data_proof!.snapshot_hash);
+ assert.deepEqual(state.candles,[old,...p.candles!]);assert.equal(state.data_proof!.snapshot_hash,p.data_proof!.snapshot_hash);
 });
 
 test('retired epochs are remembered for the entire current view lifetime',()=>{
@@ -135,7 +135,10 @@ test('retired epochs are remembered for the entire current view lifetime',()=>{
 });
 
 test('blocked grid and unproven precision never render a Live label',()=>{
- for(const c of fixture.cases.filter(c=>c.proof.state==='BLOCKED')){
+ const blocked = fixture.cases.filter(c=>c.proof.state==='BLOCKED');
+ assert.ok(blocked.some(c=>c.name==='gap'));
+ assert.ok(blocked.some(c=>c.name!=='gap'));
+ for(const c of blocked){
   const p={...packet(),candles:c.rows as Candle[],market:c.market,quality:c.quality,data_proof:c.proof as DataProof};
   const state=applyPacket(initialState('BTCUSDT','15m'),p);
   assert.ok(state.data_proof);

@@ -5,6 +5,7 @@ import {act} from 'react';
 import BotPlanAnalytics from '../src/trading/BotPlanAnalytics';
 import {previewBotDraft} from '../src/trading/orderDraft';
 
+const analysisJob = {job_id:'analytics-test', action:'ANALYZE_PLAN', state:'SUCCEEDED', created_at:1, updated_at:1, error_code:null};
 const sessionWork = { owner: 'analytics-fixture', signal: new AbortController().signal };
 
 test('only explicit calculations use the server, edits hide old values',async(t)=>{
@@ -16,7 +17,7 @@ test('only explicit calculations use the server, edits hide old values',async(t)
  globalThis.fetch=async(_input,init)=>{
   const request=JSON.parse(String(init?.body));actions.push(request.action);
   if(fail)throw Error('test connection lost');
-  return new Response(JSON.stringify({job_id:'analytics-test',state:'SUCCEEDED',result:{state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',quantity:'0.001',initial_margin:'20',fee_reserve:'0.4',target_gross:'40',target_after_fee_reserve:'39.6',target_roe_percent:'198',stop_after_fee_reserve:'-20.4',reward_risk:'1.94',liquidation:[{direction:'LONG',estimated_liquidation:'70000'},{direction:'SHORT',estimated_liquidation:'0'}],strategy:'SINGLE',execution_authorized:false,order_sent:false}}));
+  return new Response(JSON.stringify({...analysisJob,result:{state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',quantity:'0.001',initial_margin:'20',fee_reserve:'0.4',target_gross:'40',target_after_fee_reserve:'39.6',target_roe_percent:'198',stop_after_fee_reserve:'-20.4',reward_risk:'1.94',liquidation:[{direction:'LONG',estimated_liquidation:'70000'},{direction:'SHORT',estimated_liquidation:'0'}],strategy:'SINGLE',execution_authorized:false,order_sent:false}}));
  };
  const render=(active=true,enabled=true,draft=previewBotDraft)=>root.render(<BotPlanAnalytics {...sessionWork} draft={draft} active={active} enabled={enabled} onQuote={data=>quotes.push(data.mark_price)} readGate={readGate}/>);
  const tick=async(ms:number)=>act(async()=>{t.mock.timers.tick(ms);});
@@ -48,7 +49,7 @@ test('a below-minimum grid scenario shows its numbers together with execution co
  const {defaultGrid}=await import('../src/trading/orderDraft');const actions:string[]=[];
  globalThis.fetch=async(_url,init)=>{
   actions.push(JSON.parse(String(init?.body)).action);
-  return new Response(JSON.stringify({state:'SUCCEEDED',result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,calculated_at:Date.now()/1000,mark_time:Date.now()-20000,mark_price:'63500',requested_budget:'10',initial_margin:'1',notional_ceiling:'10',fee_reserve:'.02',theoretical:true,theoretical_quantity:'.0000714',rounded_quantity:'0',strategy:'GRID',constraints:['ACCOUNT_SETTINGS_MISMATCH','GRID_BUDGET_TOO_SMALL'],execution_authorized:false,order_sent:false}}));
+  return new Response(JSON.stringify({...analysisJob,result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,calculated_at:Date.now()/1000,mark_time:Date.now()-20000,mark_price:'63500',requested_budget:'10',initial_margin:'1',notional_ceiling:'10',fee_reserve:'.02',theoretical:true,theoretical_quantity:'.0000714',rounded_quantity:'0',strategy:'GRID',constraints:['ACCOUNT_SETTINGS_MISMATCH','GRID_BUDGET_TOO_SMALL'],execution_authorized:false,order_sent:false}}));
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
@@ -69,7 +70,7 @@ test('account settings copy is explicit, freshness gated and never changes the a
  globalThis.fetch=async(_url,init)=>{
   actions.push(JSON.parse(String(init?.body)).action);
   if(disconnected)throw Error('offline');
-  return new Response(JSON.stringify({state:'SUCCEEDED',result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',account_leverage:20,account_margin:'CROSSED',account_position_mode:'one-way',notional_ceiling:'384.65',risk_notional_limit:'100',constraints:['ACCOUNT_SETTINGS_MISMATCH','NOTIONAL_LIMIT'],execution_authorized:false,order_sent:false}}));
+  return new Response(JSON.stringify({...analysisJob,result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',account_leverage:20,account_margin:'CROSSED',account_position_mode:'one-way',notional_ceiling:'384.65',risk_notional_limit:'100',constraints:['ACCOUNT_SETTINGS_MISMATCH','NOTIONAL_LIMIT'],execution_authorized:false,order_sent:false}}));
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
@@ -108,7 +109,7 @@ test('an analytics response from retired session work is discarded',async(t)=>{
   await act(async()=>root.render(<BotPlanAnalytics draft={previewBotDraft} active enabled owner="previous-owner" signal={previous.signal}/>));
   await act(async()=>host.querySelector('button')!.click());
   previous.abort();
-  await act(async()=>finish(Response.json({state:'SUCCEEDED',result:{
+  await act(async()=>finish(Response.json({...analysisJob,result:{
    state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'951.75',strategy:'SINGLE',
   }})));
   assert.doesNotMatch(host.textContent!,/951,75/);

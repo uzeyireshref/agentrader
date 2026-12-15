@@ -327,6 +327,9 @@ class BotTerminalTests(unittest.TestCase):
         p=self.preview();first=self.consent(p);result=self.process(True)
         self.assertEqual(result['state'],'SUCCEEDED');self.assertEqual(result['result']['state'],'APPLIED')
         second=self.consent(p,'second-tab');self.assertEqual(first['job_id'],second['job_id']);self.assertTrue(second['duplicate']);self.assertEqual(len(self.x.calls),1)
+        self.assertIsNone(self.process(True))
+        self.assertEqual(self.x.leverage, 20)
+        self.assertEqual(self.x.calls, [('POST', '/fapi/v1/leverage', {'symbol':'BTCUSDT','leverage':20})])
 
     def test_read_only_worker_cannot_execute_even_authenticated_consent(self):
         p=self.preview();self.consent(p);r=self.process();self.assertEqual(r['error_code'],'BOT_WORKER_READ_ONLY');self.assertEqual(self.x.calls,[])
@@ -356,7 +359,16 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(self.x.calls,[])
 
     def test_wrong_digest_or_account_scope_cannot_execute(self):
-        p=self.preview();self.consent(p,review_digest='b'*64);self.assertEqual(self.process(True)['error_code'],'REVIEW_SCOPE_CHANGED');self.assertEqual(self.x.calls,[])
+        for field in ('review_digest', 'account_ref'):
+            with self.subTest(field=field):
+                self.job('PREVIEW_COMMAND', dict(operation='SET_LEVERAGE', scope={'symbol':'BTCUSDT'},
+                                                 parameters={'leverage':20}), 'preview-' + field)
+                preview = self.process()
+                self.assertEqual(preview['state'], 'SUCCEEDED')
+                self.consent(preview, 'confirm-' + field, **{field: 'b' * 64})
+                result = self.process(True)
+                self.assertEqual((result['state'], result['error_code']), ('FAILED', 'REVIEW_SCOPE_CHANGED'))
+                self.assertEqual(self.x.calls, [])
 
     def test_expired_review_does_not_execute(self):
         p=self.preview();self.consent(p);self.engine.clock=lambda:p['result']['expires_at']+1
@@ -388,7 +400,10 @@ class BotTerminalTests(unittest.TestCase):
     def test_confirm_consumes_worker_receipt_once(self):
         preview = self.preview()
         consent = self.consent(preview)
-        self.assertEqual(self.process(True)['state'], 'SUCCEEDED')
+        result = self.process(True)
+        self.assertEqual(result['state'], 'SUCCEEDED')
+        self.assertEqual(result['result']['state'], 'APPLIED')
+        self.assertEqual(self.x.leverage, 20)
         calls = list(self.x.calls)
         with self.assertRaisesRegex(BotError, 'REVIEW_NOT_OUTSTANDING'):
             self.engine.confirm(self.inbox, json.loads(self.inbox.row(consent['job_id'])['payload']), True)
@@ -449,14 +464,32 @@ class BotTerminalTests(unittest.TestCase):
         self.assertFalse(self.x.calls or self.store.sessions() or self.store.halt_reason())
 
     def test_plan_preview_consent_opens_existing_runner_once(self):
+        with patch.object(self.store, 'intents', side_effect=AssertionError('full scan')):
+            self._confirm_single_from_two_tabs()
+
+    def _confirm_single_from_two_tabs(self):
         draft,_=self.plan_fixture();self.job('PREVIEW_PLAN',{'draft':draft});p=self.process()
         self.assertEqual(p['state'],'SUCCEEDED',p);self.assertEqual(self.x.calls,[])
         self.assertNotIn('authorization_token',json.dumps(p));self.assertNotIn('token_hash',json.dumps(p))
         self.consent(p);result=self.process(True);self.assertEqual(result['state'],'SUCCEEDED',result)
         summary = next(x for x in self.inbox.recent(summary=True) if x['job_id'] == result['job_id'])
         self.assertEqual(summary['receipt_session_id'], result['result']['session_id'])
-        self.assertTrue(self.store.sessions());count=len(self.x.calls)
-        self.consent(p,'other-tab');self.assertIsNone(self.process(True));self.assertEqual(len(self.x.calls),count)
+        # process() has no worker admission gate. It manages this fill synchronously.
+        self.assertEqual(result['result']['state'], 'MANAGING')
+        session, = self.store.sessions()
+        self.assertEqual(session['id'], summary['receipt_session_id'])
+        entry, = self.x.orders.values()
+        self.assertEqual(entry['clientOrderId'], session['entry_id'])
+        self.assertEqual(entry['status'], 'FILLED')
+        self.assertGreater(self.x.amount, 0)
+        self.assertEqual([p['type'] for m, _, p in self.x.calls if m == 'POST'],
+                         ['MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        self.assertEqual(session['status'], 'PROTECTED')
+        writes = list(self.x.calls)
+        self.consent(p, 'other-tab')
+        self.assertIsNone(self.process(True))
+        self.assertEqual(self.x.calls, writes)
+        self.assertEqual(self.store.sessions(), [session])
 
     def test_reviewed_market_confirmation_leaves_protection_to_the_monitor_turn(self):
         from types import SimpleNamespace
@@ -475,10 +508,19 @@ class BotTerminalTests(unittest.TestCase):
         session = self.store.active_session(session_id)
         self.assertEqual(self.store.intent(session['entry_id'])['state'], 'FILLED')
 
-        self.assertTrue(monitor(self.engine, {}))
+        from agentrader.bot.single_runner import SingleRunner
+        with patch.object(self.store, 'intents', side_effect=AssertionError('full scan')):
+            self.assertTrue(monitor(self.engine, {}))
         self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], [
             'MARKET', 'STOP_MARKET', 'TAKE_PROFIT_MARKET',
         ])
+        current = self.store.active_session(session_id)
+        self.assertEqual(current['status'], 'PROTECTED')
+        self.assertCountEqual([a['clientAlgoId'] for a in self.x.get('/fapi/v1/openAlgoOrders')],
+                              [p['params']['clientAlgoId'] for p in current['protections']])
+        self.assertEqual(SingleRunner(self.engine.plans, self.x, self.engine.limits).book.state(session_id),
+                         'COMMITTED')
+        self.assertIsNone(self.store.halt_reason())
 
     def test_web_single_cycle_closes_within_review_even_when_broker_takes_over_24_seconds(self):
         from fastapi.testclient import TestClient
@@ -494,7 +536,8 @@ class BotTerminalTests(unittest.TestCase):
         in_close = close_sent = False
         dispatch_time = None
         before_dispatch, after_dispatch = iter((4, 5, 4, 4)), iter((6, 6, 5))
-        mono = time.monotonic()
+        # Whole-second delays must remain exact across floating-point exponent boundaries.
+        mono = float(round(time.monotonic()))
 
         def broker_get(path, params=None):
             nonlocal mono
@@ -547,6 +590,7 @@ class BotTerminalTests(unittest.TestCase):
                 status = client.get('/api/bot/jobs/' + job_id, headers=headers)
                 self.assertEqual(status.status_code, 200, status.text)
                 row = status.json()
+                self.assertEqual((row['job_id'], row['action']), (job_id, action))
                 self.assertEqual(row['state'], 'SUCCEEDED', row)
                 return row
 
@@ -585,7 +629,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(self.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
                                                (session_id,)).fetchone()[0], 'RELEASED')
 
-    def test_idle_single_confirmation_can_finish_three_slow_snapshots(self):
+    def test_idle_single_confirmation_can_finish_two_slow_snapshots(self):
         from agentrader.application.bot_worker import run_bot_worker
         from agentrader.shared.transport import remaining_budget, RequestBudgetExpired
 
@@ -612,7 +656,11 @@ class BotTerminalTests(unittest.TestCase):
 
         self.assertEqual(result['state'], 'SUCCEEDED', result)
         self.assertEqual(snapshots, 2)
-        self.assertTrue(self.store.sessions())
+        session, = self.store.sessions()
+        self.assertEqual(session['id'], result['result']['session_id'])
+        self.assertEqual(result['result']['state'], 'ENTRY_SUBMITTED')
+        self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], ['MARKET'])
+        self.assertGreater(self.x.amount, 0)
 
     def test_terminal_child_monitor_budget_requires_single_session_without_timer(self):
         from agentrader.application.bot_worker import monitor
@@ -1012,6 +1060,8 @@ class BotTerminalTests(unittest.TestCase):
         sid=fixture.start()
         cids=[p['params']['clientAlgoId'] for p in fixture.store.active_session(sid)['protections']]
         acks={cid:dict(fixture.store.intent(cid)) for cid in cids if fixture.store.intent(cid)}
+        self.assertTrue(cids)
+        self.assertCountEqual(acks, cids)
         self.engine=BotEngine(replace(self.settings,owner=fixture.service.owner),fixture.x,fixture.store,fixture.runner.limits)
         fixture.store.halt('operator entry halt')
         with fixture.store.db:
@@ -1227,12 +1277,16 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(result['result']['state'], 'ENTRY_SUBMITTED')
         self.assertTrue(self.x.calls)
         self.assertEqual([p['type'] for method, _, p in self.x.calls if method == 'POST'], ['LIMIT'])
+        entry, = self.x.orders.values()
+        self.assertEqual(entry['price'], draft['entry'])
+        self.assertEqual(entry['status'], 'FILLED')
         self.consent(p, 'second-tab')
         self.assertIsNone(self.process(True))
 
     def test_new_post_only_review_preserves_exact_limit_through_confirm(self):
         from types import SimpleNamespace
         draft, snap = self.plan_fixture()
+        self.x.limit_pending = True
         draft.update(orderType='LIMIT', entry='79000', options={'tif':'GTX'})
         self.job('PREVIEW_PLAN', {'draft':draft})
         p = self.process()
@@ -1243,6 +1297,10 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(result['state'], 'SUCCEEDED', result)
         order, = [p for method, _, p in self.x.calls if method == 'POST']
         self.assertEqual((order['timeInForce'],order['price']), ('GTX','79000'))
+        resting, = self.x.orders.values()
+        self.assertEqual((resting['status'], resting['clientOrderId']), ('NEW', order['newClientOrderId']))
+        self.assertEqual(self.x.amount, 0)
+        self.assertEqual(self.store.intent(resting['clientOrderId'])['state'], 'NEW')
 
     def test_single_session_write_failure_leaves_no_approval_or_symbol_lock(self):
         draft, _ = self.plan_fixture()
@@ -1404,6 +1462,9 @@ class BotTerminalTests(unittest.TestCase):
         self.job('SNAPSHOT',{'symbol':'BTCUSDT'});r=self.process()
         self.assertEqual(r['state'],'SUCCEEDED',r);self.assertNotIn('must-not-leak',json.dumps(r))
         self.assertEqual(r['result']['positions'],[]);self.assertFalse(r['result']['atomic_snapshot'])
+        self.assertEqual(r['result']['symbol'], 'BTCUSDT')
+        self.assertFalse(self.store.intents())
+        self.assertFalse(self.store.sessions())
 
     def test_snapshot_mark_and_position_metrics_use_verified_exchange_fields(self):
         from test_v2_preflight import SnapshotExchange
@@ -1435,6 +1496,11 @@ class BotTerminalTests(unittest.TestCase):
         p=self.preview()
         with closing(sqlite3.connect(self.settings.application_database)) as db,db:db.execute("UPDATE app_bot_jobs SET result='{}' WHERE job_id=?",(p['job_id'],))
         with self.assertRaisesRegex(BotError,'INTEGRITY'):self.inbox.show(p['job_id'])
+        self.consent(p)
+        failed = self.process(True)
+        self.assertEqual((failed['state'], failed['error_code']), ('FAILED', 'BOT_RESULT_INTEGRITY'))
+        self.assertEqual(self.x.calls, [])
+        self.assertEqual(self.inbox.status()['queue']['pending'], 0)
 
     def test_http_requires_user_auth_and_only_queues_without_loading_credentials(self):
         from fastapi.testclient import TestClient
@@ -1468,6 +1534,7 @@ class TerminalPlanCompilerTests(unittest.TestCase):
     def test_budget_and_target_shares_remain_decimal(self):
         d=self.draft();d['targets']=[dict(price='94000',percent='33.3'),dict(price='95000',percent='66.7')]
         p=make_plan(d,'id',time.time());self.assertEqual(p['sizing'],dict(kind='NOTIONAL',amount='100',currency='USDT'));self.assertEqual(p['targets'][0]['fraction'],'0.333')
+        self.assertEqual(p['targets'][1]['fraction'], '0.667')
 
     def test_reviewed_entry_window(self):
         from datetime import datetime
@@ -1497,7 +1564,12 @@ class TerminalPlanCompilerTests(unittest.TestCase):
     def test_price_match_retains_reference_but_is_an_explicit_order_option(self):
         d=self.draft();d['options']=dict(tif='IOC',stp='',priceMatch='QUEUE',expires='')
         p=make_plan(d,'id',time.time());self.assertEqual(p['entry']['order_options']['price_match'],'QUEUE')
+        self.assertEqual(p['entry']['reference_price'], d['entry'])
+        self.assertEqual(p['entry']['order_options']['time_in_force'], 'IOC')
 
     def test_gtd_requires_utc_epoch_not_server_local_time(self):
         d=self.draft();d['options']=dict(tif='GTD',stp='',expires='2099-01-01T00:00')
         with self.assertRaisesRegex(BotError,'GTD_UTC'):make_plan(d,'id',time.time())
+        d['options']['expires_ms'] = 4070908800000
+        plan = make_plan(d, 'id', time.time())
+        self.assertEqual(plan['entry']['order_options']['good_till_date'], 4070908800000)

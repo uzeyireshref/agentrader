@@ -65,11 +65,14 @@ class ExchangeCommandTests(unittest.TestCase):
         p=self.prepare();self.assertEqual(self.apply(p)['state'],'APPLIED')
         self.store.close();self.store=StateStore(self.path);self.s=ExchangeCommands(self.x,self.store,'owner')
         self.apply(p);self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.x.leverage, 20)
+        self.assertEqual(self.s.show(p['command_id'])['state'], 'APPLIED')
     def test_noop(self):
         self.x.leverage=20;p=self.prepare();self.assertEqual(self.apply(p)['state'],'APPLIED');self.assertEqual(self.x.calls,[])
     def test_cancel_both_intents(self):
         p=self.prepare();self.s.cancel(p['command_id'],p['digest']);self.apply(p)
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.db.execute('SELECT state FROM account_commands').fetchone()[0],'CANCELED')
+        self.assertEqual(self.s.show(p['command_id'])['state'], 'CANCELED')
     def test_expired_no_send(self):
         p=self.prepare()
         with patch('agentrader.bot.exchange_commands.time.time',return_value=p['expires_at']+1):
@@ -83,6 +86,8 @@ class ExchangeCommandTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls),1)
     def test_lost_response_reconciles(self):
         self.x.lose_response=True;p=self.prepare();self.assertEqual(self.apply(p)['state'],'APPLIED');self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.x.leverage, 20)
+        self.assertFalse(self.store.unresolved_account_command())
     def test_unknown_never_automatically_reposts_and_blocks_other_mutation(self):
         def uncertain(*args):
             self.x.calls.append(args);raise ExchangeError('secret',delivery_status='UNKNOWN')
@@ -91,6 +96,8 @@ class ExchangeCommandTests(unittest.TestCase):
         other=self.prepare(key='two')
         with self.assertRaises(ValueError):self.apply(other)
         self.x.leverage=20;self.assertEqual(self.s.reconcile(p['command_id'])['state'],'APPLIED');self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.x.leverage, 20)
+        self.assertFalse(self.store.unresolved_account_command())
     def test_crash_before_child_claim_retires_unsent(self):
         p=self.prepare()
         with patch.object(AccountCommands,'apply',side_effect=RuntimeError('crash')):
@@ -103,14 +110,19 @@ class ExchangeCommandTests(unittest.TestCase):
         with patch.object(AccountCommands,'apply',crash):
             with self.assertRaises(RuntimeError):self.apply(p)
         self.assertEqual(self.s.reconcile(p['command_id'])['state'],'APPLIED');self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.x.leverage, 20)
+        self.assertFalse(self.store.unresolved_account_command())
     def test_mark_selected_snapshot_duplicate(self):
         p=self.prepare('GET_MARK_PRICE');r=self.apply(p);self.assertEqual(r['state'],'APPLIED');self.assertNotIn('hidden',json.dumps(r))
+        self.assertEqual((r['result']['symbol'], r['result']['mark_price']), ('BTCUSDT', '100'))
         n=len(self.x.reads);self.apply(p);self.assertEqual(len(self.x.reads),n)
     def test_stale_mark_explicit_read_recovery(self):
         self.x.stale=True;p=self.prepare('GET_MARK_PRICE');self.assertEqual(self.apply(p)['state'],'READ_FAILED')
         self.x.stale=False;self.assertEqual(self.s.reconcile(p['command_id'])['state'],'APPLIED');self.assertEqual(self.x.calls,[])
     def test_query_identity_and_selected_result(self):
         p=self.prepare('QUERY_ORDER');r=self.apply(p);self.assertEqual(r['state'],'APPLIED');self.assertNotIn('hidden',json.dumps(r))
+        self.assertEqual(r['result'], dict(symbol='BTCUSDT', orderId=7, clientOrderId='my-order',
+                                           status='PARTIALLY_FILLED', origQty='2', executedQty='1'))
         self.x.bad_order=True;p=self.prepare('QUERY_ORDER','two');self.assertEqual(self.apply(p)['state'],'READ_FAILED')
     def test_owner_and_digest_integrity(self):
         p=self.prepare('GET_MARK_PRICE')

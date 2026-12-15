@@ -9,11 +9,20 @@ from agentrader.chart.drawings.service import DrawingService
 
 class ScenarioTests(unittest.TestCase):
  @classmethod
- def setUpClass(cls):cls.report=run_suite()
+ def setUpClass(cls):
+  cls.report = run_suite()
+  spec = json.loads((ROOT/'docs/chart/contracts/chart-dry-run-v1.json').read_text(encoding='utf-8'))
+  cls.expected = {case['id']: case['expected'] for case in spec['cases']}
+  # DR01 predates the proof gate. Missing proof now has a specific rejection.
+  cls.expected['DR01']['reason'] = 'INVALID_PACKET'
 
 def scenario_test(id):
  def test(self):
-  r=next(x for x in self.report['cases'] if x['id']==id);self.assertTrue(r['passed'],{k:v for k,v in r.items() if k!='evidence'})
+  r, = [case for case in self.report['cases'] if case['id'] == id]
+  self.assertTrue(r['passed'], {k:v for k,v in r.items() if k!='evidence'})
+  expected = self.expected[id]
+  self.assertEqual(r['expected'], expected)
+  self.assertEqual({key: r['observed'][key] for key in expected}, expected)
  return test
 for i in range(1,37):setattr(ScenarioTests,'test_DR'+str(i).zfill(2),scenario_test('DR'+str(i).zfill(2)))
 

@@ -72,12 +72,16 @@ class HistoryCollectorTests(unittest.TestCase):
         x=QueryExchange();x.rows=[order(i) for i in range(2501)]
         r=collect(x,'ORDERS','BTCUSDT',10,10,now_ms=20,page_size=1000,max_requests=20)
         self.assertTrue(r['complete'],r);self.assertEqual(r['record_count'],2501)
+        self.assertCountEqual([(row['orderId'], row['clientOrderId']) for row in r['records']],
+                              [(i+1, 'order-'+str(i)) for i in range(2501)])
         self.assertTrue(any(p.get('orderId')==0 for _,_,p in x.calls))
     def test_algo_parent_and_normal_child_namespace_are_not_collapsed(self):
         x=QueryExchange();x.rows=[order(i,algo=True) for i in range(1001)]
         r=collect(x,'ALGO_ORDERS','BTCUSDT',10,10,now_ms=20,page_size=1000,max_requests=20)
         self.assertTrue(r['pagination_complete']);self.assertFalse(r['complete']);self.assertEqual(r['namespace'],'ALGO')
         self.assertEqual(r['record_count'],1001);self.assertIn('actualOrderId',r['records'][0])
+        self.assertCountEqual([(row['algoId'], row['actualOrderId']) for row in r['records']],
+                              [(i+1, i+10000) for i in range(1001)])
     def test_force_order_saturated_millisecond_is_not_claimed_complete(self):
         x=QueryExchange();x.rows=[order(i) for i in range(101)]
         r=collect(x,'FORCE_ORDERS','BTCUSDT',10,10,now_ms=20,page_size=100,max_requests=20)
@@ -87,6 +91,8 @@ class HistoryCollectorTests(unittest.TestCase):
         x.rows.append(dict(tranId=1,time=1,incomeType='REALIZED_PNL',asset='USDT',income='1'))
         r=collect(x,'INCOME',None,0,10,now_ms=20,page_size=5,max_requests=100)
         self.assertTrue(r['complete'],r);self.assertEqual(r['record_count'],22)
+        self.assertCountEqual([(r['tranId'], r['incomeType'], r['time'], r['income']) for r in r['records']],
+                              [(i, 'COMMISSION', i//2, '-.1') for i in range(21)] + [(1,'REALIZED_PNL',1,'1')])
     def test_history_inserted_between_sweeps_invalidates_completeness(self):
         x=QueryExchange();x.rows=[order(1)];calls=[0]
         def change(path,p):
@@ -106,12 +112,15 @@ class HistoryCollectorTests(unittest.TestCase):
         x.rows.extend([dict(symbol='BTCUSDT',id=1001,orderId=2,side='BUY',qty='.001',time=7*DAY+1),dict(symbol='BTCUSDT',id=1002,orderId=3,side='BUY',qty='.001',time=8*DAY+1)])
         r=collect(x,'TRADES','BTCUSDT',0,8*DAY,now_ms=8*DAY,page_size=1000,max_requests=20)
         self.assertTrue(r['complete'],r);self.assertEqual(r['record_count'],1002)
+        self.assertCountEqual([(t['id'], t['orderId'], t['time']) for t in r['records']],
+                              [(i, 1, 10) for i in range(1001)] + [(1001, 2, 7*DAY+1)])
         self.assertTrue(all('fromId' not in p or not {'startTime','endTime'}&p.keys() for _,_,p in x.calls))
     def test_identical_margin_events_are_preserved_as_multiplicity_not_deduplicated(self):
         x=QueryExchange();row=dict(symbol='BTCUSDT',positionSide='BOTH',type=1,time=10,amount='10',asset='USDT')
         x.rows=[row,dict(row)]
         r=collect(x,'POSITION_MARGIN','BTCUSDT',0,20,now_ms=20,page_size=10,max_requests=10)
         self.assertEqual(r['record_count'],2);self.assertFalse(r['complete']);self.assertTrue(r['pagination_complete'])
+        self.assertEqual(r['records'], [row, row])
     def test_trade_record_budget_stops_inside_id_pagination(self):
         x=QueryExchange();x.rows=[dict(symbol='BTCUSDT',id=i,orderId=1,side='BUY',qty='.001',time=10) for i in range(10)]
         with patch('agentrader.bot.query_history.MAX_RECORDS',3):
@@ -122,6 +131,8 @@ class HistoryCollectorTests(unittest.TestCase):
             amendment={'modifyId':i,'price':{'before':'100','after':'99'},'origQty':{'before':'1','after':'.9'}}) for i in range(250)]
         r=collect(x,'AMENDMENTS','BTCUSDT',0,249,now_ms=250,page_size=100,max_requests=50,selector={'orderId':1})
         self.assertTrue(r['complete'],r);self.assertEqual(r['record_count'],250)
+        self.assertCountEqual([(a['amendmentId'], a['amendment']['modifyId'], a['amendment']['price']['after'])
+                               for a in r['records']], [(i, i, '99') for i in range(250)])
     def test_conflicting_identity_and_bad_timestamp_do_not_complete(self):
         x=QueryExchange();x.rows=[order(1),order(1)|{'executedQty':'0'}]
         self.assertFalse(collect(x,'ORDERS','BTCUSDT',0,20,now_ms=20,page_size=10,max_requests=10)['complete'])
@@ -270,7 +281,16 @@ class QueryCommandTests(unittest.TestCase):
         file=Path(self.temp.name)/'read.json';file.write_text(json.dumps(self.request()),encoding='utf-8')
         call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='g10'):
-            p=call(['prepare',str(file)]);call(['show',p['command_id']]);call(['apply',p['command_id'],'--digest',p['digest']]);call(['reconcile',p['command_id']])
+            p = call(['prepare', str(file)])
+            cid = p['command_id']
+            self.assertEqual(call(['show', cid])['state'], 'PREPARED')
+            self.assertEqual(self.x.calls, [])
+            result = call(['apply', cid, '--digest', p['digest']])
+            self.assertEqual(result['state'], 'APPLIED')
+            self.assertEqual(result['result']['data'], [])
+            recovered = call(['reconcile', cid])
+            self.assertEqual((recovered['command_id'], recovered['state']), (cid, 'APPLIED'))
+            self.assertEqual(recovered['result'], result['result'])
         self.assertEqual(len(self.x.calls),1)
 
 

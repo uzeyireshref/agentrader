@@ -30,12 +30,16 @@ class TimerAdmissionTests(unittest.TestCase):
             timer_job_admission(self.engine,self.timers,self.inbox,self.job,now_ms=before['last_attempt_ms'],budget_ms=1000)
 
     def test_expiry_rollback_and_wrong_source_never_extend_authority(self):
+        before = dict(self.f.store.db.execute('SELECT * FROM cancel_timers').fetchone())
         for shift in (-1,31000):
             row=self.f.store.db.execute('SELECT * FROM cancel_timers').fetchone()
             with self.assertRaisesRegex(BotError,'PRIORITY'):
                 timer_job_admission(self.engine,self.timers,self.inbox,self.job,now_ms=row['last_attempt_ms']+shift)
         with self.assertRaisesRegex(BotError,'CONTEXT'):
             timer_job_admission(self.engine,{next(iter(self.timers)):'wrong'},self.inbox,self.job)
+
+        self.assertEqual(dict(self.f.store.db.execute('SELECT * FROM cancel_timers').fetchone()), before)
+        self.assertEqual(len(self.f.posts()), 1)
 
     def test_timer_query_and_disable_review_remain_available(self):
         for op in (timers.DISABLE,timers.QUERY):

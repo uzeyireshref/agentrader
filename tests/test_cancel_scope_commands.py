@@ -92,13 +92,18 @@ class CancelScopeTests(unittest.TestCase):
         self.x.add_normal('manual');self.x.add_algo('algo');targets=[{'namespace':'NORMAL','client_id':'manual'},{'namespace':'ALGO','client_id':'algo'}]
         _,r=self.execute(self.request(targets=targets));self.assertEqual(r['state'],'APPLIED');self.assertEqual(len(self.deletes()),2)
         self.assertTrue(any('orderId' in p for _,_,p in self.deletes()));self.assertTrue(any('algoId' in p for _,_,p in self.deletes()))
+        self.assertEqual(self.x.algos['algo']['algoStatus'], 'CANCELED')
+        self.assertEqual(self.x.orders['manual']['status'], 'CANCELED')
     def test_symbol_scope_does_not_include_new_or_other_symbol_orders(self):
         self.x.add_normal('manual');self.x.add_normal('eth','ETHUSDT');p=self.commands.prepare(self.request(SYMBOL))
         self.x.add_normal('late');r=self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(r['state'],'APPLIED');self.assertEqual(self.x.orders['late']['status'],'NEW');self.assertEqual(self.x.orders['eth']['status'],'NEW')
+        self.assertEqual(self.x.orders['manual']['status'], 'CANCELED')
     def test_account_scope_cancels_both_namespaces_across_symbols(self):
         self.x.add_normal('manual');self.x.add_algo('eth-algo','ETHUSDT');_,r=self.execute(self.request(ACCOUNT))
         self.assertEqual(r['state'],'APPLIED');self.assertEqual(len(r['result']['orders']),2)
+        self.assertEqual(self.x.algos['eth-algo']['algoStatus'], 'CANCELED')
+        self.assertEqual(self.x.orders['manual']['status'], 'CANCELED')
     def test_account_scope_requires_true_and_rejects_symbol_alias(self):
         r=self.request(ACCOUNT);r['scope']={'account_wide':False}
         with self.assertRaises(ValueError):self.commands.prepare(r)
@@ -109,6 +114,8 @@ class CancelScopeTests(unittest.TestCase):
         _,r=self.execute(request);self.assertEqual(r['state'],'APPLIED')
         self.assertIsNotNone(self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone())
         self.assertEqual(runner.manage(s['id'],True)['state'],'CLOSED')
+        self.assertEqual(runner.book.state(s['id']), 'RELEASED')
+        self.assertEqual(self.x.amounts['BTCUSDT'], 0)
 
     def test_expired_owned_cancel_cannot_defer_a_delete_to_monitor(self):
         runner,session=self.managed(True)
@@ -178,6 +185,7 @@ class CancelScopeTests(unittest.TestCase):
     def test_lost_response_reconciles_without_another_delete(self):
         self.x.add_normal('manual');self.x.lost_ids={'manual'};p,r=self.execute();self.assertEqual(r['state'],'APPLIED')
         self.commands.apply(p['command_id'],p['digest'],execute=True);self.assertEqual(len(self.deletes()),1)
+        self.assertEqual(self.x.orders['manual']['status'], 'CANCELED')
 
     def test_lost_response_terminal_observation_resolves_persistent_cancel_aliases(self):
         from agentrader.bot.uncertainty import uncertain_financial

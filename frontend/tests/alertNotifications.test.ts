@@ -9,6 +9,10 @@ test('initial history is baselined and repeated, reordered events cannot notify 
 });
 test('reconnect backlog is unread but stale or future events do not produce disruptive delivery',()=>{
  const result=collectEvents({seen:[],unread:[]},[event('future',1010),event('fresh',999),event('stale',100)],1000);
+ const bounds = collectEvents({seen:[],unread:[]},
+   [event('old',879),event('lower',880),event('upper',1005),event('ahead',1006)],1000);
+ assert.deepEqual(bounds.fresh.map(e=>e.id).sort(), ['lower','upper']);
+ assert.deepEqual(collectEvents(bounds.state,[event('ahead',1006)],1006).fresh,[]);
  assert.deepEqual(result.fresh.map(e=>e.id),['fresh']);assert.deepEqual(result.state.unread,['stale','fresh','future']);
 });
 test('notification preferences fail to safe defaults and validate serialized receipt state',()=>{

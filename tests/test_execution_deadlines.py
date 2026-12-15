@@ -229,6 +229,12 @@ class ExecutionDeadlineTests(unittest.TestCase):
             self.assertEqual(result['status'], 'protected')
             self.assertEqual(len(f.backend.orders), 1)
             self.assertEqual(len(f.backend.algos), 2)
+            order, = f.backend.orders.values()
+            self.assertEqual(order['status'], 'FILLED')
+            self.assertCountEqual(
+                [(a['type'], a['algoStatus'], a['side'], a['closePosition'], 'quantity' in a) for a in f.backend.algos.values()],
+                [(kind, 'NEW', 'SELL', 'true', False) for kind in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')],
+            )
             self.assertEqual(f.store.db.execute(
                 'SELECT count(*) FROM ws_deliveries WHERE state=\'ACKNOWLEDGED\''
             ).fetchone()[0], 3)

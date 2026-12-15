@@ -1,6 +1,7 @@
 """SINGLE restore recovery with isolated broker views and durable intents."""
 from contextlib import closing
 import json
+from decimal import Decimal
 from pathlib import Path
 import subprocess
 import sys
@@ -78,6 +79,22 @@ def recovery_required(case, kind, stop, target):
     case.x.algos[target if kind == 'target' else stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[target if kind == 'target' else stop].get('updateTime', 0) + 1)
     if kind == 'exit':
         case.x.price = '79999'
+
+
+def assert_recovery_delivery(case, sid, kind, owned):
+    (method, route, params), = case.x.calls
+    cid = latest(case.store.active_session(sid), kind)
+    assert method == 'POST' and params['side'] == 'SELL'
+    assert case.runner.book.state(sid) == 'COMMITTED'
+    if kind == 'exit':
+        assert route == '/fapi/v1/order' and params['newClientOrderId'] == cid
+        assert params['reduceOnly'] == 'true' and case.x.amount == 0
+        assert case.x.orders[cid]['status'] == 'FILLED' and case.store.intent(cid)['state'] == 'FILLED'
+    else:
+        assert route == '/fapi/v1/algoOrder' and params['clientAlgoId'] == cid
+        assert case.x.amount == owned > 0 and case.store.intent(cid)['state'] == 'NEW'
+        assert cid in case.x.algos and case.x.algos[cid]['algoStatus'] == 'NEW'
+        assert case.x.algos[cid]['orderType'] == ('STOP_MARKET' if kind == 'stop' else 'TAKE_PROFIT_MARKET')
 
 
 def expire(runner, sid):
@@ -160,9 +177,12 @@ def test_unproven_delivery_blocks_mutations(single, kind, state):
         case.x.algos[stop].update(algoStatus='EXPIRED', updateTime=case.x.algos[stop].get('updateTime', 0) + 1)
         case.x.price = '80001'
     with closing(StateStore(case.path)) as store:
+        runner = reopen(case, store)
+        owned = case.x.amount
         with pytest.raises((ExchangeError, ValueError)):
-            reopen(case, store).manage(sid, True)
+            runner.manage(sid, True)
         assert store.intent(cid)['state'] == state
+        assert runner.book.state(sid) == 'COMMITTED' and case.x.amount == owned > 0
     assert not case.x.calls
 
 
@@ -211,7 +231,10 @@ def test_acceptance_without_response_uses_original_order(single, kind):
         assert store.intent(cid)['state'] == 'UNKNOWN'
         broker[cid] = actual | {'updateTime': 200}
         runner.manage(sid, True)
-        assert store.intent(cid)['state'] in ('NEW', 'FILLED')
+        assert store.intent(cid)['state'] == ('FILLED' if kind == 'exit' else 'NEW')
+        key = 'orderId' if kind == 'exit' else 'algoId'
+        assert json.loads(store.intent(cid)['response'])[key] == actual[key]
+        assert runner.book.state(sid) == 'COMMITTED'
         assert len(case.x.calls) == 1
 
 
@@ -257,8 +280,9 @@ def test_absence_lookup_error_cannot_authorize_retry(single, kind):
         with pytest.raises(ExchangeError, match='read failed'):
             case.runner.manage(sid, True)
     assert case.store.intent(cid) == before and not case.x.calls
+    owned = case.x.amount
     case.runner.manage(sid, True)
-    assert len(case.x.calls) == 1
+    assert_recovery_delivery(case, sid, kind, owned)
 
 
 @pytest.mark.parametrize('kind', ['stop', 'target', 'exit'])
@@ -273,8 +297,9 @@ def test_temporary_preflight_read_failure_is_unsent(single, kind):
     cid = latest(case.store.active_session(sid), kind)
     assert definitely_unsent(case.store.intent(cid))
     assert case.store.halt_reason() is None and case.x.calls == []
+    owned = case.x.amount
     case.runner.manage(sid, True)
-    assert len(case.x.calls) == 1
+    assert_recovery_delivery(case, sid, kind, owned)
 
 
 def test_owned_target_fill_with_untriggered_expired_stop(single):
@@ -491,10 +516,12 @@ def test_active_target_evidence_required_to_replace_lost_stop(single, conflict):
         validate_before_send(*args, **kwargs)
         at_send = True
 
+    observed = []
     def inconsistent(path, params=None):
         rows = read(path, params)
         if path != '/fapi/v1/openAlgoOrders' or (conflict.startswith('preflight') and not at_send):
             return rows
+        observed.append(at_send)
         if conflict == 'read_error':
             raise ExchangeError('read unavailable', delivery_status='READ_FAILED', retryable=True)
         if conflict in ('missing', 'preflight'):
@@ -509,6 +536,7 @@ def test_active_target_evidence_required_to_replace_lost_stop(single, conflict):
         with pytest.raises((ExchangeError, ValueError)):
             case.runner.manage(sid, True)
     assert not case.x.calls and case.runner.book.state(sid) == 'COMMITTED'
+    assert observed and (not conflict.startswith('preflight') or all(observed))
     case.x.algos[target]['updateTime'] = 200
     assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
     assert len(case.x.calls) == 1 and case.x.algos[target]['algoStatus'] == 'NEW'
@@ -641,6 +669,10 @@ def test_normalized_evidence_cli(single, tmp_path, variant, allowed):
         [(method, path, params)] = data['calls']
         assert (method, path, params['type']) == ('POST', '/fapi/v1/algoOrder', 'TAKE_PROFIT_MARKET')
         assert data['algos'][stop]['algoStatus'] == 'NEW'
+        target_id = latest(case.store.active_session(sid), 'target')
+        assert params['clientAlgoId'] == target_id
+        assert data['algos'][target_id]['algoStatus'] == 'NEW'
+        assert Decimal(data['amount']) == case.x.amount > 0
         assert case.runner.book.state(sid) == 'COMMITTED'
         if variant == 'normal_alias':
             saved = case.store.intent(case.store.active_session(sid)['entry_id'])
@@ -752,7 +784,7 @@ def run_interrupted_cli(single, tmp_path, kind, phase, crossed=False, terminal=N
                 continue
             assert resumed.returncode == 0, resumed.stderr
             assert json.loads(resumed.stdout)['state'] == ('EXIT_SUBMITTED' if turn == 0 else 'CLEANUP_REQUIRED')
-            assert len(view['calls']) == len(before) + 1 and float(view['amount']) == 0
+            assert len(view['calls']) == len(before) + 1 and Decimal(view['amount']) == 0
             method, route, params = view['calls'][-1]
             assert (method, route, params['reduceOnly'], params['quantity']) == ('POST', '/fapi/v1/order', 'true', '0.0004')
             assert case.store.active_session(sid)['exits'][-1]['stop_client_id'] == cid
@@ -766,10 +798,23 @@ def run_interrupted_cli(single, tmp_path, kind, phase, crossed=False, terminal=N
     view = json.loads(snapshot.read_text())
     assert len(view['calls']) == int(phase != 'transport')
     if phase == 'transport':
+        assert Decimal(view['amount']) == case.x.amount
         assert resumed.returncode != 0
         assert case.store.intent(cid)['state'] == 'SUBMITTING'
     else:
         assert resumed.returncode == 0, resumed.stderr
+        method, route, payload = view['calls'][0]
+        assert method == 'POST' and payload['side'] == 'SELL'
+        if kind == 'exit':
+            assert route == '/fapi/v1/order' and payload['reduceOnly'] == 'true'
+            assert Decimal(view['amount']) == 0 and view['orders'][payload['newClientOrderId']]['status'] == 'FILLED'
+        else:
+            assert route == '/fapi/v1/algoOrder' and Decimal(view['amount']) == case.x.amount
+            order = view['algos'][payload['clientAlgoId']]
+            assert order['algoStatus'] == 'NEW'
+            assert order['orderType'] == ('STOP_MARKET' if kind == 'stop' else 'TAKE_PROFIT_MARKET')
+        current = latest(case.store.active_session(sid), kind)
+        assert payload['newClientOrderId' if kind == 'exit' else 'clientAlgoId'] == current
         assert json.loads(resumed.stdout)['state'] == (
             'CLEANUP_REQUIRED' if kind == 'exit' and phase in ('accepted', 'before_commit') else
             {'stop': 'STOP_MOVED', 'target': 'MANAGING', 'exit': 'EXIT_SUBMITTED'}[kind])

@@ -1,5 +1,6 @@
 """Timed commands must carry review authority all the way to wire dispatch."""
 from contextlib import contextmanager
+from copy import deepcopy
 import ast
 import io
 import json
@@ -67,13 +68,17 @@ class CommandDeadlineTests(unittest.TestCase):
             result, sent = self.apply_at_boundary(f, lambda: f.apply(prepared))
             self.assertEqual(sent, [])
             self.assertEqual(result['state'], 'NOT_SENT')
+            self.assertEqual(f.x.leverage, 10)
+            self.assertEqual(f.store.db.execute('SELECT state FROM account_commands').fetchone()[0], 'NOT_SENT')
 
     def test_amend_review_expires_at_rest_dispatch(self):
         with self.fixture(amend.OrderAmendTests) as f:
             _, _, prepared = f.prepared()
+            before = deepcopy(f.x.orders)
             result, sent = self.apply_at_boundary(f, lambda: f.apply(prepared))
             self.assertEqual(sent, [])
             self.assertEqual(result['state'], 'NOT_SENT')
+            self.assertEqual(f.x.orders, before)
 
     def test_margin_review_expires_at_rest_dispatch(self):
         with self.fixture(margin.IsolatedMarginTests) as f:
@@ -85,11 +90,13 @@ class CommandDeadlineTests(unittest.TestCase):
     def test_native_trailing_review_expires_without_touching_core_protection(self):
         with self.fixture(trailing.NativeTrailingTests) as f:
             prepared = f.commands.prepare(f.request())
+            before = deepcopy(f.x.algos)
             result, sent = self.apply_at_boundary(f, lambda: f.commands.apply(
                 prepared['command_id'], prepared['digest'], execute=True))
             self.assertEqual(sent, [])
             self.assertEqual(result['state'], 'NOT_SENT')
             self.assertEqual(len(f.x.algos), 2)
+            self.assertEqual(f.x.algos, before)
 
     def test_selected_cancel_review_expires_at_rest_dispatch(self):
         with self.fixture(cancel.CancelScopeTests) as f:
@@ -98,6 +105,7 @@ class CommandDeadlineTests(unittest.TestCase):
             _, sent = self.apply_at_boundary(f, lambda: f.commands.apply(
                 prepared['command_id'], prepared['digest'], execute=True))
             self.assertEqual(sent, [])
+            self.assertEqual(f.x.orders['manual']['status'], 'NEW')
             states = f.store.db.execute('SELECT DISTINCT state FROM v2_cancellations').fetchall()
             self.assertEqual([row[0] for row in states], ['NOT_SENT'])
 
@@ -138,7 +146,8 @@ class CommandDeadlineTests(unittest.TestCase):
         with self.fixture(account.AccountCommandTests) as f:
             prepared = f.command()
             result, sent = self.apply_at_boundary(f, lambda: f.apply(prepared), offset=-.001)
-            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent, [('POST', '/fapi/v1/leverage')])
+            self.assertEqual(f.x.leverage, 20)
             self.assertEqual(result['state'], 'APPLIED')
 
     def test_expired_account_command_cannot_revive_after_reopen(self):

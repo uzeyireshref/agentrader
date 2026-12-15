@@ -43,6 +43,10 @@ test('missing, malformed, future and excessive uncertainty evidence is blocked',
  const legacy={...initialState('BTCUSDT','15m'),status:'LIVE',received_at:2000};assert.equal(checkFreshness(legacy,1000).status,'STALE');
 });
 test('a new source event cannot be smuggled in an equal-sequence heartbeat',()=>{
- const state=applyPacket(live(),{...packet,type:'update',timing:{...proof,upstream_event_time:1800000000001}},200,1100);
+ const before = live();
+ const state=applyPacket(before,{...packet,type:'update',timing:{...proof,upstream_event_time:1800000000001}},200,1100);
+ assert.equal(before.status,'LIVE');
+ assert.equal(state.timing?.upstream_event_time, proof.upstream_event_time);
+ assert.equal(state.timing_received_mono, before.timing_received_mono);
  assert.equal(state.status,'STALE');
 });

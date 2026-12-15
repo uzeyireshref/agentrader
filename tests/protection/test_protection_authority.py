@@ -53,9 +53,10 @@ def test_stale_sl_evidence_does_not_authorize_stop_cross_exit(case, entrypoint, 
     assert contradiction['state'] == 'CRITICAL_UNPROTECTED'
     conflict_intent = case.store.intent(original)
     assert conflict_intent['state'] == 'UNKNOWN'
-    persisted_time = json.loads(conflict_intent['response'])['sl_conflict_update_ms']
+    assert json.loads(conflict_intent['response'])['sl_conflict_update_ms'] == 2000
+    owned = case.x.amount
 
-    # Restart with the same temporary database. Agreement at t=1500 predates the t=2000 contradiction.
+    # Neither stale nor incomplete pairs supersede the conflict after restart.
     limits = case.runner.limits
     case.store.close()
     case.store = StateStore(case.path)
@@ -74,11 +75,8 @@ def test_stale_sl_evidence_does_not_authorize_stop_cross_exit(case, entrypoint, 
     bot, = engine.snapshot(params['symbol'])['sessions']
     local, = execution_status(case.path, owner)['active_sessions']
     reserve = case.runner.book.state(sid)
-    print('entrypoint', entrypoint, 'known conflict time', 2000, 'persisted conflict time', persisted_time,
-          'matching time', 1500, 'report', older['state'], 'session', status, 'intent', intent,
-          'snapshot', bot['state'], 'execution_status', local['state'], 'posts', len(posts), 'reserve', reserve)
-    print('additional synthetic wire', case.x.calls[2:])
-    assert len(posts) == 2 and reserve != 'RELEASED'
+    assert len(posts) == 2 and reserve == 'COMMITTED'
+    assert case.x.amount == owned > 0
     assert not any(method == 'DELETE' for method, _, _ in case.x.calls)
     assert (older['state'], status, intent, bot['state'], local['state']) == (
         'CRITICAL_UNPROTECTED', 'CRITICAL_UNPROTECTED', 'UNKNOWN',
@@ -224,6 +222,7 @@ def test_committed_action_rechecked_at_first_write(case, monkeypatch, invalidate
         assert not writes
     with pytest.raises(ExchangeError):
         action.send(exchange, 'POST', proposal['path'], params)
+    assert len(writes) == int(invalidate == 'none')
     assert case.x.calls == baseline
     assert case.runner.book.state(sid) == 'COMMITTED'
 
@@ -316,10 +315,16 @@ def test_not_sent_absence_observation_persists_newer_positive_conflict(case):
     params = session['protections'][0]['params']
     active = dict(params, algoId=70, algoStatus='NEW', orderType='STOP_MARKET', updateTime=1500)
     case.x.algos[cid] = dict(active, triggerPrice='77999', updateTime=2000)
-    try:
+    from agentrader.bot.single_recovery import ProtectionEvidenceError, definitely_unsent
+    with pytest.raises(ValueError, match='uzlaştırma gerekli') as blocked:
         case.runner.manage(sid, True)
-    except ValueError:
-        pass
+    assert isinstance(blocked.value.__cause__, ProtectionEvidenceError)
+    intent = case.store.intent(cid)
+    evidence = json.loads(intent['response'])
+    assert intent['state'] == 'REJECTED' and evidence['delivery_status'] == 'NOT_SENT'
+    assert evidence['broker_observed'] and not definitely_unsent(intent)
+    assert len(posts) == 2 and case.runner.book.state(sid) == 'COMMITTED'
+    lookups.clear()
     floor = case.runner._protection_journal(session).order(cid).get('floor')
     case.x.algos[cid] = active
     case.x.price = '78000'

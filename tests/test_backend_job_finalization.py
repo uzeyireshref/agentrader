@@ -155,7 +155,23 @@ def test_unclassified_confirm_error_preserves_unknown_and_requires_review(termin
         assert perform(*args, **kwargs)['state'] == 'UNKNOWN'
         raise error_type('execution report not available')
 
-    case.x.request = lost_response
+    if error_type is RuntimeError:
+        case.x.request = lost_response
+    else:
+        send = case.x.request
+        read = case.x.get
+
+        def unavailable_after_write(path, params=None):
+            if case.x.calls and path.endswith('symbolConfig'):
+                raise ExchangeError('readback unavailable', delivery_status='READ_FAILED')
+            return read(path, params)
+
+        def accepted_without_ack(*args):
+            send(*args)
+            raise ExchangeError('lost acknowledgment', delivery_status='UNKNOWN')
+
+        case.x.get = unavailable_after_write
+        case.x.request = accepted_without_ack
     with patch.object(case.engine, 'perform', side_effect=no_report):
         outcome = run_bot_worker(case.settings, execute=True, once=True, factory=case.factory)
     assert outcome['job_id'] == jid and outcome['state'] == 'NEEDS_REVIEW'
@@ -165,3 +181,5 @@ def test_unclassified_confirm_error_preserves_unknown_and_requires_review(termin
     assert 'FINANCIAL_DELIVERY_UNCERTAIN' in case.inbox.status()['readiness']['reasons']
     assert run_bot_worker(case.settings, execute=True, once=True, factory=case.factory) is None
     assert len(case.x.calls) == 1
+    assert case.x.leverage == (10 if error_type is RuntimeError else 20)
+    assert case.inbox.show(jid)['state'] == 'NEEDS_REVIEW'

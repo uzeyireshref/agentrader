@@ -12,6 +12,7 @@ import {
   jobProblem,
   BotJobTrackingError,
   runBotJob,
+  verifyJob,
   draftForServer,
   parseJobSummary,
   type BotJob,
@@ -468,6 +469,7 @@ export default function BotConnected({
     try {
       const job = await botRequest<BotJob>('/api/bot/reviews/' + encodeURIComponent(reviewId) + '/confirmation',undefined,undefined,work.signal, work.owner);
       if (!currentWork(work)) return;
+      verifyJob(job, 'CONFIRM', confirmationAttempt?.jobId);
       setConfirmationAttempt({reviewId, jobId: job.job_id});
       setJobs(previous => [job, ...previous.filter(row => row.job_id !== job.job_id)]);
       setError('');
@@ -550,6 +552,7 @@ export default function BotConnected({
       "/api/bot/jobs/" + encodeURIComponent(job.job_id), undefined, undefined, work.signal, work.owner,
     ).then(detail => {
       if (!currentWork(work)) return;
+      verifyJob(detail, job.action, job.job_id);
       setJobs(rows => rows.map(row =>
         row.job_id === detail.job_id && row.updated_at <= detail.updated_at ? detail : row
       ));

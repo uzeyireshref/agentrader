@@ -89,6 +89,12 @@ class BatchCommandTests(unittest.TestCase):
         self.assertEqual(result['state'],'APPLIED',result)
         s=self.store.sessions()[0]
         return self.request(AMEND,'amend',parameters={'session_id':s['id'],'changes':[{'client_id':s['entry_id'],'quantity':'.0007','price':'79800'}]})
+    def assert_protected(self, symbol):
+        self.assertEqual(self.x.amounts[symbol], number('.0007'))
+        active = self.x.get('/fapi/v1/openAlgoOrders', {'symbol': symbol})
+        self.assertCountEqual([(a['type'], a['side'], number(a['triggerPrice'])) for a in active],
+                              [('STOP_MARKET', 'SELL', 78400), ('TAKE_PROFIT_MARKET', 'SELL', 81600)])
+
     def test_create_preview_is_read_only_and_digest_covers_all_members(self):
         r=self.plans();p=self.commands.prepare(r)
         self.assertEqual(len(p['prepared_details']['batch']['members']),2);self.assertEqual(self.x.calls,[])
@@ -100,11 +106,17 @@ class BatchCommandTests(unittest.TestCase):
         self.assertEqual(r['state'],'APPLIED',r);self.assertEqual(len(self.batches('POST')),1)
         self.assertEqual({p['type'] for p in json.loads(self.batches('POST')[0]['batchOrders'])},{'MARKET','LIMIT'})
         self.assertEqual(len(self.store.sessions()),2);self.assertEqual(len(self.x.algos),2)
+        self.assert_protected('BTCUSDT')
+        self.assertEqual(self.x.amounts['ETHUSDT'], 0)
+        pending, = self.x.get('/fapi/v1/openOrders')
+        self.assertEqual((pending['symbol'], pending['status'], pending['price']), ('ETHUSDT','NEW','79900'))
         for s in self.store.sessions():self.assertEqual(self.store.db.execute('SELECT owner FROM order_projection WHERE client_id=?',(s['entry_id'],)).fetchone()[0],s['id'])
         self.commands.apply(p['command_id'],p['digest'],execute=True);self.assertEqual(len(self.batches('POST')),1)
     def test_lost_create_reply_queries_all_members_without_repost(self):
         self.x.batch_lost=True;p,r=self.execute(self.plans(types=('MARKET','MARKET')))
         self.assertEqual(r['state'],'APPLIED',r);self.commands.reconcile(p['command_id']);self.assertEqual(len(self.batches('POST')),1)
+        for symbol in self.x.prices:
+            self.assert_protected(symbol)
 
     def test_new_batch_member_is_protected_when_previous_close_overlaps(self):
         self.x.supports_trade_cursor=True
@@ -135,12 +147,16 @@ class BatchCommandTests(unittest.TestCase):
         self.x.missing={missing};self.x.batch_lost=True;p,result=self.execute(r)
         self.assertEqual(result['state'],'UNKNOWN',result);self.assertTrue(self.store.halt_reason())
         self.assertEqual(len(self.x.algos),2);self.assertTrue(all(p['symbol']=='BTCUSDT' for p in self.x.algos.values()))
+        self.assert_protected('BTCUSDT')
+        self.assertEqual(self.x.amounts['ETHUSDT'], 0)
         self.store.close();self.store=StateStore(self.path);self.commands=ExchangeCommands(self.x,self.store,self.owner)
         self.commands.reconcile(p['command_id']);self.commands.apply(p['command_id'],p['digest'],execute=True);self.assertEqual(len(self.batches('POST')),1)
     def test_partial_reject_is_not_whole_group_success(self):
         r=self.plans(types=('MARKET','MARKET'));self.x.reject={'agt-'+__import__('hashlib').sha256(b'ethusdt:1:entry').hexdigest()[:28]}
         _,result=self.execute(r);self.assertEqual(result['state'],'FINAL_WITH_ERRORS',result)
         self.assertEqual(len(self.batches('POST')),1);self.assertEqual(len(self.x.algos),2)
+        self.assert_protected('BTCUSDT')
+        self.assertEqual(self.x.amounts['ETHUSDT'], 0)
     def test_group_risk_limit_cannot_be_bypassed_by_small_members(self):
         r=self.plans();r['parameters']['risk_limits']['max_notional']='100'
         with self.assertRaises(ValueError):self.commands.prepare(r)
@@ -189,17 +205,41 @@ class BatchCommandTests(unittest.TestCase):
         runner=SingleRunner(PlanService(self.store,self.owner),self.x,risk_limits(request['parameters']['risk_limits']))
         for s in self.store.sessions():runner.manage(s['id'],execute=True)
         self.assertEqual(self.commands.reconcile(p['command_id'])['state'],'APPLIED');self.assertEqual(len(self.x.algos),4)
+        for symbol in self.x.prices:
+            self.assert_protected(symbol)
         self.assertEqual(len(self.batches('POST')),1)
+    def assert_limit_policy(self, policy):
+        self.x.limit_pending = policy == 'GTX'
+        _, result = self.execute(self.plans(types=('LIMIT',), options={'time_in_force': policy}))
+        self.assertEqual(result['state'], 'APPLIED', result)
+        batch, = self.batches('POST')
+        sent, = json.loads(batch['batchOrders'])
+        order = self.x.orders[sent['newClientOrderId']]
+        self.assertEqual((sent['timeInForce'], order['timeInForce']), (policy, policy))
+        if policy == 'GTX':
+            self.assertEqual(order['status'], 'NEW')
+            self.assertEqual(self.x.amounts['BTCUSDT'], 0)
+        else:
+            self.assertEqual(order['status'], 'FILLED')
+            self.assert_protected('BTCUSDT')
+
     def test_create_ioc(self):
-        _,r=self.execute(self.plans(types=('LIMIT',),options={'time_in_force':'IOC'}));self.assertEqual(r['state'],'APPLIED',r)
+        self.assert_limit_policy('IOC')
+
     def test_create_fok(self):
-        _,r=self.execute(self.plans(types=('LIMIT',),options={'time_in_force':'FOK'}));self.assertEqual(r['state'],'APPLIED',r)
+        self.assert_limit_policy('FOK')
+
     def test_create_gtx(self):
-        _,r=self.execute(self.plans(types=('LIMIT',),options={'time_in_force':'GTX'}));self.assertEqual(r['state'],'APPLIED',r)
+        self.assert_limit_policy('GTX')
+
     def test_create_gtd_and_stp(self):
+        self.x.limit_pending = True
         _,r=self.execute(self.plans(types=('LIMIT',),options={'time_in_force':'GTD','good_till_date':int(time.time()*1000)+800999,'self_trade_prevention_mode':'EXPIRE_BOTH'}))
         self.assertEqual(r['state'],'APPLIED',r);order=json.loads(self.batches('POST')[0]['batchOrders'])[0]
         self.assertEqual(order['goodTillDate']%1000,0);self.assertEqual(order['selfTradePreventionMode'],'EXPIRE_BOTH')
+        self.assertEqual(order['timeInForce'], 'GTD')
+        resting = self.x.orders[order['newClientOrderId']]
+        self.assertEqual((resting['timeInForce'], resting['status']), ('GTD', 'NEW'))
     def test_create_price_match_is_rejected_before_any_batch_member_is_sent(self):
         from agentrader.bot.preflight_errors import PreflightRejection
         request=self.plans(types=('MARKET','LIMIT'),options={'price_match':'QUEUE_5'})
@@ -218,10 +258,13 @@ class BatchCommandTests(unittest.TestCase):
         r=self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(r['state'],'APPLIED',r);self.assertEqual(len(self.batches('DELETE')),1)
         self.assertEqual(self.x.orders['late']['status'],'NEW');self.assertEqual(len(json.loads(self.batches('DELETE')[0]['orderIdList'])),2)
+        for cid in ('manual', 'second'):
+            self.assertEqual(self.x.orders[cid]['status'], 'CANCELED')
     def test_cancel_partial_rejection_and_lost_reply_are_independent(self):
         self.x.add_normal('manual');self.x.add_normal('second');self.x.reject={'second'};self.x.batch_lost=True
         p,r=self.execute(self.cancel_request());self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(self.x.orders['manual']['status'],'CANCELED')
         self.commands.reconcile(p['command_id']);self.assertEqual(len(self.batches('DELETE')),1)
+        self.assertEqual(self.x.orders['second']['status'], 'NEW')
     def test_g07_unknown_cancel_blocks_native_batch_resend(self):
         self.x.add_normal('manual');self.x.add_normal('second');self.x.no_effect_ids={'manual','second'}
         request=self.cancel_request();request['operation']='CANCEL_SELECTED_ORDERS';self.execute(request)
@@ -235,6 +278,8 @@ class BatchCommandTests(unittest.TestCase):
         p,r=self.execute(self.amend_request());self.assertEqual(r['state'],'APPLIED',r);self.assertEqual(len(self.batches('PUT')),1)
         self.assertEqual(json.loads(self.batches('PUT')[0]['batchOrders'])[0]['orderId'],next(iter(self.x.orders.values()))['orderId'])
         self.commands.apply(p['command_id'],p['digest'],execute=True);self.assertEqual(len(self.batches('PUT')),1)
+        order, = self.x.orders.values()
+        self.assertEqual((order['status'], number(order['price']), number(order['origQty'])), ('NEW',79800,number('.0007')))
     def test_amend_lost_reply_and_delayed_history_do_not_repost(self):
         request=self.amend_request();self.x.batch_lost=True;self.x.hide_history=True
         p,r=self.execute(request);self.assertEqual(r['state'],'UNKNOWN',r);self.assertEqual(len(self.batches('PUT')),1)

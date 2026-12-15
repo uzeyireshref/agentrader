@@ -42,7 +42,11 @@ class GridExchange(ExecutionExchange):
             return [self.request('DELETE','/fapi/v1/order',{'symbol':params['symbol'],'origClientOrderId':c})
                     for c in json.loads(params['origClientOrderIdList'])]
         if method=='DELETE'and path=='/fapi/v1/order'and self.late_fill and params.get('origClientOrderId')==self.late_fill:
-            self.fill(self.late_fill);self.late_fill=None
+            # A completed fill wins the cancel race. Keep FILLED for the next detail read.
+            self.fill(self.late_fill)
+            self.late_fill = None
+            self.calls.append((method, path, dict(params)))
+            return {'code': -2011, 'msg': 'Unknown order sent.'}
         result=super().request(method,path,params)
         if method=='POST'and path=='/fapi/v1/order':
             cid=params['newClientOrderId']
@@ -54,14 +58,37 @@ class GridExchange(ExecutionExchange):
         order=self.orders[cid]
         target=number(quantity)if quantity is not None else number(order['origQty'])
         delta=target-number(order['executedQty'])
-        assert delta>=0
+        assert 0 <= delta and target <= number(order['origQty'])
         order.update(executedQty=str(target),status='FILLED'if target==number(order['origQty'])else'PARTIALLY_FILLED',
                      updateTime=int(time.time()*1000),avgPrice=order.get('price',self.price))
         self.amount+=delta*(1 if order['side']=='BUY'else -1)
         if delta:self.trades.append({'orderId':order['orderId'],'qty':str(delta),'side':order['side']})
 
 
+def assert_closed(case, sid):
+    case.assertIsNone(case.store.active_session(sid))
+    case.assertEqual(case.runner.book.state(sid), 'RELEASED')
+    case.assertEqual(case.x.amount, 0)
+    case.assertEqual(case.x.get('/fapi/v1/openOrders'), [])
+    case.assertEqual(case.x.get('/fapi/v1/openAlgoOrders'), [])
+
+
 class GridRunnerTests(unittest.TestCase):
+    def assert_cell(self, index, kind, price, qty='.0009'):
+        order = self.x.orders[self.cell(index, kind)]
+        self.assertEqual(order['status'], 'NEW')
+        self.assertEqual(order['side'], 'SELL' if kind == 'REDUCE' else 'BUY')
+        self.assertEqual(number(order['price']), price)
+        self.assertEqual(order['origQty'], str(number(qty)))
+        self.assertEqual(number(order['executedQty']), 0)
+        self.assertEqual(order.get('reduceOnly', 'false'), 'true' if kind == 'REDUCE' else 'false')
+
+    def assert_ladder(self):
+        self.assertEqual(len(self.x.get('/fapi/v1/openOrders')), 4)
+        for i, price in enumerate((73000, 74250, 75500)):
+            self.assert_cell(i, 'OPEN', price)
+        self.assert_cell(3, 'REDUCE', 78000)
+
     def test_long_cell_history_preserves_seed_and_uses_new_partial_fill(self):
         slots = [{'index': 0, 'quantity': '1', 'seed': True},
                  {'index': 1, 'quantity': '1', 'seed': False}]
@@ -119,7 +146,7 @@ class GridRunnerTests(unittest.TestCase):
             if not self.store.active_session(sid):
                 break
             self.runner.manage(sid,True)
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        assert_closed(self, sid)
 
     def test_opening_rolls_back_all_local_records_and_commits_before_order_work(self):
         assert_atomic_opening(self)
@@ -150,8 +177,10 @@ class GridRunnerTests(unittest.TestCase):
         self.authorize()
         sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
         for _ in range(6):
-            if self.runner.manage(sid,True)['state']=='GRID_RUNNING':break
-        return sid
+            state = self.runner.manage(sid, True)['state']
+            if state == 'GRID_RUNNING':
+                return sid
+        self.fail(f'GRID did not start, last state {state}')
 
     def test_cell_fill_between_history_and_position(self):
         sid=self.start()
@@ -261,14 +290,15 @@ class GridRunnerTests(unittest.TestCase):
             self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
             self.assertEqual(self.runner.book.state(sid),'COMMITTED')
             self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-            self.assertEqual(self.runner.book.state(sid),'RELEASED')
-            self.assertEqual(self.x.amount,0)
+            assert_closed(self, sid)
             self.assertEqual([number(p['quantity']) for p in closes()],list(map(number,['.0018','.0018','.0009'])))
 
     def test_preview_does_not_consume_authorization_or_reserve(self):
         self.authorize();r=self.runner.open(self.plan['plan_id'],1,False)
         self.assertEqual(r['state'],'READY');self.assertEqual(self.x.calls,[])
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'AUTHORIZED')
+        self.assertEqual(self.store.sessions(), [])
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0], 0)
 
     def test_grid_initializes_four_slots_and_protects_seed(self):
         sid=self.start()
@@ -278,6 +308,7 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')
         self.assertEqual(self.x.amount,number('.0009'))
         self.assertEqual(self.x.orders[self.cell(3,'REDUCE')]['reduceOnly'],'true')
+        self.assert_ladder()
 
     def test_stream_restart_reconciles_durable_fill_before_submitting_partner(self):
         from unittest.mock import Mock
@@ -297,15 +328,19 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(rows[-1]['state'],'GRID_ORDER_SUBMITTED')
         self.assertEqual(rows[-1]['kind'],'REDUCE')
         self.assertEqual(len(self.x.calls),before+1)
+        self.assert_cell(1, 'REDUCE', 75500)
         self.assertIsNone(self.store.pending_stream_observation(sid))
         self.assertFalse(self.store.unresolved_account_command())
 
     def test_fill_sell_refill_cycle_preserves_slot_capacity(self):
         sid=self.start();buy=self.cell(1,'OPEN');self.x.fill(buy)
         r=self.runner.manage(sid,True);self.assertEqual(r['kind'],'REDUCE')
+        self.assert_cell(1, 'REDUCE', 75500)
         sell=self.cell(1,'REDUCE');self.x.fill(sell)
         self.assertEqual(self.runner.manage(sid,True)['kind'],'OPEN')
         self.assertNotEqual(self.cell(1,'OPEN'),buy)
+        self.assert_ladder()
+        self.assertEqual(self.x.amount, number('.0009'))
         self.assertLessEqual(abs(self.x.amount),number('.0036'))
 
     def test_lowered_exchange_leverage_cap_blocks_refill_before_new_open(self):
@@ -319,34 +354,59 @@ class GridRunnerTests(unittest.TestCase):
         self.assertIn(sessions[0]['phase'],('STOPPING','CLOSED'))
 
     def test_partial_buy_cancels_remaining_then_sells_actual_fill(self):
-        sid=self.start();self.x.fill(self.cell(1,'OPEN'),'.0004')
+        sid = self.start()
+        opening = self.cell(1, 'OPEN')
+        self.x.fill(opening, '.0004')
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_PARTIAL_CANCELED')
+        self.assertEqual(self.x.orders[opening]['status'], 'CANCELED')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
         self.assertEqual(self.runner.manage(sid,True)['kind'],'REDUCE')
-        self.assertEqual(self.x.orders[self.cell(1,'REDUCE')]['origQty'],'0.0004')
+        self.assert_cell(1, 'REDUCE', 75500, '0.0004')
+        self.assertEqual(self.x.amount, number('.0013'))
 
     def test_partial_sell_never_refills_before_residual_is_sold(self):
         sid=self.start();cid=self.cell(3,'REDUCE');self.x.fill(cid,'.0004')
         self.runner.manage(sid,True)
         self.assertEqual(self.runner.manage(sid,True)['kind'],'REDUCE')
-        self.assertEqual(self.x.orders[self.cell(3,'REDUCE')]['origQty'],'0.0005')
+        self.assert_cell(3, 'REDUCE', 78000, '0.0005')
+        self.assertEqual(self.x.orders[cid]['status'], 'CANCELED')
+        self.assertEqual(self.x.amount, number('.0005'))
+        self.assertEqual({o['clientOrderId'] for o in self.x.get('/fapi/v1/openOrders')},
+                         {self.cell(i, 'OPEN') for i in range(3)} | {self.cell(3, 'REDUCE')})
 
     def test_stop_inside_band_cancels_lower_buys_and_closes_late_fill(self):
         sid=self.start();self.x.late_fill=self.cell(0,'OPEN');self.x.price='73900'
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(self.x.calls[-1][2]['quantity'],'0.0018')
+        self.assertEqual(self.x.orders[self.cell(0,'OPEN')]['status'], 'FILLED')
         self.assertEqual(self.x.calls[-1][2]['reduceOnly'],'true')
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
-        self.assertEqual(self.x.amount,0)
-        self.assertEqual(self.x.get('/fapi/v1/openOrders'),[])
-        self.assertEqual(self.x.get('/fapi/v1/openAlgoOrders'),[])
+        assert_closed(self, sid)
 
     def test_restart_queries_existing_orders_without_duplicate_posts(self):
         sid=self.start();before=len(self.x.calls)
         self.store.close();self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
         self.runner=GridRunner(self.service,self.x,limits())
-        self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_RUNNING')
+        read = self.x.get
+        missing = set(self.x.algos)
+        recovered = set()
+
+        def lagged(path, params=None):
+            if path == '/fapi/v1/algoOrder':
+                if params.get('clientAlgoId') in missing:
+                    missing.remove(params['clientAlgoId'])
+                    raise ExchangeError('missing', -2013)
+                if 'algoId' in params:
+                    recovered.add(params['algoId'])
+            return read(path, params)
+
+        with patch.object(self.x, 'get', side_effect=lagged):
+            self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_RUNNING')
+        self.assertEqual(len(self.x.algos), 2)
+        self.assertFalse(missing)
+        self.assertEqual(recovered, {a['algoId'] for a in self.x.algos.values()})
         self.assertEqual(len(self.x.calls),before)
+        self.assert_ladder()
 
     def test_lost_seed_response_never_sends_another_seed(self):
         self.authorize();self.x.timeout=True
@@ -355,7 +415,7 @@ class GridRunnerTests(unittest.TestCase):
         self.runner.manage(sid,True);self.runner.manage(sid,True)
         entries=[c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['side']=='BUY']
         self.assertEqual(len(entries),1)
-        self.assertEqual(self.x.amount,0)
+        assert_closed(self, sid)
 
     def test_foreign_trade_halts_without_touching_account(self):
         sid=self.start();self.x.trades.append({'orderId':999,'qty':'.001','side':'BUY'})
@@ -378,11 +438,14 @@ class GridRunnerTests(unittest.TestCase):
         self.service.cancel(self.plan['plan_id'],1,'local:test')
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_DRAINING')
         self.assertEqual(self.x.amount,before)
-        self.assertTrue(all(o['side']=='SELL'for o in self.x.get('/fapi/v1/openOrders')))
+        remaining = self.x.get('/fapi/v1/openOrders')
+        self.assertTrue(remaining)
+        self.assertTrue(all(o['side'] == 'SELL' for o in remaining))
+        self.assertIn(self.cell(3, 'REDUCE'), {o['clientOrderId'] for o in remaining})
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')
         self.x.fill(self.cell(3,'REDUCE'))
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        assert_closed(self, sid)
 
     def test_explicit_stop_preview_does_not_cancel_or_close(self):
         sid=self.start();before=len(self.x.calls)
@@ -394,10 +457,9 @@ class GridRunnerTests(unittest.TestCase):
         sid=self.start()
         self.assertEqual(self.runner.stop(sid,close_position=True,execute=True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-        self.assertEqual(self.x.amount,0)
+        assert_closed(self, sid)
         closed,=self.store.sessions(False)
         self.assertEqual(len(closed['closed_trade_proof']['trades']),2)
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
 
     def test_external_cancel_does_not_silently_recreate_order(self):
         sid=self.start();cid=self.cell(1,'OPEN');self.x.orders[cid]['status']='CANCELED'
@@ -438,6 +500,8 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(self.x.amount,0)
         self.assertEqual(len(self.x.algos),0)
         self.assertEqual(len(self.x.get('/fapi/v1/openOrders')),4)
+        for i in range(4):
+            self.assert_cell(i, 'OPEN', 73000 + 1250*i)
         self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_RUNNING')
 
     def test_partial_seed_stops_instead_of_overallocating_cells(self):
@@ -446,8 +510,8 @@ class GridRunnerTests(unittest.TestCase):
         self.x.partial=False
         for _ in range(4):
             if self.runner.manage(sid,True)['state']=='CLOSED':break
-        self.assertEqual(self.x.amount,0)
         self.assertEqual(self.store.sessions(),[])
+        assert_closed(self, sid)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST'and c[2].get('side')=='BUY']),1)
 
     def test_lost_refill_response_is_canceled_without_another_open(self):
@@ -457,7 +521,7 @@ class GridRunnerTests(unittest.TestCase):
         before=len([c for c in self.x.calls if c[0]=='POST'and c[2].get('side')=='BUY'])
         self.runner.manage(sid,True);self.runner.manage(sid,True)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST'and c[2].get('side')=='BUY']),before)
-        self.assertEqual(self.x.amount,0)
+        assert_closed(self, sid)
 
     def native_stop(self,filled,status):
         s=self.store.sessions()[0];cid=s['protections'][0]['params']['clientAlgoId']
@@ -472,11 +536,12 @@ class GridRunnerTests(unittest.TestCase):
         protections = self.store.active_session(sid)['protections']
         before=len([c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['type']=='MARKET'])
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        assert_closed(self, sid)
         for proposal in protections:
             cid = proposal['params']['clientAlgoId']
             intent = self.store.intent(cid)
-            if intent:
-                self.assertEqual(intent['state'], self.x.algos[cid]['algoStatus'])
+            self.assertIsNotNone(intent)
+            self.assertEqual(intent['state'], self.x.algos[cid]['algoStatus'])
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST'and c[1]=='/fapi/v1/order'and c[2]['type']=='MARKET']),before)
 
     def test_native_stop_conflicting_fills_cannot_certify_grid_closure(self):
@@ -506,9 +571,7 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(close['reduceOnly'],'true')
         self.assertEqual(number(close['quantity']),residual)
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-        self.assertEqual(self.x.amount,0)
-        self.assertEqual(self.x.get('/fapi/v1/openOrders'),[])
-        self.assertEqual(self.x.get('/fapi/v1/openAlgoOrders'),[])
+        assert_closed(self, sid)
 
     def test_partial_native_child_is_canceled_before_residual_close(self):
         sid=self.start();self.native_stop('.0004','TRIGGERED')
@@ -516,6 +579,7 @@ class GridRunnerTests(unittest.TestCase):
         self.assertEqual(self.x.orders['native-900']['status'],'CANCELED')
         self.assertEqual(self.x.calls[-1][2]['quantity'],'0.0005')
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        assert_closed(self, sid)
 
     def test_read_only_grid_stop_reports_cleanup_without_account_mutation(self):
         sid=self.start();self.x.price='73900';before=len(self.x.calls)
@@ -531,6 +595,7 @@ class GridRunnerTests(unittest.TestCase):
             self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST'and c[2].get('side')=='BUY']),before)
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        assert_closed(self, sid)
 
     def test_confirmed_full_fills_do_not_need_repeated_historical_order_queries(self):
         sid=self.start();buy=self.cell(1,'OPEN');self.x.fill(buy)
@@ -576,6 +641,7 @@ class GridRunnerTests(unittest.TestCase):
                 break
         self.assertEqual(state, 'GRID_RUNNING')
         self.assertEqual(sum(path == '/fapi/v1/batchOrders' for _,path,_ in self.x.calls), 1)
+        self.assert_ladder()
 
     def test_acknowledged_protection_survives_lagged_client_lookup(self):
         from agentrader.bot.single_recovery import read_bound_algo
@@ -586,9 +652,10 @@ class GridRunnerTests(unittest.TestCase):
         exchange.get.side_effect=[ExchangeError('missing',-2013),ack]
         self.assertEqual(read_bound_algo(exchange,ack,ack),ack)
         self.assertEqual(exchange.get.call_args.args,('/fapi/v1/algoOrder',{'algoId':123}))
-        exchange.get.side_effect=[ExchangeError('missing',-2013),dict(ack,clientAlgoId='foreign')]
-        with self.assertRaises(ValueError):
-            read_bound_algo(exchange,ack,ack)
+        for mismatch in (dict(clientAlgoId='foreign'), dict(algoId=124)):
+            exchange.get.side_effect = [ExchangeError('missing', -2013), ack | mismatch]
+            with self.subTest(mismatch=mismatch), self.assertRaises(ValueError):
+                read_bound_algo(exchange, ack, ack)
         exchange.get.side_effect=ExchangeError('missing',-2013)
         exchange.get.reset_mock()
         with self.assertRaises(ExchangeError):
@@ -604,3 +671,4 @@ class GridRunnerTests(unittest.TestCase):
         pending=sum((number(p['quantity'])for p in orders if p['side']=='BUY'),number(0))
         capacity=sum(number(p['quantity'])for p in self.store.sessions()[0]['compiled']['slots'])
         self.assertEqual(pending+abs(self.x.amount),capacity)
+        self.assert_ladder()

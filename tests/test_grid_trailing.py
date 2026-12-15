@@ -34,7 +34,7 @@ class GridTrailingTests(unittest.TestCase):
         self.x.price='78000';self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
         self.assertEqual(self.x.amount,0)
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        fixtures.assert_closed(self, sid)
     def test_read_only_hit_sets_stop_barrier_without_exchange_writes(self):
         self.enable();sid=self.start();self.x.price='79000';self.runner.manage(sid,False)
         before=len(self.x.calls);self.x.price='78000';r=self.runner.manage(sid,False)
@@ -53,6 +53,8 @@ class GridTrailingTests(unittest.TestCase):
         self.x.price='78000';self.runner.manage(sid,True)
         close=[c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET'][-1]
         self.assertEqual(number(close[2]['quantity']),initial+number(self.x.orders[cid]['origQty']))
+        self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
     def test_partial_reduce_preserves_only_remaining_quantity_for_stop(self):
         self.enable();self.plan['sizing']['amount']='800';sid=self.start()
         cid=next(r['proposal']['params']['newClientOrderId'] for r in self.store.sessions()[0]['orders'] if r['kind']=='REDUCE')
@@ -62,6 +64,8 @@ class GridTrailingTests(unittest.TestCase):
         remaining=abs(self.x.amount);self.x.price='78000';self.runner.manage(sid,True)
         close=[c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET'][-1]
         self.assertEqual(number(close[2]['quantity']),remaining)
+        self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
     def test_short_hedge_stop_moves_down_and_closes_on_bounce(self):
         self.plan.update(direction='SHORT',position_mode='hedge',stop='79000',targets=[{'price':'72000','fraction':'1'}])
         self.snap['position_mode']='hedge';self.x.short=True;self.x.hedge=True
@@ -69,7 +73,8 @@ class GridTrailingTests(unittest.TestCase):
         sid=self.start();self.x.price='74000';r=self.runner.manage(sid,False)
         self.assertEqual(number(r['bot_stop']),74740)
         self.x.price='74800';self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
-        self.assertEqual(self.x.amount,0)
+        self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
     def test_invalid_activation_and_distance_are_rejected(self):
         self.enable();self.plan['management']['trailing']['activation_price']='81000'
         with self.assertRaises(ValueError):validate_v2(self.plan)
@@ -79,12 +84,15 @@ class GridTrailingTests(unittest.TestCase):
         self.enable();sid=self.start();self.runner.stop(sid,execute=True)
         self.x.price='79000';self.runner.manage(sid,True)
         self.x.price='78000';self.assertEqual(self.runner.manage(sid,True)['state'],'GRID_CLOSE_SUBMITTED')
+        self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
     def test_lost_close_response_is_not_sent_twice(self):
         self.enable();sid=self.start();self.x.price='79000';self.runner.manage(sid,False)
         self.x.price='78000';self.x.timeout=True
         with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
         before=len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET'])
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
+        fixtures.assert_closed(self, sid)
         self.assertEqual(before,len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order' and c[2]['type']=='MARKET']))
     def test_minimum_step_retains_previous_trigger(self):
         self.enable();sid=self.start();self.x.price='79000';self.runner.manage(sid,False)

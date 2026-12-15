@@ -73,7 +73,7 @@ test('proof-only failure keeps terminal read and protective preview, fails close
       const data=JSON.parse(String(init.body));
       posts.push(data.action);
       assert.equal(data.action,'SNAPSHOT');
-      return Response.json(job('read','SUCCEEDED',{result:snapshot()}),{status:202});
+      return Response.json(job('read','SUCCEEDED',{action:'SNAPSHOT',result:snapshot()}),{status:202});
     }
     return Response.json({jobs:[]});
   });
@@ -117,13 +117,16 @@ test('terminal job list and details distinguish broker delivery without a fresh 
       return Response.json(job(code,'FAILED',{error_code:'BOT_EXCHANGE_UNAVAILABLE',
         result:{diagnostic:{category:'EXCHANGE',delivery_status:code}}}));
     }
-    return Response.json({jobs:[...rows,job('pending','PENDING'),job('review-needed','NEEDS_REVIEW'),job('success','SUCCEEDED')]});
+    return Response.json({jobs:[...rows,job('pending','PENDING'),job('review-needed','NEEDS_REVIEW'),job('success','SUCCEEDED'),
+      job('budget-expired','SUCCEEDED',{result_state:'NOT_SENT'}),
+      job('uncertain-close','SUCCEEDED',{result_state:'UNKNOWN',close_phase:'FULL_FILL'})]});
   });
   try {
     await act(async()=>ctx.root.render(terminal));
     const labels=()=>[...ctx.host.querySelectorAll('.bot-job-state')].map(node=>node.textContent);
     const expected=['Sonuç belirsiz · inceleme gerekiyor','Gönderilmedi','Borsa reddetti',
-      'Borsa teslimatı doğrulanamadı','Sırada','İnceleme gerekiyor','Talep işlendi'];
+      'Borsa teslimatı doğrulanamadı','Sırada','İnceleme gerekiyor','Talep işlendi','Gönderilmedi',
+      'Emir tamamen gerçekleşti. Oturum ve rezerv durumu henüz doğrulanmadı. Tekrar emir göndermeyin.'];
     assert.match(ctx.host.textContent!, /Listede inceleme bekleyen 1 talep var. Son kayıt/);
     assert.doesNotMatch(ctx.host.textContent!, /mevcut işin ve oturumun/);
     assert.deepEqual(labels(),expected);
@@ -135,7 +138,7 @@ test('terminal job list and details distinguish broker delivery without a fresh 
 });
 
 test('only the current close for the original confirmation supersedes the first reply', async () => {
-  for (const state of ['UNKNOWN', 'APPLIED', 'unrelated', 'stale']) {
+  for (const state of ['UNKNOWN', 'APPLIED', 'unrelated', 'stale', 'staleApplied']) {
     const ctx = await mount('Kayıtlar', async (url, init) => {
       assert.equal(init?.body, undefined);
       if (url === '/api/session') return Response.json({authenticated:true, session_owner:'terminal-fixture', enabled:true});
@@ -146,9 +149,9 @@ test('only the current close for the original confirmation supersedes the first 
           operation:'CLOSE_POSITION', request:{operation:'CLOSE_POSITION', parameters:{session_id:'fixture'}},
           state:state === 'stale' ? 'PREPARED' : state === 'UNKNOWN' ? state : 'APPLIED',
           close_phase:state === 'stale' ? null : 'FULL_FILL',
-          source_plan_state:state === 'APPLIED' ? 'CLOSED' : 'MANAGING',
+          source_plan_state:state === 'APPLIED' || state === 'staleApplied' ? 'CLOSED' : 'MANAGING',
         };
-        return Response.json({snapshot:{...snapshot(), observed_at:state === 'stale' ? 1 : Date.now()/1000, commands:[close]}});
+        return Response.json({snapshot:{...snapshot(), observed_at:state.startsWith('stale') ? 1 : Date.now()/1000, commands:[close]}});
       }
       return Response.json({jobs:[job('mine','SUCCEEDED',{result_state:'UNKNOWN',close_phase:'FULL_FILL'})]});
     });
@@ -162,7 +165,7 @@ test('only the current close for the original confirmation supersedes the first 
       } else {
         assert.match(content, /henüz doğrulanmadı/, state);
       }
-      if (state === 'unrelated' || state === 'stale') assert.doesNotMatch(content, /Güncel kapanış sonucu/, state);
+      if (state === 'unrelated' || state.startsWith('stale')) assert.doesNotMatch(content, /Güncel kapanış sonucu/, state);
     } finally {
       await ctx.cleanup();
     }
@@ -175,7 +178,7 @@ test('terminal preserves independent reads and recovers invalid successful job s
     if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json(healthy);
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
-    if(init?.body)return Response.json(job('snapshot','SUCCEEDED',{result:snapshot()}));
+    if(init?.body)return Response.json(job('snapshot','SUCCEEDED',{action:'SNAPSHOT',result:snapshot()}));
     return Response.json(response);
   });
   const poll=async()=>{await act(async()=>document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));};
@@ -309,7 +312,7 @@ test('fine tick at an ordinary price keeps the exact terminal draft through prev
       const jobInput=JSON.parse(String(init.body));
       assert.equal(jobInput.action,'PREVIEW_PLAN');
       observed = jobInput.payload.draft;
-      return Response.json(job('preview','NEEDS_REVIEW'),{status:202});
+      return Response.json(job('preview','NEEDS_REVIEW',{action:'PREVIEW_PLAN'}),{status:202});
     }
     return Response.json({jobs:[]});
   });
@@ -349,7 +352,7 @@ test('a pending account refresh leaves fresh controls usable and an invalid resu
     await act(async()=>button(ctx.host, 'Hesabı yenile').click());
     assert.ok(finish);
     assert.equal(disabled(prepare()), false);
-    await act(async()=>finish(Response.json(job('snapshot', 'SUCCEEDED', {result:{}}), {status:202})));
+    await act(async()=>finish(Response.json(job('snapshot', 'SUCCEEDED', {action:'SNAPSHOT',result:{}}), {status:202})));
     assert.equal(disabled(prepare()), true);
   } finally { await ctx.cleanup(); }
 });
@@ -383,7 +386,7 @@ test('manual mode stays local on reopen, symbol switches and monitor changes', a
     if(init?.body){
       const body=JSON.parse(String(init.body));
       assert.equal(body.action,'SNAPSHOT');jobs++;
-      return Response.json(job('snapshot','SUCCEEDED',{result:{...snapshot(),symbol:body.payload.symbol}}));
+      return Response.json(job('snapshot','SUCCEEDED',{action:'SNAPSHOT',result:{...snapshot(),symbol:body.payload.symbol}}));
     }
     return Response.json({jobs:[]});
   });
@@ -426,7 +429,7 @@ test('settled reduction and a stale session after restart each refresh once with
         status:'PARTIALLY_FILLED',quantity:'0.0009',filled:'0.0004',unfilled:'0.0005',observed_ms:Date.now()}}] : [];
       const result={...snapshot(),sessions,commands:[{command_id:'original',operation:'CLOSE_POSITION',
         request:{operation:'CLOSE_POSITION',parameters:{session_id:'fixture'}},state:reads===1?'UNKNOWN':'APPLIED'}]};
-      return Response.json(job('snapshot','SUCCEEDED',{result}),{status:202});
+      return Response.json(job('snapshot','SUCCEEDED',{action:'SNAPSHOT',result}),{status:202});
     }
     return Response.json({jobs:[]});
   });
@@ -460,7 +463,7 @@ test('idle status polling does not refresh the account, position changes and man
     if (init?.body) {
       assert.equal(JSON.parse(String(init.body)).action, 'SNAPSHOT');
       jobs++;
-      return Response.json(job('snapshot','SUCCEEDED',{result:snapshot()}),{status:202});
+      return Response.json(job('snapshot','SUCCEEDED',{action:'SNAPSHOT',result:snapshot()}),{status:202});
     }
     return Response.json({jobs:[]});
   });
@@ -497,7 +500,7 @@ test('invalid snapshot cache and successful worker payload are isolated and late
     if(init?.body){
       assert.equal(JSON.parse(String(init.body)).action,'SNAPSHOT');
       requests++;
-      return Response.json(job('snapshot','SUCCEEDED',{result:payload}),{status:202});
+      return Response.json(job('snapshot','SUCCEEDED',{action:'SNAPSHOT',result:payload}),{status:202});
     }
     return Response.json({jobs:[]});
   });

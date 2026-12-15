@@ -60,9 +60,16 @@ class ChartApprovalTests(unittest.TestCase):
         self.inbox.accept(self.plan_id,self.command)
         with self.assertRaises(ApprovalError):self.inbox.accept(self.plan_id,{**self.command,'ttl_seconds':120})
 
+    def assert_unapproved(self):
+        row, = self.f.store.db.execute('SELECT state FROM plan_versions')
+        self.assertEqual(row[0], 'PENDING_APPROVAL')
+        self.assertEqual(self.f.store.intents(), [])
+        self.assertEqual(self.f.x.calls, [])
+
     def test_offline_worker_cannot_accept_new_consent(self):
         pulse(self.settings,'STOPPED',clock=self.clock)
         with self.assertRaisesRegex(ApprovalError,'WORKER_OFFLINE'):self.inbox.accept(self.plan_id,self.command)
+        self.assert_unapproved()
 
     def test_changed_account_or_failed_preflight_never_authorizes(self):
         self.inbox.accept(self.plan_id,self.command)
@@ -77,17 +84,19 @@ class ChartApprovalTests(unittest.TestCase):
         def expire(*a,**k):self.f.f.clock[1]=1121;return self.report
         self.f.preflight.side_effect=expire
         self.assertEqual(self.process()['state'],'FAILED')
-        self.assertEqual(self.f.store.db.execute('SELECT state FROM plan_versions').fetchone()[0],'PENDING_APPROVAL')
+        self.assert_unapproved()
 
     def test_queued_consent_expiry_is_not_an_approval_extension(self):
         self.inbox.accept(self.plan_id,self.command);self.f.f.clock[1]=1061
         self.assertIsNone(self.process());self.assertEqual(self.inbox.show(self.command['request_id'])['state'],'EXPIRED')
+        self.assert_unapproved()
 
     def test_scope_tampering_in_queue_fails_closed(self):
         self.inbox.accept(self.plan_id,self.command)
         with closing(connect(self.settings.application_database)) as db,db:
             db.execute("UPDATE app_chart_approvals SET payload='{}'")
         self.assertEqual(self.process()['state'],'FAILED')
+        self.assert_unapproved()
 
     def test_account_key_change_blocks_preflight_and_authorization(self):
         from agentrader.shared.config import Config
@@ -96,6 +105,7 @@ class ChartApprovalTests(unittest.TestCase):
         self.f.preflight.reset_mock()
         self.assertEqual(self.process()['state'],'FAILED')
         self.f.preflight.assert_not_called()
+        self.assert_unapproved()
 
     def test_worker_adapter_rejects_mutation_even_if_preflight_regresses(self):
         self.inbox.accept(self.plan_id,self.command)

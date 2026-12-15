@@ -1,5 +1,6 @@
 """Normal authenticated HTTP -> inbox -> real runner, isolated fake exchange only."""
 from dataclasses import replace
+from decimal import Decimal
 import sys
 from pathlib import Path
 import unittest
@@ -40,8 +41,28 @@ class BetaFlowTests(unittest.TestCase):
         value = self.client.get('/api/bot/jobs/'+job['job_id']).json()
         self.assertEqual(self.fixture.x.calls,[])
         result = value['result']
+        self.reviewed_quantity = Decimal(result['data']['preflight']['entry']['params']['quantity'])
+        # 80 USDT / (80000 * 1.005), rounded down to the 0.0001 lot step.
+        self.assertEqual(self.reviewed_quantity, Decimal('.0009'))
         return dict(review_id=job['job_id'],review_digest=result['review_digest'],
                     account_ref=result['account_ref'],execute_demo=True)
+
+    def confirmation_summary(self, jid):
+        response = self.client.get('/api/bot/jobs?summary=true')
+        self.assertEqual(response.status_code, 200)
+        row, = [r for r in response.json()['jobs'] if r['action'] == 'CONFIRM']
+        self.assertEqual(row['job_id'], jid)
+        self.assertFalse(row['automatic_resend'])
+        self.assertFalse(row['result_loaded'])
+        self.assertIsNone(row['result'])
+        return row
+
+    def assert_single_fill(self):
+        entry, = self.fixture.x.orders.values()
+        self.assertEqual((entry['symbol'], entry['side'], entry['status']), ('BTCUSDT', 'BUY', 'FILLED'))
+        self.assertEqual(Decimal(entry['executedQty']), self.reviewed_quantity)
+        self.assertEqual(self.fixture.x.amount, self.reviewed_quantity)
+        return entry['clientOrderId']
 
     def test_preview_confirm_duplicate_reconnect_and_summary_follow_real_runner(self):
         consent = self.preview()
@@ -63,7 +84,12 @@ class BetaFlowTests(unittest.TestCase):
         job = self.client.get('/api/bot/jobs/'+first['job_id']).json()
         self.assertEqual(job['state'],'SUCCEEDED')
         self.assertEqual(len(self.fixture.x.calls),count)
-        self.assertEqual(self.client.get('/api/bot/jobs?summary=true').status_code,200)
+        self.assertEqual(self.confirmation_summary(first['job_id'])['state'], 'SUCCEEDED')
+        self.assertEqual(job['result']['state'], 'MANAGING')
+        self.assertCountEqual([a['type'] for a in self.fixture.x.algos.values()],
+                              ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        session, = self.fixture.store.sessions()
+        self.assertEqual(session['entry_id'], self.assert_single_fill())
 
     def test_running_confirmation_on_restart_is_never_automatically_replayed(self):
         consent = self.preview()
@@ -71,6 +97,9 @@ class BetaFlowTests(unittest.TestCase):
         self.fixture.inbox.claim()
         self.fixture.inbox.recover()
         self.assertEqual(self.client.get('/api/bot/jobs/'+job['job_id']).json()['state'],'NEEDS_REVIEW')
+        self.assertEqual(self.confirmation_summary(job['job_id'])['state'], 'NEEDS_REVIEW')
+        self.assertFalse(self.fixture.store.intents())
+        self.assertFalse(self.fixture.store.sessions())
         self.assertIsNone(self.process(True))
         self.assertEqual(self.fixture.x.calls,[])
 
@@ -87,9 +116,16 @@ class BetaFlowTests(unittest.TestCase):
         value = self.client.get('/api/bot/jobs/'+job['job_id']).json()
         self.assertEqual(value['state'],'NEEDS_REVIEW')
         self.assertEqual(value['result']['diagnostic']['delivery_status'],'UNKNOWN')
+        row = self.confirmation_summary(job['job_id'])
+        entry_id = self.assert_single_fill()
+        self.assertEqual(self.fixture.store.intent(entry_id)['state'], 'UNKNOWN')
+        self.assertEqual((row['state'], row['delivery_status']), ('NEEDS_REVIEW', 'UNKNOWN'))
 
     def test_authenticated_preview_and_consent_cannot_enable_readonly_worker(self):
         consent = self.preview()
         self.submit('CONFIRM',consent,'confirm')
         self.assertEqual(self.process()['error_code'],'BOT_WORKER_READ_ONLY')
+        self.assertIsNone(self.process(True))
+        self.assertEqual(self.fixture.store.intents(), [])
+        self.assertEqual(self.fixture.store.sessions(), [])
         self.assertEqual(self.fixture.x.calls,[])

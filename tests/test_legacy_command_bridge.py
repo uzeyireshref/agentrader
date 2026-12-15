@@ -32,6 +32,9 @@ class LegacyCommandBridgeTests(unittest.TestCase):
         self.assertEqual(command['result']['entry_state'],'FILLED')
         entries=[p for m,path,p in self.x.calls if m=='POST' and path.endswith('/order') and p.get('reduceOnly')!='true']
         self.assertEqual(len(entries),1);self.assertEqual(entries[0]['newClientOrderId'],plan['action_id'])
+        self.assertCountEqual([(a['type'], a['algoStatus']) for a in self.x.algos.values()],
+                              [('STOP_MARKET', 'NEW'), ('TAKE_PROFIT_MARKET', 'NEW')])
+
     def test_preview_does_not_claim_command_or_plan(self):
         self.assertEqual(self.run_plan(False)['state'],'READY');self.assertEqual(self.commands.list()['commands'],[])
         self.assertEqual(self.service.show(self.plan_id,1)['state'],'AUTHORIZED');self.assertEqual(self.x.calls,[])
@@ -93,3 +96,5 @@ class LegacyCommandBridgeTests(unittest.TestCase):
         count=len(self.x.calls);resolved=self.commands.reconcile(command['command_id'])
         self.assertEqual(resolved['state'],'APPLIED');self.assertEqual(resolved['result']['plan_state'],'CLOSED')
         self.assertEqual(len(self.x.calls),count)
+        self.assertFalse(self.store.sessions())
+        self.assertFalse([a for a in self.x.algos.values() if a['algoStatus'] == 'NEW'])

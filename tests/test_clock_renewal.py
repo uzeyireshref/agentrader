@@ -74,7 +74,11 @@ class RenewalTests(unittest.TestCase):
     def test_delayed_renewal_for_old_epoch_is_rejected(self):
         for sec in range(2,241):self.advance(sec)
         epoch=self.state.stream_epoch;sample=self.sample();self.state.seed(self.history())
+        self.assertNotEqual(epoch, self.state.stream_epoch)
+        current = self.state.timing.sample
         self.assertFalse(self.state.renew_clock(sample,epoch));self.assertEqual(self.state.clock_renewals,0)
+
+        self.assertIs(self.state.timing.sample, current)
 
     def test_rest_recovered_closes_are_audited_once_and_never_live_signals(self):
         for sec in range(2,61):self.advance(sec)

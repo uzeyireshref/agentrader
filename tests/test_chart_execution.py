@@ -12,6 +12,7 @@ from test_v2_runner import ExecutionExchange
 from agentrader.chart.chart_bindings import binding_hash
 from agentrader.integration.chart_execution import review_preview, guard_chart_entry, require_demo_acceptance
 from agentrader.shared.config import Config
+from agentrader.shared.errors import ExchangeError
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits
 from agentrader.shared.state import StateStore
@@ -137,11 +138,26 @@ class ChartExecutionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.guard()
 
+    def assert_protected(self, sid):
+        from decimal import Decimal
+        session = self.store.active_session(sid)
+        entry, = self.x.orders.values()
+        self.assertEqual(entry['clientOrderId'], session['entry_id'])
+        self.assertEqual(entry['status'], 'FILLED')
+        self.assertEqual(self.store.intent(session['entry_id'])['state'], 'FILLED')
+        self.assertEqual(self.x.amount, Decimal(entry['origQty']))
+        self.assertGreater(self.x.amount, 0)
+        self.assertCountEqual(self.x.algos, [p['params']['clientAlgoId'] for p in session['protections']])
+        self.assertCountEqual([a['orderType'] for a in self.x.algos.values()], ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        for algo in self.x.algos.values():
+            self.assertEqual((algo['symbol'], algo['side'], algo['algoStatus']), (entry['symbol'], 'SELL', 'NEW'))
+
     def test_runner_uses_existing_intent_journal_and_restart_never_reenters(self):
         self.authorize()
         runner = self.runner()
         opened = runner.open(self.plan['plan_id'], 1, True)
         self.assertEqual(opened['state'], 'MANAGING')
+        original_ids = set(self.x.algos)
         self.assertEqual(len([c for c in self.x.calls if c[0] == 'POST' and c[1].endswith('/order')]), 1)
         self.store.close()
         self.store = StateStore(self.path)
@@ -151,6 +167,8 @@ class ChartExecutionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runner.open(self.plan['plan_id'], 1, True)
         self.assertEqual(len([c for c in self.x.calls if c[0] == 'POST' and c[1].endswith('/order')]), 1)
+        self.assert_protected(opened['session_id'])
+        self.assertEqual(set(self.x.algos), original_ids)
 
     def test_pending_limit_cancels_when_source_is_revoked(self):
         self.authorize()
@@ -161,6 +179,9 @@ class ChartExecutionTests(unittest.TestCase):
         self.f.clock[1] = self.body['expires_at'] + 1
         runner.manage(opened['session_id'], True)
         self.assertEqual(next(iter(self.x.orders.values()))['status'], 'CANCELED')
+        self.assertEqual(self.x.amount, 0)
+        self.assertFalse(self.store.active_session(opened['session_id']))
+        self.assertEqual(runner.book.state(opened['session_id']), 'RELEASED')
         self.assertEqual(len([c for c in self.x.calls if c[0] == 'POST']), 1)
 
     def test_filled_position_protection_continues_when_preview_expires(self):
@@ -170,18 +191,25 @@ class ChartExecutionTests(unittest.TestCase):
         self.f.clock[1] = self.body['expires_at'] + 1
         self.assertEqual(runner.manage(opened['session_id'], True)['state'], 'MANAGING')
         self.assertEqual(len(self.x.algos), 2)
+        self.assert_protected(opened['session_id'])
 
     def test_unknown_entry_response_is_not_resent_on_restart(self):
         self.authorize()
         self.x.timeout = True
         runner = self.runner()
-        with self.assertRaises(Exception):
+        with self.assertRaises(ExchangeError) as lost:
             runner.open(self.plan['plan_id'], 1, True)
+        self.assertEqual(lost.exception.delivery_status, 'UNKNOWN')
         sid = self.store.sessions()[0]['id']
         self.store.close()
         self.store = StateStore(self.path)
         self.service = PlanService(self.store, 'fixture')
-        self.new_runner().manage(sid, True)
+        restarted = self.new_runner()
+        self.assertEqual(restarted.manage(sid, True)['state'], 'MANAGING')
+        self.assertEqual(restarted.book.state(sid), 'COMMITTED')
+        self.assert_protected(sid)
+        self.assertEqual({a['orderType'] for a in self.x.get('/fapi/v1/openAlgoOrders')},
+                         {'STOP_MARKET', 'TAKE_PROFIT_MARKET'})
         self.assertEqual(len([c for c in self.x.calls if c[0] == 'POST' and c[1].endswith('/order')]), 1)
 
     def test_source_expires_during_last_account_read_before_post(self):
@@ -200,6 +228,7 @@ class ChartExecutionTests(unittest.TestCase):
             runner.open(self.plan['plan_id'], 1, True)
         self.assertEqual(self.x.calls, [])
         self.assertEqual(self.store.intents()[0]['state'], 'REJECTED')
+        self.assertEqual(self.x.amount, 0)
         sid = self.store.sessions()[0]['id']
         runner.manage(sid, True)
         self.assertEqual(self.x.calls, [])
@@ -212,6 +241,9 @@ class ChartExecutionTests(unittest.TestCase):
         self.provider = Mock(side_effect=OSError('unavailable'))
         runner.manage(opened['session_id'], True)
         self.assertEqual(next(iter(self.x.orders.values()))['status'], 'CANCELED')
+        self.assertEqual(self.x.amount, 0)
+        self.assertFalse(self.store.active_session(opened['session_id']))
+        self.assertEqual(runner.book.state(opened['session_id']), 'RELEASED')
         self.assertEqual(len([c for c in self.x.calls if c[0] == 'POST']), 1)
 
     def test_bounded_monitor_drains_pending_entry_before_exit(self):
@@ -223,6 +255,9 @@ class ChartExecutionTests(unittest.TestCase):
         supervise_session(runner, opened['session_id'], emit=lambda _: None,
                           execute=True, iterations=1, drain_on_exit=True)
         self.assertEqual(next(iter(self.x.orders.values()))['status'], 'CANCELED')
+        self.assertEqual(self.x.amount, 0)
+        self.assertFalse(self.store.active_session(opened['session_id']))
+        self.assertEqual(runner.book.state(opened['session_id']), 'RELEASED')
         self.assertEqual(self.store.sessions(), [])
 
     def test_stopping_monitor_preserves_filled_position_protection(self):
@@ -231,6 +266,7 @@ class ChartExecutionTests(unittest.TestCase):
         opened = runner.open(self.plan['plan_id'], 1, True)
         self.assertEqual(runner.stop(opened['session_id'], execute=True)['state'], 'MANAGING')
         self.assertEqual(len(self.x.algos), 2)
+        self.assert_protected(opened['session_id'])
         self.assertTrue(all(a['algoStatus'] == 'NEW' for a in self.x.algos.values()))
         self.assertFalse(any(c[0] == 'DELETE' for c in self.x.calls))
 
@@ -245,14 +281,18 @@ class ChartExecutionTests(unittest.TestCase):
                 from agentrader.bot.risk import number
                 order = self.x.orders[params['origClientOrderId']]
                 order['executedQty'] = order['origQty']
+                order.update(status='FILLED', updateTime=order['updateTime'] + 1)
                 self.x.amount = number(order['origQty'])
                 self.x.trades.append(dict(orderId=order['orderId'], qty=order['origQty'], side=order['side']))
+                self.x.calls.append((method, path, params))
+                raise ExchangeError('already filled', -2011, 400, delivery_status='REJECTED')
             return original_request(method, path, params)
         self.x.request = request
         self.f.clock[1] = self.body['expires_at'] + 1
         result = runner.manage(opened['session_id'], True)
         self.assertEqual(result['state'], 'MANAGING')
         self.assertEqual(len(self.x.algos), 2)
+        self.assert_protected(opened['session_id'])
         self.assertEqual(len([c for c in self.x.calls if c[0] == 'POST' and c[1].endswith('/order')]), 1)
 
 

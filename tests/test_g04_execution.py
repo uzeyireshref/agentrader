@@ -35,11 +35,15 @@ class OptionExchange(ExecutionExchange):
             raise ExchangeError('maker reject',-5022,400,delivery_status='REJECTED')
         if entry and self.ioc_partial:self.partial=True
         if entry and self.fok_empty:self.limit_pending=True
-        try:result=super().request(method,path,params)
-        finally:self.partial=False
+        try:
+            result = super().request(method, path, params)
+        finally:
+            self.partial = False
+            # A lost acknowledgement must not prevent the unfilled remainder expiring.
+            if entry and (self.ioc_partial or self.fok_empty):
+                self.orders[params['newClientOrderId']]['status'] = 'EXPIRED'
         if entry:
             row=self.orders[params['newClientOrderId']]
-            if self.ioc_partial or self.fok_empty:row['status']='EXPIRED'
             if 'priceMatch' in params:row.update(price=self.matched_price,avgPrice=self.matched_price)
             return copy.deepcopy(row)
         return result
@@ -109,6 +113,23 @@ class G04Tests(unittest.TestCase):
         self.assertTrue(self.commands.prepare(self.request())['duplicate'])
         with self.assertRaises(ValueError):self.commands.prepare(self.request('new-key'))
         self.assertEqual(len(self.entry_posts()),1)
+        self.assertEqual(self.x.amount, 0)
+        self.assertFalse(self.x.algos)
+        order, = self.x.orders.values()
+        self.assertEqual((order['status'], number(order['executedQty'])), ('EXPIRED', 0))
+
+    def assert_partial_protection(self):
+        entry, = self.x.orders.values()
+        filled = number(entry['executedQty'])
+        self.assertEqual((entry['timeInForce'], entry['status']), ('IOC', 'EXPIRED'))
+        self.assertGreater(filled, 0)
+        self.assertLess(filled, number(entry['origQty']))
+        self.assertEqual(self.x.amount, filled)
+        self.assertCountEqual(
+            [(a['type'], a['algoStatus'], a['side'], a['closePosition'], 'quantity' in a) for a in self.x.algos.values()],
+            [(kind, 'NEW', 'SELL', 'true', False) for kind in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')],
+        )
+
     def test_ioc_partial_releases_only_unfilled_risk_after_protection(self):
         self.plan['entry']['order_options']={'time_in_force':'IOC','self_trade_prevention_mode':'EXPIRE_BOTH'}
         self.x.ioc_partial=True;self.authorize();p,r=self.run_command()
@@ -120,6 +141,8 @@ class G04Tests(unittest.TestCase):
         self.assertEqual(number(effective[0].quantity),abs(self.x.amount))
         self.assertLess(number(effective[0].quantity),number(json.loads(row['body'])['exposures'][0]['quantity']))
         self.assertEqual(len(self.x.algos),2);self.assertEqual(len(self.entry_posts()),1)
+        self.assert_partial_protection()
+
     def test_lost_ioc_response_restart_queries_existing_identity(self):
         self.plan['entry']['order_options']={'time_in_force':'IOC'};self.x.ioc_partial=True;self.x.timeout=True;self.authorize()
         p,r=self.run_command();self.assertEqual(r['state'],'UNKNOWN')
@@ -127,11 +150,18 @@ class G04Tests(unittest.TestCase):
         self.runner=SingleRunner(self.service,self.x,self.limits);self.commands=ExchangeCommands(self.x,self.store,'owner')
         sid=self.service.show(self.plan['plan_id'],1)['session_id'];self.runner.manage(sid,True)
         r=self.commands.reconcile(p['command_id']);self.assertEqual(r['state'],'APPLIED');self.assertEqual(len(self.entry_posts()),1)
+        self.assert_partial_protection()
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+
     def test_gtx_definitive_rejection_is_not_reposted(self):
         self.plan['entry']['order_options']={'time_in_force':'GTX'};self.x.gtx_reject=True;self.authorize();p,r=self.run_command()
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(r['result']['entry_state'],'REJECTED')
         self.runner.manage(r['result']['session_id'],True);self.assertEqual(self.commands.reconcile(p['command_id'])['state'],'APPLIED')
         self.assertEqual(len(self.entry_posts()),1)
+        self.assertEqual(self.x.amount, 0)
+        self.assertFalse(self.x.algos)
+        self.assertEqual(self.runner.book.state(r['result']['session_id']), 'RELEASED')
+
     def test_authorized_queue_match_has_no_mutation_or_reservation(self):
         self.plan['entry']['order_options']={'price_match':'QUEUE_5'}
         self.authorize()
@@ -157,6 +187,11 @@ class G04Tests(unittest.TestCase):
         with patch('agentrader.bot.execution_runner.time.time',return_value=deadline/1000+1):self.runner.manage(sid,True)
         self.assertEqual(self.commands.reconcile(p['command_id'])['result']['plan_state'],'CLOSED')
         self.assertEqual(len(self.entry_posts()),1)
+        order, = self.x.orders.values()
+        self.assertEqual(order['status'], 'CANCELED')
+        self.assertEqual(self.x.amount, 0)
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
+
     def test_terminal_cap_late_fill_can_only_increase_reserved_quantity(self):
         import json
         self.plan['entry']['order_options']={'time_in_force':'IOC'};self.x.ioc_partial=True;self.authorize();_,r=self.run_command()
@@ -204,6 +239,8 @@ class G04Tests(unittest.TestCase):
         self.snap['position_mode']='hedge';self.x.short=True;self.x.hedge=True;self.authorize();_,r=self.run_command()
         self.assertEqual(r['state'],'APPLIED');entry=self.entry_posts()[0]
         self.assertEqual((entry['side'],entry['positionSide']),('SELL','SHORT'));self.assertNotIn('reduceOnly',entry)
+        self.assertCountEqual([a['orderType'] for a in self.x.algos.values()],
+                              ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
         self.assertTrue(all(a['side']=='BUY' and a['positionSide']=='SHORT' for a in self.x.algos.values()))
     def test_symbol_tif_and_stp_restrictions_are_enforced(self):
         self.plan['entry']['order_options']={'time_in_force':'IOC','self_trade_prevention_mode':'EXPIRE_BOTH'}

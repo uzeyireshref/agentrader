@@ -98,6 +98,13 @@ def test_single_replaces_terminal_protection_with_new_identity(index):
         method, route, params = case.x.calls[0]
         assert (method, route) == ('POST', '/fapi/v1/algoOrder')
         assert params['clientAlgoId'] != old and params['closePosition'] == 'true'
+        replacement = case.x.algos[params['clientAlgoId']]
+        assert replacement['algoStatus'] == 'NEW'
+        assert case.x.algos[old]['algoStatus'] == 'CANCELED'
+        for key in ('symbol', 'type', 'triggerPrice', 'side', 'positionSide'):
+            assert replacement[key] == case.x.algos[old][key]
+        assert case.runner.manage(sid, True)['state'] == 'MANAGING'
+        assert len(case.x.calls) == 1
         assert case.runner.book.state(sid) == 'COMMITTED'
     finally:
         case.tearDown()

@@ -40,12 +40,13 @@ def test_manual_market_boundaries(request, maximum, expected):
     prepared,result=case.execute(CLOSE)
     assert result['state']=='APPLIED'
     assert result['result']['source_plan_state']=='CLOSED'
+    assert case.x.amounts['BTCUSDT']==0
     assert Decimal(result['result']['filled_quantity'])==Decimal('.0007')
     assert [Decimal(p['quantity']) for p in case.changes()]==list(map(Decimal,expected))
     assert all(p['reduceOnly']=='true' and p['positionSide']=='BOTH' for p in case.changes())
     assert case.runner.book.state(case.sid)=='RELEASED'
     assert case.commands.apply(prepared['command_id'],prepared['digest'],execute=True)['duplicate']
-    assert len(case.changes())==len(expected)
+    assert len(case.changes())==len(expected) and case.x.amounts['BTCUSDT']==0
 
 
 def test_partition_uses_verified_terminal_partial_and_current_filter(request):
@@ -69,6 +70,9 @@ def test_partition_uses_verified_terminal_partial_and_current_filter(request):
     assert result['state']=='APPLIED'
     assert [Decimal(p['quantity']) for p in case.changes()]==list(map(Decimal,['.0004','.0003','.0002']))
     assert case.x.amounts['BTCUSDT']==0
+    assert Decimal(result['result']['filled_quantity'])==Decimal('.0007')
+    assert result['result']['source_plan_state']=='CLOSED'
+    assert case.runner.book.state(case.sid)=='RELEASED'
 
 
 def test_manual_dust_is_reported_without_order_or_protection_change(request):
@@ -100,6 +104,7 @@ def test_manual_lot_change_at_last_gate_is_reported_without_a_post(request):
     assert leg['broker_verified']['market_lot']['max_qty']=='.0004'
     assert leg['next_quantity']=='0.0004'
     assert not case.changes()
+    assert case.runner.book.state(case.sid)=='COMMITTED' and case.x.amounts['BTCUSDT']==Decimal('.0007')
 
 
 @pytest.mark.parametrize('interruption', ['NOT_SENT','UNKNOWN','PROCESS_EXIT','EXPIRED'])
@@ -111,7 +116,8 @@ def test_partition_never_restarts_delivery_without_new_authority(request, interr
     original_clock=clocks.continuous_time
     clock=[original_clock()]
     attempts=[]
-    persistent_id=[]
+    protections = {cid: row['algoId'] for cid, row in case.x.algos.items()}
+    assert len(protections) == 2
 
     class SimulatedExit(BaseException):
         pass
@@ -123,7 +129,6 @@ def test_partition_never_restarts_delivery_without_new_authority(request, interr
         attempts.append(cid)
         if len(attempts)==1:
             return send(method,path,params)
-        persistent_id.append(cid)
         if interruption=='PROCESS_EXIT':
             raise SimulatedExit()
         raise ExchangeError('synthetic delivery result',delivery_status=interruption)
@@ -158,7 +163,10 @@ def test_partition_never_restarts_delivery_without_new_authority(request, interr
     case.commands.apply(requested['command_id'],requested['digest'],execute=True)
     assert len(attempts)==(1 if interruption=='EXPIRED' else 2)
     assert case.x.amounts['BTCUSDT']==Decimal('.0003')
+    assert {cid: row['algoId'] for cid, row in case.x.algos.items()} == protections
     assert all(algo['algoStatus']=='NEW' for algo in case.x.algos.values())
+    assert case.store.db.execute('SELECT state FROM risk_reservations WHERE reservation_id=?',
+                                 (case.sid,)).fetchone()[0]=='COMMITTED'
 
 
 @pytest.mark.parametrize('dust_side', ['LONG','SHORT'])
@@ -251,4 +259,6 @@ def test_neutral_restart_resolves_unknown_partial_before_next_side_order(request
     case.runner.manage(sid,True)
     assert [Decimal(p['quantity']) for p in market_closes(case.x)]==list(map(Decimal,['.0008','.0006']))
     assert case.x.legs['BTCUSDT','SHORT']==0
+    assert case.x.legs['BTCUSDT','LONG']==Decimal('.0002')
+    assert all(p['positionSide']=='SHORT' and p['side']=='BUY' for p in market_closes(case.x))
     assert case.runner.book.state(sid)=='COMMITTED'

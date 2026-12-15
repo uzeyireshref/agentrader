@@ -64,17 +64,14 @@ def test_acknowledged_target_detail_visibility(case, monkeypatch, misses, code):
     misses_seen, lookups = [], []
 
     def get(path, params=None):
-        if path == '/fapi/v1/algoOrder' and 'algoId' in params:
-            detail, = (a.copy() for a in case.x.algos.values() if a['algoId'] == params['algoId'])
-        else:
-            detail = original(path, params)
+        detail = original(path, params)
         if path == '/fapi/v1/algoOrder' and detail['orderType'] == 'TAKE_PROFIT_MARKET':
             lookups.append(params)
             if 'clientAlgoId' in params or misses == 2:
                 misses_seen.append(detail['clientAlgoId'])
                 raise ExchangeError('synthetic read', code, 400, delivery_status='READ_FAILED')
             if misses == 'wrong':
-                detail['clientAlgoId'] = 'different-order'
+                return detail | {'clientAlgoId': 'different-order'}
         return detail
 
     monkeypatch.setattr(case.x, 'get', get)
@@ -94,6 +91,52 @@ def test_acknowledged_target_detail_visibility(case, monkeypatch, misses, code):
     assert case.runner.book.state(sid) == 'COMMITTED'
 
 
+@pytest.mark.parametrize('listing,kind', [
+    ('absent', 'STOP_MARKET'), ('foreign_id', 'STOP_MARKET'),
+    ('matching', 'STOP_MARKET'), ('matching', 'TAKE_PROFIT_MARKET'),
+])
+def test_active_protection_on_monitor(case, monkeypatch, listing, kind):
+    from agentrader.shared.errors import ExchangeError
+
+    case.authorize()
+    sid = case.open()['session_id']
+    before = list(case.x.calls)
+    leg, = (a for a in case.x.algos.values() if a['orderType'] == kind)
+    original = case.x.get
+    lookups, listings = [], []
+
+    def get(path, params=None):
+        result = original(path, params)
+        if path.endswith('/algoOrder') and result['algoId'] == leg['algoId']:
+            lookups.append(params)
+            if listing != 'matching' or 'clientAlgoId' in params:
+                raise ExchangeError('synthetic read', -2013, 400, delivery_status='READ_FAILED')
+        if path.endswith('/openAlgoOrders'):
+            listings.append(result)
+            if listing != 'matching':
+                others = [a for a in result if a['algoId'] != leg['algoId']]
+                return others if listing == 'absent' else others + [dict(leg, algoId=9999)]
+        return result
+
+    monkeypatch.setattr(case.x, 'get', get)
+    state = case.runner.manage(sid, True)['state']
+    if listing == 'matching':
+        assert state == 'MANAGING' and case.store.active_session(sid)['status'] == 'PROTECTED'
+        assert not case.store.halt_reason()
+    else:
+        assert state == 'CRITICAL_UNPROTECTED' and case.store.halt_reason()
+    assert listings and lookups == [{'clientAlgoId': leg['clientAlgoId']}, {'algoId': leg['algoId']}]
+    assert case.runner.book.state(sid) == 'COMMITTED'
+    assert case.x.calls == before and case.x.amount > 0
+
+
+def assert_single_native_fill(case, before):
+    assert case.x.calls[:len(before)] == before
+    (method, path, order), = case.x.calls[len(before):]
+    assert (method, path, order['newClientOrderId']) == ('POST', '/fapi/v1/order', 'native-child')
+    assert order['reduceOnly'] == 'true' and case.x.amount == 0
+
+
 @pytest.mark.parametrize('visible_in_history', [False, True])
 def test_target_fills_between_owned_trades_and_position(case, monkeypatch, visible_in_history):
     case.authorize()
@@ -103,6 +146,7 @@ def test_target_fills_between_owned_trades_and_position(case, monkeypatch, visib
     target = case.x.algos[session['protections'][1]['params']['clientAlgoId']]
     stop = case.x.algos[session['protections'][0]['params']['clientAlgoId']]
     original = case.x.get
+    before_fill = list(case.x.calls)
     triggered = False
     def get(path, params=None):
         nonlocal triggered
@@ -119,9 +163,11 @@ def test_target_fills_between_owned_trades_and_position(case, monkeypatch, visib
     monkeypatch.setattr(case.x,'get',get)
     result=case.runner.manage(sid,False)
     assert triggered and result['state']=='MARKET_DATA_DEFERRED'
+    assert case.x.amount == 0
     assert case.store.halt_reason() is None and case.runner.book.state(sid)=='COMMITTED'
     assert case.runner.manage(sid,False)['state']=='CLOSED'
     assert case.runner.book.state(sid)=='RELEASED'
+    assert_single_native_fill(case, before_fill)
 
 
 @pytest.mark.parametrize('fault', ['none', 'missing_fill', 'wrong_history'])
@@ -213,6 +259,7 @@ def test_one_financial_field_changes(base, key, before, after):
                                       if key not in ('clientAlgoId', 'clientOrderId', 'reduceOnly')]
                          + [(ALGO, 'reduceOnly')])
 def test_required_field_missing_in_both(base, key):
+    verify(base, base.copy())
     row = base.copy()
     del row[key]
     with pytest.raises(ValueError):
@@ -266,17 +313,26 @@ def test_final_refresh_uses_same_evidence_comparison():
     normal = NORMAL | dict(status='NEW', executedQty='0', avgPrice='0.0')
     stop = ALGO | dict(actualPrice='0.0')
 
+    rows = {
+        '/fapi/v1/order': NORMAL | dict(status='NEW', executedQty='0', cumQuote='0'),
+        '/fapi/v1/openOrders': [NORMAL | dict(status='NEW', executedQty='0')],
+        '/fapi/v1/algoOrder': ALGO | dict(actualQty='0'),
+        '/fapi/v1/openAlgoOrders': [ALGO | dict(actualOrderId='')],
+    }
+
     class Exchange:
         def get(self, path, params=None):
-            return {
-                '/fapi/v1/order': NORMAL | dict(status='NEW', executedQty='0', cumQuote='0'),
-                '/fapi/v1/openOrders': [NORMAL | dict(status='NEW', executedQty='0')],
-                '/fapi/v1/algoOrder': ALGO | dict(actualQty='0'),
-                '/fapi/v1/openAlgoOrders': [ALGO | dict(actualOrderId='')],
-            }[path]
+            return rows[path]
 
-    refresh_normal_views(Exchange(), {'child': normal})
+    opened, _ = refresh_normal_views(Exchange(), {'child': normal})
+    assert opened == rows['/fapi/v1/openOrders']
     refresh_protection_views(Exchange(), {'stop': stop})
+    rows['/fapi/v1/openOrders'][0]['orderId'] = 999
+    rows['/fapi/v1/openAlgoOrders'][0]['algoId'] = 999
+    with pytest.raises(ValueError):
+        refresh_normal_views(Exchange(), {'child': normal})
+    with pytest.raises(ValueError):
+        refresh_protection_views(Exchange(), {'stop': stop})
 
 
 def test_final_refresh_keeps_triggered_child_and_reported_fill():
@@ -304,6 +360,7 @@ def test_terminal_order_relisted_with_other_client_id():
     ('algoId', '1.0'), ('algoId', True), ('algoId', 0), ('reduceOnly', 1),
 ])
 def test_invalid_evidence_even_when_views_agree(key, value):
+    verify(ALGO, ALGO.copy())
     row = ALGO | {key: value}
     with pytest.raises(ValueError):
         verify(row, row.copy())
@@ -318,6 +375,7 @@ def test_native_exit_between_detail_and_open_list(case, monkeypatch, filled_inde
     cids = [p['params']['clientAlgoId'] for p in session['protections']]
     filled, sibling = cids[filled_index], cids[1-filled_index]
     original = case.x.get
+    before_fill = list(case.x.calls)
     triggered = False
 
     def get(path, params=None):
@@ -338,6 +396,7 @@ def test_native_exit_between_detail_and_open_list(case, monkeypatch, filled_inde
     assert case.runner.book.state(sid) == 'COMMITTED'
     assert case.runner.manage(sid, False)['state'] == 'CLOSED'
     assert case.runner.book.state(sid) == 'RELEASED'
+    assert_single_native_fill(case, before_fill)
     assert [case.store.intent(cid)['state'] for cid in (filled, sibling)] == ['FINISHED', 'EXPIRED']
 
 
@@ -367,6 +426,6 @@ def test_missing_open_protection_without_bound_transition(case, monkeypatch, bad
     monkeypatch.setattr(case.x, 'get', get)
     before = list(case.x.calls)
     result = case.runner.manage(sid, False)
-    assert result['state'] == 'CRITICAL_UNPROTECTED'
+    assert missed and result['state'] == 'CRITICAL_UNPROTECTED'
     assert case.store.halt_reason() and case.runner.book.state(sid) == 'COMMITTED'
     assert case.x.calls == before

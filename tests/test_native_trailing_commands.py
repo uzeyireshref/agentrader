@@ -76,6 +76,20 @@ class NativeTrailingTests(unittest.TestCase):
     def command(self,op,ref,key):
         p=self.commands.prepare(self.request(op,key,ref));return p,self.commands.apply(p['command_id'],p['digest'],execute=True)
     def native_posts(self):return [p for m,path,p in self.x.calls if m=='POST' and p.get('type')=='TRAILING_STOP_MARKET']
+    def assert_trailing(self, reference='MARK_PRICE', activation=80500):
+        sent, = self.native_posts()
+        active = self.x.algos[sent['clientAlgoId']]
+        self.assertEqual((active['algoStatus'], active['side'], active['workingType']), ('NEW', 'SELL', reference))
+        self.assertEqual((number(active['activatePrice']), number(active['callbackRate'])), (activation, 1))
+        self.assertEqual(number(active['quantity']), self.x.amount)
+        self.assertEqual(active['reduceOnly'], 'true')
+
+    def assert_clean(self):
+        self.assertEqual(self.x.amount, 0)
+        self.assertFalse(self.x.get('/fapi/v1/openOrders'))
+        self.assertFalse(self.x.get('/fapi/v1/openAlgoOrders'))
+        self.assertEqual(self.runner.book.state(self.sid), 'RELEASED')
+
     def test_prepare_no_network_or_intent_and_existing_protections_kept(self):
         n=len(self.x.calls)
         with patch.object(self.x,'get',side_effect=AssertionError('prepare must be local')):p=self.commands.prepare(self.request())
@@ -85,6 +99,7 @@ class NativeTrailingTests(unittest.TestCase):
         self.commands.apply(p['command_id'],p['digest'],execute=True)
         _,q=self.command(QUERY,p['command_id'],'query');self.assertEqual(q['state'],'APPLIED');self.assertIsNone(q['result']['filled_quantity'])
         self.assertEqual(len(self.native_posts()),1);self.assertEqual(len(self.x.algos),3)
+        self.assert_trailing()
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'MANAGING')
     def test_callback_boundaries_and_invalid_fields(self):
         for rate in ('.1','20'):
@@ -98,6 +113,7 @@ class NativeTrailingTests(unittest.TestCase):
     def test_contract_reference_is_distinct_from_mark(self):
         r=self.request();r['parameters'].update(working_type='CONTRACT_PRICE',activate_price='79500');p=self.commands.prepare(r)
         self.assertEqual(self.commands.apply(p['command_id'],p['digest'],execute=True)['state'],'APPLIED')
+        self.assert_trailing('CONTRACT_PRICE', 79500)
     def test_excess_quantity_and_missing_execute_rejected(self):
         r=self.request();r['parameters']['quantity']='1'
         with self.assertRaises(ValueError):self.commands.prepare(r)
@@ -109,22 +125,28 @@ class NativeTrailingTests(unittest.TestCase):
         self.store.close();self.store=StateStore(self.path);self.service=PlanService(self.store,'local:native')
         self.commands=ExchangeCommands(self.x,self.store,'local:native');self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(len(self.native_posts()),1)
+        self.assert_trailing()
     def test_cancel_only_trailing_retains_fixed_protections_and_risk(self):
         p,r=self.create();_,c=self.command(CANCEL,p['command_id'],'cancel')
         self.assertEqual(c['state'],'APPLIED');self.assertEqual(c['result']['algo_status'],'CANCELED')
-        self.assertEqual(sum(a['algoStatus']=='NEW' for a in self.x.algos.values()),2)
+        self.assertCountEqual([a['type'] for a in self.x.get('/fapi/v1/openAlgoOrders')],
+                              ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        self.assertEqual(self.x.algos[r['result']['client_algo_id']]['algoStatus'], 'CANCELED')
         self.assertEqual(self.runner.book.state(self.sid),'COMMITTED');self.assertEqual(self.runner.manage(self.sid,True)['state'],'MANAGING')
     def test_fill_cancel_race_reports_child_and_management_cleans_up(self):
         p,r=self.create();self.x.cancel_race=True;_,c=self.command(CANCEL,p['command_id'],'cancel-race')
         self.assertEqual(c['state'],'APPLIED');self.assertEqual(c['result']['child']['status'],'FILLED')
         self.assertNotEqual(c['result']['cancel_outcome'],'CANCELED')
-        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED');self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+        self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED');self.assert_clean()
     def test_partial_trigger_keeps_remaining_owned_and_protected(self):
         p,r=self.create();self.x.trigger(r['result']['client_algo_id'],'.0003','CANCELED','CANCELED')
         _,q=self.command(QUERY,p['command_id'],'partial');self.assertEqual(q['result']['filled_quantity'],'0.0003')
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'MANAGING');self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
         child=self.store.db.execute("SELECT * FROM order_projection WHERE client_id LIKE 'native-child:%'").fetchone()
         self.assertEqual(number(child['filled']),number('.0003'))
+        self.assertEqual(self.x.amount, number('.0004'))
+        self.assertCountEqual([a['type'] for a in self.x.get('/fapi/v1/openAlgoOrders')],
+                              ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
     def test_finished_parent_without_child_is_not_a_fill(self):
         p,r = self.create()
         algo = self.x.algos[r['result']['client_algo_id']]
@@ -164,6 +186,7 @@ class NativeTrailingTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'CLOSED')
         deletes=[params for m,path,params in self.x.calls if m=='DELETE' and path.endswith('/order')]
         self.assertTrue(any('orderId' in params for params in deletes))
+        self.assert_clean()
     def test_lost_cancel_response_resolves_without_another_delete(self):
         p,r=self.create();self.x.cancel_timeout=True;c,q=self.command(CANCEL,p['command_id'],'lost-cancel')
         self.assertEqual(q['state'],'APPLIED');n=len(self.x.calls)

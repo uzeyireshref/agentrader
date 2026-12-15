@@ -358,6 +358,13 @@ class PositionCommandTests(unittest.TestCase):
                     operation=op,scope={'symbol':'BTCUSDT'},parameters=p)
     def execute(self,op=REDUCE,key='change',request=None):
         p=self.commands.prepare(request or self.request(op,key));return p,self.commands.apply(p['command_id'],p['digest'],execute=True)
+    def assert_long(self, quantity):
+        self.assertEqual(self.x.amounts['BTCUSDT'], number(quantity))
+        self.assertEqual(self.runner.book.state(self.sid), 'COMMITTED')
+        active = self.x.get('/fapi/v1/openAlgoOrders', {'symbol': 'BTCUSDT'})
+        self.assertCountEqual([(a['type'], a['side'], number(a['triggerPrice'])) for a in active],
+                              [('STOP_MARKET', 'SELL', 78400), ('TAKE_PROFIT_MARKET', 'SELL', 81600)])
+
     def changes(self):return [p for m,path,p in self.x.calls if m=='POST' and path.endswith('/order') and p['newClientOrderId'].startswith('agt-pos-')]
     def next_plan(self,*,expires_at=None):
         plan=copy.deepcopy(self.plan);plan.update(plan_id='reverse-plan',direction='SHORT',stop='81600',targets=[{'price':'78400','fraction':'1'}])
@@ -368,14 +375,29 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(number(r['result']['remaining_quantity']),number('.0006'));self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'MANAGING')
         self.assertEqual(sum(a['algoStatus']=='NEW' for a in self.x.algos.values()),2)
+        self.assert_long('.0006')
+
     def test_exact_reduce_and_duplicate_never_repeat(self):
         req=self.request();req['parameters']['reduction']={'kind':'QUANTITY','value':'.0002'};p,r=self.execute(request=req)
         self.assertEqual(r['state'],'APPLIED');self.assertEqual(self.x.amounts['BTCUSDT'],number('.0005'))
         self.commands.apply(p['command_id'],p['digest'],execute=True);self.commands.reconcile(p['command_id']);self.assertEqual(len(self.changes()),1)
+        self.assert_long('.0005')
+
     def test_close_releases_only_after_flat_and_terminal_protection(self):
-        _,r=self.execute(CLOSE);self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['result']['source_plan_state'],'CLOSED')
-        self.assertEqual(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
-        self.assertTrue(all(a['algoStatus']=='CANCELED' for a in self.x.algos.values()))
+        original = {a['clientAlgoId'] for a in self.x.get('/fapi/v1/openAlgoOrders')}
+        self.assertEqual(len(original), 2)
+        prepared, receipt = self.execute(CLOSE)
+        self.assertEqual(receipt['state'], 'APPLIED')
+        self.assertEqual(receipt['result']['source_plan_state'], 'CLOSED')
+        self.assertEqual(self.x.amounts['BTCUSDT'], 0)
+        self.assertEqual(self.runner.book.state(self.sid), 'RELEASED')
+        self.assertEqual(set(self.x.algos), original)
+        self.assertTrue(all(a['algoStatus'] == 'CANCELED' for a in self.x.algos.values()))
+        self.assertEqual(self.x.get('/fapi/v1/openOrders'), [])
+        self.assertEqual(len(self.changes()), 1)
+        writes = list(self.x.calls)
+        self.commands.apply(prepared['command_id'], prepared['digest'], execute=True)
+        self.assertEqual(self.x.calls, writes)
 
     def test_unsent_cleanup_keeps_reservation_until_next_observation(self):
         from agentrader.shared.errors import LocalRateLimit
@@ -532,17 +554,25 @@ class PositionCommandTests(unittest.TestCase):
     def test_insufficient_added_risk_budget_sends_nothing(self):
         req=self.request(INCREASE);req['parameters']['risk_limits']=limits_json('100');_,r=self.execute(request=req)
         self.assertEqual(r['state'],'NOT_SENT');self.assertEqual(self.changes(),[])
+        self.assert_long('.0007')
+
     def test_increase_reject_keeps_original_risk_and_does_not_retry(self):
         self.x.reject_change=True;p,r=self.execute(INCREASE);self.assertEqual(r['state'],'REJECTED')
         self.assertEqual(self.x.amounts['BTCUSDT'],number('.0007'));self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(len(self.changes()),1);self.assertEqual(self.runner.manage(self.sid,True)['state'],'MANAGING')
+        self.assert_long('.0007')
+
     def test_lost_increase_response_queries_without_new_post(self):
         self.x.lost=True;p,r=self.execute(INCREASE);self.assertEqual(r['state'],'APPLIED')
         self.commands.apply(p['command_id'],p['digest'],execute=True);self.assertEqual(len(self.changes()),1)
         self.assertEqual(self.runner.manage(self.sid,True)['state'],'MANAGING')
+        self.assert_long('.0014')
+
     def test_partial_increase_is_explicit_and_reservation_is_retained(self):
         self.x.partial_change=True;_,r=self.execute(INCREASE);self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['result']['phase'],'PARTIAL_FILL')
         self.assertEqual(self.x.amounts['BTCUSDT'],number('.0010'));self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+        self.assert_long('.0010')
+
     def test_expired_reduction_with_no_fill_does_not_claim_application(self):
         def expired(cid):
             self.x.orders[cid].update(status='EXPIRED', updateTime=int(time.time()*1000))
@@ -554,11 +584,14 @@ class PositionCommandTests(unittest.TestCase):
                     self.assertEqual((result['state'],result['result']['phase']),('FINAL_WITH_ERRORS','NO_FILL'))
                     self.assertEqual(self.x.amounts['BTCUSDT'],original)
                     self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+        self.assert_long('.0007')
 
     def test_partial_close_is_not_reported_as_closed(self):
         self.x.partial_change=True;_,r=self.execute(CLOSE);self.assertEqual(r['result']['source_plan_state'],'MANAGING')
         self.assertEqual((r['state'], r['close_phase']), ('FINAL_WITH_ERRORS', 'POSITION_REMAINS'))
         self.assertGreater(number(r['result']['remaining_quantity']),0);self.assertEqual(self.runner.book.state(self.sid),'COMMITTED')
+        self.assert_long('.0004')
+        self.assertEqual(number(r['result']['remaining_quantity']), self.x.amounts['BTCUSDT'])
 
     def _pending_manual_reduction(self):
         send = self.x.request
@@ -614,6 +647,12 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(r['result']['source_plan_state'],'CLOSED');self.assertEqual(r['result']['next_plan_state'],'MANAGING')
         self.assertEqual(number(r['result']['remaining_quantity']),0)
         self.assertLess(self.x.amounts['BTCUSDT'],0);self.assertEqual(self.runner.book.state(self.sid),'RELEASED')
+        new, = self.store.sessions()
+        self.assertNotEqual(new['id'], self.sid)
+        self.assertEqual(self.runner.book.state(new['id']), 'COMMITTED')
+        self.assertCountEqual([a['clientAlgoId'] for a in self.x.get('/fapi/v1/openAlgoOrders')],
+                              [p['params']['clientAlgoId'] for p in new['protections']])
+        self.assertEqual(len(new['protections']), 2)
 
     def test_reverse_owns_new_fills_when_previous_close_has_same_timestamp(self):
         import json
@@ -962,6 +1001,9 @@ class PositionCommandTests(unittest.TestCase):
         self.next_plan();self.x.partial_change=True;_,r=self.execute(REVERSE)
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(r['result']['next_plan_state'],'PENDING_APPROVAL')
         self.assertGreater(self.x.amounts['BTCUSDT'],0);self.assertEqual(len(self.changes()),1)
+        self.assertEqual(self.runner.book.state(self.sid), 'COMMITTED')
+        self.assertEqual([s['id'] for s in self.store.sessions()], [self.sid])
+        self.assertEqual(self.service.show('reverse-plan', 1)['state'], 'PENDING_APPROVAL')
     def test_reverse_second_leg_rejection_is_visible_and_old_position_stays_closed(self):
         self.next_plan();self.x.reject_next=True;p,r=self.execute(REVERSE)
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(r['result']['phase'],'OPEN_REJECTED')
@@ -1011,6 +1053,11 @@ class PositionCommandTests(unittest.TestCase):
         self.next_plan();self.x.partial_next=True;_,r=self.execute(REVERSE)
         self.assertEqual(r['state'],'APPLIED',r);self.assertEqual(r['result']['phase'],'REVERSED_PARTIAL')
         self.assertLess(number(r['result']['next_filled_quantity']),number(r['result']['next_requested_quantity']))
+        self.assertEqual(self.x.amounts['BTCUSDT'], -number(r['result']['next_filled_quantity']))
+        self.assertEqual(self.x.amounts['BTCUSDT'], number('-.0003'))
+        self.assertCountEqual([(a['type'], a['side']) for a in self.x.get('/fapi/v1/openAlgoOrders')],
+                              [('STOP_MARKET', 'BUY'), ('TAKE_PROFIT_MARKET', 'BUY')])
+
     def test_rejected_reverse_does_not_become_success_after_empty_cleanup(self):
         self.next_plan();self.x.reject_next=True;p,r=self.execute(REVERSE)
         self.runner.manage(r['result']['next_session_id'],True)
@@ -1026,6 +1073,8 @@ class PositionCommandTests(unittest.TestCase):
             p=call(['prepare',str(file)]);self.assertEqual(self.changes(),[])
             r=call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo']);self.assertEqual(r['result']['phase'],'FULL_FILL')
             call(['show',p['command_id']]);call(['reconcile',p['command_id']]);self.assertEqual(len(self.changes()),1)
+        self.assert_long('.0006')
+
     def test_short_hedge_reduce_and_reverse_keep_correct_legs(self):
         # This fake exchange fills synchronously. Start the opposite session
         # after the old close's timestamp, including Windows clock granularity.
@@ -1087,6 +1136,8 @@ class PositionCommandTests(unittest.TestCase):
         result=self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(result['state'],'NOT_SENT');self.assertEqual(self.changes(),[])
         self.assertGreater(self.x.amounts['BTCUSDT'],0)
+        self.assert_long('.0007')
+
     def test_lost_fill_with_manual_position_mix_is_not_declared_applied(self):
         original=self.x.request;self.x.lost=True
         def lose_and_mix(method,path,params):
@@ -1101,3 +1152,4 @@ class PositionCommandTests(unittest.TestCase):
         _,result=self.execute(request=request);self.assertEqual(result['state'],'APPLIED',result)
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['digest'],before)
         self.assertEqual(self.service.show(self.plan['plan_id'],1)['plan']['entry']['reference_price'],'80000')
+        self.assert_long('.0014')

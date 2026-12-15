@@ -93,6 +93,11 @@ class PriceAlertTests(unittest.TestCase):
         with closing(connect(self.db)) as db:
             self.assertEqual(db.execute('SELECT state,checkpoint FROM app_price_alerts').fetchone(), before)
         self.assertFalse(self.s.events())
+        with closing(connect(self.db)) as db, db:
+            db.execute('DROP TRIGGER fail_alert_event')
+        for _ in range(2):
+            self.s.process(alarm['id'], context(1, '99', '101'), 'boot')
+        self.assertEqual(len(self.s.events()), 1)
 
     def test_edit_during_alarm_calculation_keeps_new_revision_unseeded(self):
         alarm = self.make(frequency='once')

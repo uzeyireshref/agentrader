@@ -207,6 +207,10 @@ class V2PreflightTests(unittest.TestCase):
         self.assertEqual(r['entry']['params']['side'], 'SELL')
         self.assertEqual(r['entry']['params']['positionSide'], 'SHORT')
         self.assertEqual(r['protections'][0]['params']['side'], 'BUY')
+        self.assertCountEqual([(leg['params']['type'], leg['params']['side'], leg['params']['positionSide'])
+                               for leg in r['protections']],
+                              [('STOP_MARKET','BUY','SHORT'), ('TAKE_PROFIT_MARKET','BUY','SHORT')])
+        self.assertFalse(r['execution_authorized'])
 
     def test_margin_budget_and_max_loss_include_fees(self):
         self.plan['sizing'].update(kind='MARGIN', amount='3')
@@ -252,9 +256,17 @@ class V2PreflightTests(unittest.TestCase):
         self.assertLess(collateral_usdt(account,{'multiAssetsMargin':True},{'index':'1','askRate':'1.01'}),50)
 
     def test_missing_index_or_unavailable_collateral_blocks(self):
-        account={'availableBalance':'100','assets':[{'asset':'USDT','availableBalance':'100','marginAvailable':False}]}
-        with self.assertRaises(ValueError):collateral_usdt(account,{'multiAssetsMargin':True})
-        with self.assertRaises(ValueError):collateral_usdt(account,{'multiAssetsMargin':True},{'index':'1','askRate':'1'})
+        account = SnapshotExchange().data['/fapi/v3/account']
+        config = {'multiAssetsMargin': True}
+        index = {'index': '1', 'askRate': '1'}
+        self.assertEqual(collateral_usdt(account, config, index), 5000)
+        with self.assertRaises(PreflightRejection) as missing:
+            collateral_usdt(account, config)
+        self.assertEqual(missing.exception.reason, 'COLLATERAL_UNVERIFIED')
+        account['assets'][0]['marginAvailable'] = False
+        with self.assertRaises(PreflightRejection) as unavailable:
+            collateral_usdt(account, config, index)
+        self.assertEqual(unavailable.exception.reason, 'COLLATERAL_UNVERIFIED')
 
     def test_collector_uses_only_reads_and_reports_flat_snapshot(self):
         import time
@@ -281,7 +293,15 @@ class V2PreflightTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'eski'):collect_flat_snapshot(x,'BTCUSDT',self.limits,clock=lambda:1001)
 
     def test_collector_rejects_incomplete_income_and_unconverted_pnl(self):
-        x=SnapshotExchange();x.data['/fapi/v1/income']=[{'asset':'BTC','incomeType':'COMMISSION','income':'-.001'}]
-        with self.assertRaises(ValueError):collect_flat_snapshot(x,'BTCUSDT',self.limits,clock=lambda:1001)
-        x.data['/fapi/v1/income']=[{}]*1000
-        with self.assertRaises(ValueError):collect_flat_snapshot(x,'BTCUSDT',self.limits,clock=lambda:1001)
+        from agentrader.bot.history import IncompleteHistory
+        x = SnapshotExchange()
+        def collect(rows):
+            x.data['/fapi/v1/income'] = rows
+            return collect_flat_snapshot(x, 'BTCUSDT', self.limits, clock=lambda:1001)
+
+        row = {'asset':'USDT', 'incomeType':'COMMISSION', 'income':'-.001'}
+        self.assertEqual(Decimal(collect([row])['daily_loss']), Decimal('.001'))
+        with self.assertRaisesRegex(ValueError, 'varlık dönüşümü'):
+            collect([row | {'asset':'BTC'}])
+        with self.assertRaises(IncompleteHistory):
+            collect([{}]*1000)

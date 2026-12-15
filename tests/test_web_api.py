@@ -81,6 +81,10 @@ class WebAPITests(unittest.TestCase):
         run_worker(self.service, once=True)
         result = self.client.get('/api/commands/r1', headers=self.auth)
         self.assertEqual(result.json()['state'], 'SUCCEEDED')
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual((result.json()['request_id'], result.json()['attempts']), ('r1', 1))
+        self.assertEqual(result.json()['result']['execution']['exchange_access'], 'NOT_CHECKED')
+        self.assertFalse(self.settings.execution_database.exists())
         self.assertEqual(result.json()['result']['execution']['storage'], 'NOT_INITIALIZED')
 
     def test_financial_actions_actor_spoof_and_extra_fields_are_rejected(self):
@@ -109,6 +113,8 @@ class WebAPITests(unittest.TestCase):
         same = self.client.post('/api/commands', json=self.command,
                                 headers=self.auth | {'Origin': 'http://127.0.0.1'})
         self.assertEqual(same.status_code, 202)
+        self.assertEqual(self.count(), 1)
+        self.assertFalse(self.settings.execution_database.exists())
 
     def test_storage_errors_do_not_echo_private_data_or_paths(self):
         self.settings.execution_database.write_text('private-db-content')

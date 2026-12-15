@@ -146,6 +146,7 @@ class StateStore:
             self._write_runtime_health(session_id,report,observed_at,pause)
 
     def _write_runtime_health(self,session_id,report,observed_at,pause):
+        from agentrader.shared.monitor_health import SUCCESS_STATES
         from agentrader.bot.single_evidence import read_session_evidence
         from agentrader.bot.single_recovery import protection_conflicts, read_protection_conflicts
         body={'session_id':session_id,'state':report['state'],'observed_at':observed_at,
@@ -168,10 +169,14 @@ class StateStore:
         if (paused and (previous.get('diagnostic') or {}).get('category')=='PROTECTION_EVIDENCE'
                 and conflicts==known):
             return  # A stale or uninformative read must not replace a pending review.
-        healthy=report['state'] in ('MANAGING','GRID_RUNNING','NEUTRAL_RUNNING','ENTRY_PENDING','GRID_DRAINING','NEUTRAL_DRAINING') and not body['service_stopped']
-        previous_success=previous.get('last_success_at')
-        if previous_success is None and previous.get('state') in ('MANAGING','GRID_RUNNING','NEUTRAL_RUNNING','ENTRY_PENDING','GRID_DRAINING','NEUTRAL_DRAINING'):
-            previous_success=previous.get('observed_at')
+        if paused and body['service_stopped'] and body['state'] in SUCCESS_STATES:
+            # A halted risk check does not resume the strategy monitor.
+            body['state'] = 'SESSION_REVIEW_REQUIRED'
+            if previous.get('diagnostic'):
+                body['diagnostic'] = previous['diagnostic']
+        healthy=body['state'] in SUCCESS_STATES and not body['service_stopped']
+        previous_success=previous.get('last_success_at', previous.get('observed_at')
+            if previous.get('state') in SUCCESS_STATES and not previous.get('service_stopped') else None)
         body['last_success_at']=observed_at if healthy else previous_success
         diagnostic=report.get('diagnostic')
         if isinstance(diagnostic,dict):
@@ -188,7 +193,7 @@ class StateStore:
         if isinstance(report.get('net_position_amount'),str):body['net_position_amount']=report['net_position_amount']
         if conflicts:body['protection_conflicts']=conflicts
         from agentrader.shared.operation_telemetry import runtime_note
-        runtime_note(self.db,report['state'],observed_at)
+        runtime_note(self.db,body['state'],observed_at)
         if pause is not None:
             self.db.execute('INSERT OR REPLACE INTO control VALUES (?,?)',
                             (pause_key,json.dumps(pause)))

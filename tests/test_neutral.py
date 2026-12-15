@@ -64,7 +64,7 @@ class NeutralExchange(MultiExchange):
         return result
     def fill(self,cid,quantity=None):
         o=self.orders[cid];target=number(o['origQty']) if quantity is None else number(quantity)
-        delta=target-number(o['executedQty']);assert delta>=0
+        delta=target-number(o['executedQty']);assert delta >= 0 and target <= number(o['origQty'])
         key=o['symbol'],o['positionSide'];amount=self.legs[key]+delta*(1 if o['side']=='BUY' else -1)
         assert amount>=0 if key[1]=='LONG' else amount<=0
         self.legs[key]=amount;self.amounts[key[0]]=sum(q for (sym,_),q in self.legs.items() if sym==key[0])
@@ -74,7 +74,10 @@ class NeutralExchange(MultiExchange):
             orderId=o['orderId'],time=int(time.time()*1000),side=o['side'],qty=str(delta)))
     def request(self,method,path,params):
         if method=='DELETE' and path.endswith('/order') and self.late_fill and params.get('origClientOrderId')==self.late_fill:
-            self.fill(self.late_fill);self.late_fill=None
+            self.calls.append((method, path, dict(params)))
+            self.fill(self.late_fill)
+            self.late_fill = None
+            return {'code': -2011, 'msg': 'Already filled'}
         reply=super().request(method,path,params)
         if method=='POST' and path.endswith('/algoOrder') and self.algo_lost:
             self.algo_lost=False;raise ExchangeError('lost',delivery_status='UNKNOWN')
@@ -99,8 +102,13 @@ class NeutralTests(unittest.TestCase):
         self.authorize()
         with self.assertRaises(PreflightChanged):
             self.runner.open(self.plan['plan_id'],1,True,expected_preflight='0'*64)
-        self.assertFalse(self.x.calls);self.assertFalse(self.store.sessions())
-        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0],0)
+        self.assert_no_claim()
+
+    def assert_no_claim(self):
+        self.assertEqual(self.x.calls, [])
+        self.assertEqual(self.store.sessions(), [])
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0], 0)
+
     def setUp(self):
         self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
@@ -119,9 +127,10 @@ class NeutralTests(unittest.TestCase):
     def start(self):
         self.authorize();sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
         for _ in range(10):
-            result=self.runner.manage(sid,True)
-            if result['state']=='NEUTRAL_RUNNING':break
-        return sid
+            state = self.runner.manage(sid, True)['state']
+            if state == 'NEUTRAL_RUNNING':
+                return sid
+        self.fail(f'NEUTRAL did not start, last state {state}')
     def order(self,cell,kind='OPEN'):
         s=self.store.sessions()[0]
         return [r['proposal']['params']['newClientOrderId'] for r in s['orders'] if r['cell']==cell and r['kind']==kind][-1]
@@ -135,13 +144,46 @@ class NeutralTests(unittest.TestCase):
         self.store.halt('halt')
         cancel_halted_entries(self.runner,s)
         self.assertTrue(all(o['status']=='CANCELED' for o in opening))
+        self.assertEqual(self.x.get('/fapi/v1/openOrders'), [])
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')
 
-    def until_order(self,sid,cell,kind='REDUCE'):
+    def assert_cell(self, cell, kind='OPEN', qty='.0008'):
+        order = self.x.orders[self.order(cell, kind)]
+        leg = 'LONG' if cell < 2 else 'SHORT'
+        if kind == 'OPEN':
+            side, prices = ('BUY' if leg == 'LONG' else 'SELL'), (78000, 79000, 81000, 82000)
+        else:
+            side, prices = ('SELL' if leg == 'LONG' else 'BUY'), (79000, 80000, 80000, 81000)
+        self.assertEqual((order['positionSide'], order['side'], order['type']), (leg, side, 'LIMIT'))
+        self.assertEqual((order['status'], number(order['executedQty'])), ('NEW', 0))
+        self.assertEqual((number(order['price']), number(order['origQty'])), (prices[cell], number(qty)))
+        self.assertNotIn('reduceOnly', order)
+
+    def assert_openings(self, count=4):
+        self.assertEqual(len(self.x.orders), count)
+        self.assertEqual(len(self.x.get('/fapi/v1/openOrders')), count)
+        for cell in range(count):
+            self.assert_cell(cell)
+
+    def assert_protected(self, leg):
+        side, stop, target = ('SELL', 76000, 84000) if leg == 'LONG' else ('BUY', 84000, 76000)
+        active = [a for a in self.x.get('/fapi/v1/openAlgoOrders', {'symbol': 'BTCUSDT'})
+                  if a['positionSide'] == leg]
+        self.assertCountEqual([(a['type'], number(a['triggerPrice'])) for a in active],
+                              [('STOP_MARKET', stop), ('TAKE_PROFIT_MARKET', target)])
+        for a in active:
+            self.assertEqual((a['side'], a['closePosition'], a['workingType']), (side, 'true', 'MARK_PRICE'))
+            self.assertNotIn('quantity', a)
+            self.assertNotIn('reduceOnly', a)
+
+    def until_order(self,sid,cell,kind='REDUCE', *, previous=None):
         for _ in range(8):
             self.runner.manage(sid,True)
             matches=[r for r in self.store.sessions()[0]['orders'] if r['cell']==cell and r['kind']==kind]
-            if matches:return matches[-1]['proposal']['params']['newClientOrderId']
+            if matches:
+                cid = matches[-1]['proposal']['params']['newClientOrderId']
+                if cid != previous:
+                    return cid
         self.fail('Beklenen hücre emri oluşmadı.')
 
     def test_compiler_splits_one_budget_and_counts_both_legs_without_netting(self):
@@ -150,11 +192,17 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual([c['position_side'] for c in compiled['slots']],['LONG','LONG','SHORT','SHORT'])
         self.assertLessEqual(number(compiled['notional_ceiling']),300)
         self.assertEqual(len(compiled['exposures']),2)
+        self.assertEqual(number(compiled['notional_ceiling']), number('268.8'))
+        self.assertCountEqual([(e['direction'], number(e['quantity'])) for e in compiled['exposures']],
+                              [('LONG', number('.0016')), ('SHORT', number('.0016'))])
         self.assertGreater(number(compiled['risk']['risk_with_fee_reserve']),0)
 
     def test_200_nominal_does_not_invent_more_budget_to_meet_cell_minimum(self):
         self.plan['sizing']['amount']='200'
-        with self.assertRaises(ValueError):compile_neutral(self.plan,self.snapshot(),self.limits)
+        from agentrader.bot.preflight_errors import PreflightRejection
+        with self.assertRaises(PreflightRejection) as rejected:
+            compile_neutral(self.plan, self.snapshot(), self.limits)
+        self.assertEqual(rejected.exception.reason, 'GRID_BUDGET_TOO_SMALL')
         self.assertEqual(self.x.calls,[])
 
     def test_hedge_anchor_and_explicit_fraction_rules(self):
@@ -164,20 +212,21 @@ class NeutralTests(unittest.TestCase):
             with self.assertRaises(ValueError):compile_neutral(p,self.snapshot(),self.limits)
 
     def test_explicit_position_limit_rejects_two_sides_before_claim_or_orders(self):
-        self.authorize();runner=NeutralGridRunner(self.service,self.x,replace(self.limits,max_positions=1))
-        with self.assertRaisesRegex(ValueError,'Pozisyon'):runner.open(self.plan['plan_id'],1,True)
-        self.assertEqual(self.x.calls,[])
-        self.assertEqual(self.service.show(self.plan['plan_id'],1)['state'],'AUTHORIZED')
+        from agentrader.bot.preflight_errors import PreflightRejection
 
-    # The former default was 1. Retain the approved historical identity with the same input.
-    test_default_position_limit_rejects_two_sides_before_claim_or_orders = (
-        test_explicit_position_limit_rejects_two_sides_before_claim_or_orders
-    )
+        self.authorize()
+        runner = NeutralGridRunner(self.service, self.x, replace(self.limits, max_positions=1))
+        with self.assertRaisesRegex(PreflightRejection, 'Pozisyon') as rejected:
+            runner.open(self.plan['plan_id'], 1, True)
+        self.assertEqual(rejected.exception.reason, 'POSITION_COUNT_LIMIT')
+        self.assert_no_claim()
+        self.assertEqual(self.service.show(self.plan['plan_id'], 1)['state'], 'AUTHORIZED')
 
     def test_preview_and_existing_run_plan_routing(self):
         self.authorize();result=run_plan(self.service,self.x,self.limits,self.plan['plan_id'],1,False)
         self.assertEqual(result['state'],'READY');self.assertFalse(result['executed'])
-        self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
+        self.assert_no_claim()
+        self.assertEqual(self.service.show(self.plan['plan_id'], 1)['state'], 'AUTHORIZED')
 
     def test_neutral_only_requires_income_with_daily_cap(self):
         self.x.incomes=[{'asset':'BTC','incomeType':'COMMISSION','income':'-1'}]
@@ -189,15 +238,16 @@ class NeutralTests(unittest.TestCase):
         sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
         for _ in range(10):
             if self.runner.manage(sid,True)['state']=='NEUTRAL_RUNNING':break
-        self.assertEqual(len(self.x.orders),4)
+        else:
+            self.fail('Neutral did not become active without a daily limit')
+        self.assert_openings()
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')
 
     def test_initial_limits_have_correct_sides_no_market_seed_and_one_reservation(self):
         sid=self.start();self.assertEqual(len(self.store.sessions()),1)
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')
-        self.assertEqual(len(self.x.orders),4)
-        self.assertTrue(all(o['type']=='LIMIT' for o in self.x.orders.values()))
-        self.assertTrue(all(o['side']==('BUY' if o['positionSide']=='LONG' else 'SELL') for o in self.x.orders.values()))
+        self.assert_openings()
+        self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0], 1)
         self.assertTrue(all(o['selfTradePreventionMode']=='EXPIRE_BOTH' for o in self.x.orders.values()))
         self.assertTrue(all(q==0 for q in self.x.legs.values()))
 
@@ -216,6 +266,7 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(result['state'], 'NEUTRAL_ORDER_SUBMITTED')
         self.assertEqual(risk.call_count, 1)
         self.assertEqual(ownership.call_count, 3)
+        self.assert_openings(1)
         self.assertEqual(len([call for call in self.x.calls if call[0] == 'POST']), 1)
 
     def test_worker_claim_waits_for_monitor_and_honours_revocation(self):
@@ -225,6 +276,7 @@ class NeutralTests(unittest.TestCase):
         self.assertFalse(self.x.calls)
         self.store.halt('manual halt after claim')
         self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'CLOSED')
+        self.assert_closed(report['session_id'])
         self.assertFalse(self.x.calls)
 
     def test_reviewed_claim_uses_one_snapshot_and_checks_digest_before_consent(self):
@@ -323,7 +375,7 @@ class NeutralTests(unittest.TestCase):
         report = self.runner.open(self.plan['plan_id'], 1, True, defer_management=True)
         self.assertFalse(self.x.calls)
         self.assertEqual(self.runner.manage(report['session_id'], True)['state'], 'NEUTRAL_ORDER_SUBMITTED')
-        self.assertEqual(len(self.x.orders), 1)
+        self.assert_openings(1)
 
     def test_monitor_readiness_expires_with_valid_plan(self):
         from agentrader.shared.mutation_deadline import MutationDeadline, monitor_entry_window
@@ -344,7 +396,7 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(self.store.sessions()[0]['phase'], 'ACTIVE')
         with monitor_entry_window(MutationDeadline.from_duration(30)):
             self.assertEqual(self.runner.manage(sid, True)['state'], 'NEUTRAL_ORDER_SUBMITTED')
-        self.assertEqual(len(self.x.orders), 1)
+        self.assert_openings(1)
 
     def test_changed_final_ownership_prevents_open_submission(self):
         self.authorize()
@@ -369,19 +421,41 @@ class NeutralTests(unittest.TestCase):
     def test_long_fill_gets_native_protection_then_profit_order_and_refill(self):
         sid=self.start();original=self.order(0);self.x.fill(original)
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_CONFLICT_CANCELED')
-        self.assertEqual(len([a for a in self.x.algos.values() if a['positionSide']=='LONG' and a['algoStatus']=='NEW']),2)
-        reduce=self.until_order(sid,0);self.assertEqual(self.x.orders[reduce]['side'],'SELL')
+        self.assert_protected('LONG')
+        self.assertEqual(self.x.orders[self.order(1)]['status'], 'CANCELED')
+        self.restart(self.limits)
+        read = self.x.get
+        missing = set(self.x.algos)
+        recovered = set()
+
+        def lagged(path, params=None):
+            if path.endswith('/algoOrder'):
+                if params.get('clientAlgoId') in missing:
+                    missing.remove(params['clientAlgoId'])
+                    raise ExchangeError('missing', -2013)
+                if 'algoId' in params:
+                    recovered.add(params['algoId'])
+            return read(path, params)
+
+        with patch.object(self.x, 'get', side_effect=lagged):
+            reduce = self.until_order(sid, 0)
+        self.assertFalse(missing)
+        self.assertEqual(recovered, {a['algoId'] for a in self.x.algos.values()})
+        self.assert_protected('LONG')
+        self.assert_cell(0, 'REDUCE')
         self.x.fill(reduce)
-        for _ in range(8):
-            self.runner.manage(sid,True)
-            if self.order(0)!=original:break
+        self.until_order(sid, 0, 'OPEN', previous=original)
+        self.assert_cell(0)
         self.assertEqual(self.x.legs['BTCUSDT','LONG'],0)
         self.assertNotEqual(self.order(0),original)
 
     def test_short_fill_reduces_with_buy_on_short_position_side(self):
         sid=self.start();self.x.fill(self.order(3));reduction=self.x.orders[self.until_order(sid,3)]
-        self.assertEqual((reduction['side'],reduction['positionSide']),('BUY','SHORT'))
         self.assertLess(self.x.legs['BTCUSDT','SHORT'],0)
+        self.assert_cell(3, 'REDUCE')
+        self.assert_protected('SHORT')
+        self.x.fill(reduction['clientOrderId'])
+        self.assertEqual(self.x.legs['BTCUSDT', 'SHORT'], 0)
 
     def test_native_stop_conflicting_fills_fail_neutral_ownership(self):
         sid=self.start()
@@ -401,35 +475,50 @@ class NeutralTests(unittest.TestCase):
     def test_partial_open_cancels_remaining_before_reducing_actual_fill(self):
         sid=self.start();cid=self.order(0);self.x.fill(cid,'.0003')
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_PARTIAL_CANCELED')
-        self.assertEqual(number(self.x.orders[self.until_order(sid,0)]['origQty']),number('.0003'))
+        self.assertEqual(self.x.orders[cid]['status'], 'CANCELED')
+        reduction = self.until_order(sid, 0)
+        self.assert_cell(0, 'REDUCE', '.0003')
+        self.assert_protected('LONG')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.x.fill(reduction)
+        self.assertEqual(self.x.legs['BTCUSDT', 'LONG'], 0)
 
     def test_stop_cancels_both_side_entries_and_closes_gross_legs_even_if_net_zero(self):
         sid=self.start();self.x.fill(self.order(0));self.x.fill(self.order(3));self.runner.manage(sid,True)
         self.assertEqual(self.x.amounts['BTCUSDT'],0)
+        self.assertEqual(self.x.legs['BTCUSDT','LONG'], number('.0008'))
+        self.assertEqual(self.x.legs['BTCUSDT','SHORT'], number('-.0008'))
+        self.assert_protected('LONG')
+        self.assert_protected('SHORT')
         self.x.prices['BTCUSDT']='75000'
         self.runner.manage(sid,True)
-        for _ in range(8):
-            if self.runner.manage(sid,True)['state']=='CLOSED':break
+        self.close_until_flat(sid, attempts=8)
         self.assertTrue(all(q==0 for q in self.x.legs.values()))
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        self.assert_market_exits([('LONG', 'SELL', number('.0008')), ('SHORT', 'BUY', number('.0008'))])
         self.assertEqual(self.store.sessions(),[])
         closed,=self.store.sessions(False)
         self.assertEqual(set(closed['closed_trade_proof']['trades']),{str(t['id']) for t in self.x.trades})
 
+    def restart(self, limits):
+        self.store.close()
+        self.store = StateStore(self.path)
+        self.addCleanup(self.store.close)
+        self.service = PlanService(self.store, 'local:test')
+        self.runner = NeutralGridRunner(self.service, self.x, limits)
+
     def test_restart_never_reposts_existing_cell_orders(self):
         sid=self.start();before=len(self.x.calls)
-        self.store.close();self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
-        self.runner=NeutralGridRunner(self.service,self.x,self.limits)
+        self.restart(self.limits)
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_RUNNING')
+        self.assert_openings()
         self.assertEqual(len(self.x.calls),before)
 
     def test_native_trigger_latches_global_stop_and_reconciles_child_fill(self):
         sid=self.start();self.x.fill(self.order(0));self.runner.manage(sid,True)
         self.x.fire('LONG')
-        for _ in range(8):
-            if self.runner.manage(sid,True)['state']=='CLOSED':break
+        self.close_until_flat(sid, attempts=8)
         self.assertEqual(self.store.sessions(),[])
-        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        self.assert_market_exits([])
 
     def test_native_fill_between_parent_and_trade_reads_restarts_proof(self):
         sid = self.start()
@@ -455,10 +544,26 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
         self.close_until_flat(sid)
 
-    def close_until_flat(self,sid):
-        for _ in range(12):
-            if self.runner.manage(sid,True)['state']=='CLOSED':return
+    def assert_closed(self, sid):
+        symbol = self.plan['symbol']
+        self.assertIsNone(self.store.active_session(sid))
+        for side in ('LONG', 'SHORT'):
+            self.assertEqual(self.x.legs[symbol, side], 0)
+        for path in ('/fapi/v1/openOrders', '/fapi/v1/openAlgoOrders'):
+            self.assertEqual(self.x.get(path, {'symbol': symbol}), [])
+        self.assertEqual(self.runner.book.state(sid), 'RELEASED')
+
+    def close_until_flat(self, sid, attempts=12):
+        for _ in range(attempts):
+            if self.runner.manage(sid, True)['state'] == 'CLOSED':
+                self.assert_closed(sid)
+                return
         self.fail('Neutral güvenli kapanış tamamlanmadı.')
+
+    def assert_market_exits(self, expected):
+        self.assertCountEqual([(p['positionSide'], p['side'], number(p['quantity']))
+                               for m, path, p in self.x.calls
+                               if m == 'POST' and path.endswith('/order') and p['type'] == 'MARKET'], expected)
 
     def test_geometric_grid_keeps_exact_center_and_uses_one_gross_budget(self):
         self.plan['grid'].update(lower='64000',upper='100000',spacing='GEOMETRIC')
@@ -466,6 +571,8 @@ class NeutralTests(unittest.TestCase):
         limits=replace(self.limits,max_notional=Decimal('600'),max_trade_loss=Decimal('300'),max_total_loss=Decimal('300'),max_daily_loss=Decimal('300'))
         result=compile_neutral(self.plan,self.snapshot(),limits)
         self.assertEqual(number(result['slots'][1]['upper']),80000)
+        self.assertEqual([number(c['lower']) for c in result['slots']], [64000, number('71554.1'), 80000, number('89442.7')])
+        self.assertEqual([number(c['upper']) for c in result['slots']], [number('71554.1'), 80000, number('89442.7'), 100000])
         self.assertLessEqual(number(result['notional_ceiling']),500)
 
     def test_asymmetric_shares_do_not_double_total_nominal(self):
@@ -484,23 +591,29 @@ class NeutralTests(unittest.TestCase):
         sid=self.start();self.x.fill(self.order(0));first=self.until_order(sid,0)
         self.x.fill(first,'.0003')
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_PARTIAL_CANCELED')
-        second=self.until_order(sid,0)
-        if second==first:self.runner.manage(sid,True);second=self.order(0,'REDUCE')
+        second = self.until_order(sid, 0, previous=first)
         self.assertNotEqual(first,second)
-        self.assertEqual(number(self.x.orders[second]['origQty']),number('.0005'))
+        self.assertEqual(self.x.orders[first]['status'], 'CANCELED')
+        self.assert_cell(0, 'REDUCE', '.0005')
+        self.assertEqual(self.x.legs['BTCUSDT', 'LONG'], number('.0005'))
+        self.x.fill(second)
+        self.assertEqual(self.x.legs['BTCUSDT', 'LONG'], 0)
 
     def test_flat_native_expiry_allows_a_new_distinct_generation(self):
         sid=self.start();self.x.fill(self.order(0));reduction=self.until_order(sid,0);self.x.fill(reduction)
         old={cid for cid,a in self.x.algos.items() if a['positionSide']=='LONG'}
+        self.assertEqual(len(old), 2)
         for cid in old:self.x.algos[cid]['algoStatus']='EXPIRED'
         original=self.order(0)
-        for _ in range(8):
-            self.runner.manage(sid,True)
-            if self.order(0)!=original:break
+        self.until_order(sid, 0, 'OPEN', previous=original)
+        self.assert_cell(0)
         self.x.fill(self.order(0));self.runner.manage(sid,True)
         new={cid for cid,a in self.x.algos.items() if a['positionSide']=='LONG' and a['algoStatus']=='NEW'}
         self.assertEqual(len(new),2);self.assertFalse(old&new)
-        self.assertTrue(all(p['generation']==1 for p in self.store.sessions()[0]['protections'] if p['params']['clientAlgoId'] in new))
+        current = [(p['params']['clientAlgoId'], p['generation'])
+                   for p in self.store.active_session(sid)['protections'] if p['params']['clientAlgoId'] in new]
+        self.assertCountEqual(current, [(cid, 1) for cid in new])
+        self.assert_protected('LONG')
 
     def test_live_native_expiry_stops_whole_plan_without_recreating_protection(self):
         sid=self.start();self.x.fill(self.order(0));self.runner.manage(sid,True)
@@ -525,9 +638,24 @@ class NeutralTests(unittest.TestCase):
 
     def test_cancel_race_closes_late_fill_instead_of_releasing_inventory(self):
         sid=self.start();self.x.late_fill=self.order(0)
-        self.runner.stop(sid,close_position=True,execute=True);self.close_until_flat(sid)
-        self.assertEqual(self.x.legs['BTCUSDT','LONG'],0);self.assertEqual(self.runner.book.state(sid),'RELEASED')
-        self.assertTrue(any(c[0]=='POST' and c[2].get('type')=='MARKET' and c[2].get('side')=='SELL' for c in self.x.calls))
+        send = self.x.request
+
+        def lost_batch(method, path, params):
+            result = send(method, path, params)
+            if method == 'DELETE' and path.endswith('/batchOrders'):
+                self.assertEqual([r['code'] for r in result if 'code' in r], [-2011])
+                raise ExchangeError('lost batch reply', delivery_status='UNKNOWN')
+            return result
+
+        with patch.object(self.x, 'request', side_effect=lost_batch), self.assertRaises(ExchangeError):
+            self.runner.stop(sid, close_position=True, execute=True)
+        self.assertEqual(self.x.orders[self.order(0)]['status'], 'FILLED')
+        self.assertEqual(self.x.legs['BTCUSDT', 'LONG'], number('.0008'))
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.restart(self.limits)
+        self.close_until_flat(sid)
+        self.assert_market_exits([('LONG', 'SELL', number('.0008'))])
+        self.assertEqual(sum(path.endswith('/batchOrders') and m == 'DELETE' for m,path,_ in self.x.calls), 1)
 
     def test_net_zero_but_wrong_gross_legs_is_not_owned(self):
         sid=self.start();self.x.fill(self.order(0));self.x.fill(self.order(3))
@@ -539,6 +667,8 @@ class NeutralTests(unittest.TestCase):
     def test_read_only_management_does_not_create_protection_or_close_orders(self):
         sid=self.start();self.x.fill(self.order(0));before=len(self.x.calls)
         self.assertEqual(self.runner.manage(sid,False)['state'],'NEUTRAL_PROTECTION_REQUIRED')
+        self.assertFalse(self.x.algos)
+        self.assertEqual(self.x.legs['BTCUSDT', 'LONG'], number('.0008'))
         self.assertEqual(len(self.x.calls),before)
 
     def test_last_moment_entry_revocation_prevents_initial_post(self):
@@ -572,6 +702,7 @@ class NeutralTests(unittest.TestCase):
         with self.store.db:self.store.db.execute('UPDATE plan_versions SET approval_until=?',(time.time()-1,))
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_ORDER_SUBMITTED')
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']),2)
+        self.assert_openings(2)
 
     def test_native_change_at_send_time_latches_stop_without_new_normal_post(self):
         sid=self.start();self.x.fill(self.order(0));self.runner.manage(sid,True)
@@ -582,6 +713,8 @@ class NeutralTests(unittest.TestCase):
             return original(path,params)
         self.x.get=get
         self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_NATIVE_PENDING')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        self.assert_market_exits([])
         self.assertEqual(self.store.sessions()[0]['phase'],'STOPPING')
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']),before)
 
@@ -615,6 +748,7 @@ class NeutralTests(unittest.TestCase):
         self.x.request=request
         self.runner.manage(sid,True);self.close_until_flat(sid)
         self.assertTrue(all(q==0 for q in self.x.legs.values()))
+        self.assert_market_exits([('LONG', 'SELL', number('.0008'))])
 
     def test_stop_service_preserves_both_native_protections_and_disables_openers(self):
         sid=self.start();self.x.fill(self.order(0));self.x.fill(self.order(3));self.runner.manage(sid,True)
@@ -623,12 +757,18 @@ class NeutralTests(unittest.TestCase):
         self.assertTrue(reports[-1]['service_stopped']);self.assertEqual(self.x.legs,amounts)
         self.assertEqual(self.store.sessions()[0]['phase'],'DRAINING')
         self.assertEqual(len([a for a in self.x.algos.values() if a['algoStatus']=='NEW']),4)
+        self.assert_protected('LONG')
+        self.assert_protected('SHORT')
+        self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+        for order in self.x.get('/fapi/v1/openOrders'):
+            self.assertIn((order['positionSide'], order['side']), [('LONG', 'SELL'), ('SHORT', 'BUY')])
 
     def test_own_normal_stop_and_read_only_account_scheduler_routing(self):
         sid=self.start();before=len(self.x.calls)
         reports=list(monitor_account(self.service,self.x,self.limits,iterations=1,execute=False))
         self.assertEqual(reports[0]['state'],'NEUTRAL_RUNNING')
         self.assertEqual(reports[0]['session_id'],sid);self.assertEqual(len(self.x.calls),before)
+        self.assert_openings()
 
     def test_parent_plan_owns_one_symbol_and_cannot_split_into_second_same_symbol_plan(self):
         self.start();p=plan_v2();p['plan_id']='conflicting-plan';p['position_mode']='hedge'
@@ -638,13 +778,24 @@ class NeutralTests(unittest.TestCase):
     def test_common_bundle_preview_includes_two_neutral_exposures(self):
         self.authorize();result=prepare_many(self.service,self.x,self.limits,[(self.plan['plan_id'],1)])
         self.assertEqual(result['state'],'READY');self.assertEqual(len(result['portfolio_risk']['positions']),2)
-        self.assertEqual(self.x.calls,[])
+        self.assert_no_claim()
 
     def test_newly_filled_side_is_protected_before_flat_side_retirement(self):
         sid=self.start();self.x.fill(self.order(0));reduction=self.until_order(sid,0);self.x.fill(reduction)
         self.x.fill(self.order(3))
-        self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_PROTECTION_RETIRED')
-        self.assertEqual(len([a for a in self.x.algos.values() if a['positionSide']=='SHORT' and a['algoStatus']=='NEW']),2)
+        send = self.x.request
+        retired = []
+
+        def verify_order(method, path, params):
+            if method == 'DELETE' and path.endswith('/algoOrder'):
+                self.assert_protected('SHORT')
+                retired.append(self.x.algos[params['clientAlgoId']]['positionSide'])
+            return send(method, path, params)
+
+        with patch.object(self.x, 'request', side_effect=verify_order):
+            self.assertEqual(self.runner.manage(sid,True)['state'],'NEUTRAL_PROTECTION_RETIRED')
+        self.assertEqual(retired, ['LONG'])
+        self.assert_protected('SHORT')
 
     def test_lost_cancel_response_is_not_repeated_on_resume(self):
         sid=self.start();self.x.fill(self.order(0));conflict=self.order(1);self.x.cancel_lost=True
@@ -684,11 +835,12 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(peer.manage(peer_id,True)['state'],'MANAGING')
         self.assertEqual({cid:a for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'},protected)
         self.assertEqual(peer.book.state(peer_id),'COMMITTED')
+        self.assertTrue(protected)
 
     def test_two_sides_still_share_one_trade_loss_limit_after_restart(self):
         sid=self.start();self.x.fill(self.order(0));reduction=self.until_order(sid,0);self.x.fill(reduction)
         before=len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order'])
-        self.runner=NeutralGridRunner(self.service,self.x,replace(self.limits,max_trade_loss=Decimal('10')))
+        self.restart(replace(self.limits, max_trade_loss=Decimal('10')))
         self.close_until_flat(sid)
         self.assertEqual(len([c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']),before)
 
@@ -705,9 +857,10 @@ class NeutralTests(unittest.TestCase):
         self.authorize();original=self.x.get
         self.x.get=lambda path,params=None: {'dualSidePosition':False} if path.endswith(('/dual','/accountConfig')) else original(path,params)
         with self.assertRaises(ValueError):self.runner.open(self.plan['plan_id'],1,True)
-        self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
+        self.assert_no_claim()
 
     def test_stopping_flat_neutral_releases_one_reservation_without_creating_market_orders(self):
         sid=self.start();result=self.runner.stop(sid,close_position=False,execute=True)
-        self.assertEqual(result['state'],'CLOSED');self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        self.assertEqual(result['state'],'CLOSED')
+        self.assert_closed(sid)
         self.assertFalse(any(c[0]=='POST' and c[2].get('type')=='MARKET' for c in self.x.calls))

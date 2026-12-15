@@ -133,6 +133,7 @@ def test_public_evidence_transition_table(case, fault_source, fault, first_time,
     journal = case.runner._protection_journal(session)
     before = list(case.x.calls)
 
+    owned = case.x.amount
     faulty = dict(baseline)
     if first_time is None:
         del faulty['updateTime']
@@ -174,6 +175,7 @@ def test_public_evidence_transition_table(case, fault_source, fault, first_time,
         assert runner.manage(sid, True)['state'] == 'MANAGING'
         assert projected_status(store.db, session) == 'PROTECTED'
         assert not journal.order(cid)['unresolved']
+        assert case.x.amount == owned > 0
         assert journal.order(cid)['floor'] == expected_floor
         assert runner.book.state(sid) == 'COMMITTED'
         assert store.active_session(sid).get('sl_repair') == session.get('sl_repair')

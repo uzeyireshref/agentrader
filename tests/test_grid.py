@@ -50,7 +50,12 @@ class GridTests(unittest.TestCase):
     def test_valid_budget_respects_every_exchange_buy_minimum(self):
         p = preview_grid(spec('1000'), SYMBOL, generous_limits())
         self.assertEqual(p['state'], 'VALIDATED_OFFLINE')
-        for cell in p['cells']:
+        self.assertEqual(len(p['cells']), 8)
+        self.assertEqual(Decimal(p['seed_quantity']), Decimal('.0075'))
+        for i, cell in enumerate(p['cells']):
+            self.assertEqual(Decimal(cell['buy_price']), 73000 + i * Decimal('1187.5'))
+            self.assertEqual(Decimal(cell['sell_price']), 73000 + (i+1) * Decimal('1187.5'))
+            self.assertEqual(Decimal(cell['quantity']), Decimal('.0015'))
             self.assertGreaterEqual(Decimal(cell['buy_price'])*Decimal(cell['quantity']), 50)
         self.assertLessEqual(Decimal(p['maximum_marked_notional_in_band']), 1000)
 
@@ -102,7 +107,12 @@ class GridLedgerTests(unittest.TestCase):
         self.assertEqual(buy['side'], 'BUY')
         self.assertNotEqual(sell['newClientOrderId'], buy['newClientOrderId'])
         self.fill(3)
-        self.assertEqual(self.ledger.action(3)['side'], 'SELL')
+        next_sell = self.ledger.action(3)
+        self.assertEqual(next_sell['side'], 'SELL')
+        self.assertNotIn(next_sell['newClientOrderId'], (buy['newClientOrderId'], sell['newClientOrderId']))
+        self.assertEqual(Decimal(sell['price']), 77750)
+        self.assertEqual(Decimal(buy['price']), Decimal('76562.5'))
+        self.assertEqual(buy['quantity'], sell['quantity'])
 
     def test_restart_keeps_same_action_id_and_fill_does_not_repeat(self):
         action = self.ledger.action()
@@ -165,6 +175,13 @@ class LeverageTests(unittest.TestCase):
         self.x.request.side_effect = post
         self.assertEqual(verify_leverage(self.x, 'BTCUSDT', 20, apply=True)['actual'], 20)
         self.x.request.assert_called_once_with('POST', '/fapi/v1/leverage', {'symbol':'BTCUSDT','leverage':20})
+        # A successful POST alone cannot confirm the new setting.
+        self.current = 10
+        self.x.request.side_effect = None
+        self.x.request.return_value = {'leverage': 20}
+        with self.assertRaises(ValueError):
+            verify_leverage(self.x, 'BTCUSDT', 20, apply=True)
+        self.assertEqual(self.x.request.call_count, 2)
 
     def test_timeout_does_not_retry_or_assume_success(self):
         self.x.request.side_effect = ExchangeError('timeout')

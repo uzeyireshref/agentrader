@@ -24,6 +24,18 @@ def test_fixed_monitor_turn(case,count,delay):
     assert max(result['turn_seconds'])<=13
     if case in ('timeout','slow'):
         assert result['deferred']==[2,2]
+    if case in ('timeout', 'cooldown', 'malformed'):
+        assert result['checked'] == []
+        assert (result['broker_seconds'] == 0) == (case == 'cooldown')
+    elif case == 'slow':
+        assert result['checked'] == [str(i) for i in range(count)]
+    else:
+        for offset in (0, count):
+            assert sorted(result['checked'][offset:offset+count]) == [str(i) for i in range(count)]
+        assert len(result['checked']) == 2 * count
+        assert result['deferred'] == [0, 0]
+        if case == 'retry':
+            assert result['backoff_seconds'] > 0
 
 
 def test_transport_at_expiry_never_sends():

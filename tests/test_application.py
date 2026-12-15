@@ -159,9 +159,15 @@ class ApplicationTests(unittest.TestCase):
             self.assertEqual(run_worker(self.service, once=True)['state'], 'SUCCEEDED')
 
     def test_second_application_worker_is_blocked(self):
+        self.service.accept_command(COMMAND)
         with execution_lock(self.settings.worker_lock):
             with self.assertRaises(ValueError):
                 run_worker(self.service, once=True)
+        queued = self.service.command('inspect-1')
+        self.assertEqual((queued['state'], queued['attempts']), ('QUEUED', 0))
+        run_worker(self.service, once=True)
+        done = self.service.command('inspect-1')
+        self.assertEqual((done['state'], done['attempts']), ('SUCCEEDED', 1))
 
     def test_execution_lock_blocks_another_process(self):
         script = """from pathlib import Path

@@ -40,6 +40,7 @@ class CancelTimerTests(unittest.TestCase):
         p,r,tid=self.arm();self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['result']['state'],'ACTIVE')
         self.commands.apply(p['command_id'],p['digest'],execute=True);_,q=self.command(QUERY,tid,'query')
         self.assertEqual(q['state'],'APPLIED');self.assertFalse(q['result']['remote_status_get_available']);self.assertEqual(len(self.posts()),1)
+        self.assertEqual(self.x.remote_timers, {'BTCUSDT': 6000})
     def test_explicit_symbol_wide_lease_bounds(self):
         for field,value in (('acknowledge_symbol_wide',False),('countdown_ms',True),('heartbeat_ms',6000),('lease_ms',600001)):
             request=self.request();request['parameters'][field]=value
@@ -63,6 +64,8 @@ class CancelTimerTests(unittest.TestCase):
         p=service.create(plan,self.owner);service.authorize(plan['plan_id'],1,p['authorization_token'],'approve',self.owner)
         with self.assertRaises(ValueError):SingleRunner(service,self.x,RiskLimits()).open(plan['plan_id'],1,True)
         self.assertEqual(service.show(plan['plan_id'],1)['state'],'AUTHORIZED')
+        self.assertFalse(self.x.orders)
+        self.assertFalse(self.store.sessions())
     def test_database_barrier_blocks_raw_opening_intent_but_allows_reduction(self):
         self.arm();params={'symbol':'BTCUSDT','side':'BUY','positionSide':'BOTH','type':'MARKET','quantity':'.001'}
         self.assertFalse(self.store.reserve('raw-open','/fapi/v1/order',params))
@@ -73,6 +76,7 @@ class CancelTimerTests(unittest.TestCase):
         self.assertEqual(r['state'],'APPLIED');self.assertEqual(r['result']['state'],'DISABLED')
         assert_entry_allowed(self.store,'BTCUSDT',self.commands.account_ref)
         self.assertEqual(self.posts()[-1]['countdownTime'],0)
+        self.assertEqual(self.x.remote_timers, {'BTCUSDT': 0})
     def test_tick_requires_digest_and_execute_and_waits_until_due(self):
         p,_,tid=self.arm()
         with self.assertRaises(ValueError):tick(self.commands,tid,'wrong',execute=True)
@@ -83,6 +87,7 @@ class CancelTimerTests(unittest.TestCase):
         result=tick(self.commands,tid,p['digest'],execute=True)
         self.assertEqual(result['worker_state'],'REFRESHED');self.assertEqual(result['timer']['sequence'],2)
         self.assertEqual(result['timer']['lease_until_ms'],lease)
+        self.assertEqual(self.x.remote_timers, {'BTCUSDT': 6000})
         self.assertEqual(self.store.db.execute("SELECT count(*) FROM cancel_timer_attempts WHERE state='ACK'").fetchone()[0],2)
     def test_lost_arm_response_never_retries_and_does_not_claim_expiry(self):
         self.x.timer_lost=True;p,r,tid=self.arm();self.assertEqual(r['state'],'UNKNOWN')
@@ -98,6 +103,7 @@ class CancelTimerTests(unittest.TestCase):
         self.x.timer_lost=True;_,_,tid=self.arm();self.x.timer_lost=False
         _,result=self.command(DISABLE,tid,'early');self.assertEqual(result['state'],'NOT_SENT');self.assertEqual(len(self.posts()),1)
         self.advance(16);_,result=self.command(DISABLE,tid,'settled');self.assertEqual(result['state'],'APPLIED');self.assertEqual(result['result']['state'],'DISABLED')
+        self.assertEqual(self.x.remote_timers, {'BTCUSDT': 0})
     def test_lease_end_and_missed_heartbeat_do_not_rearm_after_restart(self):
         p,_,tid=self.arm();self.advance(7)
         self.store.close();self.store=StateStore(self.path);self.commands=ExchangeCommands(self.x,self.store,self.owner)

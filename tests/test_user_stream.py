@@ -1,4 +1,5 @@
 import json
+import hmac
 import unittest
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
@@ -63,6 +64,8 @@ class UserStreamTests(unittest.TestCase):
         request = exchange._signed_request('GET', '/fapi/v1/order', {'symbol': 'BTCUSDT'})
         self.assertIn('signature=', request.full_url)
         self.assertIn('timestamp=', request.full_url)
+        query, signature = urlsplit(request.full_url).query.rsplit('&signature=', 1)
+        self.assertEqual(signature, hmac.digest(b'secret-canary', query.encode(), 'sha256').hex())
 
     def test_connect_and_close_never_delete_shared_account_key_or_return_it(self):
         info = self.stream.connect()
@@ -98,6 +101,8 @@ class UserStreamTests(unittest.TestCase):
         self.clock.value = 23*3600
         with self.assertRaises(StreamUnavailable): self.stream.maintain()
         self.assertTrue(self.socket.closed)
+        self.assertIsNone(self.stream._key)
+        self.assertEqual(self.exchange.request.call_count, 2)
 
     def test_keepalive_failure_or_key_change_disconnects(self):
         for response in (ExchangeError('hidden'), {'listenKey': 'different'}):
@@ -106,6 +111,8 @@ class UserStreamTests(unittest.TestCase):
             else: self.exchange.request.return_value = response
             with self.assertRaises(StreamUnavailable): self.stream.maintain()
             self.assertTrue(self.socket.closed)
+
+            self.assertIsNone(self.stream._key)
 
     def test_duplicate_delivery_does_not_wake_or_double_count(self):
         self.stream.connect()

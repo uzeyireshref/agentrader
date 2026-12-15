@@ -81,11 +81,16 @@ class MultiMarginTests(unittest.TestCase):
             self.grid,self.eth=self.open_grid('ETHUSDT')
         else:self.eth=self.open('ETHUSDT')
         self.margin=margin_commands(self, self.btc)
+    def assert_wallets(self, btc, eth):
+        self.assertEqual(self.x.wallets, {'BTCUSDT': str(btc), 'ETHUSDT': str(eth)})
+        self.assertEqual(number(self.x.available), 5000 + 40 - btc - eth)
+        self.assertEqual(len(self.x.history), 1)
+
     def test_two_sessions_add_once_without_touching_peer(self):
         self.start();peer=copy.deepcopy(self.x.algos)
         p=self.margin.prepare('BTCUSDT','BOTH','ADD','5');before=len(self.x.calls)
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'APPLIED')
-        self.assertEqual(self.x.wallets['BTCUSDT'],'25');self.assertEqual(self.x.wallets['ETHUSDT'],'20')
+        self.assert_wallets(25, 20)
         self.assertEqual(self.x.algos,peer)
         self.margin.apply(p['command_id'],p['digest']);self.assertEqual(len(self.x.calls),before+1)
         self.assertEqual(self.runner.manage(self.eth,False)['state'],'MANAGING')
@@ -111,24 +116,29 @@ class MultiMarginTests(unittest.TestCase):
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'UNKNOWN');before=len(self.x.calls)
         other=margin_commands(self)
         self.assertEqual(other.apply(p['command_id'],p['digest'])['state'],'UNKNOWN')
+        self.assert_wallets(25, 20)
+        self.assertTrue(self.store.unresolved_account_command())
         self.assertEqual(len(self.x.calls),before)
     def test_remove_preserves_minimum_wallet_and_peer(self):
         self.start();p=self.margin.prepare('BTCUSDT','BOTH','REMOVE','5')
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'APPLIED')
         before=len(self.x.calls)
         with self.assertRaises(ValueError):self.margin.prepare('BTCUSDT','BOTH','REMOVE','14')
+        self.assert_wallets(15, 20)
         self.assertEqual(len(self.x.calls),before)
     def test_single_with_pending_peer_grid_can_add(self):
         self.start(grid=True);before=copy.deepcopy(self.x.orders)
         p=self.margin.prepare('BTCUSDT','BOTH','ADD','1')
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'APPLIED')
         self.assertEqual(before,self.x.orders)
+        self.assert_wallets(21, 20)
     def test_grid_owned_pending_orders_allow_margin_change(self):
         self.start(grid=True)
         self.margin=margin_commands(self, self.eth)
         p=self.margin.prepare('ETHUSDT','BOTH','ADD','1')
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'APPLIED')
         self.assertEqual(self.grid.manage(self.eth,False)['state'],'GRID_RUNNING')
+        self.assert_wallets(20, 21)
     def test_tightened_dynamic_bracket_blocks_add(self):
         self.start();self.x.caps['ETHUSDT']=10;before=len(self.x.calls)
         with self.assertRaises(ValueError):self.margin.prepare('BTCUSDT','BOTH','ADD','1')
@@ -145,8 +155,8 @@ class MultiMarginTests(unittest.TestCase):
     def test_partial_grid_fill_requires_management_first(self):
         self.start(grid=True)
         o=next(o for o in self.x.orders.values() if o['symbol']=='ETHUSDT' and o['status']=='NEW')
-        o.update(status='PARTIALLY_FILLED',executedQty=str(number(o['origQty'])/2))
-        self.x.amounts['ETHUSDT']+=number(o['executedQty'])*(1 if o['side']=='BUY' else -1)
+        self.x.fill(o['clientOrderId'], cumulative='.0001')
+        self.assertEqual(o['status'], 'PARTIALLY_FILLED')
         self.margin=margin_commands(self, self.eth)
         before=len(self.x.calls)
         with self.assertRaises(ValueError):self.margin.prepare('ETHUSDT','BOTH','ADD','1')
@@ -179,6 +189,7 @@ class MultiMarginTests(unittest.TestCase):
                 '--execute-demo','--risk-profile','selected.json']),0)
             self.assertEqual(json.loads(out.getvalue())['state'],'APPLIED')
             self.assertEqual(load.call_count,2);load.assert_called_with('selected.json')
+        self.assert_wallets(21, 20)
 
 
 class NeutralMarginTests(unittest.TestCase):

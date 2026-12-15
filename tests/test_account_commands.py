@@ -62,7 +62,19 @@ class AccountCommandTests(unittest.TestCase):
 
     def test_exact_leverage_change_is_queried_and_not_repeated(self):
         p=self.command();self.assertEqual(self.apply(p)['state'],'APPLIED')
-        self.apply(p);self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.apply(p)['state'], 'APPLIED')
+        self.assertEqual(self.x.leverage, 20)
+        self.assertEqual(self.x.calls, [('POST', '/fapi/v1/leverage', {'symbol': 'BTCUSDT', 'leverage': 20})])
+
+        # A successful transport response with an unchanged setting is not confirmation.
+        pending = self.command(value=15)
+        with patch.object(self.x, 'request', return_value={}) as post:
+            self.assertEqual(self.apply(pending)['state'], 'UNKNOWN')
+            self.assertTrue(self.store.unresolved_account_command())
+            self.x.leverage = 15
+            self.assertEqual(self.apply(pending)['state'], 'APPLIED')
+            post.assert_called_once()
+        self.assertFalse(self.store.unresolved_account_command())
 
     def test_noop_current_setting_never_posts(self):
         p=self.command(value=10);self.assertEqual(self.apply(p)['state'],'APPLIED')
@@ -73,7 +85,9 @@ class AccountCommandTests(unittest.TestCase):
         self.assertEqual(self.apply(p)['state'],'APPLIED')
         self.store.close();self.store=StateStore(self.path)
         restarted=AccountCommands(self.x,self.store,'owner')
-        restarted.apply(p['command_id'],p['digest'])
+        self.assertEqual(restarted.apply(p['command_id'],p['digest'])['state'], 'APPLIED')
+        self.assertEqual(self.x.leverage, 20)
+        self.assertFalse(self.store.unresolved_account_command())
         self.assertEqual(len(self.x.calls),1)
 
     def test_pending_unknown_command_blocks_new_configuration(self):
@@ -125,12 +139,21 @@ class AccountCommandTests(unittest.TestCase):
         self.x.coin_read_error=True
         with self.assertRaises(ExchangeError):self.apply(p,cross_product_flat_verified=True)
         self.x.coin_read_error=False
+        for field, row in [('coin_orders', {}), ('coin_algos', {}), ('coin_positions', {'positionAmt': '-1'})]:
+            with self.subTest(field=field), patch.object(self.x, field, [row]), self.assertRaises(ValueError):
+                self.apply(p, cross_product_flat_verified=True)
+            self.assertFalse(self.x.calls)
         self.assertEqual(self.apply(p)['state'],'APPLIED')
+        self.assertTrue(self.x.dual)
+        self.assertEqual(len(self.x.calls), 1)
 
     def test_symbol_margin_and_fee_preferences(self):
         for kind,value,symbol in [('MARGIN_TYPE','ISOLATED','BTCUSDT'),('FEE_BURN',True,None)]:
             p=self.command(kind,value,symbol)
             self.assertEqual(self.apply(p)['state'],'APPLIED')
+
+        self.assertEqual((self.x.margin, self.x.burn), ('ISOLATED', True))
+        self.assertEqual(len(self.x.calls), 2)
 
     def test_expired_command_does_not_mutate(self):
         p=self.command()
@@ -142,11 +165,15 @@ class AccountCommandTests(unittest.TestCase):
         p=self.command();self.x.config=Config('different-key','different-secret')
         other=AccountCommands(self.x,self.store,'owner')
         with self.assertRaises(ValueError):other.apply(p['command_id'],p['digest'])
+        self.assertFalse(self.x.calls)
 
     def test_definitive_rejection_is_not_unknown_or_retried(self):
         self.x.reject=True;p=self.command()
         self.assertEqual(self.apply(p)['state'],'REJECTED')
-        self.apply(p);self.assertEqual(len(self.x.calls),1)
+        self.assertEqual(self.apply(p)['state'], 'REJECTED')
+        self.assertEqual(len(self.x.calls), 1)
+        self.assertEqual(self.x.leverage, 10)
+        self.assertFalse(self.store.unresolved_account_command())
 
     def test_unsupported_leverage_never_posts(self):
         p=self.command(value=100)

@@ -87,7 +87,13 @@ class PositionTests(unittest.TestCase):
             self.assertEqual(fake.qty, 0)
             market = [p for m, path, p in fake.calls if path.endswith('/order')]
             self.assertEqual(len(market), 3)
+            self.assertEqual([p['side'] for p in market], ['BUY', 'SELL', 'SELL'])
+            self.assertEqual(len({p['newClientOrderId'] for p in market}), 3)
+            self.assertEqual([Decimal(p['quantity']) for p in market[1:]],
+                             [Decimal(market[0]['quantity']) / 2] * 2)
             self.assertTrue(all(p.get('reduceOnly') == 'true' for p in market[1:]))
+            self.assertCountEqual([a['orderType'] for a in fake.algos.values()],
+                                  ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
             self.assertTrue(all(a['algoStatus'] == 'CANCELED' for a in fake.algos.values()))
 
     def test_bad_protection_causes_immediate_exit_before_cancel(self):
@@ -98,6 +104,8 @@ class PositionTests(unittest.TestCase):
         self.assertEqual(fake.qty, 0)
         paths = [(m, p) for m, p, _ in fake.calls]
         self.assertEqual(paths[-2:], [('POST', '/fapi/v1/order'), ('DELETE', '/fapi/v1/algoOrder')])
+        self.assertFalse(fake.get('/fapi/v1/openAlgoOrders'))
+        self.assertEqual(fake.calls[-2][2]['reduceOnly'], 'true')
 
     def test_preview_does_not_submit(self):
         fake = PositionExchange()

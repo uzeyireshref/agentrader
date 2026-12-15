@@ -38,12 +38,14 @@ class MissingProtectionTests(unittest.TestCase):
                 with self.assertRaises(ExchangeError):
                     resolve_absent_flat(self.x, self.store, self.row, ExchangeError('missing', -2013))
                 self.assertEqual(self.store.intents()[0]['state'], 'UNKNOWN')
+        self.x.request.assert_not_called()
 
     def test_network_failure_does_not_resolve_missing_order(self):
         self.x.get.side_effect = ExchangeError('offline')
         with self.assertRaises(ExchangeError):
             resolve_absent_flat(self.x, self.store, self.row, ExchangeError('missing', -2013))
         self.assertEqual(self.store.intents()[0]['state'], 'UNKNOWN')
+        self.x.request.assert_not_called()
 
     def test_definitive_reject_keeps_original_error_code(self):
         params = dict(self.params, clientAlgoId='reject')

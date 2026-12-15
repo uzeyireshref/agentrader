@@ -71,6 +71,12 @@ class ManagedMarginTests(unittest.TestCase):
         prepared=self.margin.prepare('BTCUSDT','BOTH','REMOVE','5')
         self.assertEqual(self.margin.apply(prepared['command_id'],prepared['digest'])['state'],'APPLIED')
         self.assertEqual(number(self.x.wallet),15)
+        stop = next(a for a in self.x.algos.values() if a['type'] == 'STOP_MARKET')
+        before = list(self.x.calls)
+        stop['algoStatus'] = 'CANCELED'
+        with self.assertRaises(ValueError):
+            self.margin.prepare('BTCUSDT', 'BOTH', 'REMOVE', '5')
+        self.assertEqual(self.x.calls, before)
 
     def test_lost_managed_add_is_unknown_and_not_repeated(self):
         self.start();prepared=self.margin.prepare('BTCUSDT','BOTH','ADD','10');self.x.margin_lost=True
@@ -80,11 +86,15 @@ class ManagedMarginTests(unittest.TestCase):
         self.assertEqual(service.apply(prepared['command_id'],prepared['digest'])['state'],'UNKNOWN')
         self.assertEqual(len(self.x.calls),count)
         self.assertTrue(self.store.unresolved_account_command())
+        self.assertEqual(number(self.x.wallet), 30)
+        self.assertEqual(len(self.x.history), 1)
 
     def test_changed_position_or_wrong_session_cannot_apply(self):
         sid=self.start();prepared=self.margin.prepare('BTCUSDT','BOTH','ADD','10')
         self.x.amount+=number('.001');count=len(self.x.calls)
         with self.assertRaises(ValueError):self.margin.apply(prepared['command_id'],prepared['digest'])
         self.assertEqual(len(self.x.calls),count)
+        self.x.amount -= number('.001')
         with self.assertRaises(ValueError):
             IsolatedMarginCommands(self.x,self.store,'local:test',session_id='other').prepare('BTCUSDT','BOTH','ADD','10')
+        self.assertEqual(len(self.x.calls), count)

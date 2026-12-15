@@ -1,4 +1,6 @@
 import copy
+import multiprocessing
+from decimal import Decimal
 import hashlib
 import hmac
 import io
@@ -7,7 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import redirect_stdout, nullcontext
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -15,12 +17,27 @@ from urllib.parse import urlencode
 from urllib.request import Request
 
 from agentrader.shared.config import Config
-from agentrader.shared.errors import ExchangeError
+from agentrader.shared.errors import ExchangeError, LocalRateLimit
 from agentrader.shared.exchange import DemoExchange
 from agentrader.shared.rate_budget import charges, reserve, observe, rest_charges
 from agentrader.shared.state import StateStore
 from agentrader.shared.transport import JsonTransport, RequestGovernor
 from agentrader.shared.ws_orders import WS_URL
+
+
+def install_barrier(barrier):
+    global process_barrier
+    process_barrier = barrier
+
+
+def claim_shared_quota(path):
+    governor = RequestGovernor(path, lambda: 120.0)
+    process_barrier.wait(timeout=30)
+    try:
+        reserve(governor, [('process', 'REQUEST_WEIGHT', 60, 3, 1)])
+    except LocalRateLimit as error:
+        return error.delivery_status
+    return 'RESERVED'
 
 
 class SharedBudgetTests(unittest.TestCase):
@@ -34,40 +51,62 @@ class SharedBudgetTests(unittest.TestCase):
         b=rest_charges(Request('https://demo-dapi.binance.com/dapi/v1/time'))
         self.assertEqual(a,b)
         reserve(self.g,charges('demo','REST',2400))
-        with self.assertRaises(ExchangeError):reserve(RequestGovernor(self.path,lambda:self.now),b)
+        restarted = RequestGovernor(self.path, lambda: self.now)
+        self.now = 179.999
+        with self.assertRaises(ExchangeError) as blocked:
+            reserve(restarted, b)
+        self.assertEqual(blocked.exception.delivery_status, 'NOT_SENT')
         reserve(self.g,charges('production','REST',2400))
+        self.now = 180
+        reserve(restarted, b)
+        reserve(self.g, charges('demo', 'REST', 2399))
+        with self.assertRaises(ExchangeError):
+            reserve(restarted, a)
 
     def test_concurrent_process_connections_cannot_overspend(self):
         barrier=threading.Barrier(8)
         def attempt(_):
             g=RequestGovernor(self.path,lambda:self.now);barrier.wait()
             try:reserve(g,[('pool','REQUEST_WEIGHT',60,3,1)]);return True
-            except ExchangeError:return False
+            except LocalRateLimit:return False
         with ThreadPoolExecutor(max_workers=8) as pool:results=list(pool.map(attempt,range(8)))
         self.assertEqual(sum(results),3)
+        context = multiprocessing.get_context('spawn')
+        with ProcessPoolExecutor(4, mp_context=context, initializer=install_barrier,
+                                 initargs=(context.Barrier(4),)) as workers:
+            outcomes = list(workers.map(claim_shared_quota, [self.path] * 4))
+        self.assertCountEqual(outcomes, ['RESERVED'] * 3 + ['NOT_SENT'])
+        with self.assertRaises(LocalRateLimit):
+            reserve(self.g, [('process', 'REQUEST_WEIGHT', 60, 3, 1)])
 
     def test_all_dimensions_rollback_when_order_window_full(self):
         reserve(self.g,charges('demo','REST',1,300))
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',2000,1))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',2000,1))
         reserve(self.g,charges('demo','REST',2399))
 
     def test_ws_weight_separate_order_count_shared_across_all_keys(self):
         reserve(self.g,charges('demo','REST',2400,300))
         reserve(self.g,charges('demo','WS',5))
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','WS',1,1))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','WS',1,1))
 
     def test_rest_trade_overlap_consumes_ws_pool(self):
         request=Request('https://demo-fapi.binance.com/fapi/v1/order?newClientOrderId=x',method='POST')
         reserve(self.g,charges('demo','WS',2400))
-        with self.assertRaises(ExchangeError):reserve(self.g,rest_charges(request))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,rest_charges(request))
 
     def test_cooldown_restarts_and_crosses_hosts_and_transports(self):
         self.g.record('demo-dapi.binance.com',{'Retry-After':'90'},418)
         g=RequestGovernor(self.path,lambda:self.now)
         for channel in ('REST','WS'):
-            with self.subTest(channel=channel),self.assertRaises(ExchangeError):reserve(g,charges('demo',channel,1))
+            with self.subTest(channel=channel),self.assertRaises(LocalRateLimit):reserve(g,charges('demo',channel,1))
         reserve(g,charges('production','REST',1))
-        self.now+=91;reserve(g,charges('demo','REST',1))
+        self.now += 89.999
+        with self.assertRaises(LocalRateLimit) as blocked:
+            reserve(g, charges('demo', 'WS', 1))
+        self.assertEqual(blocked.exception.delivery_status, 'NOT_SENT')
+        self.now = 210
+        for channel in ('REST', 'WS'):
+            reserve(g, charges('demo', channel, 1))
 
     def test_completed_reads_overlap_but_unanswered_requests_stay_reserved(self):
         host='https://demo-fapi.binance.com'
@@ -81,25 +120,25 @@ class SharedBudgetTests(unittest.TestCase):
             opener.open.return_value=response
             JsonTransport(self.g).perform(opener,lambda:Request(host+'/fapi/'+route),'GET',host)
         reserve(self.g,charges('demo','REST',1))
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',1))
 
     def test_header_count_never_refunds_local_or_out_of_order_observations(self):
         reserve(self.g,charges('demo','REST',10))
         self.g.record('demo-dapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'2390'})
         self.g.record('demo-fapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'1'})
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',1))
 
     def test_late_read_cannot_spend_a_new_window_reservation(self):
         debit=reserve(self.g,charges('demo','REST',40))
         self.now+=60
         reserve(self.g,charges('demo','REST',40))
         self.g.record('demo-fapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'2360'},read=debit)
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',1))
 
     def test_server_lower_limit_and_new_interval_are_enforced(self):
         observe(self.g,'testnet.binancefuture.com',[dict(rateLimitType='ORDERS',interval='SECOND',intervalNum=5,limit=2,count=1)])
         reserve(self.g,charges('demo','REST',1,1))
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','WS',1,1))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','WS',1,1))
 
     def test_time_window_reset_and_backwards_clock_fail_closed(self):
         reserve(self.g,charges('demo','REST',2400))
@@ -112,7 +151,7 @@ class SharedBudgetTests(unittest.TestCase):
         observe(self.g,'demo-fapi.binance.com',[dict(rateLimitType='ORDERS',interval='SECOND',intervalNum=5,limit=1,count=0)])
         self.now+=300
         reserve(self.g,charges('demo','REST',1,1))
-        with self.assertRaises(ExchangeError):reserve(RequestGovernor(self.path,lambda:self.now),charges('demo','WS',1,1))
+        with self.assertRaises(LocalRateLimit):reserve(RequestGovernor(self.path,lambda:self.now),charges('demo','WS',1,1))
 
     def test_rest_reserves_before_network_and_keeps_unknown_debit(self):
         opener=Mock();opener.open.side_effect=TimeoutError('secret-canary')
@@ -120,7 +159,7 @@ class SharedBudgetTests(unittest.TestCase):
         factory=lambda:Request('https://demo-fapi.binance.com/fapi/v1/order?newClientOrderId=x',method='POST')
         with self.assertRaises(ExchangeError) as caught:t.perform(opener,factory,'POST','https://demo-fapi.binance.com')
         self.assertEqual(caught.exception.delivery_status,'UNKNOWN');self.assertEqual(opener.open.call_count,1)
-        with self.assertRaises(ExchangeError):reserve(self.g,charges('demo','REST',1,300))
+        with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',1,300))
 
     def test_rate_storage_failure_prevents_network(self):
         self.path.write_text('invalid-db',encoding='utf-8');opener=Mock()
@@ -148,7 +187,7 @@ class SharedBudgetTests(unittest.TestCase):
             rows=rest_charges(Request('https://demo-fapi.binance.com'+path))
             self.assertEqual(rows[-1][2:4],(300,limit))
             reserve(self.g,[(*rows[-1][:-1],limit)])
-            with self.assertRaises(ExchangeError):reserve(self.g,rows)
+            with self.assertRaises(LocalRateLimit):reserve(self.g,rows)
 
 
 class Socket:
@@ -160,9 +199,14 @@ class Socket:
         p=request['params'];result=dict(symbol=p.get('symbol','BTCUSDT'),orderId=p.get('orderId',7),
             clientOrderId=p.get('newClientOrderId',p.get('origClientOrderId','owned')),
             status='NEW',origQty=p.get('quantity','1'),executedQty='0')
+        if request['method'] == 'order.cancel':
+            result['status'] = 'CANCELED'
         if 'modifyId' in p:result['modifyId']=p['modifyId']
         if request['method'].startswith('algoOrder.'):
             result=dict(algoId=p.get('algoId',11),clientAlgoId=p.get('clientAlgoId','algo'),algoStatus='NEW')
+            if request['method'] == 'algoOrder.cancel':
+                result.pop('algoStatus')
+                result.update(code='200', msg='success')
             if 'symbol' in p:result['symbol']=p['symbol']
         return json.dumps(dict(id=request['id'],status=200,result=result))
     def close(self):self.closed=True
@@ -186,6 +230,10 @@ class WsOrderTests(unittest.TestCase):
 
     def send(self):return self.x.request('POST','/fapi/v1/order',self.params)
 
+    def assert_deliveries(self, states):
+        rows = self.store.db.execute('SELECT state, delivery_status FROM ws_deliveries ORDER BY rowid')
+        self.assertEqual([tuple(row) for row in rows], [(state, state) for state in states])
+
     def test_signature_sorted_exact_decimal_and_persistent_correlation(self):
         self.send();p=self.sockets[0].sent[0];values=p['params'].copy();signature=values.pop('signature')
         self.assertEqual(signature,hmac.new(b'secret-canary',urlencode(sorted(values.items())).encode(),hashlib.sha256).hexdigest())
@@ -201,7 +249,14 @@ class WsOrderTests(unittest.TestCase):
             ('PUT','/fapi/v1/order',dict(symbol='BTCUSDT',origClientOrderId='owned',side='BUY',price='99',quantity='1',modifyId=44)),
             ('POST','/fapi/v1/algoOrder',dict(algoType='CONDITIONAL',symbol='BTCUSDT',side='SELL',type='STOP_MARKET',triggerPrice='90',closePosition='true',clientAlgoId='algo')),
             ('DELETE','/fapi/v1/algoOrder',dict(clientAlgoId='algo'))]
-        for method,path,p in requests:self.x.request(method,path,p)
+        lookup, cancel, modify, place, retire = [self.x.request(*req) for req in requests]
+        self.assertEqual((lookup['orderId'], lookup['status']), (7, 'NEW'))
+        self.assertEqual((cancel['clientOrderId'], cancel['status']), ('owned', 'CANCELED'))
+        self.assertEqual((modify['clientOrderId'], modify['modifyId']), ('owned', 44))
+        self.assertEqual((place['clientAlgoId'], place['algoStatus']), ('algo', 'NEW'))
+        self.assertEqual((retire['clientAlgoId'], retire['code'], retire['msg']), ('algo', '200', 'success'))
+        self.assertNotIn('algoStatus', retire)
+        self.assert_deliveries(['ACKNOWLEDGED'] * 4)
         self.assertEqual([s.sent[0]['method'] for s in self.sockets],['order.status','order.cancel','order.modify','algoOrder.place','algoOrder.cancel'])
 
     def test_lost_response_restart_cannot_send_again_or_fallback_to_rest(self):
@@ -214,6 +269,8 @@ class WsOrderTests(unittest.TestCase):
         rest=self.exchange('rest')
         with self.assertRaises(ExchangeError):rest.request('POST','/fapi/v1/order',self.params)
         rest.opener.open.assert_not_called();self.assertEqual(len(s.sent),1)
+        self.assert_deliveries(['UNKNOWN'])
+        self.assertFalse(self.sockets)
 
     def test_changed_price_with_same_client_id_cannot_acquire_new_send_right(self):
         self.send();self.params['price']='99'
@@ -226,6 +283,7 @@ class WsOrderTests(unittest.TestCase):
         s=Socket();s.send=Mock(side_effect=OSError('partial-secret-canary'));self.x=self.exchange(connector=lambda _:s)
         with self.assertRaises(ExchangeError) as caught:self.send()
         self.assertEqual(caught.exception.delivery_status,'UNKNOWN');self.assertEqual(s.send.call_count,1);self.assertTrue(s.closed)
+        self.assert_deliveries(['UNKNOWN'])
 
     def test_connect_failure_is_proven_not_sent(self):
         self.x=self.exchange(connector=Mock(side_effect=OSError('secret-canary')))
@@ -255,6 +313,8 @@ class WsOrderTests(unittest.TestCase):
             with self.subTest(key=key),self.assertRaises(ExchangeError) as caught:self.send()
             self.assertEqual(caught.exception.delivery_status,'UNKNOWN')
 
+        self.assert_deliveries(['UNKNOWN'] * 4)
+
     def test_error_classification_and_no_raw_message(self):
         for status,code,expected in ((400,-1111,'REJECTED'),(400,-1007,'UNKNOWN'),(503,-1000,'UNKNOWN'),(429,-1003,'UNKNOWN')):
             self.params['newClientOrderId']=str(status)+str(code)
@@ -262,16 +322,20 @@ class WsOrderTests(unittest.TestCase):
             with self.subTest(status=status,code=code),self.assertRaises(ExchangeError) as caught:self.send()
             self.assertEqual(caught.exception.delivery_status,expected);self.assertNotIn('canary',str(caught.exception))
 
+        self.assert_deliveries(['REJECTED', 'UNKNOWN', 'UNKNOWN', 'UNKNOWN'])
+
     def test_ws_ban_is_persistent_in_rest_pool(self):
         self.x=self.exchange(connector=lambda _:Socket(lambda req:json.dumps(dict(id=req['id'],status=418,error=dict(code=-1003),retryAfter=int(time.time()*1000)+90000))))
         with self.assertRaises(ExchangeError):self.send()
-        with self.assertRaises(ExchangeError):reserve(RequestGovernor(self.g.path),charges('demo','REST',1))
+        with self.assertRaises(LocalRateLimit):reserve(RequestGovernor(self.g.path),charges('demo','REST',1))
 
     def test_invalid_json_and_oversized_frames_unknown(self):
         for i,raw in enumerate(('invalid','x'*(1024*1024+1),'[]')):
             self.params['newClientOrderId']='owned'+str(i);self.x=self.exchange(connector=lambda _:Socket(lambda _:raw))
             with self.assertRaises(ExchangeError) as caught:self.send()
             self.assertEqual(caught.exception.delivery_status,'UNKNOWN')
+
+        self.assert_deliveries(['UNKNOWN'] * 3)
 
     def test_float_signing_override_and_missing_id_rejected_before_connect(self):
         for key,value in (('quantity',.1),('apiKey','foreign'),('timestamp',4),('newClientOrderId',''),('newClientOrderId','special:cid/1')):
@@ -364,6 +428,16 @@ class WsExecutionIntegrationTests(unittest.TestCase):
     def authorize(self):
         p=self.service.create(self.plan,'owner');self.service.authorize(self.plan['plan_id'],1,p['authorization_token'],'approve','owner')
 
+    def assert_filled_and_protected(self):
+        entry, = self.backend.orders.values()
+        self.assertEqual(entry['status'], 'FILLED')
+        self.assertGreater(self.backend.amount, 0)
+        self.assertEqual(self.backend.amount, Decimal(entry['executedQty']))
+        self.assertCountEqual(
+            [(a['type'], a['side'], a['algoStatus'], a['closePosition']) for a in self.backend.algos.values()],
+            [(kind, 'SELL', 'NEW', 'true') for kind in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')],
+        )
+
     def test_normal_generic_single_command_enters_and_protects_via_ws(self):
         from agentrader.bot.exchange_commands import ExchangeCommands
         self.authorize();service=ExchangeCommands(self.x,self.store,'owner');plan=self.service.show(self.plan['plan_id'],1)
@@ -373,6 +447,10 @@ class WsExecutionIntegrationTests(unittest.TestCase):
         service.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(len(self.backend.calls),3);self.assertEqual(self.store.db.execute('SELECT count(*) FROM ws_deliveries').fetchone()[0],3)
         self.x.opener.open.assert_not_called()
+
+        self.assert_filled_and_protected()
+        self.assertEqual([r[0] for r in self.store.db.execute('SELECT state FROM ws_deliveries')],
+                         ['ACKNOWLEDGED'] * 3)
 
     def test_lost_ws_entry_restart_management_and_rest_guard_never_repost(self):
         from agentrader.bot.plans import PlanService
@@ -390,6 +468,8 @@ class WsExecutionIntegrationTests(unittest.TestCase):
         with self.assertRaises(ExchangeError):rest.request('POST','/fapi/v1/order',json.loads(intent['params']))
         rest.opener.open.assert_not_called()
 
+        self.assert_filled_and_protected()
+
     def test_lost_ws_amend_uses_existing_modify_history_without_second_put(self):
         from agentrader.bot.order_amend import OrderAmendments
         from agentrader.bot.risk import RiskLimits
@@ -400,3 +480,6 @@ class WsExecutionIntegrationTests(unittest.TestCase):
         self.assertEqual(amendments.apply(p['command_id'],p['digest'])['state'],'APPLIED')
         amendments.apply(p['command_id'],p['digest'])
         self.assertEqual(len([c for c in self.backend.calls if c[0]=='PUT']),1)
+        order = self.backend.orders[cid]
+        self.assertEqual((Decimal(order['price']), Decimal(order['origQty'])), (79800, Decimal('.001')))
+        self.assertEqual(order['status'], 'NEW')

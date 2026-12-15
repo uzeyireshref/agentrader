@@ -68,11 +68,14 @@ def test_paused_worker_reconciles_filled_opener(strategy,race):
             assert not writes and case.runner.book.state(sid)=='COMMITTED'
             return
         if strategy=='single':
-            assert case.x.amount>0
+            assert case.x.amount == number(qty) > 0
+            assert case.runner.book.state(sid) == 'COMMITTED'
             assert sorted(a['type'] for a in case.x.algos.values() if a['algoStatus']=='NEW')==['STOP_MARKET','TAKE_PROFIT_MARKET']
         else:
             assert case.store.active_session(sid) is None
             assert case.runner.book.state(sid)=='RELEASED'
+            assert not case.x.get('/fapi/v1/openOrders')
+            assert not case.x.get('/fapi/v1/openAlgoOrders')
             if strategy=='grid': assert case.x.amount==0
             else: assert not any(case.x.legs.values())
     finally:

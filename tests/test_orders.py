@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from decimal import Decimal
@@ -18,6 +19,7 @@ class FakeExchange:
     def __init__(self, config):
         self.calls = []
         self.canceled = False
+        self.client_id = None
         self.timeout = False
         self.balance = '1000'
 
@@ -35,15 +37,22 @@ class FakeExchange:
             return {'symbols': [SYMBOL]}
         if path.endswith('bookTicker'):
             return {'bidPrice': '70000'}
-        return {'status': 'CANCELED' if self.canceled else 'NEW', 'executedQty': '0'}
+        assert path == '/fapi/v1/order' and self.client_id is not None
+        assert params == {'symbol': 'BTCUSDT', 'origClientOrderId': self.client_id}
+        return {'symbol': 'BTCUSDT', 'clientOrderId': self.client_id, 'orderId': 41,
+                'status': 'CANCELED' if self.canceled else 'NEW', 'executedQty': '0'}
 
     def request(self, method, path, params):
+        assert path == '/fapi/v1/order'
         self.calls.append(method)
+        if method == 'POST':
+            self.client_id = params['newClientOrderId']
+            params = {'symbol': params['symbol'], 'origClientOrderId': self.client_id}
         if method == 'DELETE':
             self.canceled = True
         if method == 'POST' and self.timeout:
             raise ExchangeError('timeout')
-        return self.get('/fapi/v1/order')
+        return self.get(path, params)
 
 
 class OrderTests(unittest.TestCase):
@@ -73,4 +82,9 @@ class OrderTests(unittest.TestCase):
                     result = order_cycle(Config(), execute=True, journal=Path(folder) / 'events.jsonl')
                 self.assertEqual(result['status'], 'passed')
                 self.assertEqual(fake.calls, ['POST', 'DELETE'])
-                self.assertIn('final', (Path(folder) / 'events.jsonl').read_text())
+                events = [json.loads(line) for line in (Path(folder) / 'events.jsonl').read_text().splitlines()]
+                self.assertEqual(events[-1]['event'], 'final')
+                self.assertEqual(events[-1]['data'], result['final'])
+                self.assertEqual(result['final']['clientOrderId'], result['plan']['newClientOrderId'])
+                self.assertEqual(result['final']['status'], 'CANCELED')
+                self.assertEqual('reconciled' in [e['event'] for e in events], timeout)

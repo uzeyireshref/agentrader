@@ -102,6 +102,9 @@ def test_reverse_valid_terminal_source_uses_one_close(request,maximum):
     prepared,result=case.execute(positions.REVERSE)
     assert result['state']=='APPLIED' and result['result']['source_plan_state']=='CLOSED'
     assert prepared['prepared_details']['reverse_preview']['source_quantity']=='0.0007'
+    assert result['result']['next_plan_state']=='MANAGING' and case.x.amounts['BTCUSDT'] < 0
+    new, = case.store.sessions()
+    assert new['id'] != case.sid and case.runner.book.state(new['id'])=='COMMITTED'
     close,=case.changes()
     assert close['quantity']=='0.0007' and close['reduceOnly']=='true'
     assert case.runner.book.state(case.sid)=='RELEASED'
@@ -180,6 +183,14 @@ def test_protection_evidence_classification(request,scenario):
     order=next(row for row in local if row['client_algo_id']==cid)
     assert order['intent_state']==state
     assert [row['state'] for row in broker]==([expected] if expected else [])
+    if expected:
+        assert order['evidence_status']=='VERIFIED'
+        assert broker[0]['client_algo_id']==cid and broker[0]['broker_algo_id']==actual['algoId']
+    elif scenario in ('identity_conflict','listing_conflict'):
+        assert order['evidence_status']=='UNVERIFIED'
+    else:
+        assert order['evidence_status']=='MISSING'
+    assert case.runner.book.state(case.sid)=='COMMITTED'
     if scenario=='response_rejection':
         assert order['delivery_status']=='REJECTED' and order['response_code']==-2021
         assert order['last_broker_record'] is None
@@ -205,5 +216,9 @@ def test_verified_protection_view_keeps_scope_and_never_mutates(request,strategy
     leg,=case.runner.manage(sid,False)['close_status']
     assert case.x.calls==before
     assert {row['type'] for row in leg['broker_verified']['protections']}=={'STOP_MARKET','TAKE_PROFIT_MARKET'}
-    assert all(row['broker_algo_id']>0 for row in leg['broker_verified']['protections'])
+    verified = leg['broker_verified']['protections']
+    assert len(verified)==2 and all(row['broker_algo_id']>0 for row in verified)
+    assert {row['client_algo_id'] for row in verified} == {p['client_algo_id'] for p in leg['local_protections']}
+    for row in verified:
+        assert row['broker_algo_id'] == case.x.algos[row['client_algo_id']]['algoId']
     assert len(leg['local_protections'])==2 and leg['reservation_state']=='COMMITTED'

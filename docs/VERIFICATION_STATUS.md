@@ -2,19 +2,105 @@
 
 ## Açık kabuller
 
-15 Aralık 2026 itibarıyla son kayıtlar aşağıdadır. Yeni gözlemde bu özeti güncelle. Çalışılan revizyonu Git üzerinden doğrula.
+16 Aralık 2026 itibarıyla son kayıtlar aşağıdadır. Yeni gözlemde bu özeti güncelle. Çalışılan revizyonu Git üzerinden doğrula.
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [50. tur](#50-tur--kilitli-kapanış) yerel kabulü geçti. 49. tur Demo kilidi ve dış doğrulama açık. |
+| Öncelikli denetim | [53. tur](#53-tur--izleme-ve-onay) iş kimliği, kayıp yanıt özeti ve duraklama görünümü yerelde düzeltildi. [51. tur](#51-tur--iki-demo-kapanışı) Demo kilidi ve dış kabul açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | İki Demo kapanış makbuzu tarayıcıda doğrulandı. Müdahalesiz tekrar açık. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 49. turda `8c8909e` etkin. Yalnız eski BTC, izleme FRESH, Guardian ARMED. Yeni girişler durdurulmuş. |
+| Demo VPS | 51. turda `273f5bd` etkin. Yalnız eski BTC, izleme FRESH, Guardian ARMED. Yeni girişler durdurulmuş. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 53. tur · İzleme ve onay
+
+16 Aralık 2026 · `273f5bd` üzerindeki yerel test ve 52–53. tur değişiklikleri. Önceki sürümde üç sağlık deneyi başarısızdı. Düzeltmeden sonra 3/3 geçti. Stop ve hedefte -2014 sonrası aynı SQLite kaydı tekrar açıldığında SESSION_REVIEW_REQUIRED, duraklama ve giriş kilidi korundu. Ayrı tükenmiş okuma deneyi tanı kodunu doğruladı.
+
+Denetimdeki üç uyumsuz iş yanıtı ve Beta kayıp yanıtı önce başarısızdı. Son koşumda aynı örnekler geçti. Tek sentetik dolum, tek giriş gönderimi, ayrıntı ve özette UNKNOWN ile NEEDS_REVIEW doğrulandı. Beş JSDOM senaryosunda tek onay gönderildi. Elle tekrar sorguda ilgisiz başarı ilk onayın yerini almadı. Python üreticisinden iki koruma görünümü dahil React ve istemci testleri 617/617. TypeScript ve derleme geçti. Geçici kopyada önce eksik grafik referansı üretildi ve eksik iş alanları taşıyan test verileri düzeltildi. Yerel kanıt `.tmp/R/r53` altında.
+
+İlk tam Python koşumu 2734/2735 geçti. Duraklatılmış ETH hedefinin sağlık etiketi değişince doğrulanmış kapanışın kullanabildiği süre 3 saniyeye düştü. İşçinin kapanış koşulu düzeltildi. Aynı test geçti. Duraklatılmış BTC eşi veya ek Guardian engeli olan iki bağımsız deneyde ek süre verilmedi. Süre eşikleri, rezerv ve tek gönderim kontrolleri korundu.
+
+İlk Chrome koşumu 27/29 geçti. Native senaryosu yerel oturum ekranında, gradual_restart başarılı önizleme sonrası onay penceresinden önce kaldı. Testin ikinci gezinmesi kaldırıldı. Paralel denemede oturum kayıpları görüldü, koşu kesildi. Deneylerin altyapısı ve uygulama arasındaki nedensellik kesinleşmedi.
+
+Son ağsız WSL koşumunda Python 2735/2735, ayrı sıralı Chrome 29/29 geçti. Test istemcisinde Starlette ve httpx uyumluluk uyarısı sürüyor. Grafik replay 36/36 ve geçici depolarda yerel HTTP yeniden başlatma deneyi geçti. İlk replay kopyasında eksik olan grafik sözleşmesi depodan alındı. Bu sonuçlar Demo kilidinin kalktığını veya paket kabulünü göstermez.
+
+## 52. tur · Etkin koruma
+
+16 Aralık 2026 · `273f5bd` ve yerel test değişiklikleri. Ağsız WSL, sentetik broker ve geçici SQLite. Önceki işçi matrisi 8/10, düzeltmeden sonra 10/10. Aynı kayıt tekrar açıldığında tek geçici -2013 sonrasında stop ve hedef yönetimde kaldı. İki sorgu da başarısızsa, ayrıntı kimlikleri veya liste uyuşmuyorsa girişler durdu. Pozisyon ve rezerv korundu, yeni yazma olmadı.
+
+Genişletilmiş deneyde kayıp liste sonrası mevcut son durum kontrolü bir okuma daha yaptı. -2014 sonrası yeniden başlatmada sağlık MANAGING görünürken izleme duraklatılmış ve giriş kilitli kaldı. Bu tutarsızlık açık. İlk deneyin sabit okuma sayısı ve değişmeyen sağlık etiketi varsayımları bu iki durumda geçersizdi. İzleme ve kilit ayrı doğrulandı. Yerel kayıtlar `.tmp/R/single52` altında. Demo olayının sorgu kimliği bilinmiyor.
+
+Seçili regresyon ilk koşumda 594/596 geçti. İki yeni kontrolde yönetim sonucu MANAGING ile kayıtlı durum PROTECTED ayrı sınandı. Son koşumda 586 depo testi ve 20 geçici işçi senaryosu geçti. -2014 sağlık tutarsızlığı eski sürümde de iki korumada gözlendi. Bu sonuç tam ürün veya Demo kabulü sağlamaz.
+
+## Davranış incelemesi
+
+16 Aralık 2026 · Grup 15–18. 765 örnekte 764 PASS ve 1 FAIL. [Kayıp yanıt](../tests/test_beta_flow.py) sonrasında NEEDS_REVIEW işinin teslimi detayda UNKNOWN, özette null. İkinci emir yok. Bu farkın Demo olaylarına neden olduğu kanıtlanmadı. 36 grafik senaryosunda yanlış gözlemden bağımsız başarı etiketine güvenme kaldırıldı. Grup bazlı son koşumlar toplamı 3375 PASS, 4 FAIL. Üç istemci kimlik hatası açık. Toplam tek bir birleşik koşumdan gelmiyor.
+
+16 Aralık 2026 · Grup 14. 235/235 geçti. 26 değişti, seçili 13 bozulmayı önce 0, sonra 13 test yakaladı. Python toplamı 1968/1968. Yerel kanıt `.tmp/qa66/RAPOR.md`.
+
+16 Aralık 2026 · Grup 13. 618 başlangıç örneğinin 615’i geçti. Kayıp POST tekrarı birleştirilince 614/617 geçti. Üç kimlik hatası açık. TypeScript geçti. Yerel kanıt `.tmp/qa65/RAPOR.md`.
+
+16 Aralık 2026 · Grup 12. 29 Chrome senaryosu önce ve sonra geçti. İki seçili senaryo önceden kaçırdığı bozulmayı yakaladı. Yerel kanıt `.tmp/qa64/RAPOR.md`.
+
+16 Aralık 2026 · Grup 11. 96 test geçti. 80 örnekte seçili kusurlara tepki 0 → 12. 31 güçlendirme, 65 koruma. Birlikte 1733 PASS. Yerel kanıt `.tmp/qa63/RAPOR.md`.
+
+16 Aralık 2026 · Grup 10. 0/197 hata. Seçili 97 testte 5 → 24 tepki. 42 güçlendirme, 155 koruma. Birlikte 1637 PASS. Yerel kanıt `.tmp/qa62/RAPOR.md`.
+
+16 Aralık 2026 · Grup 9. 188 test başlangıçta ve sonda geçti. 75 örnekte seçili bozulmalara tepki veren 2 → 22. 40 güçlendirme, 148 koruma. Yerel kanıt `.tmp/qa61/RAPOR.md`.
+
+16 Aralık 2026 · Grup 8. 349 testin tamamı önce ve sonra geçti. Seçili bozulmalara tepki veren 3 testten 38 teste çıkıldı. 102 örnek güçlendirildi, 247 korundu. İlk sekiz grup birlikte 1252 PASS. Yerel kanıt `.tmp/qa60/RAPOR.md`.
+
+16 Aralık 2026 · Grup 7. Risk ve hesap grubunda 166 örnekte başlangıç ve son koşumda 0 hata. Kontrollü kusurları daha önce kaçıran 19 farklı örnek düzeltildi, 34 örnek ek ölçütlerle güçlendirildi, 113 korundu. İlk yedi grup birlikte 903 PASS. 903/3380 karar, 2477 açık. Yerel kanıt `.tmp/qa59/RAPOR.md`.
+
+16 Aralık 2026 · Grup 6. NEUTRAL dosyasında 59 örneğin 31’i güçlendirildi, 28’i korundu. Tur farkı +181 / −52 satır. 273f5bd ve yerel test yamalarıyla NEUTRAL 59 PASS, ilk altı grup birlikte 737 PASS, ek yetki ve çoklu oturum kontrolleri 76 PASS. Toplam 737/3380 karar, 336 güçlendirme, 401 koruma ve 2643 açık örnek. Yerel kayıtlar `.tmp/qa58/inceleme.tsv` ve `.tmp/qa58/RAPOR.md`.
+
+Eski 59 test iki ayrı +1 fiyat mutasyonunu kaçırdı. Güncel testlerde koruma fiyatı 7, limit fiyatı 13 örneği kırdı. Emir durumu enjeksiyonu aynı 23 örnekte önce 15, sonra 23 kez yakalandı. Kümeler örtüşüyor. Tekil iptal hatası ve diğer üyelerin terminal olduğu kayıp yanıt sonrasında kapanış geçti.
+
+Açık NEUTRAL deneyi · Dört girişten biri dolup biri iptal edilirken parti yanıtı kaybolduğunda kalan iki NEW emri üç yeniden başlatmada da temizlenmedi. Brüt 0,0008 BTC ve COMMITTED rezerv sürdü. Sentetik emirler terminal olunca kapanış geçti. Kısmi sonucun güvenli çözümü için aynı kimliklerle yeniden okuma, mükerrer gönderimden kaçınma, açık girişler için yetkili çözüm ve bakiye kapandıktan sonra rezerv bırakma birlikte doğrulanmalı. Bu yerel bulgu Demo kök nedenini kanıtlamaz.
+
+16 Aralık 2026 · Grup 5. Altı GRID dosyasındaki 109 örneğin 46’sı güçlendirildi, 63’ü korundu. Tur farkı +155 / −41 satır. 273f5bd ve yerel test yamalarıyla GRID 109 PASS, ilk beş grup birlikte 678 PASS. Bu koşumlar örtüşüyor. Toplam 678/3380 karar, 305 güçlendirme, 373 koruma ve 2702 açık örnek. Yerel kayıtlar `.tmp/qa57/inceleme.tsv` ve `.tmp/qa57/RAPOR.md`.
+
+Aynı denetimli kusurlarla önce 7, sonra 37 örnek kırıldı. İlk testlerin kaçırdığı 18 emir durumu ve 5 karar kontrolü yakalandı. Yedi örnek ilk kez son kapanışa ulaştı. İki GRID koruması için geçici -2013 sonrasında sayısal kimlikle yönetim sürdü. Üç kabul ve bir ret içeren bağımsız toplu emir deneyi temiz kapanışla sonuçlandı. Demo 49–51, SINGLE ve frontend açıkları sürüyor.
+
+16 Aralık 2026 · Grup 4. Dokuz dosyada 225 fonksiyon ve 314 örnek. 111 örneğin doğrulaması güçlendirildi, 203 korundu. Bu bölümde test kodu +231 / −26. Yerel çizelge `.tmp/qa56/inceleme.tsv`. İlk dört grupta 569/3380 karar, 259 güçlendirme, 310 koruma ve 2811 açık örnek. 273f5bd ve yerel test yamaları üzerinde birleşik 569 PASS, temiz yerel kopyada standart Python 2733 PASS ve Starlette TestClient için bir kullanımdan kaldırma uyarısı. Koşumlar örtüşüyor. Chrome ve frontend tekrar edilmedi.
+
+Seçili 38 örnek önce geçti. 37 örnekte enjekte edilen kusur kaçtı, eksik marj girdisi ilk sürümde üretilmedi. Güncel sürümde 38 örnek kusurlarla kırıldı. Ayrı iki teminat mutasyonunu eski 22 ön kontrol örneği kaçırdı, güncel sürümde aynı bir örnek ikisini de yakaladı. İki SINGLE ve üç frontend karşı örneği açık.
+
+16 Aralık 2026 · Koruma grubunun ikinci bölümünde 7 dosyada 58 fonksiyonun 123 örneği değerlendirildi. 84 örnek güçlendirildi, 39 korundu. Test kodu +105 / −54. Tüm koruma grubunda 255/255 PASS. Aynı sentetik hata enjeksiyonları önce 123 örneğin tamamından geçti, sonra 32 örnekte saptandı. Doğrulanmış kanıtı eksik gösteren ayrı bellek içi mutasyon önce 255 örneğin tamamından geçti, sonra iki örnekte yakalandı. Bunlar bağımsız ürün kusuru sayıları değildir.
+
+Yerel karar çizelgesi `.tmp/qa55/inceleme.tsv` ve dosya dağılımı `.tmp/qa55/gruplar.md`. Toplam 255/3380 inceleme, 148 güçlendirme, 107 koruma ve 3125 açık örnek. Temel revizyon 273f5bd ve yerel yamalar. Önceki iki SINGLE ve üç istemci karşı örneği açık. Tüm Python, Chrome ve frontend bu bölümde tekrar koşulmadı.
+
+16 Aralık 2026 · 273f5bd ve yerel değişiklikler. Dört dosyada 132/3380 test örneği için iş ölçütü ve karar kaydedildi. 64 örnek güçlendirildi, 68 korundu, 3248 açık. Yerel kayıt `.tmp/qa54/inceleme.tsv`. Son izole koruma koşumu 255 PASS. Diğer 123 koruma örneğine yalnız koşumdan karar verilmedi. Bu geçiş üç test dosyasında +54 / −24. Önceki istemci ve SINGLE kabulleri açık.
+
+Geçerli girdiyi de reddeden doğrulayıcı 36 eski olumsuz örneği geçti. Yeni kontrollerin tümü bu kusuru yakaladı. 41 alanın ayrı ayrı görmezden gelinmesi her iki sürümde de yakalandı. Okuma sonrası hata ve ikinci aktif stop eski iki örnekten geçti, yenilerinden geçmedi.
+
+## Bot test denetimi üçüncü geçiş
+
+16 Aralık 2026 · 273f5bd üzerinde iki mevcut dosyada +27 / −7. [Koruma](../tests/protection/test_protection_snapshot.py) grubunda 255 PASS, derleme PASS, frontend 615 PASS ve aynı 3 FAIL. [Onay](../frontend/tests/botLive.test.tsx) dahil iki odak dosyasında eski sürümün kaçırdığı iki mutasyon yeni sürümde yakalandı. Tam Python ve Chrome sonuçları önceki geçişe ait.
+
+Yerel worker matrisinde 8/10 geçti. Tek geçici −2013 sonrasında stop CRITICAL_UNPROTECTED, hedef SESSION_REVIEW_REQUIRED kaldı. İkisinde de giriş kilitli. Yalnız hedefte izleme duraklatıldı. SQLite yeniden açıldığında yeni yazma emri oluşmadı. JSDOM deneyinde üç uyumsuz başarılı yanıt onay penceresini ve sorgulama seçeneğini kaldırdı. Demo hatasının kaynağı doğrulanmadı. İlk koşumlar ve ayrım ölçütleri yerel `.tmp/qa53` dizininde.
+
+## Bot test denetimi ikinci geçiş
+
+15–16 Aralık 2026 · Son Python koşumunda 2.733 test geçti. Starlette test istemcisi bir kullanımdan kaldırma uyarısı verdi. Aynı taban `273f5bd`. İki geçişin birleşik test yaması SHA-256 `e15f81f65994b51ddcf19bb262e4e7e063f50eb3ac3e0dafe904c4e5b0d40e8e`. 22 test dosyası +421 / −150. Denetim dizini `.tmp/qa52`. Test envanteri, çağrı aşamasının kontrol satırları ve sonuçlar `index.html` içinde. Otomatik satır izlemesi tek başına semantik doğruluk kanıtı vermez.
+
+**İstemci kabulü FAIL.** Derleme geçti. 618 frontend örneğinde 615 PASS ve 3 FAIL. [İş takibi](../frontend/tests/botJobTracking.test.ts) eşleşen yanıtta geçti. Onayın sorgulanmasında başka job_id, eksik job_id veya başka action içeren SUCCEEDED yanıtı [runBotJob](../frontend/src/trading/botApi.ts) tarafından kabul edildi. Deney sentetik. Gerçek sunucunun bu yanıtları döndürdüğü veya borsada yeni bir işlem olduğu gösterilmedi. İlk geçişteki iki SINGLE izleme başarısızlığı da açık.
+
+[NEUTRAL](../tests/test_neutral.py) içindeki eski test_default_position_limit_rejects_two_sides_before_claim_or_orders adı aynı test_explicit_position_limit_rejects_two_sides_before_claim_or_orders fonksiyonunu ikinci kez topluyordu. İki iz eşleşti. İkinci ad kaldırıldı, açık sınır girdisi ve önceki kontroller korundu. Aynı önizleme onayını çağıran hardening testi [terminal](../tests/test_bot_terminal.py) testine, geçici -2013 testi [REST gecikme](../tests/test_runtime.py) matrisine taşındı. İkinci geçişin sekiz seçili Python mutasyonundan önce ikisi, sonra sekizi yakalandı. 120 tohum × 100 adımlık emir günlüğü deneyi geçti. Ayrı Chrome kabulü 29/29 geçti.
+
+## Bot test denetimi
+
+15 Aralık 2026 · Taban `273f5bd039471caaf0b23cb1877330872877b6d7`. Yalnız test farkının LF SHA-256 değeri `c507530351abf10ffaf133b08a3ec9e8ffbfe69e99314505537e4bfd67baf01c`. Ubuntu 24.04, Python 3.12.3, pytest 8.4.2, Node 24.21.0, npm 11.19.0. Ağ ad alanında yalnız loopback, sentetik borsa ve geçici SQLite. Yerel envanter ve ilk koşumlar `.tmp/qa51` altında. Önceki kabul ve dış takipler sürüyor.
+
+* Regresyon tabanda 2.735, değişikliklerle 2.736 geçti. Tam koşu başladıktan sonra salt okunur Guardian beklentisi ayrıca güçlendirildi ve Guardian dosyasında 21/21 geçti. Bu sayılar toplanmaz. Frontend 612 ve Python koruma kayıtlarını kullanan iki React senaryosu geçti. İlk eksik gösterge girdisi üretildi. Derleme tamamlanmadan başlatılan Chrome koşusunda entry_loss ve outage başarısız oldu. Derleme sonrası izole tekrar 29/29 geçti.
+* 11 test dosyasında +161 / −54 satır. Tek devir kontrolü tekrarlı Guardian devrine taşındı. Aynı açılış yardımcısının üç stratejiye ait çağrıları korundu. SINGLE ve NEUTRAL yeniden başlatmalarında SQLite yeniden açıldı. GRID kısmi dolumunda iptal ve rezerv, NEUTRAL kapanışlarında iki bacak, iki emir listesi ve rezerv doğrulandı. Grafik ve Guardian retleri daraltıldı. Sentetik koşullu sorgu iki kimliği destekliyor.
+* Seçili on mutasyonun dördünü eski testler, tamamını güncel testler yakaladı. Önceden kaçanlar yanlış algoId, nominal sınırın kaldırılması, iki kota penceresi kusuru, salt okunur Guardian kontrolünün kaldırılması ve eski APPLIED makbuzunun kabulü. Bu oran tüm ürüne genellenemez.
+* [49. tur](#49-tur--demo-kapanışı) için 3,2 sn taşıma gecikmesinde kısa bütçeli mutasyon sıfır POST, NOT_SENT ve COMMITTED üretti. Güncel yol bir POST, ilk UNKNOWN, aynı komutta APPLIED ve RELEASED üretti. Eş oturum ve giriş kilidi korundu.
+* **Açık ürün bulgusu.** [51. tur](#51-tur--iki-demo-kapanışı) için ek izleme deneyi 8/10. Temiz okumalar geçti. İki kimlik gizlendiğinde veya liste eksik ya da çelişkili olduğunda güvenli duruş korundu. Tek geçici -2013 sonrasında etkin stop CRITICAL_UNPROTECTED, hedef ProtectionEvidenceError verdi. İki kimlik ve liste bağımsız olarak yeniden doğrulandığında bile aynı SQLite kaydıyla yeniden başlatma kilidi gidermedi. Yeni yazma olmadı, rezerv COMMITTED kaldı. Bu iki başarısızlık, ilk geçici kayıpta gereksiz duruşu önleme kabulüne aittir. Demo kök nedeni ve kilit açma yetkisi çıkarılamaz.
 
 ## Konsolidasyon kabulü
 
@@ -23,6 +109,16 @@
 Ağsız bağımsız koşumda seçilen 685 test geçti. `13813b4` ile oluşturulan üç sentetik SQLite oturumu SINGLE, GRID ve NEUTRAL yürütücülerinde ek gönderim ve rezerv değişikliği olmadan sürdü. Bilinmeyen motor reddedildi. [Backend regresyonu](#backend-kabulü) ve [Teslim 8](#teslim-8-bütünsel-kabul) sonuçları kendi koşumlarına aittir.
 
 **Konsolidasyon sırasındaki tam ürün kabulü FAIL.** [SINGLE çevrimdışı kapanışı](#single-çevrimdışı-kapanış-gecikmesi) 48. turda yerelde düzeltildi. [Teknik borçlar](DEVELOPMENT_HISTORY.md#15-aralık-2026--konsolidasyon-kapanışı) ve dış kabuller sürüyor. Yerel sabitleme yayın veya finansal yürütme yetkisi vermez.
+
+## 51. tur · İki Demo kapanışı
+
+15 Aralık 2026. [GitHub kabulü](https://github.com/uzeyireshref/agentrader/actions/runs/49617654788) ilk koşumda geçti. 50. tur yaması eşleşti. 28 dosya doğrulandı, paket SHA-256 `5cba93278bfd3b626f37e5609bd15420dd9556acfad3dcf5ec7e30acd9b0077e`. Dört yerel devir senaryosu geçti. BTC oturumu korunarak `273f5bd` etkinleştirildi. Yalnız 49. tur kilidi eski plan, kapanışlar, rezervler ve hesap doğrulandıktan sonra kaldırıldı.
+
+Web iş kuyruğunda iki ardışık SINGLE MARKET girişi ve kapanışı. Sekiz iş başarılı, her kapanışta tek pozisyon eylemi. İlk yanıtlar UNKNOWN / FULL_FILL ve UNKNOWN / UNRESOLVED_CHILD. Aynı komutlar 8,76 ve 15,02 sn sonra APPLIED / FULL_FILL oldu. İki oturum CLOSED, iki rezerv RELEASED. Her iki makbuz da Chrome Hesap ekranında elle yenileme ve sayfa yüklemesi sonrası eşleşti. İşlemler tarayıcıdan başlatılmadı.
+
+İkinci ETH dolumundan 6,215 sn sonra stop, 8,967 sn sonra hedef borsada oluştu. Yaklaşık 9,71 sn sonra ETH duraklatma kaydına HTTP 400 / -2013 işlendi. İşçi GET algoOrder sırasında 2.482 ms bütçe bildirdi. Sorgu kimliği ve hangi okumada hata alındığı kesinleşmedi. Açıkken iki emir kimliği de doğrulandı. Kapanış onayı 8,06 sn çalıştı. 49. turdaki 3,04 sn ön gönderim kesintisi tekrarlanmadı. Son bağımsız zaman kontrolünde yerel kota doldu, sonraki dönemde doğrulandı.
+
+Son hazır olma kontrolü başarısız. Yeni kilit korundu. ETH ve açık emir yok, belirsiz komut yok. Aynı BTC izleniyor. Müdahalesiz kapanış kabulü geçti, döngü sonrasında yeni girişe hazır olma kabulü açık. Aralıklı Chrome önizleme reddi ayrıca izleniyor.
 
 ## 50. tur · Kilitli kapanış
 

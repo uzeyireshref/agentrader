@@ -46,6 +46,8 @@ class IndicatorTests(unittest.TestCase):
         self.assertEqual(ema([1, 2, 3, 4, 5], 3), 4)
         self.assertIsNone(ema([1, 2], 3))
         self.assertEqual(ema([10] * 100, 20), 10)
+        # Nonlinear prices distinguish an EMA from the last three prices' mean.
+        self.assertEqual(ema([2, 5, 8, 15, 4], 3), 7)
 
     def test_rsi_rising_falling_and_flat(self):
         self.assertEqual(rsi(list(range(30))), 100)
@@ -150,6 +152,7 @@ class MarketDataTests(unittest.TestCase):
         client = FakeMarket(900)
         rows, _ = fetch_candles(client, 'BTCUSDT', '1h', ASOF, 700)
         self.assertEqual(len(rows), 701)
+        self.assertEqual(rows, client.data['1h'][-701:])
         self.assertEqual(len(client.calls), 2)
         self.assertEqual(client.calls[0][1]['limit'], 499)
         self.assertLess(client.calls[1][1]['endTime'], client.calls[0][1]['endTime'])
@@ -165,6 +168,7 @@ class MarketDataTests(unittest.TestCase):
                 changed[-2][7] = '2000'
                 self.assertEqual(store.save('BTCUSDT', '1h', changed, ASOF + 1), 1)
                 self.assertEqual(len(store.load('BTCUSDT', '1h', ASOF)), len(rows))
+                self.assertEqual(store.load('BTCUSDT', '1h', ASOF + 1), changed)
             finally:
                 store.close()
 
@@ -195,6 +199,9 @@ class MarketDataTests(unittest.TestCase):
                 offline = build_report(None, store, ['BTCUSDT', 'ETHUSDT'], offline=True)
                 self.assertEqual(live['status'], 'OK')
                 self.assertEqual(live['input_hash'], offline['input_hash'])
+                self.assertEqual(offline['status'], 'OK')
+                self.assertFalse(offline['trade_execution_enabled'])
+                self.assertEqual(set(offline['symbols']), {'BTCUSDT', 'ETHUSDT'})
                 for symbol in live['symbols']:
                     for interval in INTERVALS:
                         self.assertEqual(live['symbols'][symbol]['timeframes'][interval]['features'], offline['symbols'][symbol]['timeframes'][interval]['features'])
@@ -211,26 +218,38 @@ class MarketDataTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             store = CandleStore(Path(folder) / 'market.db')
             try:
-                result = build_report(FakeMarket(), store, ['UNKNOWNUSDT'])
+                client = FakeMarket()
+                result = build_report(client, store, ['UNKNOWNUSDT'])
+                self.assertEqual(set(result['symbols']), {'UNKNOWNUSDT'})
+                self.assertFalse(any(path.endswith('/klines') for path, _ in client.calls))
                 self.assertEqual(result['status'], 'INCOMPLETE')
                 self.assertEqual(len(result['symbols']['UNKNOWNUSDT']['missing']), len(INTERVALS))
             finally:
                 store.close()
 
     def test_rate_limit_stops_all_further_requests(self):
+        for status in (429, 418, 451):
+            with self.subTest(status=status):
+                self.check_blocked(status)
+
+    def check_blocked(self, status):
         client = FakeMarket()
         original = client.get
         def limited(path, params=None):
             if path.endswith('klines'):
                 client.calls.append((path, params))
-                raise ExchangeError('rate limit', http_status=429)
+                raise ExchangeError('rate limit', http_status=status)
             return original(path, params)
         with tempfile.TemporaryDirectory(dir=Path.cwd()) as folder:
             store = CandleStore(Path(folder) / 'market.db')
             try:
-                with patch.object(client, 'get', side_effect=limited), self.assertRaises(ExchangeError):
+                with patch.object(client, 'get', side_effect=limited), self.assertRaises(ExchangeError) as caught:
                     build_report(client, store, ['BTCUSDT', 'ETHUSDT'])
                 self.assertEqual(len(client.calls), 3)
+                self.assertEqual(caught.exception.http_status, status)
+                self.assertEqual([p for p, _ in client.calls], ['/fapi/v1/time', '/fapi/v1/exchangeInfo', '/fapi/v1/klines'])
+                self.assertEqual(client.calls[-1][1]['symbol'], 'BTCUSDT')
+                self.assertEqual(store.db.execute('SELECT COUNT(*) FROM analysis_runs').fetchone()[0], 0)
             finally:
                 store.close()
 

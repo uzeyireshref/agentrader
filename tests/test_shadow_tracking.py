@@ -8,7 +8,7 @@ sys.path.insert(0,str(ROOT/'scripts'))
 from scripts.chart.run_chart_p7 import Harness
 from agentrader.integration.shadow_tracking import ShadowTracking,ShadowWorker,ShadowError
 from agentrader.chart.chart_bindings import BindingService
-from agentrader.chart.drawings.service import DrawingConflict
+from agentrader.chart.drawings.service import DrawingConflict, DrawingNotFound
 from agentrader.migrations import connect
 
 
@@ -95,7 +95,7 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(self.s.process(self.run_record(),c,'boot')['reason'],'SEMANTIC_PAYLOAD_CONFLICT')
 
     def test_wrong_owner_and_unsupported_observe_rule_cannot_start(self):
-        with self.assertRaises(Exception):ShadowTracking(self.h.db,'other').command('main','binding',1,self.b['definition_hash'],'start')
+        with self.assertRaises(DrawingNotFound):ShadowTracking(self.h.db,'other').command('main','binding',1,self.b['definition_hash'],'start')
         d=self.b['definition'];b=self.h.s.save_binding('main','observe','obs',0,{k:d['target'][k] for k in ('type','object_id','revision')},'BTCUSDT','15m','LINEAR',d['grid']['times'],None,d['query'],{**d['rule'],'kind':'observe','tolerance':'0'})
         with self.assertRaisesRegex(ShadowError,'UNSUPPORTED'):self.s.command('main','observe',1,b['definition_hash'],'start')
 
@@ -109,7 +109,10 @@ class ShadowTests(unittest.TestCase):
     def test_worker_acquires_feed_without_browser_and_releases_it(self):
         self.start();hub=Mock();hub.binding_context.return_value=self.h.context(0)
         worker=ShadowWorker(self.s,hub);worker.tick();hub.acquire.assert_called_once_with('BTCUSDT','15m')
+        self.assertEqual(self.s.status('main', 'binding')['run']['state'], 'WATCHING')
         self.s.command('main','binding',1,self.b['definition_hash'],'pause');worker.tick();hub.release.assert_called_once()
+        self.assertEqual(self.s.status('main', 'binding')['run']['state'], 'PAUSED')
+        self.assertFalse(self.events())
 
     def test_worker_shares_context_and_reads_each_binding_once_for_subscriptions(self):
         self.start()
@@ -126,6 +129,7 @@ class ShadowTests(unittest.TestCase):
         self.assertEqual(show.call_count, 2)
         hub.binding_context.assert_called_once_with('BTCUSDT', '15m')
         self.assertEqual({run['state'] for run in self.s.runs()}, {'WATCHING'})
+        self.assertEqual(len(self.s.runs()), 2)
 
     def test_pause_during_calculation_discards_the_old_event(self):
         from agentrader.integration.shadow_tracking import closed_candidate

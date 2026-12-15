@@ -7,6 +7,16 @@ import type {BotSnapshot, BotJob, BotStatus, LiveSession} from '../src/trading/b
 test('queue success does not hide uncertain, rejected or partial business results',()=>{
  const job={state:'SUCCEEDED',result:null} as BotJob;
  assert.equal(jobOutcome(job),'Talep işlendi');
+ for (const [state, label] of [
+   ['NOT_SENT', 'Gönderilmedi'],
+   ['READ_FAILED', 'Sorgu doğrulanamadı'],
+   ['MONITOR_BUDGET_DEFERRED', 'Emir ve koruma doğrulaması sürüyor'],
+   ['ENTRY_SUBMITTED', 'Giriş gönderildi · koruma doğrulanıyor'],
+ ]) {
+   assert.equal(jobOutcome({...job, result:{state}}), label);
+   assert.equal(jobOutcome({...job, result_state:state}), label);
+ }
+ assert.equal(jobOutcome({...job, result:{state:'FINAL_WITH_ERRORS', close_phase:'NO_FILL'}}), 'Gerçekleşme yok');
  assert.equal(jobOutcome({...job,result_state:'UNKNOWN'}),'Sonuç belirsiz · inceleme gerekiyor');
  const filled=jobOutcome({...job,result:{state:'UNKNOWN',close_phase:'FULL_FILL'}});
  assert.match(filled,/tamamen gerçekleşti.*henüz doğrulanmadı.*Tekrar emir göndermeyin/);
@@ -31,6 +41,8 @@ test('first observation grace cannot hide a stalled worker or a paused session',
   const row = {session_id:'s', symbol:'BTCUSDT', monitor_paused:false,
     monitor:{health:'NOT_OBSERVED' as const, started_ms:1000}};
   assert.equal(firstMonitorPending(row, 30000, status),true);
+  assert.equal(firstMonitorPending(row, 999, status), false);
+  assert.equal(firstMonitorPending(row, 2000, {...status, readiness:{...status.readiness!, progressing:false}}), false);
   assert.equal(firstMonitorPending(row, 31000, status),false);
   assert.equal(firstMonitorPending({...row,monitor_paused:true}, 2000, status),false);
   assert.equal(firstMonitorPending(row, 2000, {...status,worker:'STALE'}),false);
@@ -78,6 +90,8 @@ test('an interrupted confirmation needs a matching protected fill and a fresh ac
     select({confirmation_id:'unrelated'}),
     select({entry_observation:{status:'PARTIALLY_FILLED'}}),
     select({monitor_paused:true}),
+    select({runtime_health:{state:'MONITOR_BUDGET_DEFERRED'}}),
+    select({state:'PROTECTION_REQUIRED'}),
     select({}, {session_id:'different'}),
     select({}, {monitor_paused:true}),
     select({}, {monitor:{health:'STALE'}}),

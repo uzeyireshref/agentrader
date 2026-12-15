@@ -43,4 +43,7 @@ class ChannelTests(unittest.TestCase):
                 self.assertEqual(client.put('/api/alerts/'+a['id'],json={'definition':d,'revision':1}).status_code,200)
                 self.assertEqual(client.put('/api/alerts/'+a['id'],json={'definition':d,'revision':1}).status_code,409)
                 d['notification_channels']=policy(inApp='false');self.assertEqual(client.post('/api/alerts',json={'definition':d}).status_code,422)
+                saved, = client.get('/api/alerts').json()['alerts']
+                self.assertEqual((saved['id'], saved['revision']), (a['id'], 2))
+                self.assertEqual(saved['definition']['notification_channels'], policy(sound=True))
             self.assertFalse(settings.execution_database.exists())
