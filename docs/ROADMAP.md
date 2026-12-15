@@ -2,7 +2,7 @@
 
 ## Kalıcı konsolidasyon
 
-Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını gerçek tüketici, güncellik, ad, konum ve sorumluluk açısından incele. Aynı sonucu üreten yolları normal ve olumsuz senaryolarıyla karşılaştır. Gereksizliği doğrulanan kodu, testi, talimatı ve çıktıyı kaldır. Tekrar üretilebilir geçici kopyaları arşivleme. Benzersiz geliştirmeyi, kullanıcı verisini ve geçerli kabul kanıtını koru. Tarihsel kararları [Git geçmişinden](README.md#tarihsel-kayıtlar) oku.
+Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını gerçek tüketici, güncellik, ad, konum ve sorumluluk açısından incele. Aynı sonucu üreten yolları normal ve olumsuz senaryolarıyla karşılaştır. Gereksizliği doğrulanan kodu, testi, talimatı ve çıktıyı kaldır. Tekrar üretilebilir geçici kopyaları arşivleme. Benzersiz geliştirmeyi, kullanıcı verisini ve geçerli kabul kanıtını koru. Yeni dosyayı sorumluluğunu taşıyan bileşene yerleştir. Adını ve doğrudan tüketicilerini kontrol et. Taşıma veya silme sonrasında importları, belge bağlantılarını ve kabul girdilerini doğrula. Güncel kararı [kanonik kaynağında](README.md) güncelle, diğer belgelerden oraya bağlantı ver. Tarihsel kararları [Git geçmişinden](README.md#tarihsel-kayıtlar) oku.
 
 ## Güncel sıra
 
@@ -10,7 +10,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 **Ayrı görev — SINGLE çevrimdışı kapanış.** [Worker zamanlaması ve mutabakat](VERIFICATION_STATUS.md#single-çevrimdışı-kapanış-gecikmesi) için ilk UNKNOWN ile aynı komutun APPLIED sonucu arasını ölç. Tarayıcı kapalıyken 10 saniyelik sınırda kesinleşmeyi, yeniden yüklemede doğru makbuzu ve mükerrer gönderim olmadığını doğrula. Bu sorun risk değerlendirme sayısıyla açıklanmış değil.
 
-Son yerel çalışma [backend kabulünde](VERIFICATION_STATUS.md#backend-kabulü) kayıtlıdır. Kaynak sabitlemesi ayrı adımdır. Önce [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. Sabit revizyonun Git arşivini kabul edilen girdilerle karşılaştır. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
+[Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 
 ## Risk denetimi sonrasında web emri sadeleştirmesi
 

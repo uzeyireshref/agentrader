@@ -8,13 +8,21 @@
 | --- | --- |
 | Öncelikli denetim | [Risk motoru](#risk-motoru-denetim-girdisi) açık. Sonraki emir sadeleştirme aşamaları bekliyor. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) 10 saniye sınırını aşıyor. Bağımsız zamanlama ve mutabakat takibi açık. |
-| Geliştirme | [Backend kabulü](#backend-kabulü) ve [Teslim 8](#teslim-8-bütünsel-kabul) ayrı yerel adaylardır. [Başlangıç karşılaştırması](DEVELOPMENT_HISTORY.md#15-aralık-2026--bütünsel-konsolidasyon). SINGLE çevrimdışı kapanış, kaynak sabitlemesi ve dış kabul açık. |
-| Paket ve dağıtım hazırlığı | [Teslim 7](#teslim-7-yerel-kabul) yerel paket deneyi. Kaynak sabitlemesi, GitHub ve VPS kabulü açık. |
-| Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Kaynak sabitlemesi ve dış kabul açık. |
+| Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
+| Paket ve dağıtım hazırlığı | [Teslim 7](#teslim-7-yerel-kabul) yerel paket deneyi. GitHub ve VPS kabulü açık. |
+| Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [Teslim 5](#teslim-5-yerel-kabul) yerleşim ve regresyon denetimi geçti. Chrome 28/29. Konsolidasyondan önce de görülen [çevrimdışı kapanış gecikmesi](#single-çevrimdışı-kapanış-gecikmesi) ayrı açık takiptir. |
 | SINGLE | 42. tur yerel deneyleri aşağıda. Yeni onay ve kapanış makbuzunun Demo ve Chrome kabulü açık. [Ürün sırası](ROADMAP.md) |
 | Demo VPS | Son gözlem 41. turda `e1b9a8d`. Mevcut sunucu durumu yeniden sorgulanmadı. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## Konsolidasyon kabulü
+
+15 Aralık 2026 · **Bağımsız yerel kabul PASS.** Sekiz teslim ve backend için `60e788b6cf0662946ebc46c91001c9cf4f437b65` commit’inin Git ağacı `bec5285ea76425dd0dcdabb85dba5ddd1edad2b2`. Git arşivindeki 1.043 dosya [dış kanıt dizinindeki](#kanıtların-konumu) `.tmp/R/backend-consolidation-20261215/checked.json` ile eşleşti. Windows kopyasındaki 757 fark yalnızca CRLF/LF dönüşümüydü. 33 kanıt dosyasının özeti doğrulandı.
+
+Ağsız bağımsız koşumda seçilen 685 test geçti. `13813b4` ile oluşturulan üç sentetik SQLite oturumu SINGLE, GRID ve NEUTRAL yürütücülerinde ek gönderim ve rezerv değişikliği olmadan sürdü. Bilinmeyen motor reddedildi. [Backend regresyonu](#backend-kabulü) ve [Teslim 8](#teslim-8-bütünsel-kabul) sonuçları kendi koşumlarına aittir.
+
+**Tam ürün kabulü FAIL.** Önceden mevcut [SINGLE çevrimdışı kapanış sorunu](#single-çevrimdışı-kapanış-gecikmesi) açık. Chrome sonucu önceki ve sonraki günlüklerden doğrulandı. [Teknik borçlar](DEVELOPMENT_HISTORY.md#15-aralık-2026--konsolidasyon-kapanışı), risk denetimi ve dış kabuller sürüyor. Yerel sabitleme yayın veya finansal yürütme yetkisi vermez.
 
 ## Risk motoru denetim girdisi
 

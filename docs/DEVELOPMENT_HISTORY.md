@@ -1,5 +1,15 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 15 Aralık 2026 · Konsolidasyon kapanışı
+
+Sekiz teslim ve backend düzenlemesi [bağımsız yerel kabulden](VERIFICATION_STATUS.md#konsolidasyon-kabulü) geçti. `60e788b6cf0662946ebc46c91001c9cf4f437b65` incelenen 1.043 dosyayı sabitler. Kapanış kaydı ayrı bir belge değişikliğidir. Ürün kabulü açık.
+
+**Kalan teknik borçlar**
+
+- SINGLE pozisyon yönetimi (477 satır) ve hesap sahipliği doğrulaması (436 satır) hâlâ büyük. Ortak yürütücüde SINGLE kanıt dalları, kapalı oturum mutabakatında BotEngine nesnesine geniş erişim sürüyor. Aşağıdaki bağımlılık ölçümleri bu sınırları izlemek için başlangıç değerleridir.
+- Python bağımlılık listesi sürümleri sabitliyor. Dosya özetleri ayrı paket kanıtında tutuluyor. Kurulum komutları hash doğrulamasını zorunlu kılmıyor.
+- Altı tarihsel grafik belgesinde eski frontend yolları ve `test_v2_runner.py` adında eski sınıfın izi kaldı. Güncel konumlar için [bileşen haritasını](PROJECT_CONTEXT.md#bileşenler-ve-durum-sahipliği) kullan.
+
 ## 15 Aralık 2026 · Backend konsolidasyonu
 
 Teslim 8 sonrasındaki çalışma kopyasıyla karşılaştırma. Python ölçümü `agentrader/` içindeki kaynakları kapsar. Bağlantılar fonksiyon içindeki importlar dahil benzersiz yönlü modül çiftleridir. Dinamik çağrı sayısını ölçmez.
