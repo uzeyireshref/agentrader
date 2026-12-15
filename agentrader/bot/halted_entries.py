@@ -46,6 +46,18 @@ def manage_halted_risk(runner, session):
                 return runner._manage(sid, True, protection_only=True)
             return
         was_uncertain = uncertain_financial(store)
+        if was_uncertain and session['engine']=='v2' and session['status']=='PROTECTED':
+            # A fully filled close can be waiting solely for this paused session
+            # to prove flatness. Never exempt an unknown child or another command.
+            from agentrader.bot.position_commands import CLOSE, session_actions
+            actions = session_actions(store, session, runner.account_ref, runner.service.owner)
+            if len(actions)==1 and actions[0]['operation']==CLOSE:
+                child = intent_for(store, actions[0]['proposal'])
+                source = intent_for(store, session['prepared']['entry'])
+                if (child and source and child['state']==source['state']=='FILLED' and
+                        number(actions[0]['proposal']['params']['quantity'])==number(session['prepared']['entry']['params']['quantity']) and
+                        not uncertain_financial(store, settling_close=actions[0]['command_id'])):
+                    return runner._manage(sid, True, protection_only=True)
         cancel_halted_entries(runner, session)
         if was_uncertain or uncertain_financial(store):
             return

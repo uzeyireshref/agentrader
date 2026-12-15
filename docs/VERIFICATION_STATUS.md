@@ -6,14 +6,14 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [48. tur](#48-tur--yerel-kabul) risk senaryoları kaynakta ve pakette geçti. Kaynak sabitlemesi ve dış kabul açık. |
+| Öncelikli denetim | [50. tur](#50-tur--kilitli-kapanış) yerel kabulü geçti. 49. tur Demo kilidi ve dış doğrulama açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
-| Paket ve dağıtım hazırlığı | [Teslim 7](#teslim-7-yerel-kabul) yerel paket deneyi. GitHub ve VPS kabulü açık. |
+| Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
-| SINGLE | Yerel kapanış makbuzu doğrulandı. Demo onayı ve kapanış makbuzu açık. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | Son gözlem 41. turda `e1b9a8d`. Mevcut sunucu durumu yeniden sorgulanmadı. |
+| SINGLE | İki Demo kapanış makbuzu tarayıcıda doğrulandı. Müdahalesiz tekrar açık. [Ürün sırası](ROADMAP.md) |
+| Demo VPS | 49. turda `8c8909e` etkin. Yalnız eski BTC, izleme FRESH, Guardian ARMED. Yeni girişler durdurulmuş. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
 
 ## Konsolidasyon kabulü
@@ -23,6 +23,22 @@
 Ağsız bağımsız koşumda seçilen 685 test geçti. `13813b4` ile oluşturulan üç sentetik SQLite oturumu SINGLE, GRID ve NEUTRAL yürütücülerinde ek gönderim ve rezerv değişikliği olmadan sürdü. Bilinmeyen motor reddedildi. [Backend regresyonu](#backend-kabulü) ve [Teslim 8](#teslim-8-bütünsel-kabul) sonuçları kendi koşumlarına aittir.
 
 **Konsolidasyon sırasındaki tam ürün kabulü FAIL.** [SINGLE çevrimdışı kapanışı](#single-çevrimdışı-kapanış-gecikmesi) 48. turda yerelde düzeltildi. [Teknik borçlar](DEVELOPMENT_HISTORY.md#15-aralık-2026--konsolidasyon-kapanışı) ve dış kabuller sürüyor. Yerel sabitleme yayın veya finansal yürütme yetkisi vermez.
+
+## 50. tur · Kilitli kapanış
+
+Taban `8c8909e`. Altı ürün ve test dosyasının LF yaması SHA-256 `e41d0d2e264633861a44ab6392e4194a68de2d43f0ca6a38e9a87eeb8d5034e1`. Ağsız Ubuntu, geçici SQLite ve sentetik broker. İlk gecikme deneyi taşıma süresinin dolmasını uygulamadığı için hatayı kaçırdı. Süreyi uygulayan deney 9,06 sn izleme payında 3 sn ve NOT_SENT üretti. Duraklatılmış hedefte yalnız süre düzeltmesi UNKNOWN ve COMMITTED bıraktı. Son deneyde aynı koşullarda iki APPLIED, iki RELEASED, BTC korundu ve giriş kilidi kaldı. Başka belirsiz niyet, başka belirsiz komut ve SUBMITTING durumunda rezerv kaldı.
+
+İlk onaylı koruma sorgusu -2013 verince ikinci okumada algoId kullanıldı. On kimlik ve liste deneyi geçti. İlk ek deneyde üç stop çelişkisinde istisna beklenmişti. Gerçek CRITICAL_UNPROTECTED, operatör ve mutabakat gereksinimi ayrıca doğrulandı. 49. turdaki sorgunun kimliği bilinmiyor. Dış neden kesinleşmedi.
+
+2.735 Python, 614 arayüz, 36 grafik tekrarı, 754 dosya kontrolü, seçili 9 Chrome senaryosu ve kanonik kaynakta 243 odaklı test geçti. İlk test kurulumunda eksik iş tablosu uygulama başlatılarak düzeltildi. Derlemenin ürettiği replay kaydının kimlik ve zaman alanları değişti. İlk koşum ve sonuçlar yerel `.tmp/R/acceptance50` altında. Yayın, kilit kaldırma ve Demo işlemi yapılmadı.
+
+## 49. tur · Demo kapanışı
+
+15 Aralık 2026, `8c8909e`. Web iş kuyruğundan iki ETH SINGLE MARKET girişi, iki ENTRY_SUBMITTED. Dolumdan stop ve hedef oluşumuna kadar Binance Demo zamanları sırasıyla 6,038 / 8,182 sn ve 6,174 / 9,063 sn. İlk ölçüm OPENING sırasında korumaları doğrulayamadı. Geçmişte iki kimlik eşleşti. İkinci işlemde açık emirlerle de eşleşti.
+
+İlk CLOSE_POSITION, UNKNOWN / FULL_FILL sonrasında aynı komutta yaklaşık 9 sn içinde APPLIED oldu. İkinci işlemde 18:03:17 UTC izleme kaydında GET algoOrder, HTTP 400, -2013, READ_FAILED, retryable=false ve 2.463 ms bütçe kaldı. Hangi kimliğin sorgulandığı ve ilk kilidi hangi çağrının yazdığı kesinleşmedi. Daha sonraki yerel kota engeli ayrı. İki kapanış onayı 6,92 / 6,77 sn kuyrukta bekledi, ikisi de 3,04 sn çalıştı. GET order ve GET accountConfig sırasında bütçe tükendi. İki SUCCEEDED işin sonucu NOT_SENT / REQUEST_BUDGET_PRE_DISPATCH, ikisinde de position_actions boştu. [İşçi](../agentrader/application/bot_worker.py) eş oturumla hazır olmayan durumda kapanışı da 3 sn ile sınırlıyor.
+
+Ayrı onayla işçi durduruldu, Guardian açık kaldı. Miktar, oturum ve korumalar doğrulandı. Aynı ürünün tek yazıcılı CLOSE_POSITION komutu APPLIED / FULL_FILL oldu. İşçi yeniden başladı. İki oturum CLOSED, rezervler RELEASED. Borsada ETH ve açık emir yok. Önceki BTC kimliği ve miktarı değişmedi. Hesap ekranında iki makbuz elle yenileme ve sayfa yüklemesi sonrası eşleşti. Giriş kilidi kaldırılmadı. Müdahalesiz kabul başarısız.
 
 ## 48. tur · Yerel kabul
 

@@ -6,7 +6,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 ## Güncel sıra
 
-**48. tur sonrası.** [Risk motoru ve SINGLE kapanışı](VERIFICATION_STATUS.md#48-tur--yerel-kabul) yerelde geçti. İlk Chrome koşumundaki aralıklı önizleme reddini izle. Kaynağı sabitle ve yayın yetkisiyle GitHub ile VPS sürümlerini doğrula. Ayrı Demo yetkisiyle BTC korumasını kontrol et, manuel kilit kaldırmadan iki ardışık ETH giriş ve kapanışını, ekrandaki makbuzları ve rezervleri doğrula.
+**50. tur sonrası · SINGLE dış kabulü.** [Yerel kapanış ve kimlik deneyleri](VERIFICATION_STATUS.md#50-tur--kilitli-kapanış) geçti. Yayın öncesi kaynağı sabitle. Ayrı yetkiyle Demo kilidinin kaynağını, hesap mutabakatını ve BTC izlemesini doğrula. İki ardışık normal kapanış, koruma kimlikleri ve yenileme sonrası makbuzlar doğrulanmadan kabulü kapatma. Aralıklı Chrome önizleme reddi ayrıca açık.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 

@@ -67,6 +67,8 @@ Kullanıcı tarafından belirlenen ürün çerçevesi tek kullanıcı, tek hesap
 
 ## Kalıcı mühendislik invariantları
 
+SINGLE kapanışında giriş kilidi korunur. Yalnız bu çevrimde hedefin ve diğer SINGLE oturumlarının izlemesi doğrulandığında ve diğer oturumlar duraklatılmadığında incelenmiş kapanış kalan süreyi kullanabilir. Duraklatılmış hedefte tek kapanış emri girişin tamamını doldurmuşsa yalnız bu komutun UNKNOWN kaydı sıfır pozisyon mutabakatını engellemez. Diğer belirsizlikler ve rezerv bırakma koşulları korunur.
+
 | Kural | Kaynak ve kabul bağlantısı |
 | --- | --- |
 | Eski veya eşit kanıt yeni geçerli otoriteyi geri alamaz. Recovery ilgili turda geçerli mark ve kalıcı çelişkiye göre yeni kanıt ister. | [Mark](../agentrader/bot/strategy_market.py) · [Koruma](../agentrader/bot/single_recovery.py) · 6.1 R.6, 6.2 R.10, 6.3 R.6 |

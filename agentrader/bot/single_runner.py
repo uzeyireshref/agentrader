@@ -1986,9 +1986,9 @@ class SingleRunner(ExecutionRunner):
                             if (order.get('delivery') != 'ACKNOWLEDGED' or not order.get('algo_id')
                                     or order.get('ever_active') or order.get('unresolved')):
                                 raise
-                            # The exchange acknowledged this identity before its first
-                            # detail became visible. Only repeat the read, once.
-                            observed = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                            # Read the acknowledged broker ID once. The journal still
+                            # binds both IDs, the proposal and the open-order view.
+                            observed = self.x.get('/fapi/v1/algoOrder', {'algoId': order['algo_id']})
                         result = self._review_protection(s, proposal, observed)
                     except RequestBudgetExpired:
                         # The POST outcome is saved. The next turn queries this identity.

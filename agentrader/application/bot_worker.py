@@ -350,6 +350,9 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                     risk = manage_halted_risk(runner,session)
                     if risk:
                         engine.store.runtime_health(sid,dict(risk, service_stopped=True),time.time())
+                        if (verified_at is not None and risk.get('state') == 'MANAGING'
+                                and risk.get('status') in ('protected', 'without_stop')):
+                            verified_at[sid] = time.monotonic()
                 if pause_key in flags:
                     continue
                 baseline = next(monitor_session(runner,sid,execute=False,iterations=1)) if retrying or terminal_read else None
@@ -566,7 +569,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     def admit_job(engine, job, *, active, single_session):
         nonlocal next_monitor_at
         timer_budget = timer_job_admission(engine, timers, inbox, job)
-        single_review = False
+        single_review = closing = False
         if not timers and job['action'] == 'CONFIRM':
             review = inbox.row(json.loads(job['payload'])['review_id'])
             if review['state'] == 'SUCCEEDED':
@@ -578,7 +581,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         if target == single_session:
                             return max(0, command_deadline(reviewed, engine.clock).remaining())
                         # With peers, share only the same verified monitor slack as a SINGLE entry.
-                        single_review = any(sid == target and kind == 'v2' for sid,kind,*_ in active)
+                        single_review = closing = any(sid == target and kind == 'v2' for sid,kind,*_ in active)
                 if review['action'] == 'PREVIEW_PLAN':
                     kind=json.loads(review['payload'])['draft']['kind']
                     if not active and kind in ('SINGLE','GRID','NEUTRAL'):
@@ -598,14 +601,19 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if single_review:
                 # Bound the age of the oldest verified position. No previous turn's
                 # health can grant time to a skipped, partial or paused entry.
-                closing = review['action']=='PREVIEW_COMMAND'
-                deadline = min((verified_at.get(sid,started) if not paused and (
+                deadline = min((verified_at.get(sid,started) if (not paused or closing and sid == target) and (
                     state=='FILLED' and status=='PROTECTED' or closing and status=='MANAGING_WITHOUT_STOP'
                     and state in ('FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')) else started
                     for sid,_,status,state,paused in active), default=started) + 12
                 next_monitor_at = started + 12
+            # A halt blocks entries. Only a reviewed exit with freshly monitored peers
+            # may use the same bounded slack; it still rechecks the target before sending.
+            exit_ready = (closing and 'ENTRY_HALTED' in readiness.reasons
+                          and set(readiness.reasons) <= {'ENTRY_HALTED', 'MANAGING'}
+                          and all(kind == 'v2' and sid in verified_at and (sid == target or not paused)
+                                  for sid,kind,_,_,paused in active))
             return active_job_budget(job['action'], slack=deadline - time.monotonic(),
-                                     ready=not readiness.reasons and worker_error is None,
+                                     ready=worker_error is None and (not readiness.reasons or exit_ready),
                                      protecting=protecting, timers=timers, timer_budget=timer_budget,
                                      single_review=single_review)
         return idle_job_budget

@@ -2,6 +2,10 @@
 
 ## 15 Aralık 2026 · Risk denetimi
 
+[50. turda](VERIFICATION_STATUS.md#50-tur--kilitli-kapanış) ETH kapanışı giriş kilidi nedeniyle kısa süre alıyordu. Tam dolan satışın belirsiz komutu, duraklatılmış oturumun sıfır pozisyonu doğrulamasını da engelliyordu. Eş izleme ve kesin dolum koşullarıyla iki engel yerelde giderildi. İlk koruma okumasında ikinci sorgu için borsanın onayladığı kimlik kullanılıyor.
+
+[49. turda](VERIFICATION_STATUS.md#49-tur--demo-kapanışı) yayımlanan `8c8909e` üzerinde iki ETH Demo girişi gerçekleşti. İkinci kapanışın iki web işi de SUCCEEDED döndü fakat mali sonuç NOT_SENT kaldı. Tek yazıcıyla kontrollü CLOSE_POSITION tamamlandı. Normal kapanış kabulü açık.
+
 [43. tur deneyinde](VERIFICATION_STATUS.md#43-tur--risk-kararları-ve-gelir-geçmişi) günlük sınır kapalıyken GRID ve NEUTRAL emirlerini durdurabilen gelir geçmişi bağımlılığı yeniden üretildi. Tekil ve birleşik portföy hesapları her iki yönde farklı karar verebildi. Deney kopyası ürün değişikliği değildir.
 
 [44. turda](VERIFICATION_STATUS.md#44-tur--emir-kararında-gelir-geçmişi) yürütücüler günlük sınır kapalıyken gelir geçmişini okumayı bıraktı. GRID ve NEUTRAL kademe hesabı ortak yürütücüye taşındı. Çoklu önizleme kullanılmayan günlük kaybı boş bırakır. Tam hesap incelemesinin geçmiş denetimi korunur.

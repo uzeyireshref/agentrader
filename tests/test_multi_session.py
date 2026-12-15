@@ -135,18 +135,65 @@ class MultiSessionTests(unittest.TestCase):
         p=self.authorize(symbol)
         return self.runner.open(p['plan_id'],1,True)['session_id']
 
+    def _worker_pair(self):
+        from agentrader.application.settings import WebSettings
+        self.open('BTCUSDT')
+        target=self.open('ETHUSDT')
+        self.x.mutation_sequence=0
+        settings=WebSettings(application_database=self.path.with_name('app.db'),execution_database=self.path,
+                             market_database=self.path.with_name('market.db'),owner='local:test',token='a'*40,bot_enabled=True)
+        return settings,target
+
+    def test_halted_close_settles_paused_target_without_reopening_entries(self):
+        from contextlib import nullcontext
+        from unittest.mock import patch
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.bot_inbox import BotInbox
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.application.service import ApplicationService
+        from agentrader.shared.transport import remaining_budget, RequestBudgetExpired
+        settings,sid=self._worker_pair()
+        ApplicationService(settings).initialize()
+        inbox=BotInbox(settings)
+        def turn(action,**payload):
+            inbox.accept(dict(request_id=action,action=action,payload=payload))
+            return run_bot_worker(settings,execute=True,once=True,
+                factory=lambda s:nullcontext(BotEngine(s,self.x,self.store,self.limits)))['result']
+        review=turn('PREVIEW_COMMAND',operation='CLOSE_POSITION',scope={'symbol':'ETHUSDT'},parameters={'session_id':sid})
+        self.store.halt('monitor failed')
+        with self.store.db:
+            self.store.db.execute('INSERT INTO control VALUES(?,?)',('bot_monitor_paused:'+sid,'{"reason":"RECONCILIATION_REQUIRED"}'))
+        send,read=self.x.request,self.x.get
+        budgets=[]
+        interrupted=False
+        def get(path,params=None):
+            nonlocal interrupted
+            if budgets and not interrupted:
+                interrupted=True
+                raise RequestBudgetExpired('GET')
+            return read(path,params)
+        def observe(method,path,params):
+            if method=='POST':budgets.append(remaining_budget(12))
+            return send(method,path,params)
+        with patch.object(self.x,'request',observe), patch.object(self.x,'get',get):
+            result=turn('CONFIRM',review_id=inbox.recent()[0]['job_id'],review_digest=review['review_digest'],
+                 account_ref=review['account_ref'],execute_demo=True)
+        self.assertEqual(result['state'],'UNKNOWN')
+        self.assertEqual(self.store.db.execute('SELECT state FROM exchange_commands WHERE command_id=?',
+                                               (result['command_id'],)).fetchone()[0],'APPLIED')
+        self.assertEqual(len(budgets),1)
+        self.assertGreater(budgets[0],3)
+        self.assertEqual(self.store.halt_reason(),'monitor failed')
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        self.assertEqual([s['symbol'] for s in self.store.sessions()],['BTCUSDT'])
+
     def test_idle_worker_wakes_for_new_job_and_checks_account_before_claim(self):
         from contextlib import nullcontext
         from unittest.mock import patch
         from agentrader.application.bot_engine import BotEngine
         from agentrader.application.bot_inbox import BotInbox
         from agentrader.application.bot_worker import run_bot_worker
-        from agentrader.application.settings import WebSettings
-        self.open('BTCUSDT')
-        self.open('ETHUSDT')
-        self.x.mutation_sequence=0
-        settings=WebSettings(application_database=self.path.with_name('app.db'),execution_database=self.path,
-                             market_database=self.path.with_name('market.db'),owner='local:test',token='a'*40,bot_enabled=True)
+        settings,_=self._worker_pair()
         scans=[]
         get=self.x.get
         def read(path,params=None):

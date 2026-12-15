@@ -31,7 +31,7 @@ def pending_entry_cancel(store, session, account_ref, *, target=None):
     return None
 
 
-def uncertain_financial(store, *, except_cancel=None):
+def uncertain_financial(store, *, except_cancel=None, settling_close=None):
     if store.unresolved_account_command():
         return True
     tables = {r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
@@ -46,7 +46,9 @@ def uncertain_financial(store, *, except_cancel=None):
             return True
     if 'exchange_commands' in tables:
         from agentrader.bot.operation_catalog import OPERATIONS
-        for row in store.db.execute("SELECT operation FROM exchange_commands WHERE state IN ('SUBMITTING','UNKNOWN')"):
+        for row in store.db.execute("SELECT operation,command_id,state FROM exchange_commands WHERE state IN ('SUBMITTING','UNKNOWN')"):
+            if row[0]=='CLOSE_POSITION' and row[1]==settling_close and row[2]=='UNKNOWN':
+                continue
             if OPERATIONS.get(row[0],{}).get('mutates', True):
                 return True
     return False

@@ -55,20 +55,26 @@ def test_finished_close_all_binds_echo_to_filled_child():
         conditional_child(runner, parent, terminal=True)
 
 
-@pytest.mark.parametrize('misses,code', [(1, -2013), (2, -2013), (1, -2014)])
+@pytest.mark.parametrize('misses,code', [(1, -2013), (2, -2013), (1, -2014), ('wrong', -2013)])
 def test_acknowledged_target_detail_visibility(case, monkeypatch, misses, code):
     from agentrader.shared.errors import ExchangeError
 
     case.authorize()
     original = case.x.get
-    misses_seen = []
+    misses_seen, lookups = [], []
 
     def get(path, params=None):
-        detail = original(path, params)
-        if (path == '/fapi/v1/algoOrder' and detail['orderType'] == 'TAKE_PROFIT_MARKET'
-                and len(misses_seen) < misses):
-            misses_seen.append(params['clientAlgoId'])
-            raise ExchangeError('synthetic read', code, 400, delivery_status='READ_FAILED')
+        if path == '/fapi/v1/algoOrder' and 'algoId' in params:
+            detail, = (a.copy() for a in case.x.algos.values() if a['algoId'] == params['algoId'])
+        else:
+            detail = original(path, params)
+        if path == '/fapi/v1/algoOrder' and detail['orderType'] == 'TAKE_PROFIT_MARKET':
+            lookups.append(params)
+            if 'clientAlgoId' in params or misses == 2:
+                misses_seen.append(detail['clientAlgoId'])
+                raise ExchangeError('synthetic read', code, 400, delivery_status='READ_FAILED')
+            if misses == 'wrong':
+                detail['clientAlgoId'] = 'different-order'
         return detail
 
     monkeypatch.setattr(case.x, 'get', get)
@@ -77,13 +83,14 @@ def test_acknowledged_target_detail_visibility(case, monkeypatch, misses, code):
         assert case.store.active_session(sid)['status'] == 'PROTECTED'
         assert case.store.halt_reason() is None
     else:
-        with pytest.raises(ExchangeError):
+        with pytest.raises(ValueError if misses == 'wrong' else ExchangeError):
             case.open()
         assert case.store.halt_reason()
         sid = case.store.sessions()[0]['id']
     posts = [params['clientAlgoId'] for method, path, params in case.x.calls
              if method == 'POST' and path.endswith('/algoOrder') and params['type'] == 'TAKE_PROFIT_MARKET']
-    assert len(posts) == 1 and misses_seen == posts * misses
+    assert len(posts) == 1 and misses_seen == posts * (2 if misses == 2 else 1)
+    assert lookups == [{'clientAlgoId': posts[0]}] + ([{'algoId': case.x.algos[posts[0]]['algoId']}] if code == -2013 else [])
     assert case.runner.book.state(sid) == 'COMMITTED'
 
 
