@@ -14,8 +14,6 @@ from agentrader.shared.records import digest
 from agentrader.bot.risk import exceeds, number
 from agentrader.bot.v2_preflight import current_collateral, fresh, read_many
 from agentrader.bot.execution_runner import ExecutionRunner,NORMAL_TERMINAL,ALGO_TERMINAL
-from agentrader.bot.history import trading_income_usdt
-from datetime import datetime,timezone
 
 
 class NeutralGridRunner(ExecutionRunner):
@@ -314,14 +312,9 @@ class NeutralGridRunner(ExecutionRunner):
         if config.get('canTrade')is not True:raise ValueError('Hesap işlem uygunluğu gerekli.')
         index=self.x.get('/fapi/v1/assetIndex',{'symbol':'USDTUSD'}) if config['multiAssetsMargin'] else None
         if index is not None:fresh(index,'USDTUSD',int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
-        end=int(time.time()*1000)+getattr(self.x,'offset_ms',0)
-        midnight=datetime.fromtimestamp(end/1000,timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
-        pnl=trading_income_usdt(self.x,int(midnight.timestamp()*1000),end)
-        assets=[a for a in account['assets'] if a['asset']=='USDT']
-        if len(assets)!=1 or 'unrealizedProfit' not in assets[0]:raise ValueError('Neutral gerçekleşmemiş sonuç gerekli.')
-        pnl+=min(number(assets[0]['unrealizedProfit']),number(0))
+        loss=self._daily_loss(account)
         result=self.book.evaluate({'collateral':str(current_collateral(self.x,account,config,index)),
-            'daily_loss':str(max(-pnl,number(0))),'observed_at':start},self.limits,exchange=self.x)
+            'daily_loss':loss,'observed_at':start},self.limits,exchange=self.x)
         from agentrader.bot.stop_costs import stop_unit_costs
         own_loss=sum((number(e['quantity'])*sum(stop_unit_costs(
             number(e['entry']), number(e['stop']), number(e['notional_price'] or e['entry']))[:2])

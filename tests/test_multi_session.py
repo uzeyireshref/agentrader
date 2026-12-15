@@ -203,6 +203,7 @@ class MultiSessionTests(unittest.TestCase):
         with self.assertRaises(PreflightRejection) as caught:
             engine.prepare_plan(draft, 'a'*32)
         self.assertEqual(caught.exception.reason, 'POSITION_COUNT_LIMIT')
+        self.assertEqual(reads.count('/fapi/v1/leverageBracket'), 1)
         engine.limits = self.limits
         review = engine.prepare_plan(draft, 'b'*32)
         self.assertEqual(review['data']['preflight']['state'], 'READY')
@@ -210,6 +211,10 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(reads.count('/fapi/v1/leverageBracket'), 2)
         self.assertEqual(reads.count('/fapi/v1/accountConfig'), 2)
         self.assertNotIn('/fapi/v1/positionSide/dual', reads)
+        self.x.caps['BTCUSDT']=10
+        with self.assertRaises(PreflightRejection) as changed:
+            engine.prepare_plan(draft, 'c'*32)
+        self.assertEqual(changed.exception.reason,'BRACKET_LIMIT')
         self.assertEqual(self.x.calls, before)
         self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
 
@@ -544,6 +549,19 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual({cid:o for cid,o in self.x.orders.items() if o['symbol']=='ETHUSDT'},peer_orders)
         self.assertEqual(eth.manage(eid,True)['state'],'GRID_RUNNING')
 
+    def test_grid_only_requires_income_with_daily_cap(self):
+        self.wide_limits()
+        self.x.limit_pending=True
+        self.x.incomes=[{'asset':'BTC','incomeType':'COMMISSION','income':'-1'}]
+        with self.assertRaisesRegex(ValueError,'varlık dönüşümü'):
+            self.open_grid('BTCUSDT')
+        self.assertFalse(self.x.calls)
+        self.limits=replace(self.limits,max_daily_loss=None)
+        grid,sid=self.open_grid('ETHUSDT')
+        self.assertEqual(grid.manage(sid,True)['state'],'GRID_RUNNING')
+        self.assertEqual(grid.book.state(sid),'COMMITTED')
+        self.assertTrue(any(o['type']=='LIMIT' for o in self.x.orders.values()))
+
     def test_peer_leverage_tier_change_blocks_joint_refill(self):
         self.wide_limits();self.open('BTCUSDT');self.x.limit_pending=True
         grid,sid=self.open_grid('ETHUSDT')
@@ -568,7 +586,10 @@ class MultiSessionTests(unittest.TestCase):
 
     def test_multi_preview_does_not_claim_or_reserve_then_explicit_start_works(self):
         self.authorize('BTCUSDT');self.authorize('ETHUSDT');refs=[('btcusdt',1),('ethusdt',1)]
-        result=prepare_many(self.service,self.x,self.limits,refs)
+        from unittest.mock import patch
+        with patch.object(self.x,'get',wraps=self.x.get) as reads:
+            result=prepare_many(self.service,self.x,self.limits,refs)
+        self.assertEqual(sum(c.args[0].endswith('/leverageBracket') for c in reads.call_args_list),3)
         self.assertEqual(result['state'],'READY');self.assertEqual(self.x.calls,[])
         self.assertEqual(self.store.db.execute('SELECT COUNT(*) FROM risk_reservations').fetchone()[0],0)
         result=start_many(self.service,self.x,self.limits,refs,execute=True)
@@ -707,6 +728,9 @@ class MultiSessionTests(unittest.TestCase):
     def test_cross_peer_requires_reconciled_wallet(self):
         self._cross_peer_entry()
 
+    def test_standard_single_matches_cross_margin_with_the_same_evidence(self):
+        self._cross_peer_entry(decision_only=False)
+
     def test_cross_peer_profit_cannot_fund_fees(self):
         self._cross_peer_entry(profit=Decimal('0.01'))
 
@@ -746,8 +770,8 @@ class MultiSessionTests(unittest.TestCase):
             runner.manage(prior,True)
         return prior
 
-    def _cross_peer_entry(self, final_loss=False, partial=None, profit=Decimal(0)):
-        runner = SingleRunner(self.service,self.x,self.limits,decision_only=True)
+    def _cross_peer_entry(self, final_loss=False, partial=None, profit=Decimal(0), decision_only=True):
+        runner = SingleRunner(self.service,self.x,self.limits,decision_only=decision_only)
         prior = self._partial_peer(runner,partial) if partial else self.open('BTCUSDT')
         target = self.authorize('ETHUSDT')['plan_id']
         before = list(self.x.calls)
@@ -868,6 +892,26 @@ class MultiSessionTests(unittest.TestCase):
             self.assertEqual(failed.exception.reason,'COLLATERAL_INSUFFICIENT')
             self.assertEqual(self.x.calls,before)
         self.x.available = '3.5'
+        self.assertEqual(self.runner.open(target,1,False)['state'],'READY')
+        self.x.prices['SOLUSDT']='80000'
+        self.x.amounts['SOLUSDT']=Decimal(0)
+        self.x.caps['SOLUSDT']=50
+        refs=[(target,1),(authorize('SOLUSDT'),1)]
+        self.x.available='6.1'
+        limits=replace(self.limits,max_positions=3,max_notional=Decimal('200'))
+        self.assertEqual(prepare_many(self.service,self.x,limits,refs)['state'],'READY')
+        balances=iter(('2.8','2.7'))
+        def changed_wallet(path,params=None):
+            if path.endswith('/account'):wallet['account']=next(balances)
+            return read(path,params)
+        self.x.get=changed_wallet
+        with self.assertRaises(PreflightRejection) as conflict:
+            prepare_many(self.service,self.x,limits,refs)
+        self.assertEqual(conflict.exception.reason,'COLLATERAL_INSUFFICIENT')
+        self.x.get=read
+        wallet['account']='2.8'
+        self.x.available='3.5'
+        self.assertEqual(self.x.calls,before)
         with self.assertRaises(PreflightRejection) as blocked:
             SingleRunner(self.service,self.x,replace(self.limits,max_positions=1),decision_only=True).open(target,1,True)
         self.assertEqual(blocked.exception.reason, 'POSITION_COUNT_LIMIT')

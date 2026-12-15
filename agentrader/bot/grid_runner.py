@@ -4,12 +4,11 @@ One new cell order per management turn limits bursts. No order is resent after a
 uncertain delivery. Exchange stops do not cancel normal grid orders by themselves;
 the monitor must remain running to perform stop cleanup and handle late fills.
 """
-from agentrader.bot.history import (PendingTradeHistory, checked_session_trades, conditional_child, trading_income_usdt,
+from agentrader.bot.history import (PendingTradeHistory, checked_session_trades, conditional_child,
                                    record_closed_trade_proof, save_trade_checkpoints)
-from agentrader.bot.brackets import select_bracket, symbol_brackets
+from agentrader.bot.brackets import symbol_brackets
 import json
 import time
-from datetime import datetime, timezone
 
 from agentrader.shared.errors import ExchangeError, MarketDataDeferred
 from agentrader.bot.strategy_market import EntryPriceDeferred, no_send_reason
@@ -22,7 +21,6 @@ from agentrader.bot.order_rules import validate_order
 from agentrader.bot.order_revisions import effective_params
 from agentrader.shared.records import digest
 from agentrader.shared.validation import timestamp
-from agentrader.bot.portfolio import Exposure, evaluate_portfolio
 from agentrader.bot.recovery_guardian import guardian_required, require_guardian
 from agentrader.bot.risk import number
 from agentrader.bot.v2_preflight import current_collateral, fresh, read_many
@@ -527,20 +525,10 @@ class GridRunner(ExecutionRunner):
         if index is not None:fresh(index,'USDTUSD',int(time.time()*1000)+getattr(self.x,'offset_ms',0),self.limits.max_age_seconds)
         collateral=current_collateral(self.x,account,config,index)
         ladder=symbol_brackets(published,s['symbol'])
-        tier=select_bracket(ladder,s['compiled']['notional_ceiling'],s['plan']['execution']['leverage'])
-        midnight=datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)
-        pnl=trading_income_usdt(self.x,int(midnight.timestamp()*1000))
-        pnl+=min(number(next(a for a in account['assets']if a['asset']=='USDT').get('unrealizedProfit',0)),number(0))
-        if datetime.now(timezone.utc).date()!=midnight.date():raise ValueError('Grid günlük sonuç görünümü yenilenmeli.')
-        isolated=s['plan']['execution']['margin_mode']=='ISOLATED'
-        exposures=[Exposure(**(e|{'maintenance_ratio':str(tier['maintMarginRatio']),
-                                 'maintenance_deduction':str(tier.get('cum', 0)) if isolated else '0',
-                                 'maintenance_brackets':ladder if isolated else None}))
-                   for e in s['compiled']['exposures']]
-        loss=max(-pnl,number(0))
-        evaluate_portfolio(exposures,collateral,loss,start,time.time(),self.limits,collateral_valuation_verified=True)
+        loss=self._daily_loss(account)
         self.book.evaluate({'collateral':collateral,'daily_loss':loss, 'observed_at':start,
-                            'symbol_info':{'symbol':s['symbol']},'brackets':ladder},self.limits,exchange=self.x)
+                            'symbol_info':{'symbol':s['symbol']},'brackets':ladder},self.limits,
+                           exchange=self.x,standalone_symbol=s['symbol'])
 
     def _protect_grid(self,s,amount,mark,info,execute,algos):
         if not amount:return True

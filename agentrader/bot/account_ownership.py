@@ -389,7 +389,7 @@ class AccountOwnership:
                         leg=exposures[0]
                         stopless_limits[s['symbol'],ps] = filled * number(leg.get('notional_price') or leg['entry'])
                     continue
-                if account_positions is None:
+                if account_positions is None or not isinstance(self.runner, SingleRunner):
                     continue
                 pending = entry['status'] == ('PARTIALLY_FILLED' if filled else 'NEW')
                 full = entry['status']=='FILLED' and filled==capacity

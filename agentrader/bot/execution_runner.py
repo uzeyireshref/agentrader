@@ -2,7 +2,9 @@
 
 Subclasses supply the strategy-specific session, scope and management decisions.
 """
-from agentrader.bot.history import TERMINAL_ORDER_STATES, conditional_child
+from agentrader.bot.history import TERMINAL_ORDER_STATES, conditional_child, trading_income_usdt
+from datetime import datetime, timezone
+from functools import partial
 import hashlib
 import json
 import time
@@ -18,7 +20,7 @@ from agentrader.bot.risk import number
 from agentrader.bot.portfolio import Exposure
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.reservations import ReservationBook
-from agentrader.bot.v2_preflight import collect_flat_snapshot, prepare_single, fresh
+from agentrader.bot.v2_preflight import collect_flat_snapshot as account_snapshot, prepare_single, fresh
 from agentrader.integration.chart_execution import guard_chart_entry
 from agentrader.bot.recovery_guardian import GuardianDeadline, guardian_required, require_guardian
 from agentrader.bot.entry_options import price_in_scope
@@ -37,6 +39,10 @@ from agentrader.bot.single_action import SingleAction, SingleActionDenied, submi
 from agentrader.bot.single_evidence import SingleProtectionEvidence, declared_protections
 from agentrader.shared.locking import mutation_lock
 from agentrader.shared.restore_fence import review_required
+
+
+# Entry decisions need income only for an active daily limit. Full account reviews still request it.
+collect_flat_snapshot = partial(account_snapshot, full_history=False)
 
 
 class ExecutionRunner:
@@ -84,12 +90,26 @@ class ExecutionRunner:
         record_mark(self.store, session['id'], mark)
         return mark
 
-    def _snapshot(self,symbol,exclude_session=None):
+    def _daily_loss(self, account):
+        if self.limits.max_daily_loss is None:
+            return None
+        assets = [a for a in account['assets'] if a['asset'] == 'USDT']
+        if len(assets) != 1 or 'unrealizedProfit' not in assets[0]:
+            raise ValueError('Günlük risk için USDT gerçekleşmemiş sonuç gerekli.')
+        offset = getattr(self.x, 'offset_ms', 0)
+        end = int(time.time()*1000) + offset
+        midnight = datetime.fromtimestamp(end/1000, timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        pnl = trading_income_usdt(self.x, int(midnight.timestamp()*1000), end)
+        if datetime.fromtimestamp(time.time()+offset/1000, timezone.utc).date() != midnight.date():
+            raise PreflightRejection('SNAPSHOT_STALE','Gün değişti; günlük kayıp görünümü yenilenmeli.')
+        return max(-pnl - min(number(assets[0]['unrealizedProfit']), number(0)), number(0))
+
+    def _snapshot(self,symbol,exclude_session=None,*,preview=False):
         from agentrader.bot.account_ownership import AccountOwnership
         options = {'decision_only': True} if self.decision_only else {}
         if any(s['id'] != exclude_session for s in self.store.sessions()):
             options.update(ownership=AccountOwnership(self,exclude_session),
-                           portfolio_brackets=self.decision_only and exclude_session is not None)
+                           portfolio_brackets=preview or (self.decision_only and exclude_session is not None))
         try:
             return collect_flat_snapshot(self.x,symbol,self.limits,**options)
         except ProtectionEvidenceError as error:

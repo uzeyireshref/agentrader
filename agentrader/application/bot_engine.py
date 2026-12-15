@@ -284,7 +284,7 @@ class BotEngine:
     def prepare_plan(self,draft,jid,authorize_only=False):
         self.check_source(draft);plan=make_plan(draft,jid,self.clock())
         runner = plan_runner(self.plans, self.x, self.limits, plan, decision_only=True)
-        snapshot = runner._snapshot(plan['symbol'])
+        snapshot = runner._snapshot(plan['symbol'],preview=plan['execution']['strategy']=='SINGLE')
         compiled = compile_plan(plan, snapshot, self.limits)
         if (plan['execution']['strategy'] == 'SINGLE' and compiled['state'] == 'READY'
                 and snapshot.get('ownership_verified')):

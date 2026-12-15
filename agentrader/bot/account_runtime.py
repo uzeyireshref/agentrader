@@ -49,9 +49,14 @@ def prepare_many(service,exchange,limits,references):
         if result['state']=='READY':extras.extend(Exposure(**e) for e in result['exposures'])
     if any(r['state']!='READY' for r in prepared):
         return {'state':'WAITING_CONDITION','plans':prepared,'executed':False}
+    funded=snapshots[0].get('funded_peers')
+    ownership=snapshots[0].get('ownership_digest')
     conservative={'collateral':str(min(number(s['collateral']) for s in snapshots)),
-                  'daily_loss':str(max(number(s['daily_loss']) for s in snapshots)),
+                  'daily_loss':None if limits.max_daily_loss is None else str(max(number(s['daily_loss']) for s in snapshots)),
                   'observed_at':min(s['observed_at'] for s in snapshots)}
+    if funded and ownership and all(s.get('ownership_digest')==ownership and s.get('funded_peers')==funded
+                                    for s in snapshots[1:]):
+        conservative['funded_peers']=funded
     risk=runner.book.evaluate(conservative,limits,exchange=exchange,extra_exposures=extras)
     return {'state':'READY','plans':prepared,'portfolio_risk':risk,'executed':False}
 

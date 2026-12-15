@@ -1,5 +1,19 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 15 Aralık 2026 · Risk denetimi
+
+[43. tur deneyinde](VERIFICATION_STATUS.md#43-tur--risk-kararları-ve-gelir-geçmişi) günlük sınır kapalıyken GRID ve NEUTRAL emirlerini durdurabilen gelir geçmişi bağımlılığı yeniden üretildi. Tekil ve birleşik portföy hesapları her iki yönde farklı karar verebildi. Deney kopyası ürün değişikliği değildir.
+
+[44. turda](VERIFICATION_STATUS.md#44-tur--emir-kararında-gelir-geçmişi) yürütücüler günlük sınır kapalıyken gelir geçmişini okumayı bıraktı. GRID ve NEUTRAL kademe hesabı ortak yürütücüye taşındı. Çoklu önizleme kullanılmayan günlük kaybı boş bırakır. Tam hesap incelemesinin geçmiş denetimi korunur.
+
+[45. turda](VERIFICATION_STATUS.md#45-tur--single-teminat-mahsubu) korumalı SINGLE eşin bağlı teminatı web dışındaki girişlerde de aynı kanıtla değerlendirildi. Toplu önizleme yalnız tüm görünümlerde aynı kalan sahiplik ve mahsup kanıtını taşır. Karışık marjin ve stopsuz eş politikası değişmedi.
+
+[46. turda](VERIFICATION_STATUS.md#46-tur--karışık-marjin) rezerv defterinin farklı marjin türündeki yeni giriş yüzünden geçerli teminat eşleşmesini atması düzeltildi. Çapraz likidasyon payından izole teminat ve ücretler düşülmeye devam eder.
+
+[47. turda](VERIFICATION_STATUS.md#47-tur--basamak-sorguları-ve-grid-yenilemesi) SINGLE önizlemesi açık eşin güncel kaldıraç basamağını aynı yanıttan doğrulamaya başladı. Rezerv defteri eksik basamakları tek istekte alıyor. GRID yenilemesindeki ikinci basamak hesabı kaldırıldı. Farklı risk girdileri ayrı sınanıyor.
+
+[48. turda](VERIFICATION_STATUS.md#48-tur--yerel-kabul) risk değişiklikleri kaynak ve paket üzerinden sınandı. SINGLE oturumu sona erdiğinde işçi artık bekleyen kapanışın mutabakatını ilk uygun çevrimde kontrol ediyor. Önceki taramada sonuç belirsiz kaldığında komut 12 saniyelik boşta tarama aralığına takılıyordu.
+
 ## 15 Aralık 2026 · Konsolidasyon kapanışı
 
 Sekiz teslim ve backend düzenlemesi [bağımsız yerel kabulden](VERIFICATION_STATUS.md#konsolidasyon-kabulü) geçti. `60e788b6cf0662946ebc46c91001c9cf4f437b65` incelenen 1.043 dosyayı sabitler. Kapanış kaydı ayrı bir belge değişikliğidir. Ürün kabulü açık.

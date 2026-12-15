@@ -104,6 +104,28 @@ class ReservationTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.reserve('two')
         self.assertEqual(self.book.state('one'),'RESERVED')
 
+    def test_mixed_margin_matches_only_posted_principal_and_keeps_fees(self):
+        for old,new in [('ISOLATED','CROSSED'),('CROSSED','ISOLATED')]:
+            with self.subTest(peer=old):
+                book=ReservationBook(self.store,old,clock=lambda:1001)
+                peer=Exposure('BTCUSDT','LONG','4','100','95',10,old,'.005')
+                target=replace(peer,symbol='ETHUSDT',quantity='2.5',margin_mode=new)
+                snap=dict(flat_verified=True,observed_at=1001,daily_loss=None,collateral='100')
+                book.reserve(old,'owner','btc',[peer],snap,RiskLimits())
+                book.mark_submitted(old)
+                # 40 already posted. Free cash must cover 25 new margin and 1.30 total fees.
+                snap.update(flat_verified=False,target_flat_verified=True,ownership_verified=True,
+                            funded_peers={old:(old,'BTCUSDT','4','40','0')},collateral='26.29999999')
+                with self.assertRaisesRegex(ValueError,'masraf rezervi'):
+                    book.evaluate(snap,RiskLimits(),extra_exposures=[target])
+                snap['collateral']='26.30'
+                result=book.reserve(old+'-eth','owner','eth',[target],snap,RiskLimits())
+                for risk in (result['risk'],book.evaluate(snap,RiskLimits())):
+                    self.assertEqual(Decimal(risk['initial_margin']),65)
+                    self.assertEqual(Decimal(risk['fee_reserve']),Decimal('1.30'))
+                    self.assertEqual({p['symbol']:round(Decimal(p['estimated_liquidation']),4)
+                                      for p in risk['positions']},dict.fromkeys(['BTCUSDT','ETHUSDT'],Decimal('90.4523')))
+
     def test_restart_and_duplicate_keep_full_refill_envelope(self):
         self.reserve();self.book.mark_submitted('one')
         self.store.close();self.store=StateStore(self.path)

@@ -6,9 +6,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 ## Güncel sıra
 
-**Önce risk motorunu kapsamlı denetle.** 43. tur kararı gereği diğer emir sadeleştirme aşamalarını beklet. Yerel deneyde yeniden üretilen [tek girişte altı değerlendirmeyi](VERIFICATION_STATUS.md#risk-motoru-denetim-girdisi) başlangıç ölçümü olarak kullan. Önizleme, rezerv ve son gönderim kararlarının girdilerini, tazeliğini, maliyetini ve hata davranışlarını SINGLE, GRID ve NEUTRAL için karşılaştır. Denetim açık.
-
-**Ayrı görev — SINGLE çevrimdışı kapanış.** [Worker zamanlaması ve mutabakat](VERIFICATION_STATUS.md#single-çevrimdışı-kapanış-gecikmesi) için ilk UNKNOWN ile aynı komutun APPLIED sonucu arasını ölç. Tarayıcı kapalıyken 10 saniyelik sınırda kesinleşmeyi, yeniden yüklemede doğru makbuzu ve mükerrer gönderim olmadığını doğrula. Bu sorun risk değerlendirme sayısıyla açıklanmış değil.
+**48. tur sonrası.** [Risk motoru ve SINGLE kapanışı](VERIFICATION_STATUS.md#48-tur--yerel-kabul) yerelde geçti. İlk Chrome koşumundaki aralıklı önizleme reddini izle. Kaynağı sabitle ve yayın yetkisiyle GitHub ile VPS sürümlerini doğrula. Ayrı Demo yetkisiyle BTC korumasını kontrol et, manuel kilit kaldırmadan iki ardışık ETH giriş ve kapanışını, ekrandaki makbuzları ve rezervleri doğrula.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 

@@ -234,7 +234,7 @@ def account_inventory(exchange, symbol, *, allow_target_owned=False):
 
 
 def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=None,allow_target_owned=False,
-                          decision_only=False,portfolio_brackets=False):
+                          decision_only=False,portfolio_brackets=False,full_history=True):
     if clock is None:clock = time.time
     start = clock()
     from agentrader.shared.exchange import sync_for_reads
@@ -260,9 +260,9 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
                                snapshot_mode=config['dualSidePosition'], snapshot_settings=peer_settings)
         if not allow_target_owned and any(s['symbol']==symbol for s in proof['sessions']):
             raise PreflightRejection('TARGET_SYMBOL_OCCUPIED','Hedef sembolde mevcut bot oturumu var.')
-        single_entry = decision_only and not allow_target_owned and config.get('multiAssetsMargin') is False
+        single_asset_entry = not allow_target_owned and config.get('multiAssetsMargin') is False
         unprotected = [leg for leg in proof['sessions'] if not leg['protected']
-                       and not (single_entry and leg.get('stop_disabled') and leg.get('isolated_risk_reserved'))]
+                       and not (decision_only and single_asset_entry and leg.get('stop_disabled') and leg.get('isolated_risk_reserved'))]
         if not allow_target_owned and unprotected:
             if all(leg.get('stop_disabled') for leg in unprotected):
                 raise PreflightRejection('SESSION_STOP_DISABLED', 'Açık pozisyonun planında Stop Loss kapalı.')
@@ -271,7 +271,7 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
                                    any(not s['protected'] for s in proof['sessions'])):
             raise PreflightRejection('SESSION_PROTECTION_UNVERIFIED','Risk artışında hedef dahil bütün oturumların koruması doğrulanmalı.')
     # With a daily cap, sample prices after the potentially paginated income history.
-    need_income = not decision_only or limits.max_daily_loss is not None
+    need_income = limits.max_daily_loss is not None or (full_history and not decision_only)
     multi = config.get('multiAssetsMargin')
     prices = (('/fapi/v1/assetIndex', {'symbol':'USDTUSD'}),) if multi is True else ()
     prices += (('/fapi/v1/premiumIndex',{'symbol':symbol}),)
@@ -311,7 +311,7 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
             'collateral': str(collateral_usdt(account, config, index,asset_eligibility=usdt_eligibility(info))),
             'daily_loss': None if pnl is None else str(max(-pnl, Decimal(0))),
             'funded_peers': (_funded_peers(proof,positions,account,normal)
-                             if proof and single_entry else {}),
+                             if proof and single_asset_entry else {}),
             'brackets': ladder, 'portfolio_brackets': brackets if portfolio_brackets else None, 'observed_at': start,
             'finished_at': end, 'now_ms': now_ms, 'flat_verified': flat,
             'target_flat_verified':not allow_target_owned,'ownership_verified':proof is not None,

@@ -62,7 +62,7 @@ class ReservationBook:
             self._effective_exposures(db,row,json.loads(row['body']))
 
     def _combined(self, db, snapshot, extra, *, reserving=False):
-        """Match posted principal only within a single margin mode."""
+        """Match posted principal only to its own committed exposure."""
         combined = list(extra)
         keys = {(e.symbol,e.direction) for e in combined}
         funded = snapshot.get('funded_peers', {})
@@ -82,11 +82,10 @@ class ReservationBook:
                 e = legs[0]
                 if mode==e.margin_mode and symbol==e.symbol and number(signed)==number(e.quantity)*(1 if e.direction=='LONG' else -1):
                     overlap += min(number(posted), number(e.quantity)*number(e.notional_price or e.entry)/e.leverage)
-        # Never allocate isolated principal to cross liquidation, fees or a new order.
+        # evaluate_portfolio charges every leg and fee, then deducts all isolated
+        # margin before allocating the remainder to cross positions.
         capacity = number(snapshot['collateral'])
-        if overlap > 0 and len({e.margin_mode for e in combined}) == 1:
-            capacity += overlap
-        return combined, capacity
+        return combined, capacity + overlap if overlap > 0 else capacity
 
     def reserve(self, reservation_id, owner, plan_digest, exposures, snapshot, limits,*,_db=None):
         if not all(isinstance(v, str) and v for v in (reservation_id, owner, plan_digest)):
@@ -119,7 +118,7 @@ class ReservationBook:
                        (reservation_id, self.account_ref, canonical(body), digest(body), 'RESERVED'))
         return {'reservation_id': reservation_id, 'state': 'RESERVED', 'duplicate': False, 'risk': risk}
 
-    def evaluate(self,snapshot,limits,*,exchange=None,extra_exposures=()):
+    def evaluate(self,snapshot,limits,*,exchange=None,extra_exposures=(),standalone_symbol=None):
         """Keep all exposures and fees until terminal proof."""
         from agentrader.bot.brackets import select_bracket, symbol_brackets
         combined, capacity = self._combined(self.store.db,snapshot,extra_exposures)
@@ -131,12 +130,10 @@ class ReservationBook:
             ladders={observed_symbol:observed_ladder} if observed_ladder and any(e.symbol==observed_symbol for e in combined) else {}
             missing=sorted({e.symbol for e in combined}-ladders.keys())
             portfolio=snapshot.get('portfolio_brackets')
-            if portfolio is not None:
+            if missing and (portfolio is not None or exchange is not None):
+                if portfolio is None:
+                    portfolio=exchange.get('/fapi/v1/leverageBracket',{'symbol':missing[0]} if len(missing)==1 else None)
                 ladders.update((s,symbol_brackets(portfolio,s)) for s in missing)
-            elif exchange is not None and missing:
-                from agentrader.bot.v2_preflight import read_many
-                rows=read_many(exchange,[('/fapi/v1/leverageBracket',{'symbol':s}) for s in missing])
-                ladders.update((s,symbol_brackets(r,s)) for s,r in zip(missing,rows))
             for symbol,ladder in ladders.items():
                 legs=[e for e in combined if e.symbol==symbol]
                 total=sum((number(e.quantity)*number(e.notional_price or e.entry) for e in legs),number(0))
@@ -148,6 +145,12 @@ class ReservationBook:
                 if e.symbol in tiers else e
                 for e in combined
             ]
+        if standalone_symbol is not None:
+            own=[e for e in combined if e.symbol==standalone_symbol]
+            if len(own)!=1:raise ValueError('Grid yenilemesi için tek bağlı sembol rezervi gerekli.')
+            if len(combined)>1 or capacity!=number(snapshot['collateral']):
+                evaluate_portfolio(own,snapshot['collateral'],snapshot['daily_loss'],
+                                   snapshot['observed_at'],self.clock(),limits,collateral_valuation_verified=True)
         return evaluate_portfolio(combined,capacity,snapshot['daily_loss'],
             snapshot['observed_at'],self.clock(),limits,collateral_valuation_verified=True)
 

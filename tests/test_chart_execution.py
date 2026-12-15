@@ -189,8 +189,8 @@ class ChartExecutionTests(unittest.TestCase):
         runner = self.runner()
         original = runner._snapshot
         calls = []
-        def snapshot_then_expire(*args):
-            snap = original(*args)
+        def snapshot_then_expire(*args, **kwargs):
+            snap = original(*args, **kwargs)
             calls.append(1)
             if len(calls) == 2:
                 self.f.clock[1] = self.body['expires_at'] + 1

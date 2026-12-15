@@ -6,13 +6,13 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [Risk motoru](#risk-motoru-denetim-girdisi) açık. Sonraki emir sadeleştirme aşamaları bekliyor. |
-| SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) 10 saniye sınırını aşıyor. Bağımsız zamanlama ve mutabakat takibi açık. |
+| Öncelikli denetim | [48. tur](#48-tur--yerel-kabul) risk senaryoları kaynakta ve pakette geçti. Kaynak sabitlemesi ve dış kabul açık. |
+| SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [Teslim 7](#teslim-7-yerel-kabul) yerel paket deneyi. GitHub ve VPS kabulü açık. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
-| Web işlem alanı | [Teslim 5](#teslim-5-yerel-kabul) yerleşim ve regresyon denetimi geçti. Chrome 28/29. Konsolidasyondan önce de görülen [çevrimdışı kapanış gecikmesi](#single-çevrimdışı-kapanış-gecikmesi) ayrı açık takiptir. |
-| SINGLE | 42. tur yerel deneyleri aşağıda. Yeni onay ve kapanış makbuzunun Demo ve Chrome kabulü açık. [Ürün sırası](ROADMAP.md) |
+| Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
+| SINGLE | Yerel kapanış makbuzu doğrulandı. Demo onayı ve kapanış makbuzu açık. [Ürün sırası](ROADMAP.md) |
 | Demo VPS | Son gözlem 41. turda `e1b9a8d`. Mevcut sunucu durumu yeniden sorgulanmadı. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
 
@@ -22,7 +22,15 @@
 
 Ağsız bağımsız koşumda seçilen 685 test geçti. `13813b4` ile oluşturulan üç sentetik SQLite oturumu SINGLE, GRID ve NEUTRAL yürütücülerinde ek gönderim ve rezerv değişikliği olmadan sürdü. Bilinmeyen motor reddedildi. [Backend regresyonu](#backend-kabulü) ve [Teslim 8](#teslim-8-bütünsel-kabul) sonuçları kendi koşumlarına aittir.
 
-**Tam ürün kabulü FAIL.** Önceden mevcut [SINGLE çevrimdışı kapanış sorunu](#single-çevrimdışı-kapanış-gecikmesi) açık. Chrome sonucu önceki ve sonraki günlüklerden doğrulandı. [Teknik borçlar](DEVELOPMENT_HISTORY.md#15-aralık-2026--konsolidasyon-kapanışı), risk denetimi ve dış kabuller sürüyor. Yerel sabitleme yayın veya finansal yürütme yetkisi vermez.
+**Konsolidasyon sırasındaki tam ürün kabulü FAIL.** [SINGLE çevrimdışı kapanışı](#single-çevrimdışı-kapanış-gecikmesi) 48. turda yerelde düzeltildi. [Teknik borçlar](DEVELOPMENT_HISTORY.md#15-aralık-2026--konsolidasyon-kapanışı) ve dış kabuller sürüyor. Yerel sabitleme yayın veya finansal yürütme yetkisi vermez.
+
+## 48. tur · Yerel kabul
+
+WSL Ubuntu, ağsız ortam, geçici SQLite ve sentetik broker. Taban `86e5264`, belge güncellemesinden önce sınanan geçici Git ağacı `792e0ee762a964c21a3ad3b17e096d9d9ac829a5`. Kesilen koşumlar hariç tam kabulde 2.733 Python, 614 frontend, 36 grafik tekrarı ve 754 dosyanın doğrulaması geçti. Ayrı dağıtım testleri 34/34. İki wheel aynı çıktı. 28 paket dosyası ve 244 RECORD girdisi doğrulandı. Yerel release.tgz SHA-256 `6f19c6a4752afdeb44cae5ef87cc74d7f6760c152abf17158e9af7159b3d135c`.
+
+Kaynak ve wheel üzerinde dört marjin birleşimi, son anda kaybolan eş kanıtı, kısmi LIMIT, rezerv yarışı ve basamak kontrolleri aynı sonuçları verdi. Kanıt kaybında ETH gönderilmedi. İki ardışık ETH giriş ve kapanışında komutlar APPLIED, rezervler RELEASED oldu. BTC korundu, giriş kilidi oluşmadı. Kaynakta GRID ve NEUTRAL günlük sınır kapalıyken gelir sorgusu yapmadı. Sınır açık ve gelir baştan erişilemezken emir gönderilmedi. VPS ve Binance Demo bu kabulün dışında.
+
+Chrome SINGLE ilk tam koşum 28/29. Çevrimdışı kapanış geçti, `overlap_gap` onay öncesinde PREVIEW_PLAN aşamasında BOT_VALIDATION_OR_PREFLIGHT_REJECTED aldı. İlk tekil koşumlarda iş günlüğü ve giriş ekranı beklemeleri de başarısız oldu. Ürün ve süreler değişmeden iki odaklı tekrarda 2/2, baştan tam koşumda 29/29 geçti. Önizleme reddinin kök nedeni doğrulanmadı.
 
 ## Risk motoru denetim girdisi
 
@@ -31,6 +39,50 @@ Ağsız bağımsız koşumda seçilen 685 test geçti. `13813b4` ile oluşturula
 Sentetik koşuda ilk giriş öncesi 20–25, ikinci giriş öncesi 30–35. satırlarda çağıranlar sırasıyla `prepare_single`, `evaluate`, `prepare_single`, `reserve`, `prepare_single`, `evaluate`. Her iki girişte de üç tekil ve üç birleşik portföy değerlendirmesi var. 26–29 ve 36–39. satırlar her döngüde bir giriş, iki koruma ve bir kapanış gösteriyor. 44. satırda iki kapanış APPLIED ve iki rezerv RELEASED. Bu gözlem altı borsa isteği veya altı gereksiz hesaplama anlamına gelmez. Süre, eşdeğerlik ve hangi kontrollerin kaldırılabileceği henüz doğrulanmadı.
 
 Özgün 43. tur karar metni incelenen Git ve arşiv kayıtlarında bulunamadı. 42. turun `cycles42.py` deneyinde 20 numaralı senaryoyu gözlemciyle hem konsolidasyon öncesinde hem sonrasında ağsız yeniden çalıştırdık. Her iki sürümde iki giriş için aynı 6 + 6 çağrı, iki APPLIED kapanış ve iki RELEASED rezerv gözlendi. Risk motoru denetimi açık.
+
+### 43. tur · Risk kararları ve gelir geçmişi
+
+15 Aralık 2026 · `86e5264` Git arşivi, ağsız Ubuntu WSL, Python 3.12.3, geçici SQLite ve sentetik borsa. Çoklu oturum, terminal, portföy, GRID, NEUTRAL, pozisyon komutları ve v2 ön kontrolde 319 test geçti. Ayrı gözlemde tek oturumlu terminal girişinde 5, GRID başlangıcı ve kademe kurulumunda 6, NEUTRAL başlangıcı ve dört emirde 6 portföy hesabı görüldü. Bunlar farklı işlem aralıkları. Tekil ve birleşik girdiler boş hesapta sayısal olarak eşleşse bile zaman ve rezerv sahipliği değişebiliyor.
+
+CROSSED modelinde birer birim LONG, giriş 100, bakım oranı 0,005 ile iki karşı örnek elde edildi. 25 teminatta 10x ve stop 85 tek başına geçti. 10x ve stop 95 ikinci sembolle aynı kapasitede LIQUIDATION_BUFFER döndü. 15 teminatta 10x ve stop 80 tek başına reddedildi. 2x ve stop 95 eşle 65 birleşik kapasitede geçti. İkinci deney kapasiteyi doğrudan verir, eş teminatı kanıtlamaz. Tekil veya birleşik denetimi koşulsuz silme. Yaş 15 saniyede geçti, 16'da SNAPSHOT_STALE döndü.
+
+Günlük sınır kapalıyken `/income` zaman aşımı NEUTRAL başlangıcını sıfır emirle durdurdu. Sağlıklı koşuda ilk görünümde bir ve dört emir öncesinde dört okuma vardı. GRID testinde ilk görünüm sabit. Yalnız kademe kurulumunda gözlenen tek okuma kesilince ilk emir ve iki koruma kaldı, oturum OPENING durumunda gözlendi. Bu kalıcı kilit kanıtı değildir.
+
+Geçici kopyada geçmişi genel olarak atlamak önce `prepare_many` içinde boş günlük kayıp dönüşümünü, sonra tam hesap incelemesinde eksik geçmiş reddini bozdu. Karar amaçlı okumayı ayırınca GRID testinin sabit görünümü yeni parametreyi kabul etmedi (37 hata). Deneyde bu parametreyi kabul eden test kopyasıyla sınır kapalıyken gelir okuması sıfıra indi. Servis kesintisinde GRID beş emir ve iki korumaya, NEUTRAL dört emre ulaştı. Sınır açıkken kesinti hâlâ ilgili gönderimi durdurdu. Ürün koduna taşınmadı.
+
+Son deney kopyasında çoklu oturum, v2 ön kontrol, NEUTRAL ve GRID yürütücüsü için 168 test geçti. Bunlar kaynak koşumuyla örtüşür. Sabit ilk GRID görünümü ve değiştirilen test bağımlılığı nedeniyle bağımsız ürün kabulü açık.
+
+### 44. tur · Emir kararında gelir geçmişi
+
+15 Aralık 2026 · `86e5264` ile yerel aday ağsız Ubuntu 24.04 WSL, Python 3.12.3, özeti doğrulanmış bağımlılıklar, sentetik borsa ve geçici SQLite üzerinde karşılaştırıldı. Yeni iki test önce başarısız oldu. Düzeltme sonrası 13 dosyada 517 test geçti. Tam ürün ve dış kabul yapılmadı.
+
+İlk görünüm dahil günlük sınır kapalıyken GRID gelir okuması 3 → 0, NEUTRAL 5 → 0. GET READ_FAILED ile eski kaynak her ikisinde sıfır emirle durdu. Adayda GRID üç emir ve iki koruma, NEUTRAL dört emir ve her ikisi COMMITTED. Sınır açıkken sağlıklı okuma sayıları değişmedi. İlk okumada hata sıfır emirle sonuçlandı. İlk emirden sonraki hatada izleyen yönetim adımları her iki sürümde GRID pozisyonunu kapattı, NEUTRAL emrini iptal etti ve rezervleri çözdü.
+
+Ortak kademe hesabı borsa saat farkını kullanır. Sınır açıkken eksik USDT gerçekleşmemiş sonucu ve okuma sırasında UTC gün değişimi reddedildi. Ham TimeoutError enjekte edilen ayrı deneyde NEUTRAL gönderilmemiş emri sorguladı. Ürün taşıyıcısı bu hatayı dönüştürdüğünden bu gözlem READ_FAILED sonucu ile karıştırılmamalı.
+
+### 45. tur · SINGLE teminat mahsubu
+
+15 Aralık 2026 · `86e5264` ve yerel 44. tur üzerine ağsız WSL, sentetik borsa ve geçici SQLite. Standart SINGLE, web önizlemesinin kullandığı bağlı teminatı atlıyordu. Toplu önizleme de hesapları birleştirirken kanıtı kaybediyordu. İki tekil ve bir toplu karşı örnek düzeltme öncesi başarısız oldu. İlk değişiklikte 552 ve ayrı 53 test, toplu düzeltme sonrası örtüşen 184 odaklı test geçti. Dış kabul açık.
+
+100 toplam, 40 bağlı, 60 serbest ve 25 yeni teminat deneyinde aynı modda doğrulanmış COMMITTED eşle rezerv alındı. İki modda da ücretler dahil 26,30 serbest tutar geçti, 26,29999999 reddedildi. Eksik kanıt, karışık mod, henüz gönderilmemiş eş ve önizleme sonrası kapasiteyi tüketen rakip rezerv reddedildi. BTC açıkken ETH için web önizlemesi, standart plan ve toplu önizleme altı durumda aynı kararı verdi. İki hedefli önizlemede ikinci görünüm değişince mahsup yapılmadı.
+
+43. turdaki 25 serbest ve stop 85 örneği, bağlı 10 hesaba katılınca iki kontrolde de geçti. 15 serbest, 10 bağlı ve stop 86 ile tekil geçti, birleşik reddetti. 15 serbest, 50 bağlı ve stop 80 ile tekil reddetti, birleşik hesap geçti. İkinci örnekte doğrudan rezerv katmanı denendi, tekil reddi aşan ürün gönderimi yok. İki kontrol de korunuyor.
+
+### 46. tur · Karışık marjin
+
+15 Aralık 2026 · `86e5264` ve yerel 43–45. tur üzerine ağsız Ubuntu WSL, geçici SQLite ve sentetik broker. Önce iki karışık yönde hatalı teminat reddi üretildi. İlk düzeltmede test pozisyon sırasına bağımlıydı. Sembol bazında denetimle 17 dosyada 606 test geçti. Demo, tarayıcı ve dış kabul açık.
+
+100/40/25 örneğinde iki yönde de 26,30 serbest bakiye ücretlerle yeterli, 26,29999999 yetersiz. 30 rezerv senaryosunda zarar, kâr, fazla bağlı tutar, eksik kanıt, limitler, rakip rezerv ve likidasyon tamponu sınandı. Yedi ek çapraz eş senaryosu bekleyen, kısmi ve iptal edilmiş girişlerle son kanıt kaybını kapsadı.
+
+Web motoru önizlemesi, toplu önizleme ve standart yürütmede dört marjin eşleşmesi sınandı. ETH açılıp kapandı, ETH rezervi çözüldü ve BTC korumaları ile yönetimi sürdü. İki karışık yönde son okumada kanıt kaybı sıfır ETH gönderimiyle sonuçlandı. İzleyen yönetim adımında rezerv çözüldü, giriş kilidi oluşmadı. Önceden birden fazla marjin türünde açık eş varsa çapraz mahsup için tüm eşlerin çapraz olması koşulu sürüyor.
+
+### 47. tur · Basamak sorguları ve GRID yenilemesi
+
+15 Aralık 2026 · `86e5264` ve yerel 43–46. tur üzerine ağsız Ubuntu WSL, geçici SQLite ve sentetik broker. İlk karşı örneklerde web önizlemesi eş kaldıraç düşüşünü kaçırdı ve iki plan dört basamak sorgusu yaptı. İlk geniş koşuda 605 geçti, grafik testinin yardımcısı yeni parametreyi iletemedi. Yardımcı düzeltildikten sonra 17 dosyada 606 test geçti. Kaynak süresinin dolması yine sıfır gönderimle sonuçlandı.
+
+Standart SINGLE önizlemesinde eş varken basamak sorgusu 2 → 1. Web önizlemesi tek sorguda kaldı ve güncel eş basamağını da doğruladı. 20 planlık önizlemede basamak sorgusu 40 → 21, sentetik GET toplamı 200 → 181. Bunlar ağ süresi ölçümü değildir. GRID tek oturumda yenileme başına portföy hesabı 2 → 1. Ayrı rezerv veya kapasite farkında iki karar korunuyor. SINGLE ve NEUTRAL gözleminde altışar hesap sürdü.
+
+Üç önizleme yolunda 18 basamak deneyi ve altı rezerv deneyi geçti. Dört marjin eşleşmesinde ETH açılıp kapandı, BTC yönetimi sürdü. Önizleme kanıtı onay veya gönderime taşınmadı. Demo ve tarayıcı kabulü açık.
 
 ## Backend kabulü
 
@@ -88,7 +140,7 @@ Ağsız Chrome’da altı mum ve hacim kurtarma senaryosu ile piyasa panelinin s
 
 15 Aralık kontrolü, değişiklik öncesi arayüzde de aynı hatayı verdi (`control.log`). [Chrome](../tests/browser/single_web.py) ilk çalışma alanı düzenlemesinde 28/29. `pending_close` ilk koşuda ve değişiklik öncesi karşılaştırmada kaldı, tekrarda ve son derlemede geçti. `pending_close_offline` önceki ve yeni kaynakta 10 saniyede `APPLIED` olamadı. Ayrı gözlemde 10. saniyede giriş iptal edilmiş, rezerv bırakılmış, komut `UNKNOWN` idi. 15. saniyede komut `APPLIED` oldu. 40. saniyeye kadar emir sayısı ikide kaldı. Ayrı 30 saniye bütçeli deneyde yeniden yükleme ve makbuz kontrolleri geçti. Özgün sınır ve başarısızlık korunuyor.
 
-[Worker](../agentrader/application/bot_worker.py) sonraki kapanış kontrolünü 12 saniye ileri alabiliyor. Zamanlama ilişkisini ölç ve hedef süreyi doğrula. Bu gözlem tek başına kök nedeni veya rezervin erken bırakıldığını kanıtlamaz. İlk hatalar, kontrol koşusu, son dört grup ve kaynak özetleri proje dışındaki `.tmp/R/frontend-consolidation-20261215` kaydında. Sonraki kontrol yukarıdaki Teslim 5 kabulünde.
+48. turda [işçi](../agentrader/application/bot_worker.py) ilk kontrolde UNKNOWN aldı ve taramayı 12 saniye erteledi. Oturum 11,101. saniyede sona erdiği halde 20,408. saniyede sonuç hâlâ UNKNOWN idi. Artık etkin SINGLE kümesinden bir oturum çıktığında mevcut kontrol ilk uygun çevrimde çalışıyor. Aynı komut ilk UNKNOWN sonrasında 2,200 saniyede APPLIED oldu. İki tekrarda 2,115 ve 2,113 saniye ölçüldü. Yeniden yükleme ve Kayıtlar, rezervin çözülmesi ve tek gönderim doğrulandı. İlk kayıtlar `.tmp/R/frontend-consolidation-20261215` altında.
 
 ## Kanıtların konumu
 

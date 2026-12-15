@@ -179,6 +179,19 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(result['state'],'READY');self.assertFalse(result['executed'])
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
 
+    def test_neutral_only_requires_income_with_daily_cap(self):
+        self.x.incomes=[{'asset':'BTC','incomeType':'COMMISSION','income':'-1'}]
+        self.authorize()
+        with self.assertRaisesRegex(ValueError,'varlık dönüşümü'):
+            self.runner.open(self.plan['plan_id'],1,True)
+        self.assertFalse(self.x.calls)
+        self.runner.limits=replace(self.limits,max_daily_loss=None)
+        sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
+        for _ in range(10):
+            if self.runner.manage(sid,True)['state']=='NEUTRAL_RUNNING':break
+        self.assertEqual(len(self.x.orders),4)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+
     def test_initial_limits_have_correct_sides_no_market_seed_and_one_reservation(self):
         sid=self.start();self.assertEqual(len(self.store.sessions()),1)
         self.assertEqual(self.runner.book.state(sid),'COMMITTED')

@@ -557,6 +557,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
     idle_job_budget = 12
     close_cursor = ''
     next_close_check = 0.0
+    active_singles = set()
     next_inventory = 0.0
     idle_scan_cap = 10
     pending_completion = None
@@ -610,7 +611,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
         return idle_job_budget
 
     def observe(engine, first_session=None):
-        nonlocal close_cursor, next_close_check, next_inventory
+        nonlocal close_cursor, next_close_check, next_inventory, active_singles
         started = time.monotonic()
         from agentrader.shared.mutation_deadline import monitor_entry_window
         window=readiness.deadline if readiness.account==engine.account_ref and not readiness.reasons else None
@@ -635,6 +636,11 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 LEFT JOIN control AS p ON p.name='bot_monitor_paused:'||s.session_id
                 WHERE s.active=1
             """).fetchall()
+            # A closed session can settle an earlier UNKNOWN before the next idle scan.
+            current_singles = {sid for sid,kind,*_ in active if kind=='v2'}
+            if active_singles - current_singles:
+                next_close_check = 0
+            active_singles = current_singles
             single_session = active[0][0] if len(active) == 1 and active[0][1] == 'v2' else None
             protecting = any(kind=='v2' and status in ('OPENING','PROTECTION_REQUIRED','CRITICAL_UNPROTECTED')
                              and state in ('FILLED','PARTIALLY_FILLED') and not paused

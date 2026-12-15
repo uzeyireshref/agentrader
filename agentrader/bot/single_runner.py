@@ -220,7 +220,7 @@ class SingleRunner(ExecutionRunner):
         if execute and guardian_required(self.store.path, plan):
             execution_runner.require_guardian(self.store.path,self.service.owner,self.x,self.limits)
         try:
-            snapshot = self._snapshot(plan['symbol'])
+            snapshot = self._snapshot(plan['symbol'],preview=not execute)
             prepared = prepare_single(plan, snapshot, self.limits)
         except PreflightRejection as error:
             if _authorize is None:
