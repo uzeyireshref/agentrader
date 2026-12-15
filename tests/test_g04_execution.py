@@ -12,7 +12,7 @@ from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.bot.v2_preflight import prepare_single
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.state import StateStore
 from test_plan_v2 import plan_v2
@@ -49,10 +49,10 @@ class G04Tests(unittest.TestCase):
     def setUp(self):
         self.folder=tempfile.TemporaryDirectory();self.path=Path(self.folder.name)/'state.db';self.store=StateStore(self.path)
         self.service=PlanService(self.store,'owner');self.x=OptionExchange();self.limits=RiskLimits()
-        self.runner=V2Runner(self.service,self.x,self.limits);self.commands=ExchangeCommands(self.x,self.store,'owner')
+        self.runner=SingleRunner(self.service,self.x,self.limits);self.commands=ExchangeCommands(self.x,self.store,'owner')
         self.plan=plan_v2();self.plan['entry'].update(condition='LIMIT',trigger_price='80000')
         self.snap=snapshot();self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        self.mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(self.snap));self.mock.start()
+        self.mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(self.snap));self.mock.start()
     def tearDown(self):self.mock.stop();self.store.close();self.folder.cleanup()
     def authorize(self):
         created=self.service.create(self.plan,'owner')
@@ -124,7 +124,7 @@ class G04Tests(unittest.TestCase):
         self.plan['entry']['order_options']={'time_in_force':'IOC'};self.x.ioc_partial=True;self.x.timeout=True;self.authorize()
         p,r=self.run_command();self.assertEqual(r['state'],'UNKNOWN')
         self.store.close();self.store=StateStore(self.path);self.service=PlanService(self.store,'owner')
-        self.runner=V2Runner(self.service,self.x,self.limits);self.commands=ExchangeCommands(self.x,self.store,'owner')
+        self.runner=SingleRunner(self.service,self.x,self.limits);self.commands=ExchangeCommands(self.x,self.store,'owner')
         sid=self.service.show(self.plan['plan_id'],1)['session_id'];self.runner.manage(sid,True)
         r=self.commands.reconcile(p['command_id']);self.assertEqual(r['state'],'APPLIED');self.assertEqual(len(self.entry_posts()),1)
     def test_gtx_definitive_rejection_is_not_reposted(self):
@@ -154,7 +154,7 @@ class G04Tests(unittest.TestCase):
         deadline=int(time.time()*1000)+701999
         self.plan['entry']['order_options']={'time_in_force':'GTD','good_till_date':deadline};self.x.limit_pending=True;self.authorize()
         p,r=self.run_command();self.assertEqual(r['state'],'UNKNOWN');sid=r['result']['session_id']
-        with patch('agentrader.bot.v2_runner.time.time',return_value=deadline/1000+1):self.runner.manage(sid,True)
+        with patch('agentrader.bot.execution_runner.time.time',return_value=deadline/1000+1):self.runner.manage(sid,True)
         self.assertEqual(self.commands.reconcile(p['command_id'])['result']['plan_state'],'CLOSED')
         self.assertEqual(len(self.entry_posts()),1)
     def test_terminal_cap_late_fill_can_only_increase_reserved_quantity(self):
@@ -174,8 +174,8 @@ class G04Tests(unittest.TestCase):
         row=self.store.db.execute('SELECT * FROM risk_reservations WHERE reservation_id=?',(sid,)).fetchone()
         with self.assertRaises(ValueError):self.runner.book._effective_exposures(self.store.db,row,json.loads(row['body']))
     def test_cli_prepare_apply_show_and_reconcile_use_generic_path(self):
-        import io,json
-        from contextlib import redirect_stdout
+        import json
+        from cli_result import json_command
         from agentrader.cli.exchange_command_cli import main
         self.plan['entry']['order_options']={'time_in_force':'FOK'};self.x.fok_empty=True;self.authorize()
         cli_path=Path(self.folder.name)/'cli.db';cli_store=StateStore(cli_path)
@@ -184,10 +184,7 @@ class G04Tests(unittest.TestCase):
             service.authorize(self.plan['plan_id'],1,created['authorization_token'],'approve','local:g04')
         finally:cli_store.close()
         file=Path(self.folder.name)/'command.json';file.write_text(json.dumps(self.request()),encoding='utf-8')
-        def call(args):
-            output=io.StringIO()
-            with redirect_stdout(output):code=main(['--database',str(cli_path)]+args)
-            self.assertEqual(code,0,output.getvalue());return json.loads(output.getvalue())
+        call = json_command(main, cli_path)
         with patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='g04'):
             p=call(['prepare',str(file)]);self.assertEqual(self.x.calls,[])
             r=call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo'])

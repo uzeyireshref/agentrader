@@ -68,7 +68,7 @@ def test_lost_authority_file_cannot_auto_authorize_old_store(tmp_path):
 
 def test_normal_stop_move_allows_handover_and_read_only_management(tmp_path):
     from agentrader.bot.plans import PlanService
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
 
     case = singles.V2RunnerTests()
     case.setUp()
@@ -88,7 +88,7 @@ def test_normal_stop_move_allows_handover_and_read_only_management(tmp_path):
         assert begin_restore_handover(target,case.x,expected_account_ref=ref)['status']=='RESTORE_HANDOVER_COMPLETED'
         assert case.store.db.execute('SELECT state FROM v2_cancellations').fetchone()[0]=='TERMINAL_OBSERVED'
         with closing(StateStore(target.execution_database)) as store:
-            runner=V2Runner(PlanService(store,source.owner),case.x,case.runner.limits)
+            runner=SingleRunner(PlanService(store,source.owner),case.x,case.runner.limits)
             assert runner.manage(sid,True)['state']=='MANAGING'
             assert runner.book.state(sid)=='COMMITTED'
         assert case.x.calls==before
@@ -319,7 +319,7 @@ import json,sys,tempfile,time
 from pathlib import Path
 from contextlib import contextmanager
 from unittest.mock import patch
-import agentrader.bot.v2_runner as runner
+import agentrader.bot.single_runner as runner
 from test_v2_runner import V2RunnerTests
 target = Path(sys.argv[1])
 stage = sys.argv[2]
@@ -506,7 +506,7 @@ with authority.execution_owner(Path(source)) as db:
 @pytest.mark.parametrize('condition', ['during_cancel', 'after_applied', 'unobservable', 'ownership_lost', 'trigger_crossed'])
 def test_restore_distinguishes_moved_stop_loss_from_healthy_handover(tmp_path, monkeypatch, condition):
     from agentrader.bot.plans import PlanService
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.shared.execution_owner import initialize_authority
     from agentrader.shared.exchange import ExchangeError
     from agentrader.shared.restore_fence import review_required
@@ -560,7 +560,7 @@ def test_restore_distinguishes_moved_stop_loss_from_healthy_handover(tmp_path, m
         assert handover['new_risk_authorized'] is False
         assert case.x.calls == before
         with closing(StateStore(target.execution_database)) as store:
-            runner = V2Runner(PlanService(store, source.owner), case.x, case.runner.limits)
+            runner = SingleRunner(PlanService(store, source.owner), case.x, case.runner.limits)
             assert review_required(store.path, store.db)
             assert runner.manage(sid, False)['state'] == 'PROTECTION_REQUIRED'
             if condition == 'ownership_lost':
@@ -668,7 +668,7 @@ def test_unresolved_moved_stop_blocks_second_exit_at_crossed_trigger(status):
 ])
 def test_restore_stop_repair_after_definite_not_sent(tmp_path, monkeypatch, outcome):
     from agentrader.bot.plans import PlanService
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.shared.execution_owner import execution_owner, initialize_authority
     from agentrader.shared.exchange import ExchangeError
     from agentrader.shared.mutation_deadline import MutationDeadline
@@ -702,7 +702,7 @@ def test_restore_stop_repair_after_definite_not_sent(tmp_path, monkeypatch, outc
 
         monkeypatch.setattr(case.x, 'request', checked_request)
         with closing(StateStore(target.execution_database)) as store:
-            runner = V2Runner(PlanService(store, source.owner), case.x, case.runner.limits)
+            runner = SingleRunner(PlanService(store, source.owner), case.x, case.runner.limits)
             with monkeypatch.context() as fault:
                 if outcome == 'preflight':
                     filter_reads = iter((False, True))
@@ -737,7 +737,7 @@ def test_restore_stop_repair_after_definite_not_sent(tmp_path, monkeypatch, outc
             saved = store.intent(cid)
 
         with closing(StateStore(target.execution_database)) as store:
-            runner = V2Runner(PlanService(store, source.owner), case.x, case.runner.limits)
+            runner = SingleRunner(PlanService(store, source.owner), case.x, case.runner.limits)
             assert review_required(store.path, store.db)
             if outcome in ('unknown', 'unproven', 'ownership_changed'):
                 with pytest.raises((ExchangeError, ValueError)):

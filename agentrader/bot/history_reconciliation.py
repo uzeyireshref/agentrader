@@ -3,15 +3,32 @@ from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
+import re
 import sqlite3
 import time
 import uuid
 
 from agentrader.shared.exchange import allowed_requests
 from agentrader.chart.chart_bindings import binding_hash
-from agentrader.bot.demo_readiness import inventory
 from agentrader.bot.execution import TERMINAL
 from agentrader.bot.risk import number
+
+
+def position_inventory(rows,mode):
+    if not isinstance(rows,list):raise ValueError('INVALID_POSITION_SNAPSHOT')
+    values={}
+    for row in rows:
+        if not isinstance(row,dict):raise ValueError('INVALID_POSITION_SNAPSHOT')
+        qty=number(row['positionAmt'])
+        if qty==0:continue
+        symbol=row['symbol'];side=row.get('positionSide','BOTH' if mode=='one-way' else None)
+        if not isinstance(symbol,str) or not re.fullmatch('[A-Z0-9_]{1,40}',symbol) or side not in ('BOTH','LONG','SHORT'):
+            raise ValueError('INVALID_POSITION_IDENTITY')
+        if mode=='one-way' and side!='BOTH' or mode=='hedge' and side=='BOTH':raise ValueError('POSITION_MODE_MISMATCH')
+        if side=='LONG' and qty<0 or side=='SHORT' and qty>0:raise ValueError('POSITION_DIRECTION_MISMATCH')
+        if (symbol,side) in values:raise ValueError('DUPLICATE_POSITION_IDENTITY')
+        values[symbol,side]=qty
+    return values
 
 
 class HistoryReads:
@@ -41,8 +58,8 @@ def flat_proof(x,clock):
     dual=x.get('/fapi/v1/positionSide/dual')['dualSidePosition']
     if type(dual) is not bool:raise ValueError('ACCOUNT_MODE_UNPROVEN')
     mode='hedge' if dual else 'one-way'
-    a=inventory(x.get('/fapi/v3/account')['positions'],mode)
-    b=inventory(x.get('/fapi/v3/positionRisk'),mode)
+    a=position_inventory(x.get('/fapi/v3/account')['positions'],mode)
+    b=position_inventory(x.get('/fapi/v3/positionRisk'),mode)
     normal=x.get('/fapi/v1/openOrders');algos=x.get('/fapi/v1/openAlgoOrders')
     if a!=b or a or b or not isinstance(normal,list) or not isinstance(algos,list) or normal or algos:
         raise ValueError('FLAT_ACCOUNT_PROOF_REQUIRED')

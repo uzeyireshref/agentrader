@@ -10,9 +10,10 @@ import time
 
 from agentrader.bot.account_commands import AccountCommands,account_command_body,command_target
 from agentrader.bot.operation_catalog import OPERATIONS
-from agentrader.bot.plans import canonical,digest,exact_fields,transaction,timestamp
+from agentrader.shared.records import canonical, digest, transaction
+from agentrader.shared.validation import exact_fields, timestamp
 from agentrader.bot.risk import number
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 
 SETTINGS={'SET_LEVERAGE':('LEVERAGE','leverage'),'SET_MARGIN_TYPE':('MARGIN_TYPE','margin_type'),
           'SET_POSITION_MODE':('POSITION_MODE','enabled'),'SET_MULTI_ASSETS_MODE':('MULTI_ASSETS','enabled'),

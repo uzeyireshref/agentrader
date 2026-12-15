@@ -12,7 +12,7 @@ from fractions import Fraction
 import argparse,hashlib,json,sys,tempfile,traceback
 from pathlib import Path
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 from fastapi.testclient import TestClient
 from agentrader.api.app import create_app
 from agentrader.application.settings import WebSettings

@@ -4,7 +4,7 @@ import time
 from dataclasses import replace
 from contextlib import nullcontext
 
-from agentrader.bot.plans import canonical, digest, transaction
+from agentrader.shared.records import canonical, digest, transaction
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.risk import number
 

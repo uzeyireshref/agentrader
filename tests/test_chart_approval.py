@@ -8,7 +8,7 @@ import test_chart_execution as bridge_tests
 from agentrader.application.settings import WebSettings
 from agentrader.integration.chart_approval import ApprovalInbox, ApprovalError, plan_view, process_once, pulse, run_approval_worker
 from agentrader.migrations import connect
-from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
+from agentrader.bot.v2_preflight import ReadOnlyDemoAccount
 
 
 class ChartApprovalTests(unittest.TestCase):

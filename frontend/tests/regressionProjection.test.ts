@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {projectRegressionPath,type RegressionViewport} from '../src/channelFamilyRender';
+import {projectRegressionPath,type RegressionViewport} from '../src/drawings/channelFamilyRender';
 
 const y = (price:number) => 500-100*Math.log(price);
 const priceAt = (y:number) => Math.exp((500-y)/100);

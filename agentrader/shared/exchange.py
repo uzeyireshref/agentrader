@@ -1,18 +1,16 @@
 """Yalnızca Binance demo ortamı; endpoint ve HTTP yöntemi izin listesi."""
 import hashlib
 import hmac
-import json
 import time
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener
 
 from agentrader.shared.config import Config
 from agentrader.shared.errors import ExchangeError
 from agentrader.shared.locking import execution_database, mutation_lock
 from agentrader.shared.restore_fence import check_dispatch
 from agentrader.shared.execution_owner import dispatch_record, execution_owner
-from agentrader.shared.transport import AuthorityHTTPSHandler, JsonTransport
+from agentrader.shared.transport import AuthorityHTTPSHandler, JsonTransport, NoRedirect
 from agentrader.shared.query_routes import PUBLIC_READS,PRIVATE_READS,SINGLE_SHOT_GETS,KEY_ONLY_READS
 
 BASE_URL = "https://demo-fapi.binance.com"
@@ -43,11 +41,6 @@ ORDER_REQUESTS = {('GET', '/fapi/v1/order'), ('POST', '/fapi/v1/order'),
 def allowed_requests():
     """The runtime adapter and capability report share this single allowlist."""
     return frozenset({('GET', path) for path in PUBLIC | PRIVATE | COIN_READS} | ORDER_REQUESTS)
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 class DemoExchange:

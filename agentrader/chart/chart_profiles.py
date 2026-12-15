@@ -5,7 +5,7 @@ from copy import deepcopy
 import json,re
 from agentrader.migrations import connect
 from agentrader.chart.indicator_config import defaults_v4,validate_v4,expand_v4
-from agentrader.chart.drawings.service import DrawingService,DrawingError,DrawingConflict,management,geometry,identifier
+from agentrader.chart.drawings.service import DrawingService, DrawingError, DrawingConflict, management, identifier
 from agentrader.chart.drawings.fibonacci import levels
 from agentrader.chart.drawings.position import metrics
 from agentrader.chart.drawings.channel_family import NEW_KINDS as FAMILY_NEW_KINDS

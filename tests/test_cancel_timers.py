@@ -9,7 +9,7 @@ from agentrader.bot.cancel_timers import SET,REFRESH,DISABLE,QUERY,PATH,tick,vie
 from agentrader.bot.exchange_commands import ExchangeCommands,validate_command
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.state import StateStore
 from test_cancel_scope_commands import CancelExchange
 from test_plan_v2 import plan_v2
@@ -55,13 +55,13 @@ class CancelTimerTests(unittest.TestCase):
         created=service.create(p,self.owner);service.authorize(p['plan_id'],1,created['authorization_token'],'approve',self.owner)
         from agentrader.bot.v2_preflight import collect_flat_snapshot
         self.x.limit_pending=True
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:collect_flat_snapshot(*a,clock=lambda:self.clock[0],**kw)):
-            V2Runner(service,self.x,RiskLimits()).open(p['plan_id'],1,True)
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:collect_flat_snapshot(*a,clock=lambda:self.clock[0],**kw)):
+            SingleRunner(service,self.x,RiskLimits()).open(p['plan_id'],1,True)
         with self.assertRaises(ValueError):self.commands.prepare(self.request())
     def test_timer_blocks_new_plan_before_authority_consumption(self):
         self.arm();service=PlanService(self.store,self.owner);plan=plan_v2();plan['entry'].update(condition='IMMEDIATE',trigger_price=None)
         p=service.create(plan,self.owner);service.authorize(plan['plan_id'],1,p['authorization_token'],'approve',self.owner)
-        with self.assertRaises(ValueError):V2Runner(service,self.x,RiskLimits()).open(plan['plan_id'],1,True)
+        with self.assertRaises(ValueError):SingleRunner(service,self.x,RiskLimits()).open(plan['plan_id'],1,True)
         self.assertEqual(service.show(plan['plan_id'],1)['state'],'AUTHORIZED')
     def test_database_barrier_blocks_raw_opening_intent_but_allows_reduction(self):
         self.arm();params={'symbol':'BTCUSDT','side':'BUY','positionSide':'BOTH','type':'MARKET','quantity':'.001'}

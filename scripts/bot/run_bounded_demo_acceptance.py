@@ -22,7 +22,7 @@ import sys
 import time
 import uuid
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.execution import TERMINAL
@@ -32,7 +32,7 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits, number
 from agentrader.shared.state import StateStore
 from agentrader.bot.v2_preflight import collect_flat_snapshot, joint_step, prepare_single
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 
 
 def fresh_snapshot(exchange,symbol,limits,**options):
@@ -43,7 +43,7 @@ def fresh_snapshot(exchange,symbol,limits,**options):
             if str(exc)!='Hesap görünümü toplanırken eskidi.' or attempt==2:raise
 
 
-class AcceptanceRunner(V2Runner):
+class AcceptanceRunner(SingleRunner):
     def _collect_snapshot(self,symbol,**options):
         return fresh_snapshot(self.x,symbol,self.limits,**options)
 

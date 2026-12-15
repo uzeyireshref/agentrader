@@ -3,20 +3,19 @@ import hashlib
 import json
 import secrets
 import re
-import sqlite3
 import time
 from contextlib import closing, nullcontext
 from dataclasses import asdict
 from datetime import datetime, timezone
-from pathlib import Path
 
+from . import terminal_recovery
 from .bot_inbox import BotError,checksum,encoded
-from agentrader.bot.plans import PlanService,digest,transaction
-from agentrader.bot.risk import RiskLimits,number
+from agentrader.shared.records import digest, transaction
+from agentrader.bot.plans import PlanService
+from agentrader.bot.risk import number
 from agentrader.bot.exchange_commands import ExchangeCommands,OPERATIONS
-from agentrader.bot.account_runtime import plan_runner,compile_plan,monitor_account,runner_for
+from agentrader.bot.account_runtime import plan_runner, compile_plan, runner_for
 from agentrader.shared.state import StateStore
-from agentrader.shared.product_registry import EXECUTION_CONTEXT
 from agentrader.shared.mutation_deadline import (MutationDeadlineExpired, capture_authority,
     command_deadline, execution_authority, sample_authority_clock)
 
@@ -355,228 +354,6 @@ class BotEngine:
         if row['digest']!=ref['digest'] or s.get('account_ref')!=self.account_ref:raise BotError('SESSION_OWNERSHIP_UNVERIFIED')
         return s
 
-    def _closed_grid_deliveries(self,s):
-        from agentrader.bot.single_recovery import intent_for
-
-        rows = {}
-        plan=self.plans.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])
-        if (plan['session_id']!=s['id'] or plan['action_id']!=s['entry_id'] or digest(s['plan'])!=plan['digest']
-                or s['symbol']!=s['plan']['symbol']):
-            raise BotError('SESSION_OWNERSHIP_UNVERIFIED')
-        runner_for(self.plans,self.x,self.limits,s)._check_grid_proposals(s)
-        for proposal in s['protections']:
-            intent = intent_for(self.store,proposal)
-            if intent and intent['state']=='NEW':
-                ack = json.loads(intent['response'] or '{}')
-                cid = proposal['params']['clientAlgoId']
-                if ack.get('clientAlgoId')!=cid or type(ack.get('algoId')) is not int or ack['algoId']<=0:
-                    raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-                rows[cid] = ack['algoId']
-        if not rows:
-            raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-        return rows
-
-    def _reconcile_closed_grid(self,s,reviewed,deadline):
-        from agentrader.shared.locking import mutation_lock
-        from agentrader.bot.single_recovery import raw_order, bind_protection
-        from agentrader.bot.v2_preflight import read_many
-        from decimal import Decimal
-
-        with mutation_lock(self.store.path):
-            deadline.check()
-            if self._closed_grid_deliveries(s)!=reviewed or self.store.sessions() or not s.get('closed_trade_proof'):
-                raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-            runner=runner_for(self.plans,self.x,self.limits,s)
-            if runner.book.state(s['id'])!='RELEASED':
-                raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-            algos=runner._algos(s)
-            proved={}
-            for proposal in s['protections']:
-                cid=proposal['params']['clientAlgoId']
-                if cid not in reviewed:
-                    continue
-                actual=raw_order(algos[cid])
-                ack=json.loads(self.store.intent(cid)['response'])
-                bind_protection(actual,proposal['params'],ack)
-                if (actual.get('algoId')!=reviewed[cid] or actual.get('algoStatus') not in ('EXPIRED','CANCELED')
-                        or actual.get('actualOrderId') not in (None,'',0,'0') or Decimal(str(actual.get('triggerTime') or 0))):
-                    raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-                proved[cid]=actual
-            positions,orders,opened=read_many(self.x,(('/fapi/v3/positionRisk',None),('/fapi/v1/openOrders',None),
-                                                      ('/fapi/v1/openAlgoOrders',None)))
-            if (not all(isinstance(x,list) for x in (positions,orders,opened)) or orders or opened
-                    or any(Decimal(str(p['positionAmt'])) for p in positions)):
-                raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-            with transaction(self.store) as db:
-                deadline.check()
-                if not self.store.halt_reason():
-                    raise BotError('REVIEW_SCOPE_CHANGED',409)
-                for cid,actual in proved.items():
-                    current=self.store.intent(cid)
-                    if current['state']!='NEW' or json.loads(current['response']).get('algoId')!=reviewed[cid]:
-                        raise BotError('REVIEW_SCOPE_CHANGED',409)
-                    self.store.update(cid,actual['algoStatus'],actual,transaction=db)
-                deadline.check()
-        return dict(state='GRID_DELIVERIES_RECONCILED',session_id=s['id'],order_sent=False,entry_halt_cleared=False)
-
-    def _closed_grid_entry_halt(self, s, reviewed=None, deadline=None):
-        from agentrader.bot.grid_runner import GRID_OPEN_HALT
-        from agentrader.bot.single_recovery import definitely_unsent
-        from agentrader.shared.exchange import ExchangeError
-        from agentrader.bot.history import _trade_binding
-        from agentrader.bot.v2_runner import ALGO_TERMINAL
-        from agentrader.bot.execution import TERMINAL
-        from agentrader.bot.single_recovery import bind_protection, intent_for, read_bound_algo
-        from agentrader.bot.uncertainty import uncertain_financial
-        from agentrader.bot.v2_preflight import read_many
-        from agentrader.shared.locking import mutation_lock
-        from agentrader.shared.restore_fence import review_required
-
-        sid = s['id']
-        invalid = BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-        reason = self.store.halt_reason()
-        opening_halt = reason in (GRID_OPEN_HALT, GRID_OPEN_HALT + ' ' + sid)
-        if not opening_halt and reason != 'V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.':
-            raise invalid
-
-        def local(db):
-            row = db.execute("SELECT rowid FROM control WHERE name='halt' AND value=?",
-                (reason,)).fetchone()
-            if (not row or self.store.sessions() or uncertain_financial(self.store)
-                    or review_required(self.store.path,db)
-                    or db.execute("SELECT 1 FROM control WHERE name LIKE 'stream_pending:%'").fetchone()
-                    or db.execute("SELECT 1 FROM risk_reservations WHERE state!='RELEASED'").fetchone()
-                    or any(r[0] not in TERMINAL for r in db.execute("SELECT DISTINCT state FROM intents"))):
-                raise invalid
-            return row[0]
-
-        with mutation_lock(self.store.path):
-            halt = local(self.store.db)
-            if s.get('status')!='CLOSED' or s.get('engine')!='grid-v2' or s.get('active') is not False:
-                raise invalid
-            plan=self.plans.show(s['plan_ref']['plan_id'],s['plan_ref']['version'])
-            proof=s.get('closed_trade_proof') or {}
-            if (plan['session_id']!=sid or plan['action_id']!=s['entry_id'] or plan['state']!='CLOSED'
-                    or plan['digest']!=digest(s['plan'])):
-                raise invalid
-            runner=runner_for(self.plans,self.x,self.limits,s)
-            runner._check_grid_proposals(s)
-            if runner.book.state(sid)!='RELEASED':
-                raise invalid
-            deliveries={}
-            if opening_halt:
-                if proof or runner._grid_algos(s) or len(s['orders']) != 1:
-                    raise invalid
-                order = s['orders'][0]
-                proposal = order['proposal']
-                params = proposal['params']
-                if (order['kind'] != 'SEED' or proposal['path'] != '/fapi/v1/order'
-                        or params.get('newClientOrderId') != s['entry_id'] or params['symbol'] != s['symbol']):
-                    raise invalid
-                intent = intent_for(self.store, proposal)
-                projection = runner.journal.get(s['entry_id'])
-                if (not intent or intent['state'] != 'REJECTED' or projection['owner'] != sid
-                        or projection['status'] != 'REJECTED' or number(projection['filled']) != 0):
-                    raise invalid
-                if reason == GRID_OPEN_HALT:
-                    # Older releases stored a generic opening reason. Only the latest
-                    # committed entry claim can explain it while all entries are halted.
-                    latest = self.store.db.execute("""SELECT payload FROM events
-                        WHERE event='plan_entry_claimed' ORDER BY rowid DESC LIMIT 1""").fetchone()
-                    if not latest or json.loads(latest[0]).get('session_id') != sid:
-                        raise invalid
-                if definitely_unsent(intent):
-                    runner._require_absent(s, proposal)
-                    deliveries[s['entry_id']] = 'NOT_SENT'
-                else:
-                    # Prior GRID versions persisted the cell projection over the rejection.
-                    # Review its terminal account effects without upgrading its delivery status.
-                    legacy = params | dict(clientOrderId=s['entry_id'], origQty=params['quantity'],
-                                           executedQty='0', status='REJECTED')
-                    now = int(time.time()*1000) + getattr(self.x, 'offset_ms', 0)
-                    start = s['started_ms']
-                    if (reason != GRID_OPEN_HALT or json.loads(intent['response'] or 'null') != legacy
-                            or not 0 <= now-start <= 86400000):
-                        raise invalid
-                    try:
-                        self.x.get(proposal['path'], dict(symbol=s['symbol'], origClientOrderId=s['entry_id']))
-                    except ExchangeError as exc:
-                        if exc.code != -2013:
-                            raise
-                    else:
-                        self.store.update(s['entry_id'], 'REJECTED', legacy | {'broker_observed':True})
-                        raise invalid
-                    window = dict(symbol=s['symbol'], startTime=start, endTime=now, limit=100)
-                    history = read_many(self.x, (('/fapi/v1/allOrders',window),('/fapi/v1/userTrades',window)))
-                    if any(rows != [] for rows in history):
-                        raise invalid
-                    deliveries[s['entry_id']] = 'LEGACY_REJECTED_NO_BROKER_ACTIVITY'
-            elif (not proof.get('trades')
-                    or digest({k:v for k,v in proof.items() if k!='digest'})!=proof.get('digest')
-                    or any(proof.get(k)!=v for k,v in _trade_binding(s).items())):
-                raise invalid
-            for p in runner._grid_algos(s):
-                intent=intent_for(self.store,p)
-                if not intent or intent['state'] not in ALGO_TERMINAL:
-                    raise invalid
-                ack=json.loads(intent['response'])
-                actual=read_bound_algo(self.x,p['params'],ack)
-                bind_protection(actual,p['params'],ack)
-                if actual['algoStatus']!=intent['state'] or not ack.get('algoId'):
-                    raise invalid
-                deliveries[p['params']['clientAlgoId']]=[ack['algoId'],actual['algoStatus']]
-            data=dict(halt_row=halt,session_id=sid,trade_digest=proof.get('digest'),deliveries=deliveries)
-            if reviewed is not None and reviewed!=data:
-                raise BotError('REVIEW_SCOPE_CHANGED',409)
-            started=time.monotonic()
-            positions,orders,algos=read_many(self.x,(('/fapi/v3/positionRisk',None),
-                ('/fapi/v1/openOrders',None),('/fapi/v1/openAlgoOrders',None)))
-            if (not all(isinstance(v,list) for v in (positions,orders,algos)) or orders or algos
-                    or any(number(p['positionAmt']) for p in positions)):
-                raise invalid
-            if deadline is None:
-                return data
-            with transaction(self.store) as db:
-                deadline.check()
-                if local(db)!=halt or time.monotonic()-started>self.limits.max_age_seconds:
-                    raise invalid
-                if db.execute("DELETE FROM control WHERE name='halt' AND rowid=?",(halt,)).rowcount!=1:
-                    raise invalid
-                deadline.check()
-            return dict(state='ENTRY_HALT_CLEARED',session_id=sid,halt_row=halt,order_sent=False)
-
-    def _closed_single_deliveries(self, s):
-        from agentrader.bot.history import _trade_binding
-        from agentrader.bot.single_evidence import declared_protections, read_session_evidence
-        from agentrader.bot.single_recovery import intent_for
-
-        proof = s.get('closed_trade_proof') or {}
-        plan = self.plans.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])
-        evidence = read_session_evidence(self.store.db, s['id'])
-        if (s['status'] != 'CLOSED' or s['active'] or not evidence or plan['state'] != 'CLOSED'
-                or plan['session_id'] != s['id'] or plan['action_id'] != s['entry_id']
-                or digest(s['plan']) != plan['digest'] or not proof.get('trades')
-                or proof.get('digest') != digest({k:v for k,v in proof.items() if k!='digest'})
-                or any(proof.get(k) != v for k,v in _trade_binding(s).items())
-                or not self.store.db.execute("SELECT 1 FROM risk_reservations WHERE reservation_id=? AND account_ref=? AND state='RELEASED'",
-                                             (s['id'],self.account_ref)).fetchone()):
-            raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-        deliveries = {}
-        for proposal in declared_protections(s):
-            intent = intent_for(self.store, proposal)
-            if not intent or intent['state'] != 'NEW':
-                continue
-            cid = proposal['params']['clientAlgoId']
-            prior = evidence[1]['orders'].get(cid, {})
-            if (prior.get('verified') not in ('EXPIRED','FINISHED','CANCELED')
-                    or prior.get('unresolved') or prior.get('child_pending') or not prior.get('algo_id')
-                    or json.loads(intent['response'] or '{}').get('algoId') != prior['algo_id']):
-                raise BotError('MONITOR_RECONCILIATION_REQUIRED',409)
-            deliveries[cid] = [prior['algo_id'], prior['verified']]
-        if not deliveries:
-            raise BotError('REVIEW_SCOPE_CHANGED',409)
-        return dict(proof=proof['digest'], deliveries=deliveries)
-
     def _resume_after_terminal_recovery(self,s,deadline,*,deliveries_only=None):
         from decimal import Decimal
         from agentrader.bot.uncertainty import uncertain_financial
@@ -594,7 +371,7 @@ class BotEngine:
             runner=runner_for(self.plans,self.x,self.limits,s)
             journal=runner._protection_journal(s)
             verified = {}
-            if deliveries_only is not None and self._closed_single_deliveries(s) != deliveries_only:
+            if deliveries_only is not None and terminal_recovery.closed_single_deliveries(self, s) != deliveries_only:
                 raise BotError('REVIEW_SCOPE_CHANGED',409)
             for proposal in declared_protections(s):
                 cid=proposal['params']['clientAlgoId']
@@ -824,7 +601,7 @@ class BotEngine:
             try:
                 if payload['kind']=='REVIEW_ENTRY_HALT':
                     current=self.owned_session(payload['session_id'],terminal_recovery=True)
-                    return self._closed_grid_entry_halt(current,r['data']['recovery'],deadline)
+                    return terminal_recovery.closed_grid_entry_halt(self, current,r['data']['recovery'],deadline)
                 if payload['kind']=='RESUME_MONITOR':
                     current=self.owned_session(payload['session_id'],terminal_recovery=True)
                     if current.get('status')=='CLOSED' and r['data'].get('state')!='CLOSED':
@@ -833,7 +610,7 @@ class BotEngine:
                         return self._resume_after_terminal_recovery(current, deadline,
                             deliveries_only=r['data']['single_deliveries'])
                     if current.get('status')=='CLOSED' and current.get('engine')=='grid-v2':
-                        return self._reconcile_closed_grid(current,r['data'].get('deliveries'),deadline)
+                        return terminal_recovery.reconcile_closed_grid(self, current,r['data'].get('deliveries'),deadline)
                 return self._confirm_control(payload,deadline)
             except (IncompleteHistory, ProtectionEvidenceError):
                 if payload['kind'] == 'RESUME_MONITOR':
@@ -928,14 +705,14 @@ class BotEngine:
             data=dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=s.get('status'))
             if p['kind']=='REVIEW_ENTRY_HALT':
                 if p['close_position']:raise BotError('INVALID_CONTROL')
-                data['recovery']=self._closed_grid_entry_halt(s)
+                data['recovery']=terminal_recovery.closed_grid_entry_halt(self, s)
             if (p['kind']=='RESUME_MONITOR' and s.get('status')=='CLOSED' and s.get('engine')=='v2'
                     and not self.store.db.execute('SELECT 1 FROM control WHERE name=?',
                                                   ('terminal_recovery_halt:'+s['id'],)).fetchone()):
                 if p['close_position']:raise BotError('INVALID_CONTROL')
-                data['single_deliveries']=self._closed_single_deliveries(s)
+                data['single_deliveries']=terminal_recovery.closed_single_deliveries(self, s)
             if p['kind']=='RESUME_MONITOR' and s.get('status')=='CLOSED' and s.get('engine')=='grid-v2':
                 if p['close_position']:raise BotError('INVALID_CONTROL')
-                data['deliveries']=self._closed_grid_deliveries(s)
+                data['deliveries']=terminal_recovery.closed_grid_deliveries(self, s)
             return self.review('CONTROL',p,data,job['job_id'])
         raise BotError('INVALID_BOT_JOB')

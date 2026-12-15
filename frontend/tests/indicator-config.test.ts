@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from './fixtures/indicator-config-parity.json';
-import {defaultIndicators,validIndicatorWorkspace,confirmsIndicatorSave,type PriceSource} from '../src/indicatorConfig';
-import {ema,rsi,sourceValue} from '../src/indicators';
+import {defaultIndicators,validIndicatorWorkspace,confirmsIndicatorSave,type PriceSource} from '../src/indicators/indicatorConfig';
+import {ema,rsi,sourceValue} from '../src/indicators/series';
 import type {Candle} from '../src/types';
 const workspace=()=>({schema:'chart-indicators/1',workspace_id:'main',revision:0,indicators:defaultIndicators()});
 test('persistent indicator schema rejects unsupported and malformed settings',()=>{assert.equal(validIndicatorWorkspace(workspace()),true);for(const patch of [{period:0},{period:501},{period:1.5},{source:'volume'},{smoothing:'RMA'},{pane:'oscillator'},{anchor:'SESSION'},{calculation_version:2},{revision:-1},{enabled:1},{indicator_id:'other'}]){const w=workspace();Object.assign(w.indicators[0],patch);assert.equal(validIndicatorWorkspace(w),false);}assert.equal(validIndicatorWorkspace({...workspace(),workspace_id:'other'}),false);assert.equal(validIndicatorWorkspace({...workspace(),indicators:[]}),false);});
@@ -11,4 +11,4 @@ test('default configuration preserves original calculations and ids',()=>{const 
 test('warmup is absent rather than zero and period one is explicit',()=>{const rows=fixture.rows as Candle[];assert.deepEqual(ema(rows.slice(0,19),20),[]);assert.deepEqual(rsi(rows.slice(0,14),14),[]);assert.deepEqual(ema(rows,1,'open'),rows.map(r=>({time:r.time,value:r.open})));assert.equal(rsi(rows,1).length,rows.length-1);assert.deepEqual(ema(rows,500),[]);});
 test('composite sources use requested OHLC and flat RSI stays version one 50',()=>{const rows=(fixture.rows as Candle[]).map(r=>({...r,open:10,high:14,low:6,close:10}));assert.equal(sourceValue(rows[0],'hl2'),10);assert.equal(sourceValue(rows[0],'hlc3'),10);assert.equal(sourceValue(rows[0],'ohlc4'),10);assert.ok(rsi(rows).every(p=>p.value===50));});
 
-test('save acknowledgement must match requested settings and exact revision progression',()=>{const before=workspace() as import('../src/indicatorConfig').IndicatorWorkspace;const items=defaultIndicators();items[0].period=9;const next={...before,revision:1,indicators:structuredClone(items)};next.indicators[0].revision=1;assert.equal(confirmsIndicatorSave(before,items,next),true);for(const mutate of [(n:typeof next)=>n.revision=0,(n:typeof next)=>n.indicators[0].period=20,(n:typeof next)=>n.indicators[1].revision=1]){const bad=structuredClone(next);mutate(bad);assert.equal(confirmsIndicatorSave(before,items,bad),false);}});
+test('save acknowledgement must match requested settings and exact revision progression',()=>{const before=workspace() as import('../src/indicators/indicatorConfig').IndicatorWorkspace;const items=defaultIndicators();items[0].period=9;const next={...before,revision:1,indicators:structuredClone(items)};next.indicators[0].revision=1;assert.equal(confirmsIndicatorSave(before,items,next),true);for(const mutate of [(n:typeof next)=>n.revision=0,(n:typeof next)=>n.indicators[0].period=20,(n:typeof next)=>n.indicators[1].revision=1]){const bad=structuredClone(next);mutate(bad);assert.equal(confirmsIndicatorSave(before,items,bad),false);}});

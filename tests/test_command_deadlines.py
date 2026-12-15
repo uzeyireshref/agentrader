@@ -212,7 +212,8 @@ class CommandDeadlineTests(unittest.TestCase):
                     self.assertEqual(len(f.x.calls),1)
 
     def test_plan_and_approval_expire_independently_after_restart(self):
-        from agentrader.bot.plans import PlanService, example_plan, timestamp
+        from agentrader.bot.plans import PlanService, example_plan
+        from agentrader.shared.validation import timestamp
         from agentrader.shared.state import StateStore
 
         for action in ('pending', 'approved'):

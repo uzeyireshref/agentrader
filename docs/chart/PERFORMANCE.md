@@ -37,7 +37,7 @@ D2 hedefi üç ayrı geçerli 60 saniyelik koşunun her birinde p95 ≤33,34 ms;
 
 ## D2 sonucu — 10 Kasım 2026
 
-Üç geçerli 60 saniyelik koşuda p95 16,7 / 16,7 / 16,8 ms; maksimum kare aralığı 50 / 50 / 33,4 ms. Uzun görev sayısı 1 / 2 / 0, toplam süre 57 / 108 / 0 ms. Her koşuda hata sıfır. [Ayrıntılı kabul kaydı](../../reports/chart-interaction-performance-validation-20261110.json). D2 kontrollü headless rAF kapsamıyla geçti; kaynak tutulması ve uzun oturum henüz kabul edilmedi.
+Üç geçerli 60 saniyelik koşuda p95 16,7 / 16,7 / 16,8 ms; maksimum kare aralığı 50 / 50 / 33,4 ms. Uzun görev sayısı 1 / 2 / 0, toplam süre 57 / 108 / 0 ms. Her koşuda hata sıfır. Ayrıntılı kabul kaydı (yerel çıktı `../../reports/chart-interaction-performance-validation-20261110.json`). D2 kontrollü headless rAF kapsamıyla geçti; kaynak tutulması ve uzun oturum henüz kabul edilmedi.
 
 
 ## D3 kaynak ölçümü
@@ -48,7 +48,7 @@ python scripts/chart/check_chart_resources.py
 
 Üretim paketi, 4.000 mum/200 yatay çizim, BTC/ETH ve 15m/1h ile 3 ısınma +10 ölçüm +20 tanı döngüsü. Yerel gerçek WebSocket sunucusu kurulur; test sonunda kapanır. Her örnekte iki forced GC ve CDP DOM/listener sayımı; başlangıç/son heap snapshot türü karşılaştırması yapılır. Raw snapshot metinleri diske yığılmaz, tür farkları rapora yazılır. Post-GC heap tarama sınırı max(1 MiB, başlangıcın %5’i), doğrusal eğim sınırı 64 KiB/döngü; monoton artış ayrıca başarısızdır. Bunlar tarama kurallarıdır, genel sızıntısızlık ispatı değildir.
 
-Son koşuda kaynak sayıları sabit kaldı. Heap yaklaşık 1 MB arttı; snapshot farkı çoğunlukla code/runtime kategorisinde, uygulama object/closure/array artışı çok düşük veya sıfır. Heap plato kanıtı yoktur; D4/D5 uzun oturum değerlendirmesine taşındı. [Ayrıntılı inceleme](../../reports/chart-resource-lifecycle-validation-20261110.json).
+Son koşuda kaynak sayıları sabit kaldı. Heap yaklaşık 1 MB arttı; snapshot farkı çoğunlukla code/runtime kategorisinde, uygulama object/closure/array artışı çok düşük veya sıfır. Heap plato kanıtı yoktur; D4/D5 uzun oturum değerlendirmesine taşındı. Ayrıntılı inceleme (yerel çıktı `../../reports/chart-resource-lifecycle-validation-20261110.json`).
 
 
 ## D4 uzun oturum düzeni
@@ -67,7 +67,7 @@ Heap tarama bütçesi net artışta max(2 MiB, başlangıcın %20’si); başlan
 
 ### D4 sonucu
 
-30 dk 2,359 sn gerçek oturum geçti: 61 tam veri/native seri kontrolü, iki mum sınırı ve iki reconnect. Post-GC native kaynak sayıları sabit, hata/rejection/gizlenme yok. Heap artışı +1.771.904 byte ile 2 MiB tarama bütçesi içinde; son beş dakika +14.316 byte. Mutlak plato veya sınırsız süre bellek kabulü değildir. Gözlem/GC içeren koşuda en büyük rAF aralığı 749,9 ms olarak korundu; saf D2 etkileşim kıyasına katılmaz. [Tam inceleme](../../reports/chart-long-session-validation-20261110.json). D5 toplu performans incelemesi bekliyor.
+30 dk 2,359 sn gerçek oturum geçti: 61 tam veri/native seri kontrolü, iki mum sınırı ve iki reconnect. Post-GC native kaynak sayıları sabit, hata/rejection/gizlenme yok. Heap artışı +1.771.904 byte ile 2 MiB tarama bütçesi içinde; son beş dakika +14.316 byte. Mutlak plato veya sınırsız süre bellek kabulü değildir. Gözlem/GC içeren koşuda en büyük rAF aralığı 749,9 ms olarak korundu; saf D2 etkileşim kıyasına katılmaz. Tam inceleme (yerel çıktı `../../reports/chart-long-session-validation-20261110.json`). D5 toplu performans incelemesi bekliyor.
 
 
 ## D5 kapı sonucu
@@ -78,4 +78,4 @@ python scripts/chart/check_chart_performance_gate.py
 
 16 kayıtlı kanıt/güncel paket kontrolü geçti. 123 frontend testi ve üretim derlemesi ayrıca yeniden geçti; hash’ler ölçülen paketle aynı. **Kontrollü headless performans kapısı kapandı**; fiziksel cihaz/genel grafik sürüm kabulü kapanmadı.
 
-749,9 ms D4 outlier’ı ilk 31 saniyelik pencerede; pencere başlangıç heap snapshot’ını da içerir. Kayıt kesin GC nedenselliğini ayırmaz; bu aralık otomatik olarak ürüne veya yalnız ölçüme atfedilmez. D2’nin ayrı p95 kabulü ve D4’ün gözlem maliyeti ayrımı korunur. Heap’in bütçe içinde kalması mutlak plato kanıtı değildir. [D5 incelemesi](../../reports/chart-performance-gate-validation-20261110.json).
+749,9 ms D4 outlier’ı ilk 31 saniyelik pencerede; pencere başlangıç heap snapshot’ını da içerir. Kayıt kesin GC nedenselliğini ayırmaz; bu aralık otomatik olarak ürüne veya yalnız ölçüme atfedilmez. D2’nin ayrı p95 kabulü ve D4’ün gözlem maliyeti ayrımı korunur. Heap’in bütçe içinde kalması mutlak plato kanıtı değildir. D5 incelemesi (yerel çıktı `../../reports/chart-performance-gate-validation-20261110.json`).

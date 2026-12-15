@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {RenderRecovery,applyRenderedPacket} from '../src/renderRecovery.ts';
+import {RenderRecovery,applyRenderedPacket} from '../src/chart/renderRecovery.ts';
 import {initialState,applyPacket,type Packet,type Candle} from '../src/types.ts';
 const candle:Candle={time:1800000000,open:100,high:110,low:90,close:105,volume:1,quote_volume:105,close_time:1800000899999,closed:false};
 const packet=(overrides:Partial<Packet>={}):Packet=>({type:'snapshot',symbol:'BTCUSDT',interval:'15m',status:'LIVE',sequence:1,generation:1,received_at:1,candles:[candle],...overrides});

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from agentrader.bot.plan_v2 import validate_v2
 from agentrader.bot.trailing import advance_trailing
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.bot.plans import PlanService
 from agentrader.shared.state import StateStore
 from agentrader.shared.exchange import ExchangeError
@@ -90,7 +90,7 @@ class TrailingRunnerTests(unittest.TestCase):
     def test_restart_preserves_watermark_and_replaces_only_on_new_high(self):
         sid=self.start();self.x.price='81200';self.runner.manage(sid,True)
         self.store.close();self.store=StateStore(self.path)
-        self.service=PlanService(self.store,'local:test');self.runner=V2Runner(self.service,self.x,self.runner.limits)
+        self.service=PlanService(self.store,'local:test');self.runner=SingleRunner(self.service,self.x,self.runner.limits)
         self.x.price='81000';count=len(self.x.calls)
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),count)

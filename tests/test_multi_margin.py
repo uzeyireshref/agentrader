@@ -11,7 +11,7 @@ from decimal import Decimal
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.isolated_margin import IsolatedMarginCommands,PATH
 from agentrader.bot.risk import number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from test_multi_session import MultiExchange
 import test_multi_session as fixtures
 from test_neutral import NeutralExchange,neutral_plan,neutral_limits
@@ -51,6 +51,12 @@ class NeutralMarginExchange(MarginExchange,NeutralExchange):
         self.leverages={s:10 for s in self.prices}
 
 
+def margin_commands(case, session_id=None):
+    # The fixture installs its synthetic wall clock in setUp, after module import.
+    return IsolatedMarginCommands(case.x, case.store, 'local:test', clock=time.time,
+                                  session_id=session_id, limits=case.limits)
+
+
 class MultiMarginTests(unittest.TestCase):
     setUp=fixtures.MultiSessionTests.setUp
     tearDown=fixtures.MultiSessionTests.tearDown
@@ -67,14 +73,14 @@ class MultiMarginTests(unittest.TestCase):
         self.x=MarginExchange()
         self.limits=replace(self.limits,max_notional=Decimal('400'),max_trade_loss=Decimal('10'),
                             max_total_loss=Decimal('20'),max_daily_loss=Decimal('20'))
-        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.runner=SingleRunner(self.service,self.x,self.limits)
         self.btc=self.open('BTCUSDT')
         if grid:
             self.x.leverages['ETHUSDT']=10
             self.x.limit_pending=True
             self.grid,self.eth=self.open_grid('ETHUSDT')
         else:self.eth=self.open('ETHUSDT')
-        self.margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=self.btc,limits=self.limits)
+        self.margin=margin_commands(self, self.btc)
     def test_two_sessions_add_once_without_touching_peer(self):
         self.start();peer=copy.deepcopy(self.x.algos)
         p=self.margin.prepare('BTCUSDT','BOTH','ADD','5');before=len(self.x.calls)
@@ -103,7 +109,7 @@ class MultiMarginTests(unittest.TestCase):
     def test_lost_post_remains_unknown_across_new_command_object(self):
         self.start();p=self.margin.prepare('BTCUSDT','BOTH','ADD','5');self.x.margin_lost=True
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'UNKNOWN');before=len(self.x.calls)
-        other=IsolatedMarginCommands(self.x,self.store,'local:test',limits=self.limits)
+        other=margin_commands(self)
         self.assertEqual(other.apply(p['command_id'],p['digest'])['state'],'UNKNOWN')
         self.assertEqual(len(self.x.calls),before)
     def test_remove_preserves_minimum_wallet_and_peer(self):
@@ -119,7 +125,7 @@ class MultiMarginTests(unittest.TestCase):
         self.assertEqual(before,self.x.orders)
     def test_grid_owned_pending_orders_allow_margin_change(self):
         self.start(grid=True)
-        self.margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=self.eth,limits=self.limits)
+        self.margin=margin_commands(self, self.eth)
         p=self.margin.prepare('ETHUSDT','BOTH','ADD','1')
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'APPLIED')
         self.assertEqual(self.grid.manage(self.eth,False)['state'],'GRID_RUNNING')
@@ -141,19 +147,19 @@ class MultiMarginTests(unittest.TestCase):
         o=next(o for o in self.x.orders.values() if o['symbol']=='ETHUSDT' and o['status']=='NEW')
         o.update(status='PARTIALLY_FILLED',executedQty=str(number(o['origQty'])/2))
         self.x.amounts['ETHUSDT']+=number(o['executedQty'])*(1 if o['side']=='BUY' else -1)
-        self.margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=self.eth,limits=self.limits)
+        self.margin=margin_commands(self, self.eth)
         before=len(self.x.calls)
         with self.assertRaises(ValueError):self.margin.prepare('ETHUSDT','BOTH','ADD','1')
         self.assertEqual(len(self.x.calls),before)
     def test_grid_shared_collateral_keeps_future_refill_capacity(self):
         self.start(grid=True)
         self.x.available='15';before=len(self.x.calls)
-        margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=self.eth,limits=self.limits)
+        margin=margin_commands(self, self.eth)
         with self.assertRaises(ValueError):margin.prepare('ETHUSDT','BOTH','ADD','10')
         self.assertEqual(len(self.x.calls),before)
     def test_margin_budget_caps_wallet_plus_unfilled_grid(self):
         self.margin_grid_budget=True;self.start(grid=True);self.x.wallets['ETHUSDT']='10'
-        margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=self.eth,limits=self.limits)
+        margin=margin_commands(self, self.eth)
         before=len(self.x.calls)
         with self.assertRaisesRegex(ValueError,'MARGIN'):margin.prepare('ETHUSDT','BOTH','ADD','1')
         self.assertEqual(len(self.x.calls),before)
@@ -192,7 +198,7 @@ class NeutralMarginTests(unittest.TestCase):
             o=next(o for o in self.x.orders.values() if o['positionSide']==side)
             self.x.fill(o['clientOrderId'])
         for _ in range(10):self.runner.manage(sid,True)
-        self.margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=sid,limits=self.limits)
+        self.margin=margin_commands(self, sid)
         return sid
     def test_neutral_long_add_does_not_change_short_wallet_or_orders(self):
         sid=self.start();before=copy.deepcopy(self.x.orders)
@@ -207,6 +213,14 @@ class NeutralMarginTests(unittest.TestCase):
         self.assertEqual(self.margin.apply(p['command_id'],p['digest'])['state'],'APPLIED')
         self.assertEqual(self.x.wallets['BTCUSDT','SHORT'],'19')
         self.assertEqual(self.x.wallets['BTCUSDT','LONG'],'20')
+    def test_margin_history_after_requested_window_is_rejected_before_send(self):
+        self.start()
+        self.x.history.append(dict(symbol='BTCUSDT', time=int(time.time()*1000) + 60000))
+        before = len(self.x.calls)
+        with self.assertRaisesRegex(ValueError, 'sembol/zaman'):
+            self.margin.prepare('BTCUSDT', 'SHORT', 'REMOVE', '1')
+        self.assertEqual(len(self.x.calls), before)
+
     def test_neutral_margin_split_cannot_borrow_other_legs_budget(self):
         self.start(margin_budget=True);before=len(self.x.calls)
         with self.assertRaisesRegex(ValueError,'MARGIN'):

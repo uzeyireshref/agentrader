@@ -1,8 +1,8 @@
-import {supportsView,type ViewScale} from './viewScale';
+import {supportsView,type ViewScale} from './chart/viewScale';
 import {useEffect,useRef,useState} from 'react';
 import type {IChartApi,ISeriesApi,UTCTimestamp} from 'lightweight-charts';
 import type {Candle} from './types';
-import type {Drawing} from './drawings';
+import type {Drawing} from './drawings/model';
 import {auditDrawing} from './alignment';
 type Props={viewScale?:ViewScale;chart:IChartApi|null;series:ISeriesApi<'Candlestick'>|null;rows:Candle[];items:Drawing[];symbol:string;interval:string};
 export default function AlignmentPanel(props:Props){

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {installShellShortcuts,readSymbolList,searchMarkets} from '../src/chartCommands.ts';
+import {installShellShortcuts,readSymbolList,searchMarkets} from '../src/chart/chartCommands.ts';
 import type {Market} from '../src/types.ts';
 const market=(base:string):Market=>({symbol:base+'USDT',base_asset:base,quote_asset:'USDT',tick_size:'0.01',contract_type:'PERPETUAL'});
 function harness(){const dom=new JSDOM('<body><div class="chart-stage" tabindex="0"></div><input><div contenteditable="true"></div><button>Button</button></body>',{url:'http://localhost'});Object.assign(globalThis,{window:dom.window,document:dom.window.document,Element:dom.window.Element,localStorage:dom.window.localStorage});const calls:string[]=[];const stop=installShellShortcuts({markets:()=>calls.push('markets'),commands:()=>calls.push('commands'),intervals:()=>calls.push('intervals'),tool:k=>calls.push(k)});return {calls,stop,key:(target:Element,key:string,extra:KeyboardEventInit={})=>{const event=new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...extra});target.dispatchEvent(event);return event;},close:()=>{stop();dom.window.close();}};}

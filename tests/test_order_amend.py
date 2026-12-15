@@ -13,7 +13,7 @@ from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.shared.state import StateStore
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from test_grid_plan import grid_plan,grid_snapshot,limits
 from test_grid_runner import GridExchange
 from test_plan_v2 import plan_v2
@@ -59,8 +59,8 @@ class OrderAmendTests(unittest.TestCase):
         self.plan=plan_v2();self.plan['entry'].update(condition='LIMIT',trigger_price='79900')
         self.plan['sizing']['amount']='90';self.snap=snapshot();self.x.price='80000'
         self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        self.mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda*a:copy.deepcopy(self.snap));self.mock.start()
-        self.runner=V2Runner(self.service,self.x,RiskLimits());self.amend=OrderAmendments(self.service,self.x,RiskLimits())
+        self.mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda*a:copy.deepcopy(self.snap));self.mock.start()
+        self.runner=SingleRunner(self.service,self.x,RiskLimits());self.amend=OrderAmendments(self.service,self.x,RiskLimits())
     def tearDown(self):self.mock.stop();self.store.close();self.temp.cleanup()
     def start(self):
         p=self.service.create(self.plan,'owner')
@@ -137,7 +137,7 @@ class OrderAmendTests(unittest.TestCase):
     def test_grid_quantity_amend_keeps_levels_and_next_refill_cap(self):
         self.plan=grid_plan();self.snap=grid_snapshot();self.x.price='75725'
         self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda*a:copy.deepcopy(self.snap)):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda*a:copy.deepcopy(self.snap)):
             self.runner=GridRunner(self.service,self.x,limits());self.amend=OrderAmendments(self.service,self.x,limits())
             p=self.service.create(self.plan,'owner');self.service.authorize(self.plan['plan_id'],1,p['authorization_token'],'approve','owner')
             sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
@@ -154,7 +154,7 @@ class OrderAmendTests(unittest.TestCase):
         self.plan=grid_plan();self.snap=grid_snapshot();self.x.price='75725'
         self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
         self.runner=GridRunner(self.service,self.x,limits());self.amend=OrderAmendments(self.service,self.x,limits())
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda*a:copy.deepcopy(self.snap)):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda*a:copy.deepcopy(self.snap)):
             p=self.service.create(self.plan,'owner');self.service.authorize(self.plan['plan_id'],1,p['authorization_token'],'approve','owner')
             sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
         for _ in range(5):self.runner.manage(sid,True)

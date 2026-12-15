@@ -8,8 +8,9 @@ import pytest
 from agentrader.application.bot_worker import monitor
 from agentrader.application.queries import execution_status
 from agentrader.bot.history import TradeHistoryCoverage
-from agentrader.bot.plans import PlanService, canonical, digest
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.shared.records import canonical, digest
+from agentrader.bot.plans import PlanService
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.runtime import supervise_session
 from agentrader.shared.state import StateStore
 import test_position_commands
@@ -45,7 +46,7 @@ def restart(case):
     case.store.close()
     case.store = StateStore(case.path)
     case.service = PlanService(case.store, case.owner)
-    case.runner = V2Runner(case.service, case.x, case.limits)
+    case.runner = SingleRunner(case.service, case.x, case.limits)
 
 
 @pytest.mark.parametrize('offset', [1, 0, -1], ids=['inside', 'inclusive-boundary', 'outside'])

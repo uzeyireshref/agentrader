@@ -2,12 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import type {Preview} from './SignalPreview';
 import {bindingHash} from './bindings';
 import {canonical,sha256} from './evidence';
-
-function pairIntentHeaders() {
-  const intent = crypto.randomUUID().replaceAll('-', '');
-  document.cookie = 'agentrader_pair_intent=' + intent + '; Path=/; SameSite=Strict; Max-Age=43260' + (location.protocol === 'https:' ? '; Secure' : '');
-  return {'X-Agentrader-Pair-Intent': intent};
-}
+import {pairIntentHeaders} from './trading/botConnection';
 
 type Review={schema:'chart-plan-review/1';plan:Record<string,unknown>;plan_digest:string;source_binding_hash:string;preview_hash:string;preview_version:number;event_id:string;workspace:string;account_ref:string;risk_profile_hash:string;expires_at:number;checked_at:number;account_preflight:Record<string,unknown>;review_hash:string;state:string;approval_until:number|null;executed:false;order_authority:false};
 type Job={request_id:string;state:string;expires_at?:number;result:null|{state:string;approval_until:number;plan_digest:string;review_hash:string;executed:false;order_requests:0};error_code:string|null};

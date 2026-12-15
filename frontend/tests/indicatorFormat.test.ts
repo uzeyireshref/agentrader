@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {formatIndicator} from '../src/indicatorFormat';
+import {formatIndicator} from '../src/indicators/indicatorFormat';
 
 test('small indicator values retain their sign and differ from real zero for coarse ticks',()=>{
  for(const kind of ['EMA','ATR','MACD','BB'] as const){

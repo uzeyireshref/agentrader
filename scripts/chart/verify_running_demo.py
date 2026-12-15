@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 from playwright.sync_api import sync_playwright, expect
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT))
+
 from agentrader.shared.market_environment import SOURCE,ENVIRONMENT
 
 with httpx.Client(base_url='http://127.0.0.1:8765',timeout=20) as c:

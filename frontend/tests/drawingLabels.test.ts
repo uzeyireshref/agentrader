@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {arrangeDrawingLabels} from '../src/drawingLabels';
+import {arrangeDrawingLabels} from '../src/drawings/drawingLabels';
 
 function fixture(){
  const dom=new JSDOM('<svg xmlns="http://www.w3.org/2000/svg"><g data-drawing="first"><line x1="10" y1="20" x2="40" y2="20"/><text class="drawing-title" x="10" y="20">First</text></g><g data-drawing="second"><line x1="10" y1="20" x2="40" y2="20"/><text class="drawing-title" x="10" y="20">Second</text></g></svg>');

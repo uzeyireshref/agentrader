@@ -11,8 +11,7 @@ import json
 import time
 from datetime import datetime, timezone
 
-from agentrader.shared.exchange import ExchangeError
-from agentrader.shared.errors import MarketDataDeferred
+from agentrader.shared.errors import ExchangeError, MarketDataDeferred
 from agentrader.bot.strategy_market import EntryPriceDeferred, no_send_reason
 from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.bot.batch_create import NativeBatchCreate
@@ -21,18 +20,19 @@ from agentrader.bot.grid_plan import compile_grid
 from agentrader.bot.grid_cells import CellOrders
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.order_revisions import effective_params
-from agentrader.bot.plans import digest, timestamp
+from agentrader.shared.records import digest
+from agentrader.shared.validation import timestamp
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio
 from agentrader.bot.recovery_guardian import guardian_required, require_guardian
 from agentrader.bot.risk import number
 from agentrader.bot.v2_preflight import current_collateral, fresh, read_many
-from agentrader.bot.v2_runner import V2Runner, NORMAL_TERMINAL, ALGO_ACTIVE, ALGO_TERMINAL
+from agentrader.bot.execution_runner import ExecutionRunner, NORMAL_TERMINAL, ALGO_ACTIVE, ALGO_TERMINAL
 
 
 GRID_OPEN_HALT = 'Grid başlangıcı uzlaştırılmalı; aynı giriş tekrar gönderilmez.'
 
 
-class GridRunner(V2Runner):
+class GridRunner(ExecutionRunner):
     def __init__(self, service, exchange, limits):
         super().__init__(service, exchange, limits)
 
@@ -627,7 +627,7 @@ class GridRunner(V2Runner):
             raise ValueError('Grid temizliği henüz boş hesapla doğrulanmadı.')
         record_closed_trade_proof(s,verified_trades)
         s.update(active=False,status='CLOSED',phase='CLOSED')
-        from agentrader.bot.plans import transaction
+        from agentrader.shared.records import transaction
         from agentrader.bot.single_recovery import raw_order
         with transaction(self.store) as db:
             for cid, algo in final_algos.items():

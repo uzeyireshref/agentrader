@@ -1,6 +1,5 @@
 """Three-anchor bounded parallel price channel, independent of chart pixels."""
 from fractions import Fraction
-from agentrader.chart.chart_precision import decimal_text
 from agentrader.chart.drawings.coordinates import coordinate_text
 
 

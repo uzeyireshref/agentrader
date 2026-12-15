@@ -9,7 +9,7 @@ from agentrader.bot.cancel_commands import SELECTED,SYMBOL,ACCOUNT
 from agentrader.bot.exchange_commands import ExchangeCommands
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared import mutation_deadline as clocks
 from agentrader.bot import cancel_commands
@@ -79,7 +79,7 @@ class CancelScopeTests(unittest.TestCase):
     def managed(self,pending=False):
         service=PlanService(self.store,self.owner);plan=plan_v2();plan['entry'].update(condition='LIMIT' if pending else 'IMMEDIATE',trigger_price='80000' if pending else None)
         self.x.limit_pending=pending;created=service.create(plan,self.owner);service.authorize(plan['plan_id'],1,created['authorization_token'],'approve',self.owner)
-        runner=V2Runner(service,self.x,RiskLimits());sid=runner.open(plan['plan_id'],1,True)['session_id'];return runner,runner._session(sid)
+        runner=SingleRunner(service,self.x,RiskLimits());sid=runner.open(plan['plan_id'],1,True)['session_id'];return runner,runner._session(sid)
     def test_preview_displays_frozen_targets_without_mutations_and_duplicate_avoids_reads(self):
         self.x.add_normal('manual');n=len(self.x.calls);p=self.commands.prepare(self.request())
         self.assertEqual(len(self.x.calls),n);self.assertEqual(p['prepared_details']['cancellation']['targets'][0]['client_id'],'manual')
@@ -230,14 +230,11 @@ class CancelScopeTests(unittest.TestCase):
         self.assertEqual(r['state'],'UNKNOWN');self.assertEqual(self.deletes(),[])
         self.assertEqual(r['result']['orders'][0]['child']['client_id'],'trigger-child')
     def test_cli_frozen_cancel_preview_apply_show_and_reconcile(self):
-        import io,json
-        from contextlib import redirect_stdout
+        import json
+        from cli_result import json_command
         from agentrader.cli.exchange_command_cli import main
         self.x.add_normal('manual');file=Path(self.folder.name)/'cancel.json';file.write_text(json.dumps(self.request()),encoding='utf-8')
-        def call(args):
-            out=io.StringIO()
-            with redirect_stdout(out):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='g07'):
             p=call(['prepare',str(file)]);self.assertEqual(self.deletes(),[])
             self.assertEqual(len(p['prepared_details']['cancellation']['targets']),1)

@@ -9,7 +9,6 @@ from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts import script_path
 
 
 def main():
@@ -22,7 +21,7 @@ def main():
             errors.append(f'Missing move destination: {new}')
         if old != 'README.md' and (ROOT / old).is_file():
             errors.append(f'Obsolete duplicate: {old}')
-    for base in ('agentrader', 'scripts', 'tests'):
+    for base in ('agentrader', 'scripts', 'tests', 'deploy'):
         for path in sorted((ROOT / base).rglob('*.py')):
             if '__pycache__' in path.parts:
                 continue
@@ -43,14 +42,21 @@ def main():
                     if node.level:
                         name = importlib.util.resolve_name('.' * node.level + name, package)
                     names = [name]
+                    # Namespace packages such as scripts.acceptance expose modules directly.
+                    folder = ROOT.joinpath(*name.split('.'))
+                    if name.startswith(('scripts.', 'deploy.')) and folder.is_dir() and not (folder / '__init__.py').exists():
+                        names = [f'{name}.{alias.name}' for alias in node.names]
                 for name in names:
-                    if name.split('.')[0] not in ('agentrader', 'scripts'):
+                    if name.split('.')[0] not in ('agentrader', 'scripts', 'deploy'):
                         continue
                     counts['local_imports'] += 1
                     target = ROOT.joinpath(*name.split('.'))
                     if not target.with_suffix('.py').is_file() and not (target / '__init__.py').is_file():
                         errors.append(f'{rel}:{node.lineno}: unresolved {name}')
-    for path in [ROOT / 'README.md', *(ROOT / 'docs').rglob('*.md')]:
+    documents = [*ROOT.glob('*.md')]
+    for folder in ('docs', 'scripts', 'deploy', '.agents', 'frontend/src', 'tests'):
+        documents.extend((ROOT / folder).rglob('*.md'))
+    for path in documents:
         for match in re.finditer(r'!?\[[^\]\n]*\]\(([^\s)]+)\)', path.read_text(encoding='utf-8-sig')):
             url = match[1].split('#')[0]
             if not url or re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:', url):
@@ -62,10 +68,9 @@ def main():
     from scripts.chart.run_chart_acceptance_packages import PACKAGES
     for entries in PACKAGES.values():
         for entry in entries:
-            try:
-                script_path(entry[1])
-            except ValueError as exc:
-                errors.append(str(exc))
+            target = ROOT / 'scripts' / entry[1]
+            if not target.is_file():
+                errors.append(f'Missing browser check: {entry[1]}')
     result = dict(passed=not errors, counts=counts, errors=errors)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0 if result['passed'] else 1

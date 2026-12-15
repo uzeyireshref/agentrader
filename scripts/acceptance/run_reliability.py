@@ -35,26 +35,20 @@ def main(argv=None):
     if any(not (ROOT/'tests'/name).is_file() for name in FILES):
         print(json.dumps(dict(status='BLOCKED',error='ACCEPTANCE_SUITE_MISSING')));return 2
     keys={'AGENTRADER_ACCEPTANCE_SEED':str(args.seed),'AGENTRADER_ACCEPTANCE_CASES':str(args.cases),'AGENTRADER_ACCEPTANCE_STEPS':str(args.steps)}
-    old={k:os.environ.get(k) for k in keys};os.environ.update(keys)
     started=time.monotonic()
-    try:
-        result = run_pytest(ROOT, *(str(Path('tests') / name) for name in FILES))
-        status = 'FAILED' if result.returncode else 'INCOMPLETE' if result.skipped else 'PASSED'
-        report=dict(schema='offline-reliability-acceptance/1',status=status,tests_run=result.tests,
-            seconds=round(time.monotonic()-started,3),seed=args.seed,model_cases=args.cases,steps_per_case=args.steps,
-            modules=list(FILES),failures=result.failures,errors=result.errors,skipped=result.skipped,
-            authenticated_exchange_acceptance='NOT_RUN',financial_exchange_actions_performed=False,
-            exchange_transport='ISOLATED_FAKE_AND_LOOPBACK',shrinking='BOUNDED_SAME_INVARIANT_DELTA_DEBUGGING',
-            failure_details='Use the recorded seed/cases/steps to reproduce locally; raw exception messages are not exported')
-        if args.output:
-            args.output.parent.mkdir(parents=True,exist_ok=True)
-            args.output.write_text(json.dumps(report,ensure_ascii=True,indent=2)+'\n',encoding='utf-8')
-        print(json.dumps(report,ensure_ascii=True,indent=2))
-        return 0 if status=='PASSED' else 1
-    finally:
-        for k,v in old.items():
-            if v is None:os.environ.pop(k,None)
-            else:os.environ[k]=v
+    result = run_pytest(ROOT, *(str(Path('tests') / name) for name in FILES), env=os.environ | keys)
+    status = 'PASSED' if result.passed else 'FAILED' if result.returncode or result.failures or result.errors else 'INCOMPLETE'
+    report=dict(schema='offline-reliability-acceptance/1',status=status,tests_run=result.tests,
+        seconds=round(time.monotonic()-started,3),seed=args.seed,model_cases=args.cases,steps_per_case=args.steps,
+        modules=list(FILES),failures=result.failures,errors=result.errors,skipped=result.skipped,
+        authenticated_exchange_acceptance='NOT_RUN',financial_exchange_actions_performed=False,
+        exchange_transport='ISOLATED_FAKE_AND_LOOPBACK',shrinking='BOUNDED_SAME_INVARIANT_DELTA_DEBUGGING',
+        failure_details='Use the recorded seed/cases/steps to reproduce locally; raw exception messages are not exported')
+    if args.output:
+        args.output.parent.mkdir(parents=True,exist_ok=True)
+        args.output.write_text(json.dumps(report,ensure_ascii=True,indent=2)+'\n',encoding='utf-8')
+    print(json.dumps(report,ensure_ascii=True,indent=2))
+    return 0 if status=='PASSED' else 1
 
 
 if __name__=='__main__':raise SystemExit(main())

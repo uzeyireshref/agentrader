@@ -247,7 +247,7 @@ def test_reconciled_status_alone_cannot_reuse_previous_mark_for_resume():
 
         def baseline(*args, **kwargs):
             # Keep actual account reconciliation, but omit the required mark attestation.
-            with patch('agentrader.bot.v2_runner.record_mark'):
+            with patch('agentrader.bot.execution_runner.record_mark'):
                 yield next(monitor_session(*args, **kwargs))
 
         with patch('agentrader.shared.runtime.monitor_session', side_effect=baseline):

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {monitorIsStale} from '../src/botConnection';
+import {monitorIsStale} from '../src/trading/botConnection';
 test('recent heartbeat or deferred read is not a successful monitor proof',()=>{
  assert.equal(monitorIsStale({state:'MONITOR_TIMER_DEFERRED',observed_at:100,last_success_at:null},100000),true);
  assert.equal(monitorIsStale({state:'MONITOR_READ_RETRY',observed_at:100,last_success_at:60},100000),true);

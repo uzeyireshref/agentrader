@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import closing, contextmanager
 from unittest.mock import patch
 
-from agentrader.bot.plans import transaction
+from agentrader.shared.records import transaction
 
 
 def assert_atomic_opening(case):
@@ -39,7 +39,7 @@ def assert_atomic_opening(case):
             yield writing
         raise SystemExit(73)
 
-    with patch('agentrader.bot.v2_runner.transaction', interrupt_after_commit):
+    with patch('agentrader.bot.execution_runner.transaction', interrupt_after_commit):
         with case.assertRaises(SystemExit):
             case.runner.open(plan_id, 1, True)
     session, = case.store.sessions()

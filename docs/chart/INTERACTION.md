@@ -1,6 +1,6 @@
 # Grafik etkileşim sözleşmesi
 
-9 Kasım 2026 · B1 tamamlandı. Bu dosya B2–B5 ve çizim görevlerinin uygulayacağı hedef davranışları tanımlar. Hedefler bu tur uygulanmış sayılmaz. Kaynak: mevcut App/DrawingLayer kodu, sabit Lightweight Charts 5.2.1 seçenekleri ve [gerçek App/Chromium ölçümü](../../reports/chart-interaction-baseline-20261109.json).
+9 Kasım 2026 · B1 tamamlandı. Bu dosya B2–B5 ve çizim görevlerinin uygulayacağı hedef davranışları tanımlar. Hedefler bu tur uygulanmış sayılmaz. Kaynak: mevcut App/DrawingLayer kodu, sabit Lightweight Charts 5.2.1 seçenekleri ve gerçek App/Chromium ölçümü (yerel çıktı `../../reports/chart-interaction-baseline-20261109.json`).
 
 ## Mevcut davranışın ölçümü
 
@@ -53,21 +53,21 @@ Her değişiklikte A5'in etkilenen doğruluk kanıtları yeniden açılır. UTC/
 
 ## B2 uygulama durumu
 
-B2 tamamlandı: I01–I05, I10 ve I11'in kontrollü masaüstü fare/wheel kapsamı [18 kontrolde](../../reports/chart-navigation-browser-20261109.json) geçti. 2–50 CSS px bar aralığı korundu; 20/4.000 mumda doğrulandı. Çapraz delta baskın eksende bir kez işlenir, eşitlikte dikey eksen seçilir. Grafik üstündeki SVG çizim alanından wheel motor köküne yönlendirilir; drag kilidi korunur. Bu tablo fiziksel trackpad, native touch veya tüm viewport/DPR kabulünü kapatmaz. B3–B5 ve C görevlerinin hedefleri henüz uygulanmış sayılmaz.
+B2 tamamlandı: I01–I05, I10 ve I11'in kontrollü masaüstü fare/wheel kapsamı 18 kontrolde (yerel çıktı `../../reports/chart-navigation-browser-20261109.json`) geçti. 2–50 CSS px bar aralığı korundu; 20/4.000 mumda doğrulandı. Çapraz delta baskın eksende bir kez işlenir, eşitlikte dikey eksen seçilir. Grafik üstündeki SVG çizim alanından wheel motor köküne yönlendirilir; drag kilidi korunur. Bu tablo fiziksel trackpad, native touch veya tüm viewport/DPR kabulünü kapatmaz. B3–B5 ve C görevlerinin hedefleri henüz uygulanmış sayılmaz.
 
 ## B3 uygulama durumu
 
-I06–I07 ana mum fiyat ölçeğinde uygulandı. Görünür Otomatik/Manuel düğmesi, native eksen sürükleme ve çift tıklamayla eşitlenir; Enter/Space destekler. Düğme yalnız fiyat autoScale seçeneğini değiştirir. Coin/timeframe/yeniden eşitleme bağlamı yeni otomatik ölçekle başlar; aynı markette gösterge pane değişimi manuel seçimi korur. [10 kontrollü tarayıcı kontrolü](../../reports/chart-price-scale-browser-20261109.json) geçti. RSI/hacim ölçekleri ve B4'ün görünüm sıfırlama ayrımı ayrıca kalır.
+I06–I07 ana mum fiyat ölçeğinde uygulandı. Görünür Otomatik/Manuel düğmesi, native eksen sürükleme ve çift tıklamayla eşitlenir; Enter/Space destekler. Düğme yalnız fiyat autoScale seçeneğini değiştirir. Coin/timeframe/yeniden eşitleme bağlamı yeni otomatik ölçekle başlar; aynı markette gösterge pane değişimi manuel seçimi korur. 10 kontrollü tarayıcı kontrolü (yerel çıktı `../../reports/chart-price-scale-browser-20261109.json`) geçti. RSI/hacim ölçekleri ve B4'ün görünüm sıfırlama ayrımı ayrıca kalır.
 
 ## B4 uygulama durumu
 
-I08–I09 uygulandı: Güncel mumlara dön native sağ offset'e giderken zoom'u ve fiyat modunu korur; ayrı Görünümü sıfırla yaklaşık son 110 mum/sağ boşluk ve otomatik fiyat ölçeğine döner. Her ikisi boş veride kapalıdır; Enter/Space ile çalışır. Native sınırlar dar ve güçlü zoom'lu görünümde son mumun görünür kalmasını sağlar. Göstergeler, veri, çizimler ve pane yükseklikleri reset sırasında korunur. [13 kontrollü tarayıcı kontrolü](../../reports/chart-view-actions-browser-20261109.json) geçti. B5'in fiziksel/erişilebilirlik kapsamı ayrıca açıktır.
+I08–I09 uygulandı: Güncel mumlara dön native sağ offset'e giderken zoom'u ve fiyat modunu korur; ayrı Görünümü sıfırla yaklaşık son 110 mum/sağ boşluk ve otomatik fiyat ölçeğine döner. Her ikisi boş veride kapalıdır; Enter/Space ile çalışır. Native sınırlar dar ve güçlü zoom'lu görünümde son mumun görünür kalmasını sağlar. Göstergeler, veri, çizimler ve pane yükseklikleri reset sırasında korunur. 13 kontrollü tarayıcı kontrolü (yerel çıktı `../../reports/chart-view-actions-browser-20261109.json`) geçti. B5'in fiziksel/erişilebilirlik kapsamı ayrıca açıktır.
 
 ## B5 otomatik uygulama durumu
 
-I13–I14 controlled Chromium kapsamıyla uygulandı: aynı zaman görünümünü koruyan resize; toolbar içeren fullscreen; odaklı +/−, oklar ve End; görünür focus; input koruması. Mobil düzen, durum metinleri ve emüle DPR2 sayısal hizalama [14 kontrolde](../../reports/chart-access-browser-20261109.json) geçti. I15 için vertTouchDrag=false ayarlandı; fiziksel scroll/pinch/ikinci dokunuş geçerliliği doğrulanmadı. Görünür işletim sistemi tam ekranı, native touch, fiziksel trackpad ve raster kabulü E1 öncesi açık kalır. B5 tamamlandı işareti bu otomatik kapsamla sınırlıdır.
+I13–I14 controlled Chromium kapsamıyla uygulandı: aynı zaman görünümünü koruyan resize; toolbar içeren fullscreen; odaklı +/−, oklar ve End; görünür focus; input koruması. Mobil düzen, durum metinleri ve emüle DPR2 sayısal hizalama 14 kontrolde (yerel çıktı `../../reports/chart-access-browser-20261109.json`) geçti. I15 için vertTouchDrag=false ayarlandı; fiziksel scroll/pinch/ikinci dokunuş geçerliliği doğrulanmadı. Görünür işletim sistemi tam ekranı, native touch, fiziksel trackpad ve raster kabulü E1 öncesi açık kalır. B5 tamamlandı işareti bu otomatik kapsamla sınırlıdır.
 
 
 ## B5 fiziksel gesture incelemesi
 
-Tek olayda baskın eksen kuralı, tek fiziksel hareketteki ardışık olayların eksen değiştirmesine izin veriyordu. Artık 200 ms duraklamaya kadar gesture ekseni korunur; Ctrl/pinch geçişi ayrı gesture başlatır. Otomatik çok olaylı testler geçti; D07 fiziksel kabulü hâlâ FAIL/yeniden test bekliyor. [Kısa tekrar](validation/B5-KISA-TEKRAR.md).
+Tek olayda baskın eksen kuralı, tek fiziksel hareketteki ardışık olayların eksen değiştirmesine izin veriyordu. Artık 200 ms duraklamaya kadar gesture ekseni korunur; Ctrl/pinch geçişi ayrı gesture başlatır. Otomatik çok olaylı testler geçti; D07 fiziksel kabulü hâlâ FAIL/yeniden test bekliyor. Kısa tekrar (Git `13813b4:docs/chart/validation/B5-KISA-TEKRAR.md`).

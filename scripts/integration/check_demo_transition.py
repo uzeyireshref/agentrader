@@ -8,7 +8,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 import hashlib, json, socket, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 import httpx, uvicorn, websocket
 from agentrader.api.app import create_app
 from agentrader.application.settings import WebSettings

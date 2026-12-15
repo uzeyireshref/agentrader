@@ -1,6 +1,6 @@
 import {performance} from 'node:perf_hooks';
 import {writeFileSync} from 'node:fs';
-import {timeToLogical} from '../src/drawings.ts';
+import {timeToLogical} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const rows=Array.from({length:4000},(_,i)=>({time:1800000000+i*900}) as Candle);
 const times=Array.from({length:400},(_,i)=>rows[(i*7919)%4000].time+450);

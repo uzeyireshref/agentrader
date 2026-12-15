@@ -7,12 +7,11 @@ import sqlite3
 import threading
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from agentrader.shared.exchange import ExchangeError, NoRedirect
-from agentrader.shared.transport import JsonTransport
+from agentrader.shared.errors import ExchangeError
+from agentrader.shared.transport import NoRedirect, JsonTransport
 
 from agentrader.shared.market_environment import REST_URL as MARKET_URL
 INTERVALS = {'1w': 604800000, '1d': 86400000, '4h': 14400000, '1h': 3600000, '15m': 900000, '30m': 1800000, '5m': 300000, '1m': 60000}

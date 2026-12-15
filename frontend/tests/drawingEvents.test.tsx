@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {act} from 'react';
 import type {IChartApi,ISeriesApi,ISeriesPrimitive,Time} from 'lightweight-charts';
-import type {Drawing,Geometry} from '../src/drawings.ts';
-import DrawingLayer from '../src/DrawingLayer.tsx';
+import type {Drawing,Geometry} from '../src/drawings/model.ts';
+import DrawingLayer from '../src/drawings/DrawingLayer.tsx';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,SVGElement:dom.window.SVGElement,IS_REACT_ACT_ENVIRONMENT:true});
 const {createRoot}=await import('react-dom/client');
@@ -96,8 +96,8 @@ test('performance panel runs only on request and cancellation removes scheduled 
 test('unchanged viewport invalidations produce no SVG attribute mutations',async()=>{const drawing={...item,geometry:{...item.geometry,kind:'fibonacci' as const,anchors:[{time:1900,price:'100'},{time:4600,price:'110'}]}};const f=await fixture(drawing);const mutations:MutationRecord[]=[];const observer=new dom.window.MutationObserver(records=>mutations.push(...records));observer.observe(f.host,{attributes:true,subtree:true});await act(async()=>{for(let i=0;i<20;i++)f.invalidate();});assert.equal(mutations.length+observer.takeRecords().length,0);observer.disconnect();await f.close();});
 test('projection cache resets when anchor handles are removed and reintroduced',async()=>{const drawing={...item,geometry:{...item.geometry,kind:'trend' as const,anchors:[{time:1900,price:'100'},{time:4600,price:'110'}]}};const f=await fixture(drawing);await f.render({selected:'other'});assert.equal(f.host.querySelectorAll('circle').length,0);await f.render({selected:'line'});const circle=f.host.querySelector('circle[data-anchor="1"]')!;assert.equal(Number(circle.getAttribute('cx')),20);assert.equal(Number(circle.getAttribute('cy')),390);await f.close();});
 
-import {useDrawings} from '../src/useDrawings.ts';
-import DrawingPanel from '../src/DrawingPanel.tsx';
+import {useDrawings} from '../src/drawings/useDrawings.ts';
+import DrawingPanel from '../src/drawings/DrawingPanel.tsx';
 test('keyless workspace loads and creates drawing without pairing or token UI',async()=>{const originalFetch=globalThis.fetch;const requests:string[]=[];let api:ReturnType<typeof useDrawings>|null=null;const host=document.createElement('div');document.body.append(host);const root=createRoot(host);globalThis.fetch=async(input,options)=>{const path=String(input);requests.push(path);if(path==='/api/workspaces/main')return Response.json({revision:0,preferences:{symbol:'BTCUSDT',interval:'15m'}});if(options?.method==='POST'){const body=JSON.parse(String(options.body));return Response.json({...item,geometry:body.geometry});}return Response.json({drawings:[]});};function Harness(){api=useDrawings('BTCUSDT','15m',()=>{});return <DrawingPanel manager={api}/>;}try{await act(async()=>root.render(<Harness/>));assert.equal(api!.loading,false);assert.equal(api!.available,true);assert.match(host.textContent!,/Sunucu kaydı açık/);assert.equal(host.querySelector('input[type=password]'),null);await act(async()=>api!.create(item.geometry));assert.equal(api!.items.length,1);assert.equal(requests.some(path=>path.includes('/api/session')),false);}finally{await act(async()=>root.unmount());host.remove();globalThis.fetch=originalFetch;}});
 
 import AlignmentPanel from '../src/AlignmentPanel.tsx';
@@ -132,7 +132,7 @@ test('ruler pointer cancellation saves no measurement and releases the chart',as
  const f=await fixture(drawing);try{await f.begin();await act(async()=>{pointer(f.group,'pointercancel',380);pointer(f.group,'pointerup',380);});assert.equal(f.changes.length,0);assert.equal(f.applied.length,2);}finally{await f.close();}
 });
 
-import {drawingManagement} from '../src/drawings.ts';
+import {drawingManagement} from '../src/drawings/model.ts';
 test('mixed selection drag leaves locked geometry fixed and commits free objects once',async()=>{
  const f=await fixture();const locked={...item,drawing_id:'locked',management:{...drawingManagement(),locked:true},geometry:{...item.geometry,anchors:[{time:1000,price:'130'}]}};const second={...item,drawing_id:'second',geometry:{...item.geometry,anchors:[{time:1000,price:'160'}]}};
  try{await f.render({items:[item,locked,second],selectedIds:['line','locked','second'],changeMany:async changes=>{f.groupChanges.push(changes);}});await f.begin();

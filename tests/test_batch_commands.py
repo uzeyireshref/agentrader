@@ -1,10 +1,9 @@
 import copy
-import io
 import json
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from cli_result import json_command
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -14,7 +13,7 @@ from agentrader.bot.batch_commands import CREATE,AMEND,CANCEL
 from agentrader.bot.exchange_commands import ExchangeCommands
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.state import StateStore
 from test_cancel_scope_commands import CancelExchange
@@ -115,7 +114,7 @@ class BatchCommandTests(unittest.TestCase):
             _,first=self.execute(self.plans(types=('MARKET',), plan_time=plan_time))
             self.assertEqual(first['state'],'APPLIED',first)
             old,=self.store.sessions()
-            runner=V2Runner(self.service,self.x,RiskLimits())
+            runner=SingleRunner(self.service,self.x,RiskLimits())
             self.x.prices['BTCUSDT']='85000'
             self.assertEqual(runner.manage(old['id'],True)['state'],'EXIT_SUBMITTED')
             self.assertEqual(runner.manage(old['id'],True)['state'],'CLOSED')
@@ -187,7 +186,7 @@ class BatchCommandTests(unittest.TestCase):
         with patch.object(self.x,'request',side_effect=crash):
             with self.assertRaises(KeyboardInterrupt):self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.store.close();self.store=StateStore(self.path);self.commands=ExchangeCommands(self.x,self.store,self.owner)
-        runner=V2Runner(PlanService(self.store,self.owner),self.x,risk_limits(request['parameters']['risk_limits']))
+        runner=SingleRunner(PlanService(self.store,self.owner),self.x,risk_limits(request['parameters']['risk_limits']))
         for s in self.store.sessions():runner.manage(s['id'],execute=True)
         self.assertEqual(self.commands.reconcile(p['command_id'])['state'],'APPLIED');self.assertEqual(len(self.x.algos),4)
         self.assertEqual(len(self.batches('POST')),1)
@@ -278,10 +277,7 @@ class BatchCommandTests(unittest.TestCase):
     def test_cli_create_prepare_apply_show_reconcile(self):
         from agentrader.cli.exchange_command_cli import main
         request=self.plans();file=Path(self.temp.name)/'batch.json';file.write_text(json.dumps(request),encoding='utf-8')
-        def call(args):
-            out=io.StringIO()
-            with redirect_stdout(out):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='g08'):
             p=call(['prepare',str(file)]);call(['show',p['command_id']]);call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo']);call(['reconcile',p['command_id']])
         self.assertEqual(len(self.batches('POST')),1)

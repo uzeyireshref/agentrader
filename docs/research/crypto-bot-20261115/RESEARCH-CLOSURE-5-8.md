@@ -23,7 +23,7 @@ Resmi CM duyurusundaki üç yeni algo yolunun önceki 555 kayıtta olmadığı t
 
 Birincil teknik referans resmi Python connector. Spot belgeleri ve Postman tamamlayıcı kaynak, Hypothesis geliştirme sırasında durum makinesi testi adayı. Nautilus/Hummingbot/CCXT kaynakları belirli adaptör ve recovery örnekleri için seçildi. Hiçbir hazır işlem motoru projeye entegre edilmedi.
 
-Hazır Binance skilli CLI kurulum/işlem yürütme, Hummingbot skilleri kendi platformları odaklı bulundu. Bunun yerine resmi kaynaklar ve yerel denetimlerden oluşan `agentrader-exchange-development` skilli hazırlandı. Kaynak paketi `tools/skills/agentrader-exchange-development`, kurulu konum `C:/Users/asus/.codex/skills/agentrader-exchange-development`. Hem kaynak hem kurulu paket skill-creator doğrulamasından geçti. Sonraki turda keşfedilebilir. Bu özel paket resmi Binance skilli olarak sunulmaz. ccxt-python tekrar kurulmadı.
+15 Kasım 2026 tarihinde geliştirilen proje becerisinin ilk kurulumu denetlendi. Bu tarihli sonuç güncel bir kişisel kurulumu doğrulamaz. [Güncel kaynak](../../../.agents/skills/agentrader-exchange-development/SKILL.md) proje deposunda tutulur.
 
 ## Araştırma planı kapanış ölçütleri
 

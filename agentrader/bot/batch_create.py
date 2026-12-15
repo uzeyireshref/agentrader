@@ -8,12 +8,11 @@ import json
 import time
 import re
 
-from agentrader.shared.exchange import ExchangeError
-from agentrader.shared.errors import MarketDataDeferred
+from agentrader.shared.errors import ExchangeError, MarketDataDeferred
 from agentrader.bot.strategy_market import EntryPriceDeferred
 from agentrader.bot.order_journal import OrderJournal
 from agentrader.bot.order_revisions import effective_params
-from agentrader.bot.plans import canonical,digest,transaction
+from agentrader.shared.records import canonical, digest, transaction
 from agentrader.bot.risk import number
 
 REJECTIONS={-1100,-1102,-1111,-2019,-2021,-2022,-4164,-4003,-5022}

@@ -10,7 +10,8 @@ from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.execution import DurableExchange, TERMINAL, reconcile, resolve_absent_flat
 from agentrader.bot.positions import position_plan
 from agentrader.bot.management import StagedManagement, split_targets
-from agentrader.bot.plans import digest, validate_plan
+from agentrader.shared.records import digest
+from agentrader.bot.plans import validate_plan
 
 
 def identity():

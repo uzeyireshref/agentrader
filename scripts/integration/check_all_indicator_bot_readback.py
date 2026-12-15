@@ -8,7 +8,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 from copy import deepcopy
 from pathlib import Path
 import argparse,hashlib,json,sys,tempfile,traceback
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 from fastapi.testclient import TestClient
 from agentrader.api.app import create_app
 from agentrader.application.settings import WebSettings

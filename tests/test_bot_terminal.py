@@ -407,7 +407,7 @@ class BotTerminalTests(unittest.TestCase):
         from test_v2_preflight import snapshot
         self.x=ExecutionExchange();self.engine=BotEngine(self.settings,self.x,self.store,RiskLimits())
         snap=snapshot();snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(snap));mock.start();self.addCleanup(mock.stop)
+        mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(snap));mock.start();self.addCleanup(mock.stop)
         analytics_mock=patch('agentrader.application.bot_analytics.collect_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(snap));analytics_mock.start();self.addCleanup(analytics_mock.stop)
         return dict(symbol='BTCUSDT',kind='SINGLE',side='Long',entry='80000',stop='78000',target='84000',amount='80',orderType='MARKET',execution=dict(leverage='20',margin='CROSSED',positionMode='one-way',condition='IMMEDIATE',trigger='80000',driftBps='50')),snap
 
@@ -441,7 +441,7 @@ class BotTerminalTests(unittest.TestCase):
         from agentrader.bot.account_ownership import PositionQuantityMismatch
         self.job('PREVIEW_PLAN', {'draft': self.plan_fixture()[0]})
         self.consent(self.process())
-        with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=PositionQuantityMismatch()):
+        with patch('agentrader.bot.single_runner.SingleRunner._snapshot', side_effect=PositionQuantityMismatch()):
             job = self.process(True)
         summary = next(j for j in self.inbox.recent(summary=True) if j['job_id']==job['job_id'])
         self.assertEqual((job['state'],summary['result_state'],summary['preflight_reason']),
@@ -607,7 +607,7 @@ class BotTerminalTests(unittest.TestCase):
 
         with (patch('time.monotonic', lambda: mono),
               patch('agentrader.application.bot_worker.monitor', return_value=True),
-              patch('agentrader.bot.v2_runner.collect_flat_snapshot', side_effect=slow_snapshot)):
+              patch('agentrader.bot.execution_runner.collect_flat_snapshot', side_effect=slow_snapshot)):
             result = run_bot_worker(self.settings, once=True, execute=True, factory=self.factory)
 
         self.assertEqual(result['state'], 'SUCCEEDED', result)
@@ -640,12 +640,12 @@ class BotTerminalTests(unittest.TestCase):
                 self.assertFalse(monitor(self.engine,{})[0])
 
     def test_resume_waits_for_stop_child_and_renews_only_on_the_next_worker_turn(self):
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
         draft, _ = self.plan_fixture()
         self.job('PREVIEW_PLAN', {'draft': draft})
         self.consent(self.process())
         sid = self.process(True)['result']['session_id']
-        runner = V2Runner(self.engine.plans, self.x, self.engine.limits)
+        runner = SingleRunner(self.engine.plans, self.x, self.engine.limits)
         runner.manage(sid, True)
         stop = next(a for a in self.x.algos.values() if a['type']=='STOP_MARKET')
         stop.update(algoStatus='FINISHED', actualOrderId=50, updateTime=stop['updateTime']+1)
@@ -678,13 +678,13 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(self.x.calls[-1][2]['type'], 'STOP_MARKET')
 
     def test_terminal_single_web_reconciliation_without_pause(self):
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
         draft, _ = self.plan_fixture()
         self.job('PREVIEW_PLAN', {'draft': draft})
         self.consent(self.process())
         sid = self.process(True)['result']['session_id']
         session = self.store.active_session(sid)
-        runner = V2Runner(self.engine.plans, self.x, self.engine.limits)
+        runner = SingleRunner(self.engine.plans, self.x, self.engine.limits)
         runner.manage(sid, True)
         stop, target = [self.x.algos[p['params']['clientAlgoId']] for p in session['protections']]
         acks = {r['clientAlgoId']: json.loads(self.store.intent(r['clientAlgoId'])['response'])
@@ -804,7 +804,7 @@ class BotTerminalTests(unittest.TestCase):
         return sid,entry,review['result']['expires_at']
 
     def test_halt_entry_expiring_at_sql_write_rolls_back_before_monitor(self):
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
 
         sid,entry,expires=self.prepare_pending_entry_halt()
         wall=[expires-1]
@@ -824,7 +824,7 @@ class BotTerminalTests(unittest.TestCase):
             self.store.db.set_trace_callback(None)
         self.assertTrue(writes)
         self.assertEqual(self.x.calls,before)
-        runner=V2Runner(self.engine.plans,self.x,self.engine.limits)
+        runner=SingleRunner(self.engine.plans,self.x,self.engine.limits)
         observed=runner.manage(sid,True)
         self.assertEqual(self.x.calls,before)
         self.assertEqual(observed['state'],'ENTRY_PENDING')
@@ -832,7 +832,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertIsNone(self.store.db.execute('SELECT value FROM control WHERE name=?',('entry_revoked:'+entry,)).fetchone())
 
     def test_halt_entry_committed_while_valid_can_complete_after_review_expiry(self):
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
 
         sid,entry,expires=self.prepare_pending_entry_halt()
         before=list(self.x.calls)
@@ -841,7 +841,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(result['state'],'SUCCEEDED')
         self.assertEqual(self.x.calls,before)
         self.assertIsNotNone(self.store.db.execute('SELECT value FROM control WHERE name=?',('entry_revoked:'+entry,)).fetchone())
-        runner=V2Runner(self.engine.plans,self.x,self.engine.limits)
+        runner=SingleRunner(self.engine.plans,self.x,self.engine.limits)
         with patch.object(self.engine,'clock',return_value=expires+1):
             self.assertEqual(runner.manage(sid,True)['state'],'CLOSED')
         self.assertEqual([call[0] for call in self.x.calls[len(before):]],['DELETE'])
@@ -945,12 +945,12 @@ class BotTerminalTests(unittest.TestCase):
         snap['mark']['markPrice'] = draft['entry']
         self.x = GridExchange()
         self.engine = BotEngine(self.settings, self.x, self.store, limits())
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot', return_value=snap):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot', return_value=snap):
             self.job('PREVIEW_PLAN', {'draft':draft})
             preview = self.process()
             self.assertEqual(preview['state'], 'SUCCEEDED', preview)
             self.consent(preview)
-            with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=RequestBudgetExpired('GET')):
+            with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=RequestBudgetExpired('GET')):
                 job = self.process(True)
             session, = self.store.sessions()
             sid = session['id']
@@ -1166,7 +1166,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertIn('PRICE_DRIFT_EXCEEDED',result['constraints'])
         self.assertFalse(result['execution_authorized']);self.assertEqual(snap,before)
         self.job('PREVIEW_PLAN',{'draft':draft},'small-grid-actual-preflight')
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',return_value=copy.deepcopy(snap)):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',return_value=copy.deepcopy(snap)):
             self.assertEqual(self.process()['state'],'FAILED')
         self.assertEqual(self.x.calls,[]);self.assertEqual(self.store.sessions(),[])
 
@@ -1180,7 +1180,7 @@ class BotTerminalTests(unittest.TestCase):
         final = copy.deepcopy(snap)
         final['mark']['markPrice'] = '80100'
         self.consent(preview)
-        with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=[snap, final]):
+        with patch('agentrader.bot.single_runner.SingleRunner._snapshot', side_effect=[snap, final]):
             result = self.process(True)
         self.assertEqual(result['state'], 'SUCCEEDED', result)
         self.assertEqual(result['result']['state'], 'MANAGING')
@@ -1199,7 +1199,7 @@ class BotTerminalTests(unittest.TestCase):
         changed = copy.deepcopy(snap)
         changed['mark']['markPrice'] = '81000'
         self.consent(preview)
-        with patch('agentrader.bot.v2_runner.V2Runner._snapshot', side_effect=[snap, changed]):
+        with patch('agentrader.bot.single_runner.SingleRunner._snapshot', side_effect=[snap, changed]):
             result = self.process(True)
         self.assertEqual(result['state'], 'SUCCEEDED', result)
         self.assertEqual(result['result']['state'], 'NOT_SENT')
@@ -1209,9 +1209,9 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual(json.loads(intent['response'])['delivery_status'], 'NOT_SENT')
         self.assertIsNone(self.store.halt_reason())
         self.assertEqual(self.x.calls, [])
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
 
-        runner = V2Runner(self.engine.plans, self.x, self.engine.limits)
+        runner = SingleRunner(self.engine.plans, self.x, self.engine.limits)
         self.assertNotEqual(runner.book.state(session['id']), 'RELEASED')
         self.assertEqual(runner.manage(session['id'], False)['state'], 'CLOSED')
         self.assertEqual(runner.book.state(session['id']), 'RELEASED')
@@ -1278,7 +1278,7 @@ class BotTerminalTests(unittest.TestCase):
             if f['filterType'] in ('LOT_SIZE', 'MARKET_LOT_SIZE'):
                 f.update(minQty='0.001', stepSize='0.001')
         self.consent(p)
-        with patch('agentrader.bot.v2_runner.V2Runner._snapshot',return_value=changed):
+        with patch('agentrader.bot.single_runner.SingleRunner._snapshot',return_value=changed):
             result=self.process(True)
         self.assertEqual(result['error_code'],'PLAN_PREFLIGHT_CHANGED',result)
         self.assertEqual(self.x.calls,[])

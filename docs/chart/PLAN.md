@@ -1,10 +1,12 @@
 # Profesyonel grafik geliştirme planı — v3
 
+> Kasım 2026 grafik sözleşmesinin tarihsel kaydı. Görev sırasını [güncel yol haritasından](../ROADMAP.md), açık kontrolleri [kabul kaydından](../VERIFICATION_STATUS.md) al.
+
 15 Kasım 2026 — [Gezinme ve imzalı çizim düzeltmesi](REA-NAVIGATION-SIGNED-DRAWINGS-20261115.md): zorunlu görünüm kaydırması kaldırıldı; dikey pan, fiyat ekseni zoom/reset ve negatif lineer çizim kayıt/restore doğrulandı. Bu ek düzeltme 27/27 görev sayısını değiştirmez; eski QA01 kanıtları kendi derlemesine aittir.
 
 13 Kasım 2026 — **QA01 kontrollü masaüstü doğrulaması tamamlandı; uygulama planı 27/27.** [Kabul raporu](QA01-ACCEPTANCE.md): 920 Python/278 frontend testi, 18 raster durumu, 20 cleanup döngüsü, beş 60 saniyelik performans koşusu ve 10 temiz restore kontrolü geçti. rAF p95 her koşuda16,8 ms; wheel→frame-swap p95 78,487 ms. Genel sürüm/B5 fiziksel kabul açık; canlı entegrasyon kapalı. Sıradaki iş açık fiziksel kabul maddelerinin gözden geçirilmesi. Aşağıdaki önceki teslim kayıtları tarihseldir.
 
-13 Kasım 2026. **P7 izole replay/kuru çalışma tamamlandı; sıradaki QA01 genel kabul.** [P7 teslimi](P7-ISOLATED-REPLAY-DELIVERY.md):36/36 gerçek senaryo,20 tür/48 sorgu, kalıcı episode/checkpoint, E3 Python/TS kimliği, sınırlı fake delivery ve kaynak doğrulamalı sonuç paneli.920 Python,276 frontend testi, üretim derlemesi,11 yeni ve12 P6 regresyon tarayıcı kontrolü geçti. Canlı entegrasyon kapalı; B5/fiziksel kabul ve QA01 açık.
+13 Kasım 2026. **P7 izole replay/kuru çalışma tamamlandı; sıradaki QA01 genel kabul.** P7 teslimi (Git `13813b4:docs/chart/P7-ISOLATED-REPLAY-DELIVERY.md`):36/36 gerçek senaryo,20 tür/48 sorgu, kalıcı episode/checkpoint, E3 Python/TS kimliği, sınırlı fake delivery ve kaynak doğrulamalı sonuç paneli.920 Python,276 frontend testi, üretim derlemesi,11 yeni ve12 P6 regresyon tarayıcı kontrolü geçti. Canlı entegrasyon kapalı; B5/fiziksel kabul ve QA01 açık.
 
 Bu dosya ve [REA04 uygulama yol haritası](REA04-IMPLEMENTATION-ROADMAP.md) önceki sıra/statülerin üstündedir. Makine sözleşmesi [chart-core-plan-v3.json](contracts/chart-core-plan-v3.json). Eski ayrıntılı T/P tanımları ve araştırma geçmişi [v2 arşivinde](PLAN-v2-research-20261111.md); v2 JSON tarihsel sözleşme olarak korunur.
 
@@ -32,7 +34,7 @@ Bitiş:1536/1280/1024 CSS masaüstü, açık/koyu tema, panel açık/kapalı, se
 |Bot uyumu|P4 → P5 → P6 → P7|Revision/uygunluk/neden/yerel intent ve izole replay; dış yan etki yok|
 |Kabul|QA01|Masaüstü işlev, görsel, veri, cleanup ve performans; restore edilebilir aday|
 
-Altı yeni paket G01 kabuk, G02 pane/scale, G03 Data window/readiness, G04 metin/etiket, G05 MACD/BB, G06 günlük navigasyondur. T/P paketlerinin eski tamamlanması sıfırlanmaz.27 düğümün tüm bağımlılıkları [doğrulama kaydında](../../reports/rea-chart/final-rea04-validation-20261111.json) döngüsüz ve bu sırayla uyumlu.
+Altı yeni paket G01 kabuk, G02 pane/scale, G03 Data window/readiness, G04 metin/etiket, G05 MACD/BB, G06 günlük navigasyondur. T/P paketlerinin eski tamamlanması sıfırlanmaz.27 düğümün tüm bağımlılıkları doğrulama kaydında (yerel çıktı `../../reports/rea-chart/final-rea04-validation-20261111.json`) döngüsüz ve bu sırayla uyumlu.
 
 ## Kapsam ve hesap kararları
 

@@ -31,7 +31,9 @@ def check_local_api(include_drawings=False):
         execution = Path(folder) / 'execution.db'
         token = secrets.token_urlsafe(32)
         env = dict(os.environ, AGENTRADER_WEB_DATABASE=str(store),
-                   AGENTRADER_EXECUTION_DATABASE=str(execution), AGENTRADER_WEB_TOKEN=token)
+                   AGENTRADER_EXECUTION_DATABASE=str(execution),
+                   AGENTRADER_CHART_DATABASE=str(Path(folder) / 'market.db'),
+                   AGENTRADER_WEB_TOKEN=token, AGENTRADER_CHART_BOT_TOKEN='')
         with socket.socket() as sock:
             sock.bind(('127.0.0.1', 0))
             port = sock.getsockname()[1]

@@ -1,10 +1,9 @@
-# Grafik
+# Grafik geliştirme
 
-Grafik motoru, çizimler, göstergeler ve etkileşim teslimleri. [Önceki özellik planı](PLAN.md) tarihsel sırayı, [güncel yol haritası](../ROADMAP.md) sonraki proje aşamalarını gösterir. [6.1 teknik geçmişi](../DEVELOPMENT_HISTORY.md#61-grafik-motoru) son uzmanlık kabulünü açıklar.
+Güncel giriş noktaları [bileşen haritasında](../PROJECT_CONTEXT.md#grafik-arayüzü), tarayıcı senaryoları [betik rehberinde](../../scripts/README.md#tarayıcı-kabulü). Görev seçimi için [yol haritasını](../ROADMAP.md) kullan.
 
-- [19-KENDI-GRAFIK-TERMINALI-VE-GECIS](history/19-KENDI-GRAFIK-TERMINALI-VE-GECIS.md)
-- [21-GRAFIK-VE-KALICI-CIZIMLER](history/21-GRAFIK-VE-KALICI-CIZIMLER.md)
-- [22-GRAFIK-KAYNAK-ARASTIRMASI-VE-KALITE](history/22-GRAFIK-KAYNAK-ARASTIRMASI-VE-KALITE.md)
-- [23-GRAFIK-KALITE-DENETIMI-VE-KABUL](history/23-GRAFIK-KALITE-DENETIMI-VE-KABUL.md)
-- [24-GRAFIK-ETKILESIM-VE-TRADINGVIEW-PLANI](history/24-GRAFIK-ETKILESIM-VE-TRADINGVIEW-PLANI.md)
-- [33-GELECEK-ZAMANA-CIZIM-DUZELTMESI](history/33-GELECEK-ZAMANA-CIZIM-DUZELTMESI.md)
+- [Grafik ve bot girdisi](contracts/chart-bot-input-v1.json) ile [kuru çalışma senaryoları](contracts/chart-dry-run-v1.json) wheel içinde taşınır. [Tekrar koşusu](../../scripts/chart/run_chart_p7.py) yerel kanıtı üretir.
+- [Periyotlar](contracts/intervals-v1.json) Python ve arayüz testlerinin ortak girdisidir.
+- [Aday arşivleri](RELEASE.md) ve [QA01](QA01-ACCEPTANCE.md) ilgili derlemelerin geri yükleme ve masaüstü kanıtlarıdır.
+
+Kasım planları ve araştırma kayıtları sürümlü [sözleşmelere](contracts/) bağlıdır. İçlerindeki görev sıraları yalnız o sürümü anlatır. Kaldırılan eski deneyler için [Git geçmişine](../README.md#tarihsel-kayıtlar) başvur.

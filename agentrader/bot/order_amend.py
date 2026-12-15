@@ -11,13 +11,14 @@ import time
 import uuid
 import re
 
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
     capture_authority, command_deadline, execution_authority, sample_authority_clock, send_mutation)
 from agentrader.bot.management import split_targets
 from agentrader.bot.order_revisions import effective_params,commit_projection
 from agentrader.bot.order_rules import validate_order
-from agentrader.bot.plans import canonical,digest,timestamp,transaction
+from agentrader.shared.records import canonical, digest, transaction
+from agentrader.shared.validation import timestamp
 from agentrader.bot.risk import number
 from agentrader.bot.v2_preflight import fresh
 
@@ -47,8 +48,8 @@ class OrderAmendments:
             from agentrader.bot.grid_runner import GridRunner
             runner=GridRunner(self.service,self.x,self.limits)
         elif s.get('engine')=='v2':
-            from agentrader.bot.v2_runner import V2Runner
-            runner=V2Runner(self.service,self.x,self.limits)
+            from agentrader.bot.single_runner import SingleRunner
+            runner=SingleRunner(self.service,self.x,self.limits)
         else:raise ValueError('Native değiştirme yalnız SINGLE/yönlü GRID v2 oturumlarında desteklenir; neutral amend henüz yok.')
         runner._scope(s)
         return s,runner

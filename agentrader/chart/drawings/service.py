@@ -14,8 +14,7 @@ from agentrader.chart.drawings.actors import DrawingActor
 from agentrader.chart.drawings.projection import SCHEMA as PROJECTION_SCHEMA,validate as validate_projection
 from agentrader.shared.market_data import INTERVALS
 from agentrader.migrations import connect
-from agentrader.bot.plans import positive
-from agentrader.chart.chart_precision import decimal_text
+from agentrader.shared.validation import positive
 from agentrader.chart.drawings.position import KINDS as POSITION_KINDS, metrics as position_metrics
 from agentrader.chart.drawings.channel import basis as channel_basis
 from agentrader.chart.drawings.channel_family import SCHEMA as FAMILY_SCHEMA, KINDS as FAMILY_KINDS, NEW_KINDS as FAMILY_NEW_KINDS, validate as validate_family

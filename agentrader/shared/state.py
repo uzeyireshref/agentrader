@@ -141,7 +141,7 @@ class StateStore:
         return False
 
     def runtime_health(self,session_id,report,observed_at,*,pause=None):
-        from agentrader.bot.plans import transaction
+        from agentrader.shared.records import transaction
         with transaction(self):
             self._write_runtime_health(session_id,report,observed_at,pause)
 

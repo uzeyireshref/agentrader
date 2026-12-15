@@ -27,8 +27,21 @@ root sahipliğinde, kalıcı veriler ve `/etc/agentrader` ayrı kalır.
 `main` push'u öncesinde yayın kaynağı ve kabul edilen adayın eşitliğini denetle.
 `[skip ci]` yalnız dokümantasyon değişikliklerine ayrılmıştır.
 
-Offline sınır testi: `python3 deploy/github/test_deploy.py` (Linux).
-Bu otomasyon yeni broker veya gerçek Binance kabulü yerine geçmez.
+## Yerel paket kabulü
+
+Linux üzerinde kilitli Python ortamında proje kökünden
+`python -m unittest discover -s deploy/github -p test_deploy.py` çalıştır.
+[Derleme](build.sh) bağımlılıkları bir kez indirir. Testler ve paket aynı
+wheel dosyalarını kullanır. Test ve paketleme süreçlerinde yalnız yerel ağ
+arayüzü açıktır. İlk bağımlılık indirme aşaması ağ gerektirir.
+
+[Paketleyici](package.py) yerel kabul raporunu doğrular. İki temiz dizinde
+aynı kaynak özetleri ve commit zamanı ile wheel üretir. Farklı wheel,
+eksik veya fazla bağımlılık ve paket kökündeki beklenmeyen dosya yayını
+durdurur. Kilit ad ve sürümü belirler. Bağımlılıkların kökeni için ayrıca
+[onaylı SHA-256 kayıtlarını](../beta/README.md#linux-wheel-kaynağı-ve-yeniden-üretim)
+karşılaştır. Geçici derleme dizinleri çıkışta temizlenir. İş akışına
+yalnız `release.tgz` aktarılır. Bu kabul finansal yürütmeyi açmaz.
 
 ## Finansal servisler kilidi tutarken
 

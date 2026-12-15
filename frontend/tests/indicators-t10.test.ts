@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from './fixtures/indicators-v2-parity.json';
-import {defaultAllIndicators,validIndicatorWorkspace,type IndicatorConfig} from '../src/indicatorConfig';
-import {indicatorSeries,sma,atr,rsi,indicatorGrid} from '../src/indicators';
+import {defaultAllIndicators,validIndicatorWorkspace,type IndicatorConfig} from '../src/indicators/indicatorConfig';
+import {indicatorSeries,sma,atr,rsi,indicatorGrid} from '../src/indicators/series';
 import type {Candle} from '../src/types';
 const rows=fixture.rows as Candle[];
 test('all five indicators and seven sources match every Python reference output',()=>{for(const c of fixture.cases){const actual=indicatorSeries(rows,c.config as IndicatorConfig,'15m');assert.equal(actual.length,c.points.length);actual.forEach((p,i)=>{assert.equal(p.time,c.points[i].time);assert.ok(Math.abs(p.value-c.points[i].value)<1e-9);});}});

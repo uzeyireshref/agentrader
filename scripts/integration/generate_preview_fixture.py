@@ -8,7 +8,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 import json,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'tests'))
+sys.path.insert(0,str(ROOT/'tests'))
 from test_signal_previews import PreviewTests
 case=PreviewTests();case.setUp()
 try:

@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {schedulePreset,scheduleError,scheduleMode,scheduleSummary} from '../src/alertSchedule.ts';
-import {alarmPayload,normalizeDefinition} from '../src/alertConditions.ts';
-import {collectEvents,type AlertEvent} from '../src/alertNotifications.ts';
+import {schedulePreset,scheduleError,scheduleMode,scheduleSummary} from '../src/alerts/alertSchedule.ts';
+import {alarmPayload,normalizeDefinition} from '../src/alerts/alertConditions.ts';
+import {collectEvents,type AlertEvent} from '../src/alerts/alertNotifications.ts';
 test('presets represent weekdays/full day and explicit custom windows with a retained zone',()=>{
  for(const mode of ['always','weekdays','workdays','custom']){const s=schedulePreset(mode,'Asia/Baku');assert.equal(scheduleMode(s),mode);assert.equal(scheduleError(s),'');assert.equal(s.timezone,'Asia/Baku');}
  const s=schedulePreset('custom','UTC');s.windows[0]={days:[4],start:'22:00',end:'04:00'};assert.equal(scheduleError(s),'');assert.match(scheduleSummary(s),/22:00–04:00/);

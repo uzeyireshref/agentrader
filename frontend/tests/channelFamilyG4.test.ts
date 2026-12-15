@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {familyModel,FamilyCalculationError,familyLogAxis} from '../src/channelFamily.ts';
-import type {Geometry} from '../src/drawings.ts';
+import {familyModel,FamilyCalculationError,familyLogAxis} from '../src/drawings/channelFamily.ts';
+import type {Geometry} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const fixture=JSON.parse(await readFile(new URL('./fixtures/channel-family-g4.json',import.meta.url),'utf8'));
 const rows=Array.from({length:40},(_,i)=>({time:fixture.start+i*900,open:100+i,high:105+i,low:95+i,close:100+i,volume:10,quote_volume:1000,close_time:(fixture.start+(i+1)*900)*1000-1,closed:true})) as Candle[];

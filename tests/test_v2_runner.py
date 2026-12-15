@@ -12,7 +12,7 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import RiskLimits, number
 from agentrader.shared.state import StateStore
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from helpers.atomic_opening import assert_atomic_opening
 from test_plan_v2 import plan_v2
 from test_v2_preflight import SnapshotExchange, snapshot
@@ -151,10 +151,10 @@ class V2RunnerTests(unittest.TestCase):
         self.plan=plan_v2()
         self.plan['entry'].update(condition='IMMEDIATE',trigger_price=None)
         self.x=ExecutionExchange()
-        self.runner=V2Runner(self.service,self.x,RiskLimits())
+        self.runner=SingleRunner(self.service,self.x,RiskLimits())
         self.snap=snapshot()
         self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        self.mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap))
+        self.mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap))
         self.mock.start()
 
     def tearDown(self):
@@ -183,7 +183,7 @@ class V2RunnerTests(unittest.TestCase):
         session = self.store.active_session(sid)
         self.assertEqual(projected_status(self.store.db, session), 'MANAGING_WITHOUT_STOP')
         self.assertIsNone(self.store.halt_reason())
-        restarted = V2Runner(self.service, self.x, self.runner.limits)
+        restarted = SingleRunner(self.service, self.x, self.runner.limits)
         sends = list(self.x.calls)
         self.assertEqual(restarted.manage(sid, True)['status'], 'without_stop')
         self.assertEqual(self.x.calls, sends)
@@ -350,7 +350,7 @@ class V2RunnerTests(unittest.TestCase):
         sid=result['session_id']
         self.store.close();self.store=StateStore(self.path)
         self.service=PlanService(self.store,'local:test')
-        self.runner=V2Runner(self.service,self.x,RiskLimits())
+        self.runner=SingleRunner(self.service,self.x,RiskLimits())
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),3)
         with self.assertRaises(ValueError):self.open()
@@ -397,7 +397,7 @@ class V2RunnerTests(unittest.TestCase):
         sid=self.store.sessions()[0]['id']
         self.store.close();self.store=StateStore(self.path)
         self.service=PlanService(self.store,'local:test')
-        self.runner=V2Runner(self.service,self.x,RiskLimits())
+        self.runner=SingleRunner(self.service,self.x,RiskLimits())
         self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
         entries=[c for c in self.x.calls if c[0]=='POST' and c[1]=='/fapi/v1/order']
         self.assertEqual(len(entries),1)
@@ -467,7 +467,7 @@ class V2RunnerTests(unittest.TestCase):
     def test_wrong_key_cannot_resume_session(self):
         self.authorize();result=self.open()
         self.x.config=Config('another-key','secret')
-        runner=V2Runner(self.service,self.x,RiskLimits())
+        runner=SingleRunner(self.service,self.x,RiskLimits())
         with self.assertRaises(ValueError):runner.manage(result['session_id'],True)
 
     def test_unapproved_and_unsupported_scope_never_submit(self):
@@ -478,7 +478,7 @@ class V2RunnerTests(unittest.TestCase):
     def test_price_or_budget_change_after_claim_blocks_entry(self):
         self.authorize()
         changed=copy.deepcopy(self.snap);changed['mark']['markPrice']='81000'
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=[self.snap,changed]):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=[self.snap,changed]):
             with self.assertRaises(ValueError):self.open()
         self.assertEqual(self.x.calls,[])
 
@@ -502,7 +502,7 @@ class V2RunnerTests(unittest.TestCase):
             if self.store.sessions():
                 self.service.cancel(self.plan['plan_id'],1,'local:test')
             return copy.deepcopy(self.snap)
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=revoke):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=revoke):
             # The second scope check immediately before sending must see revocation.
             with self.assertRaises(ValueError):self.open()
         self.assertEqual(self.x.calls,[])
@@ -527,7 +527,7 @@ class V2RunnerTests(unittest.TestCase):
     def test_definite_unsent_entry_can_retire_after_flat_read(self):
         self.authorize()
         changed=copy.deepcopy(self.snap);changed['mark']['markPrice']='81000'
-        with patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=[self.snap,changed]):
+        with patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=[self.snap,changed]):
             with self.assertRaises(ValueError):self.open()
         sid=self.store.sessions()[0]['id']
         self.x.amount=number('0.001')
@@ -571,7 +571,7 @@ class V2RunnerTests(unittest.TestCase):
                          ['LIMIT','STOP_MARKET','TAKE_PROFIT_MARKET'])
 
     def test_initial_stop_read_budget_defers_without_replaying_filled_entry(self):
-        from agentrader.bot.v2_runner import validate_before_send
+        from agentrader.bot.execution_runner import validate_before_send
         from agentrader.shared.transport import RequestBudgetExpired
 
         self.authorize()
@@ -587,7 +587,7 @@ class V2RunnerTests(unittest.TestCase):
                 raise RequestBudgetExpired('GET')
             return validate_before_send(exchange,proposals,*args,**kwargs)
 
-        with patch.object(self.x,'request',side_effect=count_dispatch), patch('agentrader.bot.v2_runner.validate_before_send',side_effect=guard):
+        with patch.object(self.x,'request',side_effect=count_dispatch), patch('agentrader.bot.execution_runner.validate_before_send',side_effect=guard):
             report=self.open()
         self.assertEqual(report['state'],'MONITOR_BUDGET_DEFERRED')
         self.assertIsNone(self.store.halt_reason())
@@ -726,7 +726,7 @@ class V2RunnerTests(unittest.TestCase):
 
     def test_growing_limit_survives_restart_and_two_more_fills(self):
         sid,order=self._growing_entry()
-        self.runner=V2Runner(self.service,self.x,RiskLimits())
+        self.runner=SingleRunner(self.service,self.x,RiskLimits())
         delta=number('0.0001')
         self.x.amount+=delta
         self.x.trades.append(dict(orderId=order['orderId'],qty=str(delta),side=order['side']))
@@ -1051,7 +1051,7 @@ class V2RunnerTests(unittest.TestCase):
             self.runner.manage(sid, True)
         except ExchangeError as error:
             self.assertEqual(error.delivery_status, 'UNKNOWN')
-        runner = V2Runner(self.service, self.x, self.runner.limits)
+        runner = SingleRunner(self.service, self.x, self.runner.limits)
         # The worker will not call manage while delivery is unresolved.
         from agentrader.bot.uncertainty import uncertain_financial
         self.assertTrue(uncertain_financial(self.store))
@@ -1088,7 +1088,7 @@ class V2RunnerTests(unittest.TestCase):
                 self.assertTrue(monitor_baseline_reconciled(preview, sid))
                 self.assertEqual(preview['missing'], [old['clientAlgoId']])
                 self.assertEqual(before, self.x.calls)
-                runner = V2Runner(self.service, self.x, self.runner.limits)
+                runner = SingleRunner(self.service, self.x, self.runner.limits)
                 for _ in range(2):
                     self.assertEqual(runner.manage(sid, True)['status'], 'protected')
                 post, = self.x.calls[len(before):]
@@ -1184,7 +1184,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertEqual(self.runner.manage(sid, True)['state'], 'EXIT_DELIVERY_PENDING')
         self.assertEqual(len(self.x.calls), 3)
         self.x.orders[cid] = sale
-        runner = V2Runner(self.service, self.x, RiskLimits())
+        runner = SingleRunner(self.service, self.x, RiskLimits())
         self.assertEqual(runner.manage(sid, True)['state'], 'EXIT_SUBMITTED')
         self.assertEqual(number(self.x.calls[-1][2]['quantity']), late)
         self.assertEqual(self.store.intent(cid)['state'], 'UNKNOWN')
@@ -1320,7 +1320,7 @@ class V2RunnerTests(unittest.TestCase):
         self.assertFalse(report['executed'])
         self.assertEqual(len(self.runner._session(sid)['exits']),1)
         remaining = self.x.amount
-        runner = V2Runner(self.service, self.x, RiskLimits())
+        runner = SingleRunner(self.service, self.x, RiskLimits())
         self.assertEqual(runner.manage(sid, True)['state'],'EXIT_SUBMITTED')
         self.assertEqual(number(self.x.calls[-1][2]['quantity']),remaining)
         self.assertEqual(self.x.amount,0)

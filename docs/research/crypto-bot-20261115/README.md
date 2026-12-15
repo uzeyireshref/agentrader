@@ -1,5 +1,16 @@
 # Crypto bot araştırması ve Agentrader yetenek değerlendirmesi
 
+## Tarihli araştırma girdileri
+
+15 Aralık 2026 tarihinde işlem denetimi, yaşam döngüsü ve yetenek matrisindeki yerel kod referansları yenilendi. Tarihli destek sınıfları, iş akışı ve borsa kabulleri yeniden değerlendirilmedi. Güncel yol tanıkları aynı adresi kullanan farklı HTTP yöntemlerini de içerebilir. Eski `v2_runner` artık [SINGLE](../../../agentrader/bot/single_runner.py) ve [ortak yürütme](../../../agentrader/bot/execution_runner.py) arasında bölünüyor. Demo araçları [kabul paketinde](../../../agentrader/acceptance/).
+
+İşlem kapsamını araştırırken [ürün karşılaştırmasını](CROSS-PRODUCT-COMPARISON.md), [işlem envanterini](CROSS-PRODUCT-INVENTORY.md) ve [yetenek matrisini](cross-product-capability-matrix.json) birlikte değerlendir. Bunlar çalışma zamanı yetkisi vermez.
+
+- Vadeli işlemler için [USD-M ilk bulguları](USD-M-EMIR-ILK-BULGULAR.md), [COIN-M kapsamı](COIN-M-CONTRACT-START.md) ve [COIN-M emirleri](COIN-M-ORDER-REVIEW.md).
+- Diğer ürünler için [Spot sözleşmeleri](SPOT-CONTRACT-REVIEW.md), [Portfolio Margin envanteri](PORTFOLIO-MARGIN-INVENTORY.md) ve [marjin hesap senaryoları](margin-account-scenarios.json).
+
+## Kasım 2026 teslimleri
+
 **Geliştirme başladı:** [24 paketlik uygulama planı](../../development/exchange-operations-20261115/PLAN.md) ve [ilerleme kaydı](../../development/exchange-operations-20261115/PROGRESS.md). Aşağıdaki araştırma sonuçları tarihli başlangıç kanıtıdır. G01 ile ACK/RESULT yanıt tercihi normal V2 SINGLE girişine eklendi.
 
 **Güncel kapanış denetimi:** [5–8 araştırma teslimi](RESEARCH-CLOSURE-5-8.md), [birleşik açıklar](FINAL-GAP-REGISTER.md), [repo/skill kararı](REPOSITORY-SELECTION.md). Başlangıç 555 kayda 3 resmi CM ek işlem bulundu. Tam sözleşmesi açık kalan alanlar kapanış raporunda belirtilmiştir.
@@ -16,12 +27,12 @@
 
 | Ölçüm | Sonuç | Kanıt |
 |---|---|---|
-| Mevcut Python regresyon paketi | 1.262 test, 137,326 saniye, OK | [Çalıştırma kaydı](../../../reports/crypto-bot-research-20261115/validation-summary.json) |
+| Mevcut Python regresyon paketi | 1.262 test, 137,326 saniye, OK | Çalıştırma kaydı (yerel çıktı `../../../reports/crypto-bot-research-20261115/validation-summary.json`) |
 | Araştırma senaryo kataloğu | 128 somut senaryo | [Senaryolar](SCENARIOS.md), [JSON katalog](scenario-catalog.json) |
-| Kod ve tekil test tanığı eşleştirilen senaryo | 64 senaryonun 64 regresyonu geçti | [Yetenek denetimi](../../../reports/crypto-bot-research-20261115/capability-audit.json) |
+| Kod ve tekil test tanığı eşleştirilen senaryo | 64 senaryonun 64 regresyonu geçti | Yetenek denetimi (yerel çıktı `../../../reports/crypto-bot-research-20261115/capability-audit.json`) |
 | Uçtan uca geliştirme açığı belirlenen senaryo | 64 | CB-065–CB-128 |
 | Demo aktif USDT perpetual evreni | 528 sembol | [Sembol ve filtre snapshotı](market-universe.json) |
-| Sembol başına emir doğrulama ölçümü | 527 sembolde 8.432 kontrol geçti | [Emir sözleşmesi denetimi](../../../reports/crypto-bot-research-20261115/market-contract-audit.json) |
+| Sembol başına emir doğrulama ölçümü | 527 sembolde 8.432 kontrol geçti | Emir sözleşmesi denetimi (yerel çıktı `../../../reports/crypto-bot-research-20261115/market-contract-audit.json`) |
 | Veri nedeniyle tamamlanamayan ölçüm | SXPUSDT için 16 kontrol | Mark fiyatı ile minimum fiyat filtresi uyuşmazlığı |
 | İncelenen GitHub deposu | 16 | [Metadata snapshotı](github-repositories.json) |
 | Skill değerlendirmesi | ccxt-python kaldırıldı | Mevcut doğrudan Binance adaptörü geliştirme hedefi için gerekli görülmedi |
@@ -98,7 +109,7 @@ Her uygun sembolde sekiz kabul ve sekiz ret kontrolü uygulandı.
 - SXPUSDT snapshotında mark fiyatı 0.00006630, minimum fiyat ve tick 0.0001. Bu nedenle ilgili 16 kontrol veri engeli olarak ayrıldı. Başlangıçta bu durum ölçüm aracında sıfıra bölme üretti. Araç şimdi uyuşmazlığı INPUT_DATA_BLOCKED olarak raporluyor.
 - Toplam planlanan 8.448 kontrolün 16’sı bekliyor. Bu kısmi sonuç nedeniyle ölçüm komutu 1 çıkış kodu verir. Çıktıdaki record_count alanı 8.433 rapor satırını sayar. case_count ve executed_case_count 8.432 yürütülen kontrolü, blocked_case_count 16 bekleyen kontrolü gösterir.
 
-Bu turdaki borsa gözlemleri halka açık veri sorgularıdır. Sembol bazında gerçek emir kabulü, dolum kalitesi, strateji getirisi ve 528 eşzamanlı oturum performansı henüz ölçülmedi. Bu alanların kabul durumu raporlarda NOT_RUN olarak tutulur. [Ayrıntılı sonuç](../../../reports/crypto-bot-research-20261115/market-contract-audit.json)
+Bu turdaki borsa gözlemleri halka açık veri sorgularıdır. Sembol bazında gerçek emir kabulü, dolum kalitesi, strateji getirisi ve 528 eşzamanlı oturum performansı henüz ölçülmedi. Bu alanların kabul durumu raporlarda NOT_RUN olarak tutulur. Ayrıntılı sonuç (yerel çıktı `../../../reports/crypto-bot-research-20261115/market-contract-audit.json`)
 
 ## İşlem fırsatlarını araştırma yöntemi
 

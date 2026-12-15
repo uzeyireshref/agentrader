@@ -1,6 +1,5 @@
 """Explicit local provenance attestation. Never called by normal store opening."""
 from contextlib import closing
-import hashlib
 import json
 from pathlib import Path
 import re

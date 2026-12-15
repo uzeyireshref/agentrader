@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import reference from './fixtures/geometry-parity.json';
 import {decimalRational,exactDecimal,snapPrice,onTick,fibonacciPrice,displayNumber} from '../src/exactGeometry';
-import {timeToLogical,type Geometry} from '../src/drawings';
-import {moveGeometry} from '../src/drag';
-import {editGeometry} from '../src/editGeometry';
+import {timeToLogical,type Geometry} from '../src/drawings/model';
+import {moveGeometry} from '../src/drawings/drag';
+import {editGeometry} from '../src/drawings/editGeometry';
 import type {Candle} from '../src/types';
 
 const rows=reference.grid.map(time=>({time})) as Candle[];

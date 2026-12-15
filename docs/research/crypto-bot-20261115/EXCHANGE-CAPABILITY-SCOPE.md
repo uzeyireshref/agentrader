@@ -2,7 +2,7 @@
 
 15 Kasım 2026. Kullanıcının hedefi, verdiği borsa işlem talimatlarının yazılım tarafından eksiksiz uygulanabilmesi. İncelemenin ölçüsü her ürünün işlemleri, parametreleri, hesap durumları ve hata sonrası tamamlanma davranışıdır. Önceki rapordaki strateji seçimi ve kârlılık araştırması bu hedefin kabul ölçütlerini karşılamıyordu.
 
-Bu turda mevcut USD-M REST kataloğundaki 95 işlem güncel adaptör ve kaynak koduyla tekrar eşleştirildi. Parametre desteğini ölçmek için 12 çevrimdışı örnek yürütüldü. Sonuçlar [işlem envanterinde](EXCHANGE-OPERATIONS.md) ve [makine tarafından okunabilir kanıtta](../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json) bulunuyor.
+Bu turda mevcut USD-M REST kataloğundaki 95 işlem güncel adaptör ve kaynak koduyla tekrar eşleştirildi. Parametre desteğini ölçmek için 12 çevrimdışı örnek yürütüldü. Sonuçlar [işlem envanterinde](EXCHANGE-OPERATIONS.md) ve makine tarafından okunabilir kanıtta (yerel çıktı `../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json`) bulunuyor.
 
 | Ölçüm | Sonuç | Anlamı |
 |---|---|---|

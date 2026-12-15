@@ -7,7 +7,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 
 import json,os,socket,subprocess,sys,tempfile,time,traceback,math,argparse
 from pathlib import Path
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 import httpx
 from playwright.sync_api import sync_playwright
 from scripts.integration.chart_tool_matrix_cases import drawing_cases,candles,START,STEP

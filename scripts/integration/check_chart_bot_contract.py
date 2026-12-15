@@ -7,7 +7,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 
 import hashlib,json,sys,tempfile
 from pathlib import Path
-ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
+ROOT=Path(__file__).resolve().parents[2]
 from agentrader.shared.market_environment import SOURCE,ENVIRONMENT
 from agentrader.chart.chart_market import ChartMarket
 from agentrader.shared.market_feed import FeedState

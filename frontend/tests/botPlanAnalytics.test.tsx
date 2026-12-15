@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {act} from 'react';
-import BotPlanAnalytics from '../src/BotPlanAnalytics';
-import {initialBotDraft} from '../src/botPrototype';
+import BotPlanAnalytics from '../src/trading/BotPlanAnalytics';
+import {previewBotDraft} from '../src/trading/orderDraft';
 
 const sessionWork = { owner: 'analytics-fixture', signal: new AbortController().signal };
 
@@ -18,7 +18,7 @@ test('only explicit calculations use the server, edits hide old values',async(t)
   if(fail)throw Error('test connection lost');
   return new Response(JSON.stringify({job_id:'analytics-test',state:'SUCCEEDED',result:{state:'READY',symbol:'BTCUSDT',observed_at:Date.now()/1000,mark_time:Date.now(),mark_price:'80000',quantity:'0.001',initial_margin:'20',fee_reserve:'0.4',target_gross:'40',target_after_fee_reserve:'39.6',target_roe_percent:'198',stop_after_fee_reserve:'-20.4',reward_risk:'1.94',liquidation:[{direction:'LONG',estimated_liquidation:'70000'},{direction:'SHORT',estimated_liquidation:'0'}],strategy:'SINGLE',execution_authorized:false,order_sent:false}}));
  };
- const render=(active=true,enabled=true,draft=initialBotDraft)=>root.render(<BotPlanAnalytics {...sessionWork} draft={draft} active={active} enabled={enabled} onQuote={data=>quotes.push(data.mark_price)} readGate={readGate}/>);
+ const render=(active=true,enabled=true,draft=previewBotDraft)=>root.render(<BotPlanAnalytics {...sessionWork} draft={draft} active={active} enabled={enabled} onQuote={data=>quotes.push(data.mark_price)} readGate={readGate}/>);
  const tick=async(ms:number)=>act(async()=>{t.mock.timers.tick(ms);});
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:stamp});
@@ -27,7 +27,7 @@ test('only explicit calculations use the server, edits hide old values',async(t)
   await calculate();assert.equal(actions.length,0);readGate.current=false;
   await act(async()=>render());await tick(60000);assert.equal(actions.length,0);await calculate();
   assert.deepEqual(actions,['ANALYZE_PLAN']);assert.match(host.textContent!,/39,6/);assert.match(host.textContent!,/70.000/);assert.match(host.textContent!,/Pozitif eşik hesaplanmadı/);
-  const changed={...initialBotDraft,entry:'90001'};await act(async()=>render(true,true,changed));
+  const changed={...previewBotDraft,entry:'90001'};await act(async()=>render(true,true,changed));
   assert.doesNotMatch(host.textContent!,/39,6/);await tick(2000);assert.equal(actions.length,1);await calculate();assert.equal(actions.length,2);
   await act(async()=>render(false,true,changed));await tick(30000);assert.equal(actions.length,2);
   await act(async()=>render(true,false,changed));assert.doesNotMatch(host.textContent!,/39,6/);await tick(30000);assert.equal(actions.length,2);
@@ -45,14 +45,14 @@ test('a below-minimum grid scenario shows its numbers together with execution co
  const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
  Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
  const {createRoot}=await import('react-dom/client');const root=createRoot(document.getElementById('root')!),original=globalThis.fetch;
- const {defaultGrid}=await import('../src/botPrototype');const actions:string[]=[];
+ const {defaultGrid}=await import('../src/trading/orderDraft');const actions:string[]=[];
  globalThis.fetch=async(_url,init)=>{
   actions.push(JSON.parse(String(init?.body)).action);
   return new Response(JSON.stringify({state:'SUCCEEDED',result:{state:'SCENARIO',symbol:'BTCUSDT',observed_at:Date.now()/1000,calculated_at:Date.now()/1000,mark_time:Date.now()-20000,mark_price:'63500',requested_budget:'10',initial_margin:'1',notional_ceiling:'10',fee_reserve:'.02',theoretical:true,theoretical_quantity:'.0000714',rounded_quantity:'0',strategy:'GRID',constraints:['ACCOUNT_SETTINGS_MISMATCH','GRID_BUDGET_TOO_SMALL'],execution_authorized:false,order_sent:false}}));
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
-  await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={{...initialBotDraft,kind:'GRID',grid:{...defaultGrid,budget:'10'}}} active enabled/>));
+  await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={{...previewBotDraft,kind:'GRID',grid:{...defaultGrid,budget:'10'}}} active enabled/>));
   await act(async()=>document.querySelector('button')!.click());
   const metric=(label:string)=>[...document.querySelectorAll('dl>div')].find(e=>e.querySelector('dt')?.textContent?.startsWith(label))?.querySelector('dd')?.textContent;
   assert.match(document.body.textContent!,/güncel piyasa fiyatı değildir/);assert.equal(metric('Başlangıç teminatı'),'1');assert.equal(metric('Lot adımına göre miktar'),'0');
@@ -73,7 +73,7 @@ test('account settings copy is explicit, freshness gated and never changes the a
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
-  await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={initialBotDraft} active enabled onApplyAccountSettings={v=>copies.push(v)}/>));
+  await act(async()=>root.render(<BotPlanAnalytics {...sessionWork} draft={previewBotDraft} active enabled onApplyAccountSettings={v=>copies.push(v)}/>));
   await act(async()=>host.querySelector('button')!.click());
   const button=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='Hesaptaki ayarları taslağa aktar')!;
   const metric=(name:string)=>[...host.querySelectorAll('dt')].find(el=>el.textContent?.startsWith(name))?.nextElementSibling?.textContent;
@@ -105,7 +105,7 @@ test('an analytics response from retired session work is discarded',async(t)=>{
  };
  try{
   t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
-  await act(async()=>root.render(<BotPlanAnalytics draft={initialBotDraft} active enabled owner="previous-owner" signal={previous.signal}/>));
+  await act(async()=>root.render(<BotPlanAnalytics draft={previewBotDraft} active enabled owner="previous-owner" signal={previous.signal}/>));
   await act(async()=>host.querySelector('button')!.click());
   previous.abort();
   await act(async()=>finish(Response.json({state:'SUCCEEDED',result:{
@@ -117,9 +117,9 @@ test('an analytics response from retired session work is discarded',async(t)=>{
 
 test('a rejected or incomplete nominal draft retains only independently priced outcomes',async()=>{
  const {renderToStaticMarkup}=await import('react-dom/server');
- const {default:TicketEstimate}=await import('../src/TicketEstimate');
- const {defaultExecution}=await import('../src/botPrototype');
- const draft={...initialBotDraft,amount:'4000',entry:'',stop:'40000',target:'',orderType:'MARKET' as const,
+ const {default:TicketEstimate}=await import('../src/trading/TicketEstimate');
+ const {defaultExecution}=await import('../src/trading/orderDraft');
+ const draft={...previewBotDraft,amount:'4000',entry:'',stop:'40000',target:'',orderType:'MARKET' as const,
   execution:{...defaultExecution,leverage:'80',margin:'CROSSED' as const}};
  const render=(d=draft,mark?:string)=>new JSDOM(renderToStaticMarkup(<TicketEstimate draft={d} mark={mark}/>)).window.document.body.textContent!;
  assert.match(render(),/50,00 USDT/);
@@ -134,9 +134,9 @@ test('a rejected or incomplete nominal draft retains only independently priced o
 });
 
 test('analysis and preview serialize the visible stop after a protection dependency changes',async()=>{
- const {draftForServer}=await import('../src/botApi');
- const {defaultExecution}=await import('../src/botPrototype');
- const disabled={...initialBotDraft,stopEnabled:false};
+ const {draftForServer}=await import('../src/trading/botApi');
+ const {defaultExecution}=await import('../src/trading/orderDraft');
+ const disabled={...previewBotDraft,stopEnabled:false};
  for (const patch of [{execution:{...defaultExecution,margin:'CROSSED' as const}},
    {sizing:'MAX_LOSS' as const},{trailing:{activation:'90000',distance:'50',step:'5',nativeStop:false}},{breakEven:'1'}]) {
   assert.equal(draftForServer({...disabled,...patch}).stopEnabled,true);
@@ -146,7 +146,7 @@ test('analysis and preview serialize the visible stop after a protection depende
 });
 
 test('Mark stream is display-only, isolates symbols and closes on hide',async()=>{
- const {useMarkStream,readMark}=await import('../src/markStream');
+ const {useMarkStream,readMark}=await import('../src/trading/markStream');
  const now=Date.now();
  const frame={type:'MARK_PRICE',symbol:'ETHUSDT',price:'1450.25',time:now};
  const packet=JSON.stringify({...frame,time:now+1200,stream_started_at:now+1300});

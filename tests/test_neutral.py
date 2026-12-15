@@ -13,8 +13,9 @@ from unittest.mock import patch
 from helpers.clock import stable_wall_clock
 
 from agentrader.bot.account_ownership import AccountOwnership
-from agentrader.shared.exchange import ExchangeError
-from agentrader.bot.neutral_plan import compile_neutral,validate_neutral
+from agentrader.shared.errors import ExchangeError
+from agentrader.bot.neutral_plan import compile_neutral
+from agentrader.bot.plan_v2 import validate_neutral
 from agentrader.bot.neutral_runner import NeutralGridRunner
 from agentrader.bot.plan_execution import run_plan
 from agentrader.bot.plans import PlanService
@@ -656,14 +657,14 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls),before);self.store.save_session(original)
 
     def test_same_account_peer_single_remains_untouched_on_neutral_close(self):
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
         self.limits=replace(self.limits,max_positions=3,max_notional=Decimal('600'))
         self.runner=NeutralGridRunner(self.service,self.x,self.limits);sid=self.start()
         p=plan_v2();p.update(plan_id='eth-peer',symbol='ETHUSDT',position_mode='hedge',
                              created_at=self.plan['created_at'],expires_at=self.plan['expires_at'])
         p['entry'].update(condition='IMMEDIATE',trigger_price=None)
         created=self.service.create(p,'local:test');self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
-        peer=V2Runner(self.service,self.x,self.limits);peer_id=peer.open(p['plan_id'],1,True)['session_id']
+        peer=SingleRunner(self.service,self.x,self.limits);peer_id=peer.open(p['plan_id'],1,True)['session_id']
         protected={cid:copy.deepcopy(a) for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'}
         self.x.fill(self.order(0));self.runner.manage(sid,True)
         self.runner.stop(sid,close_position=True,execute=True);self.close_until_flat(sid)

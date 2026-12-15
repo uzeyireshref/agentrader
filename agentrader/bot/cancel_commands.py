@@ -4,9 +4,10 @@ import re
 import time
 
 from agentrader.bot.cancellation_schema import V2_CANCELLATIONS_DDL
-from agentrader.bot.plans import canonical,digest,exact_fields,transaction
+from agentrader.shared.records import canonical, digest, transaction
+from agentrader.shared.validation import exact_fields
 from agentrader.bot.risk import number,RiskLimits
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 
 SELECTED='CANCEL_SELECTED_ORDERS';SYMBOL='CANCEL_SYMBOL_ORDERS';ACCOUNT='CANCEL_ACCOUNT_ORDERS'
 OPERATIONS={SELECTED,SYMBOL,ACCOUNT}
@@ -38,7 +39,7 @@ def schema(db):
 def owned_index(commands):
     """Local immutable authority only; a client prefix/intent alone is not ownership."""
     from agentrader.bot.plans import PlanService
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.bot.grid_runner import GridRunner
     from agentrader.bot.neutral_runner import NeutralGridRunner
     index={}
@@ -65,7 +66,7 @@ def owned_index(commands):
                 for proposal in s.get('exits',[]):add(s,proposal,'SESSION_ORDER')
             continue
         if s.get('account_ref')!=commands.account_ref:continue
-        runner={'v2':V2Runner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[engine](service,commands.x,RiskLimits())
+        runner={'v2':SingleRunner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[engine](service,commands.x,RiskLimits())
         runner._scope(s)
         proposals=([s['prepared']['entry']]+s['exits'] if engine=='v2' else [r['proposal'] for r in s['orders']])
         for proposal in proposals:add(s,proposal['params'],'SESSION_ORDER')

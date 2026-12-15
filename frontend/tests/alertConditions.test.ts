@@ -1,6 +1,8 @@
+import {alertSources} from '../src/alerts/OperandField';
+import type {Drawing} from '../src/drawings/model';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeDefinition,alarmPayload,defaultCondition,isBand,isMovement,operators,operandName} from '../src/alertConditions.ts';
+import {normalizeDefinition,alarmPayload,defaultCondition,isBand,isMovement,operators,operandName} from '../src/alerts/alertConditions.ts';
 test('legacy price alert migrates losslessly to one compound condition without changing the saved definition',()=>{
  const d={name:'Legacy',symbol:'BTCUSDT',interval:'15m',operator:'cross_down',price:'123.45',frequency:'once',expires_at:null,message:'Note'},before=structuredClone(d),v=normalizeDefinition(d);
  assert.equal(v.schema,'technical-alert/2');assert.equal(v.match,'all');assert.deepEqual(v.conditions,[{...defaultCondition(),operator:'cross_down',right:{type:'value',value:'123.45'}}]);assert.deepEqual(d,before);
@@ -19,4 +21,23 @@ test('intrabar payload resolves every condition interval and roundtrips without 
  const base=normalizeDefinition({name:'Live',symbol:'BTCUSDT',interval:'5m',operator:'above',price:'100',frequency:'once',expires_at:null,message:''});
  const live=alarmPayload({...base,evaluation:'intrabar',frequency:'minute'},'Live');assert.equal(live.schema,'technical-alert/4');assert.equal(live.conditions[0].interval,'5m');assert.equal(normalizeDefinition(live).frequency,'minute');assert.equal(live.evaluation,'intrabar');
  const close=alarmPayload({...live,evaluation:undefined,frequency:'bar_close'},'Close');assert.equal(close.schema,'technical-alert/3');assert(!('evaluation' in close));assert.equal(close.frequency,'bar_close');const old=alarmPayload(base,'Old');assert.equal(old.schema,'technical-alert/2');assert.equal(old.frequency,'once');assert(!('evaluation' in old));
+});
+
+test('alert sources preserve drawing snapshots and exclude deleted and unrelated symbols', () => {
+  const geometry = {kind:'fibonacci', symbol:'BTCUSDT', label:'plan'};
+  const drawing = {drawing_id:'a', geometry};
+  const drawings = [
+    drawing,
+    {...drawing, drawing_id:'deleted', deleted:true},
+    {...drawing, drawing_id:'other', geometry:{...geometry, symbol:'ETHUSDT'}},
+  ] as Drawing[];
+  const sources = alertSources([], drawings, 'BTCUSDT', true);
+  assert.equal(sources.find(s => s.key === 'market:close')?.label, 'Fiyat · Son değer');
+  const levels = sources.filter(s => s.operand.type === 'drawing');
+  assert.deepEqual(levels.map(s => s.key),
+    ['0','0.236','0.382','0.5','0.618','0.786','1'].map(r => 'drawing:a:value:' + r));
+  geometry.label = 'edited';
+  const saved = levels[0].operand;
+  assert.ok(saved.type === 'drawing');
+  assert.equal(saved.geometry.label, 'plan');
 });

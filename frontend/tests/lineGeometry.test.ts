@@ -1,6 +1,6 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {clipExtendedLine,linePriceAt,verifiedLineGrid} from '../src/lineGeometry.ts';
-import {displayNumber} from '../src/exactGeometry.ts';import type {Geometry} from '../src/drawings.ts';import type {Candle} from '../src/types.ts';
+import {clipExtendedLine,linePriceAt,verifiedLineGrid} from '../src/drawings/lineGeometry.ts';
+import {displayNumber} from '../src/exactGeometry.ts';import type {Geometry} from '../src/drawings/model.ts';import type {Candle} from '../src/types.ts';
 const rows=Array.from({length:8},(_,i)=>({time:1800000000+i*900} as Candle));
 const line=(kind:Geometry['kind']='ray',reverse=false):Geometry=>({schema:'chart-line/1',kind,symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'ray',anchors:(reverse?[{time:rows[4].time,price:'110.75'},{time:rows[2].time,price:'100.25'}]:[{time:rows[2].time,price:'100.25'},{time:rows[4].time,price:'110.75'}]).slice(0,kind==='horizontal_ray'?1:2)});
 test('line exact prices match independent forward/backward canonical examples',()=>{assert.equal(displayNumber(linePriceAt(line(),rows,rows[6].time,'15m')),121.25);assert.equal(displayNumber(linePriceAt(line('ray',true),rows,rows[0].time,'15m')),89.75);assert.equal(displayNumber(linePriceAt(line('extended_line'),rows,rows[0].time,'15m')),89.75);assert.throws(()=>linePriceAt(line(),rows,rows[1].time,'15m'),/OUT_OF_SCOPE/);});

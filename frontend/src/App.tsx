@@ -1,23 +1,24 @@
+import MarketPanel from "./chart/MarketPanel";
 import {
   captureTimeViewport,
   initialTimeViewport,
   restoreTimeViewport,
   scrollToLatestCandle,
   type TimeViewport,
-} from "./chartViewport";
-import { createChartViewportSession, type ChartViewportMemory } from "./chartViewportSession";
-import { ChartDisplayCache } from './chartDisplayCache';
+} from "./chart/chartViewport";
+import { createChartViewportSession, type ChartViewportMemory } from "./chart/chartViewportSession";
+import { ChartDisplayCache } from './chart/chartDisplayCache';
 import { steps } from "./evidence";
-import GoToDateDialog from "./GoToDateDialog";
-import CandleCountdown from "./CandleCountdown";
-import { historyLoadLabels, type HistoryLoadState } from "./historyLoad";
+import GoToDateDialog from "./chart/GoToDateDialog";
+import CandleCountdown from "./chart/CandleCountdown";
+import { historyLoadLabels, type HistoryLoadState } from "./chart/historyLoad";
 import DeferredPanel from "./DeferredPanel";
-import { startChartMarketSession } from "./chartMarketSession";
-import { useIndicatorLayers } from "./useIndicatorLayers";
-import { installChartGestures } from "./chartGestures";
-const DrawingClipboard = lazy(() => import("./DrawingClipboard"));
-import { candleCoordinate, candleLogicalAt } from "./chartTime";
-import { drawingTimeAt } from "./drawingTime";
+import { startChartMarketSession } from "./chart/chartMarketSession";
+import { useIndicatorLayers } from "./indicators/useIndicatorLayers";
+import { installChartGestures } from "./chart/chartGestures";
+const DrawingClipboard = lazy(() => import("./drawings/DrawingClipboard"));
+import { candleCoordinate, candleLogicalAt } from "./chart/chartTime";
+import { drawingTimeAt } from "./drawings/drawingTime";
 import { useUiSession } from "./useUiSession";
 import type { UiPolicy } from "./uiSession";
 import {
@@ -25,9 +26,9 @@ import {
   marketSource,
   marketEnvironment,
 } from "./marketEnvironment";
-import { useAlertNotifications } from "./useAlertNotifications";
-import AlertNotificationToasts from "./AlertNotificationToasts";
-const Alerts = lazy(() => import("./Alerts"));
+import { useAlertNotifications } from "./alerts/useAlertNotifications";
+import AlertNotificationToasts from "./alerts/AlertNotificationToasts";
+const Alerts = lazy(() => import("./alerts/Alerts"));
 import {
   familyKinds,
   familyNames,
@@ -36,23 +37,23 @@ import {
   validateFamily,
   isPitchfork,
   type FamilyKind,
-} from "./channelFamily";
+} from "./drawings/channelFamily";
 const ReplayValidation = lazy(() => import("./ReplayValidation"));
 const LocalEventHistory = lazy(() => import("./LocalEventHistory"));
 const RuleBindings = lazy(() => import("./RuleBindings"));
-const WorkspaceTemplates = lazy(() => import("./WorkspaceTemplates"));
-import { useChartProfiles } from "./useChartProfiles";
+const WorkspaceTemplates = lazy(() => import("./chart/WorkspaceTemplates"));
+import { useChartProfiles } from "./chart/useChartProfiles";
 import {
   defaultChartView,
   type ChartView,
   type ChartTemplate,
   type ChartProfile,
-} from "./chartProfiles";
-import { indicatorName } from "./indicatorConfig";
-const IndicatorSettings = lazy(() => import("./IndicatorSettings"));
-import { useIndicatorConfig } from "./useIndicatorConfig";
-import { annotationKinds } from "./annotations";
-import ViewScaleControl from "./ViewScaleControl";
+} from "./chart/chartProfiles";
+import { indicatorName } from "./indicators/indicatorConfig";
+const IndicatorSettings = lazy(() => import("./indicators/IndicatorSettings"));
+import { useIndicatorConfig } from "./indicators/useIndicatorConfig";
+import { annotationKinds } from "./drawings/annotations";
+import ViewScaleControl from "./chart/ViewScaleControl";
 import {
   readViewScale,
   saveViewScale,
@@ -60,38 +61,28 @@ import {
   supportsView,
   scaleBlockMessage,
   type ViewScale,
-} from "./viewScale";
+} from "./chart/viewScale";
 import {
   legacyFibLevels,
   extensionFibLevels,
   validateFibonacci,
-} from "./fibonacci";
-import { channelBasis } from "./channel";
-import { positionMetrics, defaultPositionParams } from "./position";
+} from "./drawings/fibonacci";
+import { channelBasis } from "./drawings/channel";
+import { positionMetrics, defaultPositionParams } from "./drawings/position";
 import { decimalRational, subtract } from "./exactGeometry";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import Icon from "./ChartIcon";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import Icon from "./chart/ChartIcon";
 import ShellMenu from "./ShellMenu";
-import ChartCommandDialog, { type CommandMode } from "./ChartCommandDialog";
+import ChartCommandDialog, { type CommandMode } from "./chart/ChartCommandDialog";
 import {
   installShellShortcuts,
   readSymbolList,
-  searchMarkets,
   type ToolKind,
-} from "./chartCommands";
+} from "./chart/chartCommands";
 import "./terminal.css";
-import "./botTerminal.css";
-import "./botConnectedLayout.css";
-import {createLiveBotDraft} from './botLiveDraft';
-import { initialBotDraft, type BotDraft } from "./botPrototype";
-import {ChartMark} from './markStream';
-const BotPrototype = lazy(() => import("./BotTerminal"));
-const BotConnected = lazy(() => import("./BotConnected"));
-const BotTerminal =
-  new URLSearchParams(location.search).get("mode") === "preview"
-    ? BotPrototype
-    : BotConnected;
-import { draftFromDrawing } from "./botChartBridge";
+import "./trading/botTerminal.css";
+import "./trading/botConnectedLayout.css";
+import TradingWorkspace from "./trading/TradingWorkspace";
 import {
   createChart,
   CandlestickSeries,
@@ -102,40 +93,40 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { magnetPrice } from "./indicators";
-import { ChartSeriesWriter } from "./seriesWriter";
-import { RenderRecovery } from "./renderRecovery";
+import { magnetPrice } from "./indicators/series";
+import { ChartSeriesWriter } from "./chart/seriesWriter";
+import { RenderRecovery } from "./chart/renderRecovery";
 import { checkFreshness } from "./freshness";
-import { navigationOptions, installDominantWheel } from "./chartNavigation";
-import { installChartKeyboard } from "./chartKeyboard";
-import { installCreationCancellation } from "./creationCancellation";
+import { navigationOptions, installDominantWheel } from "./chart/chartNavigation";
+import { installChartKeyboard } from "./chart/chartKeyboard";
+import { installCreationCancellation } from "./drawings/creationCancellation";
 import AlignmentPanel from "./AlignmentPanel";
 import PerformancePanel from "./PerformancePanel";
-import DrawingLayer from "./DrawingLayer";
-import DrawingInteraction from "./DrawingInteraction";
-import {DrawingPreview} from './drawingPreview';
-import DrawingToolbar from "./DrawingToolbar";
-import { installDrawingShortcuts } from "./drawingShortcuts";
-import DrawingPanel from "./DrawingPanel";
-import OhlcReadout from "./OhlcReadout";
-import DataWindow from "./DataWindow";
-import { candleAt, marketReadiness, statusLabels } from "./chartReadiness";
-import PriceScaleControl from "./PriceScaleControl";
-import PaneLegends from "./PaneLegends";
+import DrawingLayer from "./drawings/DrawingLayer";
+import DrawingInteraction from "./drawings/DrawingInteraction";
+import {DrawingPreview} from './drawings/drawingPreview';
+import DrawingToolbar from "./drawings/DrawingToolbar";
+import { installDrawingShortcuts } from "./drawings/drawingShortcuts";
+import DrawingPanel from "./drawings/DrawingPanel";
+import OhlcReadout from "./chart/OhlcReadout";
+import DataWindow from "./chart/DataWindow";
+import { candleAt, marketReadiness, statusLabels } from "./chart/chartReadiness";
+import PriceScaleControl from "./chart/PriceScaleControl";
+import PaneLegends from "./chart/PaneLegends";
 import {
   arrangeVolume,
   applyPaneLayout,
   applyPaneWeights,
   capturePaneWeights,
   type PanePreset,
-} from "./paneLayout";
-import { useDrawings } from "./useDrawings";
+} from "./chart/paneLayout";
+import { useDrawings } from "./drawings/useDrawings";
 import {
   roundPrice,
   pricePrecision,
   type Anchor,
   type Geometry,
-} from "./drawings";
+} from "./drawings/model";
 import {
   initialState,
   intervals,
@@ -172,14 +163,6 @@ export default function App() {
     url.searchParams.set("view", terminalView);
     window.history.replaceState(window.history.state, "", url);
   }, [terminalView]);
-  const [terminalVisited, setTerminalVisited] = useState(terminalView === "bot");
-  useEffect(() => {
-    if (terminalView === "bot") setTerminalVisited(true);
-  }, [terminalView]);
-  const [botPanel, setBotPanel] = useState(false);
-  const [botImportError, setBotImportError] = useState("");
-  const [botDraft, setBotDraft] = useState<BotDraft>(() =>
-    new URLSearchParams(location.search).get('mode') === 'preview' ? initialBotDraft : createLiveBotDraft());
   const indicatorConfig = useIndicatorConfig();
   const [indicatorSettingsOpen, setIndicatorSettingsOpen] = useState(false);
   const [
@@ -233,12 +216,10 @@ export default function App() {
   const [commandMode, setCommandMode] = useState<CommandMode | null>(null);
   const [favorites, setFavorites] = useState(() =>
       readSymbolList("agentrader.favorites", 200),
-    ),
-    [favoritesOnly, setFavoritesOnly] = useState(false);
+    );
   const [recentSymbols, setRecentSymbols] = useState(() =>
       readSymbolList("agentrader.recentSymbols", 8),
-    ),
-    [marketLimit, setMarketLimit] = useState(80);
+    );
   const shellActions = useRef({
     markets: () => {},
     commands: () => {},
@@ -259,8 +240,7 @@ export default function App() {
   });
   const [uiPolicy, setUiPolicy] = useState<UiPolicy | null>(null);
   const [markets, setMarkets] = useState<Market[]>([]),
-    [catalogError, setCatalogError] = useState(false),
-    [query, setQuery] = useState("");
+    [catalogError, setCatalogError] = useState(false);
   const [symbol, setSymbol] = useState("BTCUSDT"),
     [interval, setIntervalValue] = useState<Interval>("15m"),
     [revision, setRevision] = useState(0);
@@ -1088,11 +1068,6 @@ export default function App() {
   };
   const resetPaneLayout = () => setLayoutPreset("balanced");
 
-  const matchedMarkets = useMemo(
-    () => searchMarkets(markets, query).filter((m) => !favoritesOnly || favorites.includes(m.symbol)),
-    [markets, query, favoritesOnly, favorites],
-  );
-  const filtered = matchedMarkets.slice(0, marketLimit);
   const toggleFavorite = (value: string) =>
     setFavorites((list) =>
       list.includes(value)
@@ -1375,123 +1350,16 @@ export default function App() {
     ]);
     return Boolean(p && i && d);
   };
-  const selectedBotDrawing = drawings.items.find(
-    (d) => d.drawing_id === drawings.selected && !d.deleted,
-  );
-  const botSourceDrawing = botDraft.source
-    ? drawings.items.find(
-        (d) =>
-          d.drawing_id === botDraft.source!.drawingId &&
-          d.workspace_id === botDraft.source!.workspace &&
-          !d.deleted,
-      )
-    : undefined;
-  const botSourceChanged = Boolean(
-    botDraft.source &&
-      (drawings.loading ||
-        !botSourceDrawing ||
-        botSourceDrawing.revision !== botDraft.source.revision),
-  );
-  const importBotDrawing = () => {
-    try {
-      if (!selectedBotDrawing || drawings.loading)
-        throw Error("Geçerli bir Long/Short pozisyon çizimi seçin.");
-      const next = draftFromDrawing(botDraft, selectedBotDrawing);
-      setBotDraft(next);
-      setTerminalView("bot");
-      setBotImportError("");
-    } catch (error) {
-      setBotImportError(
-        error instanceof Error ? error.message : "Çizim aktarılamadı.",
-      );
-    }
-  };
-  const openBotChart = (nextSymbol: string) => {
-    setSymbol(nextSymbol);
-    setTerminalView("chart");
-    setBotPanel(false);
-  };
   return (
     <div className="terminal" data-theme={theme}>
-      <nav className="bot-app-nav" aria-label="Uygulama görünümleri">
-        <strong>AGENTRADER</strong>
-        <button
-          aria-pressed={terminalView === "chart"}
-          onClick={() => setTerminalView("chart")}
-        >
-          Grafik
-        </button>
-        <button
-          aria-pressed={terminalView === "bot"}
-          onClick={() => setTerminalView("bot")}
-        >
-          Bot
-        </button>
-        {terminalView === "chart" && (
-          <button
-            aria-pressed={botPanel}
-            onClick={() => {
-              setBotPanel((v) => !v);
-            }}
-          >
-            İşlem paneli
-          </button>
-        )}
-        {terminalView === "chart" && (
-          <button
-            disabled={
-              !selectedBotDrawing ||
-              drawings.loading ||
-              !["long_plan", "short_plan"].includes(
-                selectedBotDrawing.geometry.kind,
-              )
-            }
-            onClick={importBotDrawing}
-          >
-            Seçili planı bota aktar
-          </button>
-        )}
-        {terminalView === 'chart' && !botPanel && <ChartMark symbol={symbol}/>}
-        <small>USD-M · DEMO</small>
-      </nav>
-      {(terminalView === "bot" || terminalVisited) && (
-        <div className="bot-view" hidden={terminalView !== "bot"}>
-          <Suspense fallback={<p>Bot terminali yükleniyor…</p>}>
-            <BotTerminal
-              active={terminalView === "bot"}
-              draft={botDraft}
-              onDraft={setBotDraft}
-              onChart={openBotChart}
-              symbols={markets.map((m) => m.symbol)}
-              priceFilter={markets.find((m) => m.symbol === botDraft.symbol)?.order_price_filter}
-              sourceChanged={botSourceChanged}
-            />
-          </Suspense>
-        </div>
-      )}
-      {terminalView === "chart" && botPanel && (
-        <aside className="bot-chart-side" aria-label="Grafik işlem paneli">
-          <button onClick={() => setBotPanel(false)}>Paneli kapat</button>
-          <Suspense fallback={<p>İşlem paneli yükleniyor…</p>}>
-            <BotTerminal
-              onTerminal={() => setTerminalView("bot")}
-              compact
-              draft={botDraft}
-              onDraft={setBotDraft}
-              onChart={openBotChart}
-              symbols={markets.map((m) => m.symbol)}
-            priceFilter={markets.find((m) => m.symbol === botDraft.symbol)?.order_price_filter}
-              sourceChanged={botSourceChanged}
-            />
-          </Suspense>
-        </aside>
-      )}
-      {botImportError && (
-        <p className="bot-import-error" role="alert">
-          {botImportError}
-          <button onClick={() => setBotImportError("")}>Kapat</button>
-        </p>
-      )}
+      <TradingWorkspace
+        terminalView={terminalView}
+        setTerminalView={setTerminalView}
+        symbol={symbol}
+        setSymbol={setSymbol}
+        markets={markets}
+        drawings={drawings}
+      />
       <a
         className="skip-link"
         href="#chart-main"
@@ -2350,151 +2218,17 @@ export default function App() {
                   <Icon name="close" />
                 </button>
               </div>
-              <div
-                id="market-panel"
-                className="shell-markets"
+              <MarketPanel
                 hidden={panel !== "markets"}
-              >
-                <label className="search">
-                  <Icon name="search" />
-                  <input
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setMarketLimit(80);
-                    }}
-                    placeholder="Sözleşme ara"
-                    aria-label="Coin ara"
-                  />
-                  <kbd>/</kbd>
-                </label>
-                <div
-                  className="watchlist-filters"
-                  role="group"
-                  aria-label="Piyasa listesi filtresi"
-                >
-                  <button
-                    aria-pressed={!favoritesOnly}
-                    onClick={() => {
-                      setFavoritesOnly(false);
-                      setMarketLimit(80);
-                    }}
-                  >
-                    Tümü
-                  </button>
-                  <button
-                    aria-pressed={favoritesOnly}
-                    onClick={() => {
-                      setFavoritesOnly(true);
-                      setMarketLimit(80);
-                    }}
-                  >
-                    <Icon name="star" />
-                    Favoriler
-                  </button>
-                </div>
-                {!query &&
-                  !favoritesOnly &&
-                  recentSymbols.some((s) =>
-                    markets.some((m) => m.symbol === s),
-                  ) && (
-                    <div
-                      className="recent-markets"
-                      aria-label="Son kullanılan sözleşmeler"
-                    >
-                      <span>Son kullanılan</span>
-                      <div>
-                        {recentSymbols
-                          .filter((s) => markets.some((m) => m.symbol === s))
-                          .slice(0, 4)
-                          .map((s) => (
-                            <button
-                              key={s}
-                              onClick={() => setSymbol(s)}
-                              aria-label={s + " sözleşmesine dön"}
-                            >
-                              {s.replace(/USDT$/, "")}
-                            </button>
-                          ))}
-                      </div>
-                    </div>
-                  )}
-                <div className="list-caption">
-                  <span>SÖZLEŞME</span>
-                  <span>{matchedMarkets.length} SONUÇ</span>
-                </div>
-                <div className="market-list">
-                  {filtered.map((m) => (
-                    <div key={m.symbol} className="market-row-wrap">
-                      <button
-                        className={
-                          "market-row " +
-                          (symbol === m.symbol ? "selected" : "")
-                        }
-                        aria-pressed={symbol === m.symbol}
-                        onClick={() => setSymbol(m.symbol)}
-                      >
-                        <span className="coin-icon">
-                          {m.base_asset.slice(0, 1)}
-                        </span>
-                        <span className="market-name">
-                          <b>
-                            {m.base_asset}
-                            <small>USDT</small>
-                          </b>
-                          <small>Sürekli vadeli</small>
-                        </span>
-                        <span className="quote">USD-M</span>
-                      </button>
-                      <button
-                        className="market-favorite"
-                        aria-label={m.symbol + " favorisi"}
-                        aria-pressed={favorites.includes(m.symbol)}
-                        title={
-                          favorites.includes(m.symbol)
-                            ? "Favorilerden çıkar"
-                            : "Favorilere ekle"
-                        }
-                        onClick={() => toggleFavorite(m.symbol)}
-                      >
-                        <Icon name="star" />
-                      </button>
-                    </div>
-                  ))}
-                  {matchedMarkets.length > marketLimit && (
-                    <button
-                      className="market-more"
-                      onClick={() => setMarketLimit((n) => n + 80)}
-                    >
-                      80 sözleşme daha göster
-                    </button>
-                  )}
-                  {!markets.length && !catalogError && (
-                    <p className="aside-note">Piyasalar yükleniyor…</p>
-                  )}
-                  {catalogError && (
-                    <div className="aside-note">
-                      <p>Piyasa listesi alınamadı.</p>
-                      <button className="text-button" onClick={refreshCatalog}>
-                        Yeniden dene
-                      </button>
-                    </div>
-                  )}
-                  {matchedMarkets.length === 0 && markets.length > 0 && (
-                    <p className="aside-note">
-                      {favoritesOnly && !query
-                        ? "Henüz favori sözleşme yok. Yıldız ile kendi listeni oluştur."
-                        : "Eşleşen sözleşme yok."}
-                    </p>
-                  )}
-                </div>
-                <div className="aside-footer">
-                  Binance Demo USD-M
-                  <small>
-                    {markets.length || "—"} USDT sözleşmesi · Son işlem fiyatı
-                  </small>
-                </div>
-              </div>
+                markets={markets}
+                symbol={symbol}
+                setSymbol={setSymbol}
+                favorites={favorites}
+                recentSymbols={recentSymbols}
+                toggleFavorite={toggleFavorite}
+                catalogError={catalogError}
+                refreshCatalog={refreshCatalog}
+              />
               <div
                 id="drawing-panel"
                 className="shell-drawings"

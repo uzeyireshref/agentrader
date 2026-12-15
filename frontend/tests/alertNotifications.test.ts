@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {collectEvents,preferences,receipts,validEvent,type AlertEvent} from '../src/alertNotifications.ts';
+import {collectEvents,preferences,receipts,validEvent,type AlertEvent} from '../src/alerts/alertNotifications.ts';
 const event=(id:string,created_at=1000):AlertEvent=>({id,name:'Price',symbol:'BTCUSDT',close:'101.01',message:'Note',candle_time:900,created_at});
 test('initial history is baselined and repeated, reordered events cannot notify again',()=>{
  const baseline=collectEvents(null,[event('old')],1000);assert.deepEqual(baseline.fresh,[]);assert.deepEqual(baseline.state.unread,[]);

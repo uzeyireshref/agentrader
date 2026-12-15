@@ -4,25 +4,24 @@ AgentTrader, tek kullanıcının tek Binance hesabı için geliştirdiği yerel 
 
 React/TypeScript arayüzü Python HTTP API’sini kullanır. API, worker ve bağımsız guardian ayrı yaşam döngülerine sahiptir. SQLite, planların, emir kanıtının, rezervasyonların ve grafik durumunun kalıcılığını sağlar. Ayrıntılar [proje bağlamında](docs/PROJECT_CONTEXT.md).
 
+## Nereden başlamalı?
+
+1. [Yol haritası](docs/ROADMAP.md) görev sırasını, [açık kabuller](docs/VERIFICATION_STATUS.md#açık-kabuller) doğrulanmamış davranışları gösterir. Yerel kontroller finansal işlem yetkisi vermez.
+2. [Bileşen haritasından](docs/PROJECT_CONTEXT.md#bileşenler-ve-durum-sahipliği) ilgili kodu ve durumun sahibini bul. Ajanlar [çalışma rehberini](AGENTS.md) izler.
+3. [Betik rehberinden](scripts/README.md#yerel-kontrol-seçimi) değişikliğe uygun kabulü seç. Alan belgeleri ve kararlar [belge dizininde](docs/README.md).
+
 ## Yerel çalışma
 
-Python 3.12+ ile depo kökünde:
+Geliştirme ortamı Windows ve Ubuntu 24.04 WSL. Python 3.12, Node 24.21.0 ve npm 11.19.0 ile çalış. Bağımlılık sürümleri için [Linux kilidini](deploy/beta/requirements-linux.lock), [arayüz kilidini](frontend/package-lock.json) ve [derleme adımlarını](deploy/github/build.sh) izle. Deneylerde kişisel ayarları ve gerçek veritabanlarını içermeyen ayrı bir kopya kullan.
 
-```powershell
-python -m pip install -e ".[web-test]"
+Kurulu ortamda proje kökünden giriş noktalarını ve yerel bağlantıları kontrol et.
+
+```sh
 python -m agentrader --help
 python -m agentrader web --help
-python -m agentrader web serve
+python scripts/maintenance/check_project_layout.py
 ```
 
-Arayüz geliştirmede önce depo kökünden `python scripts/chart/generate_indicator_reference.py`, ardından `frontend` dizininde `npm ci` ve `npm run dev` çalıştırılır. Paketli arayüz için `npm run build` çıktısı `agentrader/web_assets` altına gider. Yerel kaynak ve belge bağlantılarını çevrimdışı denetlemek için `python scripts/maintenance/check_project_layout.py` kullanılır. Komutların kapsamı ve dağıtım girdileri [betik rehberinde](scripts/README.md) ve [Linux dağıtım taslağında](deploy/beta/README.md).
+Arayüz için kökten `python scripts/chart/generate_indicator_reference.py`, ardından `frontend` dizininde `npm ci` ve `npm run dev` çalıştır. `npm run build` paketli arayüzü `agentrader/web_assets` altına yazar.
 
-## Kabul ve teknik dokümantasyon
-
-5, 6.1, 6.2 ve 6.3 bağımsız yerel PASS. 4.2 CONDITIONAL PASS. Resmî yerel yayın `LOCAL_SCOPE_VERIFIED_EXTERNAL_ACCEPTANCE_PENDING` durumundadır. Linux VPS, Binance Demo dış kabulü ve gerçek Binance kabulü açıktır. Finansal yürütme yetkisi kapalıdır. Sabit revizyon, testlerin kökeni ve takipler [doğrulama durumunda](docs/VERIFICATION_STATUS.md).
-
-- [Belge dizini](docs/README.md)
-- [Teknik geçmiş](docs/DEVELOPMENT_HISTORY.md)
-- [Mimari kararlar ve invariantlar](docs/ARCHITECTURE_DECISIONS.md)
-- [Yol haritası](docs/ROADMAP.md)
-- [AI çalışma rehberi](AGENTS.md)
+[Dağıtım iş akışı](.github/workflows/deploy-demo.yml) main dalına push ile tetiklenir. Yerel kabul, kaynak sabitlemesi ve dağıtım ayrı adımlardır.

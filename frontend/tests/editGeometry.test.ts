@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editGeometry} from '../src/editGeometry';
-import type {Geometry} from '../src/drawings';
+import {editGeometry} from '../src/drawings/editGeometry';
+import type {Geometry} from '../src/drawings/model';
 const g:Geometry={kind:'trend',symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'x',anchors:[{time:1800000000,price:'100'},{time:1800000900,price:'110'}]};
 const times=g.anchors.map(a=>new Date(a.time*1000).toISOString().slice(0,19));
 test('editor keeps exact decimal strings for micro and quarter tick prices',()=>{

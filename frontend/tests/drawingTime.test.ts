@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {drawingTimeAt} from '../src/drawingTime';
-import {timeToLogical,type Geometry} from '../src/drawings';
-import {logicalToTime,moveGeometry} from '../src/drag';
-import {continuousLineGrid,verifiedLineGrid} from '../src/lineGeometry';
+import {drawingTimeAt} from '../src/drawings/drawingTime';
+import {timeToLogical,type Geometry} from '../src/drawings/model';
+import {logicalToTime,moveGeometry} from '../src/drawings/drag';
+import {continuousLineGrid,verifiedLineGrid} from '../src/drawings/lineGeometry';
 import {steps} from '../src/evidence';
 import type {Candle,Interval} from '../src/types';
 

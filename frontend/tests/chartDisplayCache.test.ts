@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from './fixtures/data-evidence.json';
-import {ChartDisplayCache} from '../src/chartDisplayCache';
+import {ChartDisplayCache} from '../src/chart/chartDisplayCache';
 import {initialState,type ChartState} from '../src/types';
 
 const sample=fixture.cases[0];

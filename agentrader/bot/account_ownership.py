@@ -9,7 +9,7 @@ import time
 from agentrader.bot.history import (TERMINAL_ORDER_STATES, checked_trades_after_protections, conditional_child,
                                    save_trade_checkpoints)
 from agentrader.bot.order_revisions import effective_params
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.bot.risk import number
 from agentrader.bot.single_evidence import SingleProtectionEvidence, declared_protections
@@ -73,7 +73,7 @@ class AccountOwnership:
         checkpoints=[]
         terminal_intents=[]
         started=time.time()
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
         from agentrader.bot.grid_runner import GridRunner
         from agentrader.bot.neutral_runner import NeutralGridRunner
         from agentrader.bot.v2_preflight import read_many, read_results, single_details
@@ -117,7 +117,7 @@ class AccountOwnership:
                     or s['symbol'] in symbols):
                 raise ValueError('Çoklu oturum için aynı hesapta, farklı sembollü v2 sahipliği gerekli.')
             symbols.add(s['symbol'])
-            peer={'v2':V2Runner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[s['engine']](self.runner.service,self.x,self.runner.limits)
+            peer={'v2':SingleRunner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[s['engine']](self.runner.service,self.x,self.runner.limits)
             s=peer._session(s['id'])
             if s['id'] in self.session_views:
                 s=self.session_views[s['id']]

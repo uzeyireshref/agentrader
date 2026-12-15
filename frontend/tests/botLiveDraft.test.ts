@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createLiveBotDraft} from '../src/botLiveDraft';
-import {draftError,updateBotDraft} from '../src/botPrototype';
+import {createLiveBotDraft, updateBotDraft} from '../src/trading/orderDraft';
+import {draftError} from '../src/trading/orderValidation';
 
 test('live plan types cannot inherit prototype prices or a financial budget',()=>{
  const draft=createLiveBotDraft('ETHUSDT');

@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {positionMetrics,positionText} from '../src/position.ts';
+import {positionMetrics,positionText} from '../src/drawings/position.ts';
 import {decimalRational,divide,exactDecimal,multiply} from '../src/exactGeometry.ts';
-import {moveGeometry} from '../src/drag.ts';
-import {editGeometry} from '../src/editGeometry.ts';
-import type {Geometry} from '../src/drawings.ts';
+import {moveGeometry} from '../src/drawings/drag.ts';
+import {editGeometry} from '../src/drawings/editGeometry.ts';
+import type {Geometry} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const plan=(kind:'long_plan'|'short_plan'='long_plan'):Geometry=>({schema:'chart-position/1',kind,symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'plan',anchors:[{time:1800000000,price:'100'},{time:1800009000,price:kind==='long_plan'?'90':'110'},{time:1800009000,price:kind==='long_plan'?'120':'80'}],params:{risk_budget:'100',fee_bps:'10',slippage_bps:'20'}});
 test('independent long and short cost references match backend exact fractions',()=>{for(const [kind,risk,reward] of [['long_plan','10.57002','19.34004'],['short_plan','10.63002','19.46004']] as const){const m=positionMetrics(plan(kind));assert.equal(exactDecimal(m.net_risk),risk);assert.equal(exactDecimal(m.net_reward),reward);assert.deepEqual(m.net_rr,divide(decimalRational(reward),decimalRational(risk)));assert.equal(exactDecimal(multiply(m.quantity!,m.net_risk)),'100');}});

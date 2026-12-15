@@ -8,8 +8,8 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 import json, time, sys
 from pathlib import Path
 from urllib.request import Request, build_opener
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from agentrader.shared.exchange import NoRedirect
+
+from agentrader.shared.transport import NoRedirect
 import websocket
 
 

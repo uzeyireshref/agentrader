@@ -7,9 +7,9 @@ from urllib.parse import urlencode
 from urllib.request import Request,build_opener
 
 from agentrader.shared.config import Config,DiscoveryCredentials
-from agentrader.shared.exchange import NoRedirect,ExchangeError
+from agentrader.shared.transport import NoRedirect, JsonTransport
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.product_registry import profile,scoped_identity
-from agentrader.shared.transport import JsonTransport
 
 
 class DiscoveryExchange:

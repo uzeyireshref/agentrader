@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultChartView,validChartView,validProfile,validTemplate,validDrawingDefaults,captureDrawingDefault,drawingWithDefault,templateIndicators} from '../src/chartProfiles';
-import {defaultVwapIndicators} from '../src/indicatorConfig';
-import {drawingManagement,type Drawing} from '../src/drawings';
+import {defaultChartView,validChartView,validProfile,validTemplate,validDrawingDefaults,captureDrawingDefault,drawingWithDefault,templateIndicators} from '../src/chart/chartProfiles';
+import {defaultVwapIndicators} from '../src/indicators/indicatorConfig';
+import {drawingManagement,type Drawing} from '../src/drawings/model';
 const drawing:Drawing={drawing_id:'line',revision:4,workspace_id:'main',deleted:false,updated_at:1,geometry:{kind:'horizontal',symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'Seviye',anchors:[{time:1800000000,price:'100'}]},management:{schema:'chart-management/1',color:'#9b6ed6',line_width:3,line_style:'dashed',locked:true,hidden:true,intervals:['15m']}};
 test('profile view schema validates pane ratios and rejects unknown authority fields',()=>{assert.equal(validChartView(defaultChartView()),true);for(const patch of [{theme:'other'},{price_scale:'PERCENT'},{show_volume:1},{order_authority:true},{pane_weights:{...defaultChartView().pane_weights,price:NaN}}])assert.equal(validChartView({...defaultChartView(),...patch}),false);assert.equal(validProfile({workspace_id:'main',revision:0,body:{schema:'chart-profile/1',view:defaultChartView(),drawing_defaults:{}}}),true);});
 test('captured tool defaults contain style and appropriate options without anchors locks or visibility',()=>{const d=captureDrawingDefault(drawing);assert.deepEqual(d,{style:{color:'#9b6ed6',line_width:3,line_style:'dashed'},options:{}});const next=drawingWithDefault({...drawing.geometry,symbol:'ETHUSDT',anchors:[{time:1800000900,price:'120'}]},d);assert.equal(next.geometry.symbol,'ETHUSDT');assert.deepEqual(next.geometry.anchors,[{time:1800000900,price:'120'}]);assert.equal(next.management.locked,false);assert.equal(next.management.hidden,false);assert.deepEqual(next.management.intervals,[]);assert.equal(next.management.line_width,3);});

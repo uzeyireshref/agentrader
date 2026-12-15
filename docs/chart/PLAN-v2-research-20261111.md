@@ -1,5 +1,7 @@
 # Grafik çekirdek geliştirme planı — v2 + REA araştırma kapısı
 
+> Kasım 2026 grafik sözleşmesinin tarihsel kaydı. Görev sırasını [güncel yol haritasından](../ROADMAP.md), açık kontrolleri [kabul kaydından](../VERIFICATION_STATUS.md) al.
+
 10 Kasım 2026. T01, T02, P2, P3 ve T03 tamamlandı; **sıradaki iş REA03: bütün grafik envanteri ve ayrıntılı işlev/tasarım analizi; uygulama sırası REA04 ile yeniden belirlenecek**. Tarihsel uygulama kanıtı: 735 Python / 161 frontend testi, üretim derlemesi ve 11 gerçek App/HTTP/SQLite cetvel kontrolü. Bu canlı araştırma turunda bu testler tekrar çalıştırılmadı.
 
 ## 11 Kasım — güncel araştırma sırası ve kapanış koşulu
@@ -57,7 +59,7 @@ App.tsx ve chartNavigation.ts/chartKeyboard.ts: terminal ve navigasyon; DrawingL
 
 T04–T14 eski bağımlılık başlangıcıdır; kesin uygulama sırası REA04 ile yeniden belirlenecek. Grafik kabuğu/tasarım, pane/scale ve veri penceresi altyapısı yeni sırada açık iş paketleri olmalı. Her pakete bulgu kimliği, fixture, negatif senaryo ve masaüstü kabulü eklenir. T01/T02/P2/P3/T03 yeniden sıfırlanmaz; fark bulunursa ayrı regresyon işi açılır. Bot P4–P7 ve QA01 mevcut sınırlarını korur. Bu araştırma aşamasında grafik ürün kodu değiştirilmez.
 
-Kurulum kanıtı: [REA durum kaydı](../../reports/chart-rea-setup-20261110.json). Kaynak: [resmî REA](https://github.com/morluto/rea), yerel kurulum belgesi tools/rea/docs/getting-started/installation.md. Süreç başlatma engeli yetkili çalıştırmayla aşıldı; izole Node/npm ve REA kurulumu doğrulandı. Codex kaydı ve skill kuruldu; açık sohbetin MCP araçlarını yüklemesi yeniden başlatma gerektirir, CLI hazırdır. REA02 için CDP tarayıcı bağlantısı ve canlı web probe ayrıca doğrulanacak. Native sağlayıcı eksikleri statik JavaScript analizini engellemez. Canlı REA araçları yeniden başlatma sonrası bu oturumda kullanılabildi. İlk ters mühendislik turu ve sınırları [referans raporunda](REA-REFERENCE-ANALYSIS.md); tam REA03 kabulü açık. Bu plan düzenlemesinde uygulama testleri çalıştırılmadı; eski test sayıları tarihsel kanıttır.
+Kurulum kanıtı: REA durum kaydı (yerel çıktı `../../reports/chart-rea-setup-20261110.json`). Kaynak: [resmî REA](https://github.com/morluto/rea), yerel kurulum belgesi tools/rea/docs/getting-started/installation.md. Süreç başlatma engeli yetkili çalıştırmayla aşıldı; izole Node/npm ve REA kurulumu doğrulandı. Codex kaydı ve skill kuruldu; açık sohbetin MCP araçlarını yüklemesi yeniden başlatma gerektirir, CLI hazırdır. REA02 için CDP tarayıcı bağlantısı ve canlı web probe ayrıca doğrulanacak. Native sağlayıcı eksikleri statik JavaScript analizini engellemez. Canlı REA araçları yeniden başlatma sonrası bu oturumda kullanılabildi. İlk ters mühendislik turu ve sınırları [referans raporunda](REA-REFERENCE-ANALYSIS.md); tam REA03 kabulü açık. Bu plan düzenlemesinde uygulama testleri çalıştırılmadı; eski test sayıları tarihsel kanıttır.
 
 ## Durum ve kapsam
 

@@ -5,7 +5,7 @@ import unittest
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.isolated_margin import IsolatedMarginCommands, PATH
 from agentrader.bot.risk import number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 import test_v2_runner as fixtures
 
 
@@ -45,7 +45,7 @@ class ManagedMarginTests(unittest.TestCase):
     def start(self):
         self.x=ManagedExchange();self.plan['execution']['margin_mode']='ISOLATED'
         self.snap['settings']['marginType']='ISOLATED'
-        self.runner=V2Runner(self.service,self.x,self.runner.limits)
+        self.runner=SingleRunner(self.service,self.x,self.runner.limits)
         self.authorize();sid=self.open()['session_id']
         self.margin=IsolatedMarginCommands(self.x,self.store,'local:test',session_id=sid)
         return sid

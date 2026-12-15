@@ -1,8 +1,8 @@
 import { performance } from "node:perf_hooks";
 import { writeFileSync } from "node:fs";
-import { IndicatorCalculator } from "../src/indicatorCalculator";
-import { indicatorSeries, multiIndicator } from "../src/indicators";
-import { defaultVwapIndicators } from "../src/indicatorConfig";
+import { IndicatorCalculator } from "../src/indicators/indicatorCalculator";
+import { indicatorSeries, multiIndicator } from "../src/indicators/series";
+import { defaultVwapIndicators } from "../src/indicators/indicatorConfig";
 import type { Candle } from "../src/types";
 const samples = [];
 for (const count of [300, 1000, 4000]) {

@@ -12,7 +12,7 @@ from agentrader.chart.chart_bindings import BindingService, binding_hash
 from agentrader.chart.chart_clock import POLICY
 from agentrader.chart.chart_evidence import canonical, digest
 from agentrader.chart.drawings.calculations import query, encoded, CalculationBlocked
-from agentrader.chart.drawings.service import DrawingError, DrawingConflict, identifier
+from agentrader.chart.drawings.service import DrawingError, identifier
 from agentrader.migrations import connect
 
 

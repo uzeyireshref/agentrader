@@ -9,8 +9,7 @@ import sys
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
-sys.path.insert(0,str(Path(__file__).parent))
-from audit_market_contracts import fixtures
+from scripts.research.audit_market_contracts import fixtures
 from agentrader.bot.order_rules import validate_order
 
 

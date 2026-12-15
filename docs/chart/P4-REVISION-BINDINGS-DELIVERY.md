@@ -24,4 +24,4 @@ Migration 6 immutable bağ revision/head tablolarını ekler; mevcut veritabanı
 
 839 Python ve 263 frontend testi; üretim derlemesi; 16 yeni P4 tarayıcı kontrolü ve 29 G04/T14 regresyon kontrolü geçti. Gerçek form düzenleme, undo/redo, silme/geri getirme, gösterge ayarı, şablon restore, ACK kaybı/yeni mum, 409/yenileme, geç bağlam yanıtı, reload/restart ve 1024 açık/koyu tema kapsandı. Görseller incelendi. Mevcut 500 kB bundle uyarısı sürer; performans kabulü QA01’de açıktır.
 
-Kanıtlar: [tarayıcı raporu](../../reports/chart-p4-validation-20261112.json), [teslim manifesti](../../reports/chart-p4-delivery-20261112.json), [sözleşme](contracts/bindings-v1.json).
+Kanıtlar: tarayıcı raporu (yerel çıktı `../../reports/chart-p4-validation-20261112.json`), teslim manifesti (yerel çıktı `../../reports/chart-p4-delivery-20261112.json`), [sözleşme](contracts/bindings-v1.json).

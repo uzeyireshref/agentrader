@@ -6,7 +6,7 @@ from hashlib import sha256
 import json
 import sqlite3
 
-from agentrader.bot.plans import canonical, digest
+from agentrader.shared.records import canonical, digest
 from agentrader.bot.single_evidence import (
     TERMINAL, SingleProtectionEvidence, declared_protections, has_timed_coverage, read_session_evidence,
     timed_observation, settled_protection,
@@ -14,13 +14,12 @@ from agentrader.bot.single_evidence import (
 from agentrader.bot.single_recovery import confirmed_sl_rejection, intent_for
 from agentrader.shared.errors import ExchangeError
 from agentrader.shared.locking import mutation_lock
-from agentrader.shared.mutation_deadline import MutationDeadline
+from agentrader.shared.mutation_deadline import MutationDeadline, first_write_check
 from agentrader.shared.restore_fence import review_required
 
 ORDER = '/fapi/v1/order'
 ALGO = '/fapi/v1/algoOrder'
 _request = ContextVar('single_action_request', default=None)
-_at_wire = ContextVar('single_action_at_wire', default=None)
 
 
 class SingleActionDenied(ValueError, ExchangeError):
@@ -382,11 +381,11 @@ def managed_dispatch(database, db, authority, config, method, path, params):
         action.match(action.store, account, method, path, params)
         action.started = True
 
-    token = _at_wire.set(first_write)
+    token = first_write_check.set(first_write)
     try:
         yield
     finally:
-        _at_wire.reset(token)
+        first_write_check.reset(token)
 
 
 def guardian_dispatch(store, account, method, path, params):
@@ -394,9 +393,3 @@ def guardian_dispatch(store, account, method, path, params):
     if action is None:
         raise SingleActionDenied('SINGLE guardian finansal eylem kararı gerekli.')
     action.match(store, account, method, path, params)
-
-
-def check_first_write():
-    verify = _at_wire.get()
-    if verify is not None:
-        verify()

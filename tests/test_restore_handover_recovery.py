@@ -301,7 +301,7 @@ def test_confirm_with_exact_unconsumed_command_proof_does_not_hold_exit(tmp_path
     import json
     from agentrader.application.bot_inbox import checksum
     from agentrader.bot.exchange_commands import ExchangeCommands
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
     from agentrader.shared.state import StateStore
 
     settings, _ = make_backup(tmp_path)

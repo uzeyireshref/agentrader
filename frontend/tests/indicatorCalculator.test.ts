@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { IndicatorCalculator } from "../src/indicatorCalculator";
-import { indicatorSeries, multiIndicator } from "../src/indicators";
+import { IndicatorCalculator } from "../src/indicators/indicatorCalculator";
+import { indicatorSeries, multiIndicator } from "../src/indicators/series";
 import {
   defaultVwapIndicators,
   type IndicatorConfig,
-} from "../src/indicatorConfig";
+} from "../src/indicators/indicatorConfig";
 import type { Candle } from "../src/types";
 const candles = (n: number): Candle[] =>
   Array.from({ length: n }, (_, i) => ({

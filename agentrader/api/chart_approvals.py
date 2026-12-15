@@ -4,7 +4,7 @@ from starlette.concurrency import run_in_threadpool
 from .drawings import body
 from agentrader.integration.chart_approval import ApprovalInbox, ApprovalError, plan_view
 from agentrader.chart.drawings.service import identifier
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 
 
 def chart_approval_router(settings):

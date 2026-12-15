@@ -2,12 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {act} from 'react';
-import BotConnected from '../src/BotConnected';
-import BotPlanForm from '../src/BotPlanForm';
-import {initialBotDraft} from '../src/botPrototype';
-import {workerCanExecute} from '../src/botConnection';
-import {parseBotSnapshot} from '../src/botSnapshot';
-import type {BotJob, BotStatus} from '../src/botApi';
+import BotConnected from '../src/trading/BotConnected';
+import BotPlanForm from '../src/trading/BotPlanForm';
+import {previewBotDraft} from '../src/trading/orderDraft';
+import {workerCanExecute} from '../src/trading/botConnection';
+import {parseBotSnapshot} from '../src/trading/botSnapshot';
+import type {BotJob, BotStatus} from '../src/trading/botApi';
 
 const healthy: BotStatus = {
   enabled: true, worker: 'FRESH', execution_enabled: true, protection_enabled: true,
@@ -54,7 +54,7 @@ async function mount(section:string, fetcher?: typeof fetch) {
   if(fetcher)globalThis.fetch=fetcher;
   return {host,root,dom,cleanup:async()=>{await act(async()=>root.unmount());globalThis.fetch=original;dom.window.close();}};
 }
-const terminal = <BotConnected draft={initialBotDraft} onDraft={()=>{}} onChart={()=>{}}/>;
+const terminal = <BotConnected draft={previewBotDraft} onDraft={()=>{}} onChart={()=>{}}/>;
 function button(host:ParentNode,label:string) {
   const value = [...host.querySelectorAll('button')].find(b => b.textContent?.trim() === label);
   assert.ok(value, label);
@@ -132,6 +132,41 @@ test('terminal job list and details distinguish broker delivery without a fresh 
     await act(async()=>ctx.host.querySelector('summary')!.click());
     assert.deepEqual(labels(),expected);
   } finally {await ctx.cleanup();}
+});
+
+test('only the current close for the original confirmation supersedes the first reply', async () => {
+  for (const state of ['UNKNOWN', 'APPLIED', 'unrelated', 'stale']) {
+    const ctx = await mount('Kayıtlar', async (url, init) => {
+      assert.equal(init?.body, undefined);
+      if (url === '/api/session') return Response.json({authenticated:true, session_owner:'terminal-fixture', enabled:true});
+      if (url === '/api/bot/status') return Response.json(readOnly);
+      if (String(url).startsWith('/api/bot/snapshot')) {
+        const close = {
+          command_id:'original', confirmation_id:state === 'unrelated' ? 'other' : 'mine',
+          operation:'CLOSE_POSITION', request:{operation:'CLOSE_POSITION', parameters:{session_id:'fixture'}},
+          state:state === 'stale' ? 'PREPARED' : state === 'UNKNOWN' ? state : 'APPLIED',
+          close_phase:state === 'stale' ? null : 'FULL_FILL',
+          source_plan_state:state === 'APPLIED' ? 'CLOSED' : 'MANAGING',
+        };
+        return Response.json({snapshot:{...snapshot(), observed_at:state === 'stale' ? 1 : Date.now()/1000, commands:[close]}});
+      }
+      return Response.json({jobs:[job('mine','SUCCEEDED',{result_state:'UNKNOWN',close_phase:'FULL_FILL'})]});
+    });
+    try {
+      await act(async () => ctx.root.render(terminal));
+      const content = ctx.host.textContent!;
+      assert.doesNotMatch(content, /Sonuç belirsiz/, state);
+      if (state === 'APPLIED') {
+        assert.match(content, /Güncel kapanış sonucu · Uygulandı/);
+        assert.doesNotMatch(content, /henüz doğrulanmadı/);
+      } else {
+        assert.match(content, /henüz doğrulanmadı/, state);
+      }
+      if (state === 'unrelated' || state === 'stale') assert.doesNotMatch(content, /Güncel kapanış sonucu/, state);
+    } finally {
+      await ctx.cleanup();
+    }
+  }
 });
 
 test('terminal preserves independent reads and recovers invalid successful job summaries', async () => {
@@ -223,7 +258,7 @@ test('asynchronous terminal review Escape restores the initiating key control', 
 test('SINGLE explains stopless peer restrictions and post-only distance before consent', async () => {
   const ctx=await mount('Yeni işlem');
   const show=(gtx:boolean)=>ctx.root.render(<BotPlanForm
-    draft={{...initialBotDraft,kind:'SINGLE',orderType:'LIMIT',stopEnabled:!gtx,
+    draft={{...previewBotDraft,kind:'SINGLE',orderType:'LIMIT',stopEnabled:!gtx,
       options:{tif:gtx?'GTX':'GTC',stp:'',expires:''}}}
     onDraft={()=>{}} onPreview={()=>{}}/>);
   try {
@@ -241,7 +276,7 @@ test('SINGLE order form uses exact broker origin, bounds and an explicit mark co
   let previews=0, changed:string|undefined;
   const floor={minPrice:'0.000000000000000001',maxPrice:'0.000000000000000021',tickSize:'0.000000000000000002'};
   const render=(entry:string, filter= floor)=>ctx.root.render(<BotPlanForm priceFilter={filter}
-    marketPrice="0.000000000000000006" draft={{...initialBotDraft,entry,stop:'0.000000000000000003',target:'0.000000000000000019'}}
+    marketPrice="0.000000000000000006" draft={{...previewBotDraft,entry,stop:'0.000000000000000003',target:'0.000000000000000019'}}
     onDraft={value=>{changed=value.entry;}} onPreview={()=>{previews++;}}/>);
   const preview=async()=>{await act(async()=>button(ctx.host,'Hesapta ön kontrol yap').click());};
   try {
@@ -278,7 +313,7 @@ test('fine tick at an ordinary price keeps the exact terminal draft through prev
     }
     return Response.json({jobs:[]});
   });
-  const draft={...initialBotDraft,entry:'100.000000000000000003',stop:'100.000000000000000001',target:'100.000000000000000005'};
+  const draft={...previewBotDraft,entry:'100.000000000000000003',stop:'100.000000000000000001',target:'100.000000000000000005'};
   let observed:unknown;
   try {
     await act(async()=>ctx.root.render(<BotConnected draft={draft} onDraft={()=>{}} onChart={()=>{}}
@@ -361,7 +396,7 @@ test('manual mode stays local on reopen, symbol switches and monitor changes', a
     await act(async()=>ctx.root.render(null));
     await act(async()=>ctx.root.render(terminal));
     assert.equal(checkbox().checked,true);
-    await act(async()=>ctx.root.render(<BotConnected draft={{...initialBotDraft,symbol:'ETHUSDT'}} onDraft={()=>{}} onChart={()=>{}}/>));
+    await act(async()=>ctx.root.render(<BotConnected draft={{...previewBotDraft,symbol:'ETHUSDT'}} onDraft={()=>{}} onChart={()=>{}}/>));
     await act(async()=>t.mock.timers.tick(5000));
     amount='2';
     await act(async()=>t.mock.timers.tick(5000));
@@ -647,7 +682,7 @@ test('opening a ticket and switching contracts loads the matching mark and accou
     assert.equal(init?.body,undefined);
     return Response.json({jobs:[]});
   });
-  const render=(symbol:string,entry:string)=>ctx.root.render(<BotConnected draft={{...initialBotDraft,symbol,entry}}
+  const render=(symbol:string,entry:string)=>ctx.root.render(<BotConnected draft={{...previewBotDraft,symbol,entry}}
     onDraft={()=>assert.fail('reading a mark must not change the draft')} onChart={()=>{}} symbols={['BTCUSDT','ETHUSDT']}/>);
   try {
     await act(async()=>render('BTCUSDT','90010'));
@@ -676,7 +711,7 @@ test('a late BTC response cannot delay or replace a newly selected ETH quote', a
     assert.equal(init?.body,undefined);
     return Response.json({jobs:[]});
   });
-  const render=(symbol:string)=>ctx.root.render(<BotConnected draft={{...initialBotDraft,symbol,entry:'3010'}}
+  const render=(symbol:string)=>ctx.root.render(<BotConnected draft={{...previewBotDraft,symbol,entry:'3010'}}
     onDraft={()=>assert.fail('quote updated the manual limit')} onChart={()=>{}}/>);
   try {
     await act(async()=>render('BTCUSDT'));

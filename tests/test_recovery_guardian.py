@@ -90,8 +90,8 @@ class GuardianRecoveryTests(unittest.TestCase):
         self.f=fixtures.V2RunnerTests();self.f.setUp();self.addCleanup(self.f.tearDown)
         self.f.plan['analysis_ref']='shadow-event:'+'a'*64
         self.f.plan['entry'].update(condition='LIMIT',trigger_price='79900')
-        self.enterContext(patch('agentrader.bot.v2_runner.guard_chart_entry',return_value=True))
-        self.enterContext(patch('agentrader.bot.v2_runner.require_guardian',return_value='fixture'))
+        self.enterContext(patch('agentrader.bot.execution_runner.guard_chart_entry',return_value=True))
+        self.enterContext(patch('agentrader.bot.execution_runner.require_guardian',return_value='fixture'))
 
     def opened(self,*,pending=False,partial=False):
         self.f.x.limit_pending=pending;self.f.x.partial=partial
@@ -210,20 +210,20 @@ class GuardianRecoveryTests(unittest.TestCase):
 
     def test_new_chart_entry_cannot_start_without_live_guardian(self):
         self.f.authorize()
-        with patch('agentrader.bot.v2_runner.require_guardian',side_effect=ValueError('INDEPENDENT_DEMO_GUARDIAN_REQUIRED')):
+        with patch('agentrader.bot.execution_runner.require_guardian',side_effect=ValueError('INDEPENDENT_DEMO_GUARDIAN_REQUIRED')):
             with self.assertRaises(ValueError):self.f.open()
         self.assertEqual(self.f.x.calls,[]);self.assertEqual(self.f.store.intents(),[])
         self.assertEqual(self.f.store.sessions(),[])
 
     def test_guardian_loss_during_last_account_read_blocks_first_post(self):
         self.f.authorize()
-        with patch('agentrader.bot.v2_runner.require_guardian',side_effect=['lease','lease',ValueError('lost guardian')]):
+        with patch('agentrader.bot.execution_runner.require_guardian',side_effect=['lease','lease',ValueError('lost guardian')]):
             with self.assertRaises(ValueError):self.f.open()
         self.assertEqual(self.f.x.calls,[]);self.assertEqual(self.f.store.intents()[0]['state'],'REJECTED')
 
     def test_pending_entry_cancels_when_guardian_disappears(self):
         sid=self.opened(pending=True)
-        with patch('agentrader.bot.v2_runner.require_guardian',side_effect=ValueError('lost guardian')):
+        with patch('agentrader.bot.execution_runner.require_guardian',side_effect=ValueError('lost guardian')):
             self.f.runner.manage(sid,True)
         self.assertEqual(self.f.x.amount,0)
         self.assertEqual(len([c for c in self.f.x.calls if c[0]=='POST']),1)

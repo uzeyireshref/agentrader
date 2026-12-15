@@ -67,7 +67,7 @@ class BoundedDemoAcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Günlük'):prepare_single(plan,snap,limits)
 
     def test_iso_microsecond_rounding_cannot_date_new_plan_in_future(self):
-        from agentrader.bot.plans import timestamp
+        from agentrader.shared.validation import timestamp
         frozen=1794622507.9735487
         with patch('scripts.bot.run_bounded_demo_acceptance.time.time',return_value=frozen):
             plan=make_plan(snapshot(),'SHORT','IMMEDIATE','fixture')

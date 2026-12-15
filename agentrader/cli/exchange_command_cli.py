@@ -10,7 +10,8 @@ from pathlib import Path
 
 from agentrader.bot.exchange_commands import ExchangeCommands
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.locking import execution_database, execution_lock, execution_lock_path
 from agentrader.shared.state import StateStore
 

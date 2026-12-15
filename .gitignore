@@ -24,6 +24,7 @@ frontend/.sites-runtime/
 .ruff_cache/
 node_modules/
 /release*/
+/release.tgz
 /tools/
 /tmp*/
 *.log

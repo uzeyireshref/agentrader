@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
-import CandleCountdown from '../src/CandleCountdown.tsx';
-import {candleCountdown,countdownDuration,COUNTDOWN_EXPLANATION} from '../src/closeCountdown';
+import CandleCountdown from '../src/chart/CandleCountdown.tsx';
+import {candleCountdown,countdownDuration,COUNTDOWN_EXPLANATION} from '../src/chart/closeCountdown';
 import {initialState,type ChartState,type Interval} from '../src/types';
 import {steps} from '../src/evidence';
 function live(interval:Interval='1m',remaining=10000):ChartState {

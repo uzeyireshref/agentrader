@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fixtures,fixtureRows,fixtureDrawings,expectedAt,comparePoint} from '../src/fixtureReference.ts';
-import {ema,rsi} from '../src/indicators.ts';
-import {moveGeometry} from '../src/drag.ts';
-import {projectLogical,timeToLogical} from '../src/drawings.ts';
+import {ema,rsi} from '../src/indicators/series.ts';
+import {moveGeometry} from '../src/drawings/drag.ts';
+import {projectLogical,timeToLogical} from '../src/drawings/model.ts';
 import {referenceTime} from '../src/alignment.ts';
 const gap=fixtures.find(f=>f.name==='time_gap')!;
 test('controlled fixture retains a three-missing-bar gap without fabricated candles',()=>{const rows=fixtureRows(gap);assert.equal(rows.length,300);assert.equal(rows[133].time-rows[132].time,3600);assert.equal(rows.some(c=>c.time===rows[132].time+900),false);assert.equal(rows.at(-1)!.closed,false);});

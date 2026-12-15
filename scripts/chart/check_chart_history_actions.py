@@ -15,7 +15,7 @@ import uuid
 from fastapi.testclient import TestClient
 from scripts.chart.measure_chart_interactions import main, ROOT
 import sys
-sys.path.insert(0,str(ROOT))
+
 from agentrader.api.app import create_app
 from agentrader.application.settings import WebSettings
 

@@ -4,12 +4,12 @@ import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import type { IChartApi } from "lightweight-charts";
-import { useIndicatorLayers } from "../src/useIndicatorLayers";
-import {formatIndicator} from '../src/indicatorFormat';
+import { useIndicatorLayers } from "../src/indicators/useIndicatorLayers";
+import {formatIndicator} from '../src/indicators/indicatorFormat';
 import {
   defaultVwapIndicators,
   type IndicatorConfig,
-} from "../src/indicatorConfig";
+} from "../src/indicators/indicatorConfig";
 import { initialState, type Candle } from "../src/types";
 
 const dom = new JSDOM("<html><body></body></html>");

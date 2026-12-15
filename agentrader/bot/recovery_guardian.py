@@ -288,7 +288,7 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
     """Caller owns the execution store lock. Read-only reconciliation precedes every mutation."""
     from agentrader.bot.plans import PlanService
     from agentrader.bot.account_runtime import runner_for
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     service=PlanService(store,owner)
     selected=[s for s in store.sessions() if supported_session(store.path, s)]
     foreign=[s for s in store.sessions() if s not in selected]
@@ -324,7 +324,7 @@ def recover_once(store,owner,exchange,limits,*,execute=False,runner_factory=None
             if execute:
                 pause_entries(store, 'Guardian devraldı; yeni girişler kapalı, mevcut pozisyon korunuyor.')
                 service.cancel(s['plan_ref']['plan_id'],s['plan_ref']['version'],owner)
-            if execute and type(runner) is V2Runner and not review_required(store.path, store.db):
+            if execute and type(runner) is SingleRunner and not review_required(store.path, store.db):
                 # SINGLE reconciles inside manage before each guarded action.
                 # RecoveryExchange still limits dispatch to this session's risk reduction.
                 result = runner.manage(s['id'], execute=True)

@@ -1,3 +1,4 @@
+/deploy/github/** text eol=lf
 /agentrader/data/usdm_capabilities.json -text whitespace=cr-at-eol
 
 # Keep the exact bytes used by the chart binding and replay SHA-256 records.
@@ -52,6 +53,7 @@
 /docs/chart/contracts/chart-bot-input-v1.json -text whitespace=cr-at-eol
 /docs/chart/contracts/chart-dry-run-v1.json -text whitespace=cr-at-eol
 /frontend/tests/channel.test.ts -text whitespace=cr-at-eol
+/frontend/tests/chartMarketSession.test.ts -text whitespace=cr-at-eol
 /frontend/tests/fibonacciConfig.test.ts -text whitespace=cr-at-eol
 /frontend/tests/fixtures/g05-multi-parity.json -text whitespace=cr-at-eol
 /frontend/tests/fixtures/geometry-parity.json -text whitespace=cr-at-eol
@@ -67,3 +69,8 @@
 /tests/test_line_extensions.py -text whitespace=cr-at-eol
 /tests/test_parallel_channel.py -text whitespace=cr-at-eol
 /tests/test_ruler.py -text whitespace=cr-at-eol
+
+# Existing CRLF blobs in the backend source archive.
+/agentrader/bot/neutral_runner.py whitespace=cr-at-eol
+/agentrader/bot/v2_preflight.py whitespace=cr-at-eol
+/agentrader/shared/market_data.py whitespace=cr-at-eol

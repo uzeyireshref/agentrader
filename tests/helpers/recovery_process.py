@@ -14,14 +14,16 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'tests'))
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import ExchangeError,NoRedirect
+from agentrader.shared.errors import ExchangeError
+from agentrader.shared.transport import NoRedirect
 from agentrader.shared.locking import ExecutionBusy, execution_lock, execution_lock_path
-from agentrader.bot.plans import PlanService, transaction
+from agentrader.shared.records import transaction
+from agentrader.bot.plans import PlanService
 from agentrader.bot.recovery_guardian import run_guardian
 from agentrader.bot.reservations import ReservationBook
 from agentrader.bot.risk import RiskLimits
 from agentrader.shared.state import StateStore
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from test_plan_v2 import plan_v2
 from test_v2_preflight import snapshot
 
@@ -95,10 +97,10 @@ def main():
                 pause('after_session_commit')
             def fresh_snapshot(*a,**k):
                 s=snapshot();s.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000));return s
-            with patch('agentrader.bot.v2_runner.guard_chart_entry',return_value=True),patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=fresh_snapshot),\
+            with patch('agentrader.bot.execution_runner.guard_chart_entry',return_value=True),patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=fresh_snapshot),\
                  patch.object(ReservationBook,'reserve',reserve),patch.object(PlanService,'claim',claim),\
-                 patch.object(StateStore,'create_session',create_session),patch('agentrader.bot.v2_runner.transaction',opening_transaction):
-                V2Runner(service,RemoteExchange(),RiskLimits()).open(plan['plan_id'],1,True)
+                 patch.object(StateStore,'create_session',create_session),patch('agentrader.bot.execution_runner.transaction',opening_transaction):
+                SingleRunner(service,RemoteExchange(),RiskLimits()).open(plan['plan_id'],1,True)
                 pause('protected')
         finally:store.close()
 

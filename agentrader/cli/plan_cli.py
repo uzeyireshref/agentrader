@@ -8,7 +8,8 @@ import logging
 from pathlib import Path
 
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.locking import deployment_lock, execution_database, execution_lock
 from agentrader.bot.plans import PlanService, example_plan
 from agentrader.bot.plan_execution import run_plan
@@ -122,13 +123,13 @@ def main(argv=None):
                     elif args.command in ('reject', 'cancel'):
                         report = service.cancel(args.plan_id, args.version, owner, reject=args.command == 'reject')
                     elif args.command == 'reservations':
-                        from agentrader.bot.v2_runner import V2Runner
-                        runner=V2Runner(service,DemoExchange(Config.load(), store=store),RiskLimits())
+                        from agentrader.bot.single_runner import SingleRunner
+                        runner=SingleRunner(service,DemoExchange(Config.load(), store=store),RiskLimits())
                         report=runner.book.list_reservations(owner)
                     elif args.command == 'release-unused':
-                        from agentrader.bot.v2_runner import V2Runner
+                        from agentrader.bot.single_runner import SingleRunner
                         from agentrader.bot.account_ownership import AccountOwnership
-                        runner=V2Runner(service,DemoExchange(Config.load(), store=store),RiskLimits())
+                        runner=SingleRunner(service,DemoExchange(Config.load(), store=store),RiskLimits())
                         report=runner.book.release_unused(args.reservation_id,owner,AccountOwnership(runner))
                     elif args.command in ('stop-grid','stop-neutral'):
                         from agentrader.bot.grid_runner import GridRunner
@@ -165,7 +166,7 @@ def main(argv=None):
                             notification_chat=args.notify_chat_id)
                         return 0 if ready else 1
                     elif args.command == 'manage':
-                        from agentrader.bot.v2_runner import V2Runner
+                        from agentrader.bot.single_runner import SingleRunner
                         from agentrader.shared.runtime import supervise_session
                         session=next((s for s in store.sessions() if s['id']==args.session_id),None)
                         if session is None:raise ValueError('Etkin oturum bulunamadı.')
@@ -193,7 +194,7 @@ def main(argv=None):
                         if args.execute_demo and session and (session.get('engine') in ('grid-v2','neutral-v2') or
                                                                session.get('engine')=='v2'and (args.iterations is not None or is_chart)):
                             from agentrader.shared.runtime import supervise_session
-                            from agentrader.bot.v2_runner import V2Runner
+                            from agentrader.bot.single_runner import SingleRunner
                             from agentrader.bot.grid_runner import GridRunner
                             print(json.dumps(report,ensure_ascii=False),flush=True)
                             is_grid=session['engine'] in ('grid-v2','neutral-v2')

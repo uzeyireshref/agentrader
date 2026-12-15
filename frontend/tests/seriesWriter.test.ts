@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {ChartSeriesWriter,type SeriesSink} from '../src/seriesWriter.ts';
+import {ChartSeriesWriter,type SeriesSink} from '../src/chart/seriesWriter.ts';
 import type {Candle} from '../src/types.ts';
 test('corrections outside the last two bars refresh price and volume together',()=>{
  const price=sink<Candle>(),volume=sink<{time:number;value:number;color:string}>();

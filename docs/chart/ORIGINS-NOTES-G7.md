@@ -61,4 +61,4 @@ Mevcut sürümlü store yükseltilmeden hemen önce mevcut migration mekanizmas�
 
 Geri dönüş yolu izole testte doğrulanmıştır: sunucu/yazıcılar kapatılır, güncel store ayrıca korunur, v13 öncesi yedek çalışma DB'sine kopyalanır ve v12 uyumlu uygulama sürümüyle açılır. Bu işlem v13 sonrasında yapılan değişiklikleri o kopyada geri alır; daha yeni store üzerinde eski migration kodu çalıştırmak geri dönüş değildir ve reddedilir. Gerçek kullanıcı DB'sine bu kabul sırasında migration veya geri yükleme uygulanmadı.
 
-Kabul: `python -m pytest -q tests/test_drawing_origins_notes.py`, `npm test`, `python scripts/integration/check_g7_origins_notes.py`. [G7 teslim raporu](../../reports/chart-interface-g7-20261115/README.md).
+Kabul: `python -m pytest -q tests/test_drawing_origins_notes.py`, `npm test`, `python scripts/integration/check_origins_notes.py`. G7 teslim raporu (yerel çıktı `../../reports/chart-interface-g7-20261115/README.md`).

@@ -16,8 +16,7 @@ from .bot_inbox import BotInbox,BotError,READINESS_STORAGE_UNAVAILABLE,connect a
 from .bot_engine import BotEngine,verified_store
 from agentrader.migrations import connect
 from agentrader.shared.locking import execution_lock,execution_lock_path,ExecutionBusy
-from agentrader.shared.exchange import ExchangeError
-from agentrader.shared.errors import LocalRateLimit
+from agentrader.shared.errors import ExchangeError, LocalRateLimit
 from agentrader.shared.restore_fence import REQUIRED, review_required
 from agentrader.shared.execution_owner import execution_owner
 from agentrader.shared.error_records import ErrorAttempt, use_attempt

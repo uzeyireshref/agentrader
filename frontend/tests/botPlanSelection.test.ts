@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {planSelectionKey,batchPlanRows,reversePlanRows,planTimeEligible} from '../src/botPlanSelection';
-import {liveCommand} from '../src/BotLiveCommands';
-import type {PlanRow,BotSnapshot,LiveSession} from '../src/botApi';
+import {planSelectionKey,batchPlanRows,reversePlanRows,planTimeEligible} from '../src/trading/botPlanSelection';
+import {liveCommand} from '../src/trading/BotLiveCommands';
+import type {PlanRow,BotSnapshot,LiveSession} from '../src/trading/botApi';
 const row=(id:string,version:number,state='AUTHORIZED',symbol='BTCUSDT',direction='LONG'):PlanRow=>({state,digest:String(version).repeat(64),plan:{plan_id:id,version,symbol,direction,execution:{strategy:'SINGLE'}}});
 test('expired plans and expired approval leases are excluded without renewing authority',()=>{
  const now=Date.now(),expired=row('expired',1),lease=row('lease',1),pending=row('pending',1,'PENDING_APPROVAL');

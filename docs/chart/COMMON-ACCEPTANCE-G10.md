@@ -33,4 +33,4 @@ Yeni migration yoktur; mevcut sürüm 13, yedekleme ve eski kayıt kökeni korum
 
 G11 kalmıştır: gerçek Demo veri akışında, ayrı çalışma alanında, manuel sentinel nesneleri yanında deterministik stratejinin çalışan bot adaptörünü kullanmasının gözlemi; stale durumda durma ve yeniden başlatmada tekilleştirme. Fiziksel dokunmatik/trackpad veya gerçek borsa kesintisi gözlemi bu raporun iddiası değildir.
 
-Kanıtlar: [G10 raporu](../../reports/chart-interface-g10-20261115/README.md), [araç matrisi](../../reports/chart-interface-g10-20261115/acceptance-matrix.json), [kaynak/derleme ve kanıt kimlikleri](../../reports/chart-interface-g10-20261115/validation.json).
+Kanıtlar: G10 raporu (yerel çıktı `../../reports/chart-interface-g10-20261115/README.md`), araç matrisi (yerel çıktı `../../reports/chart-interface-g10-20261115/acceptance-matrix.json`), kaynak/derleme ve kanıt kimlikleri (yerel çıktı `../../reports/chart-interface-g10-20261115/validation.json`).

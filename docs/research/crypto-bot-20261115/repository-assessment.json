@@ -691,8 +691,7 @@
   "selected_skill": {
     "name": "agentrader-exchange-development",
     "kind": "PROJECT_SPECIFIC_CREATED_SKILL",
-    "source": "tools/skills/agentrader-exchange-development",
-    "installed_path": "C:/Users/asus/.codex/skills/agentrader-exchange-development",
+    "source": ".agents/skills/agentrader-exchange-development",
     "primary_upstream_reference": "binance/binance-connector-python",
     "third_party_skill_installed": false,
     "ccxt_python_reinstalled": false

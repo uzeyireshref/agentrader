@@ -15,7 +15,7 @@ from collections import Counter
 
 from agentrader.bot.account_commands import AccountCommands
 from agentrader.shared.exchange import ExchangeError
-from agentrader.bot.plans import canonical, digest, transaction
+from agentrader.shared.records import canonical, digest, transaction
 from agentrader.bot.brackets import symbol_brackets
 from agentrader.bot.portfolio import isolated_liquidation_price
 from agentrader.bot.risk import number, RiskLimits

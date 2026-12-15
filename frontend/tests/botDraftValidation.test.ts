@@ -1,46 +1,45 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {draftValidation} from '../src/botDraftValidation';
-import {createLiveBotDraft} from '../src/botLiveDraft';
-import {defaultExecution,defaultGrid,draftError,initialBotDraft,type BotDraft} from '../src/botPrototype';
+import {draftValidation, draftError} from '../src/trading/orderValidation';
+import {createLiveBotDraft, defaultExecution, defaultGrid, previewBotDraft, type BotDraft} from '../src/trading/orderDraft';
 test('empty live form identifies every missing field before any preview',()=>{
  assert.deepEqual(Object.keys(draftValidation(createLiveBotDraft()).fields),['entry','stop','target','amount']);
- assert.equal(draftValidation(initialBotDraft).message,'');
+ assert.equal(draftValidation(previewBotDraft).message,'');
 });
 test('direction errors attach to stop and target and do not change decimal input',()=>{
- const draft={...initialBotDraft,stop:'91000',target:'89000'};
+ const draft={...previewBotDraft,stop:'91000',target:'89000'};
  const result=draftValidation(draft);
  assert.deepEqual(Object.keys(result.fields),['stop','target']);
  assert.equal(draft.stop,'91000');
- assert.ok(draftValidation({...initialBotDraft,amount:'1,5'}).fields.amount);
+ assert.ok(draftValidation({...previewBotDraft,amount:'1,5'}).fields.amount);
 });
 test('grid bounds, intervals and blank budget receive distinct field errors',()=>{
- const result=draftValidation({...initialBotDraft,kind:'GRID',grid:{...defaultGrid,lower:'91000',upper:'89000',intervals:'1',budget:''}});
+ const result=draftValidation({...previewBotDraft,kind:'GRID',grid:{...defaultGrid,lower:'91000',upper:'89000',intervals:'1',budget:''}});
  for(const field of ['grid.upper','grid.intervals','grid.budget'])assert.ok(result.fields[field]);
 });
 test('directional grid accepts a stop inside its band and a target exactly at the exit boundary',()=>{
- const valid={...initialBotDraft,kind:'GRID' as const,stop:'89500',target:'91000',grid:{...defaultGrid}};
+ const valid={...previewBotDraft,kind:'GRID' as const,stop:'89500',target:'91000',grid:{...defaultGrid}};
  assert.equal(draftValidation(valid).message,'');
  assert.ok(draftValidation({...valid,stop:'90001'}).fields.stop);
  assert.ok(draftValidation({...valid,target:'90999'}).fields.target);
 });
 
 test('only executable limit and protection prices require the exchange tick',()=>{
- const draft={...initialBotDraft,entry:'90000.123456',stop:'88000.15',target:'94000.25'};
+ const draft={...previewBotDraft,entry:'90000.123456',stop:'88000.15',target:'94000.25'};
  const fields=draftValidation(draft,'0.10').fields;
  for(const field of ['entry','stop','target'])assert.match(fields[field],/0.10/);
  assert.equal(draftValidation({...draft,orderType:'MARKET',stop:'88000.1',target:'94000.2'},'0.10').message,'');
- assert.ok(draftValidation({...initialBotDraft,targets:[{price:'94000.15',percent:'100'}]},'0.10').fields['targets.0.price']);
+ assert.ok(draftValidation({...previewBotDraft,targets:[{price:'94000.15',percent:'100'}]},'0.10').fields['targets.0.price']);
 });
 
 test('invalid advanced execution fields have field-specific errors',()=>{
- const fields=draftValidation({...initialBotDraft,execution:{leverage:'0',margin:'CROSSED',positionMode:'one-way',condition:'MARK_AT_OR_BELOW',trigger:'',driftBps:'101'}}).fields;
+ const fields=draftValidation({...previewBotDraft,execution:{leverage:'0',margin:'CROSSED',positionMode:'one-way',condition:'MARK_AT_OR_BELOW',trigger:'',driftBps:'101'}}).fields;
  for(const key of ['execution.leverage','execution.driftBps','execution.trigger'])assert.ok(fields[key]);
 });
 
 const fine = (step: number) => '100.' + String(step).padStart(18, '0');
 const fineGrid = {...defaultGrid, lower: fine(3), upper: fine(11), upperStop: fine(13), intervals: '2'};
-const directional: BotDraft = {...initialBotDraft, kind: 'GRID', grid: fineGrid, entry: fine(3),
+const directional: BotDraft = {...previewBotDraft, kind: 'GRID', grid: fineGrid, entry: fine(3),
  stop: fine(1), target: fine(11)};
 
 test('form and model accept exact GRID entry and exit boundaries in both directions', () => {
@@ -93,7 +92,7 @@ test('rounded NEUTRAL geometric center reaches backend preflight', () => {
 });
 
 test('conditional SINGLE uses executable first target, and trailing uses executable last target', () => {
- const draft: BotDraft = {...initialBotDraft, orderType: 'MARKET',
+ const draft: BotDraft = {...previewBotDraft, orderType: 'MARKET',
   stop: fine(1), entry: fine(3), target: fine(9),
   targets: [{price: fine(7), percent: '50'}, {price: fine(11), percent: '50'}],
   execution: {...defaultExecution, condition: 'MARK_AT_OR_ABOVE', trigger: fine(5)},
@@ -123,7 +122,7 @@ test('NEUTRAL arithmetic center matches finite Decimal level rounding', () => {
 
 test('plan decimal length is shared across strategies and advanced price fields', () => {
  const withLength = (length: number) => '100.01'.padEnd(length, '0');
- const single = {...initialBotDraft, stop: '98.01', target: '102.01'};
+ const single = {...previewBotDraft, stop: '98.01', target: '102.01'};
  const filter = {minPrice: '0.01', maxPrice: '1000.01', tickSize: '0.02'};
  for (const length of [39, 40]) {
   const draft = {...single, entry: withLength(length)};
@@ -151,7 +150,7 @@ test('plan decimal adjusted exponent boundaries use exact text across price fiel
  const tooLow = '0.0000000000000000009';
  const high = '9999999999999999999';
  const tooHigh = '10000000000000000000';
- const single = {...initialBotDraft, stop: low, entry: '1', target: high};
+ const single = {...previewBotDraft, stop: low, entry: '1', target: high};
  assert.equal(draftValidation(single).message, '');
  assert.match(draftValidation({...single, stop: tooLow}).fields.stop, /ondalık aralığın/);
  assert.match(draftValidation({...single, target: tooHigh}).fields.target, /ondalık aralığın/);

@@ -16,14 +16,19 @@ class PytestRun:
     errors: list[str]
     skipped: int
 
+    @property
+    def passed(self):
+        return (self.returncode == 0 and self.tests > 0 and not self.skipped
+                and not self.failures and not self.errors)
 
-def run_pytest(root, *paths):
+
+def run_pytest(root, *paths, env=None):
     with tempfile.TemporaryDirectory(prefix='agentrader-pytest-') as folder:
         report = Path(folder) / 'results.xml'
         result = subprocess.run(
             [sys.executable, '-m', 'pytest', '-q', '-p', 'no:cacheprovider',
              '--junitxml', str(report), *paths],
-            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             encoding='utf-8', errors='replace',
         )
         if not report.is_file():

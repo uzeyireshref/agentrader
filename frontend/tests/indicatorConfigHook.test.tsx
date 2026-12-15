@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { useIndicatorConfig } from "../src/useIndicatorConfig";
-import { defaultVwapIndicators } from "../src/indicatorConfig";
+import { useIndicatorConfig } from "../src/indicators/useIndicatorConfig";
+import { defaultVwapIndicators } from "../src/indicators/indicatorConfig";
 
 for (const reloadFirst of [false, true])
   test(`indicator save retires overlapping reload (reload first: ${reloadFirst})`, async () => {

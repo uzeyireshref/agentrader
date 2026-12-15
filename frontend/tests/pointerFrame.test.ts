@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {PointerFrame,type DragPoint} from '../src/pointerFrame';
-import {DrawingPreview} from '../src/drawingPreview';
+import {PointerFrame,type DragPoint} from '../src/drawings/pointerFrame';
+import {DrawingPreview} from '../src/drawings/drawingPreview';
 
 test('pointer bursts compute only the latest sample, release flushes once, cancellation drops pending work',()=>{
  let id=0;const frames=new Map<number,FrameRequestCallback>(),points:DragPoint[]=[];
@@ -18,7 +18,7 @@ test('preview subscriptions are local and are released by the overlay',()=>{
  const preview=new DrawingPreview();let notifications=0;
  const unsubscribe=preview.subscribe(()=>notifications++);
  preview.set(null);assert.equal(notifications,0);
- const geometry={kind:'horizontal',anchors:[{time:1000,price:'100'}]} as import('../src/drawings').Geometry;
+ const geometry={kind:'horizontal',anchors:[{time:1000,price:'100'}]} as import('../src/drawings/model').Geometry;
  preview.set(geometry);assert.equal(preview.current,geometry);assert.equal(notifications,1);
  unsubscribe();preview.set(null);assert.equal(notifications,1);
 });

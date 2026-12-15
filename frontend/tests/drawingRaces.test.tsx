@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {act} from 'react';
-import {useDrawings} from '../src/useDrawings.ts';
-import type {Drawing,Workspace} from '../src/drawings.ts';
-import type {DrawingPackage} from '../src/drawingPackage.ts';
+import {useDrawings} from '../src/drawings/useDrawings.ts';
+import type {Drawing,Workspace} from '../src/drawings/model.ts';
+import type {DrawingPackage} from '../src/drawings/drawingPackage.ts';
 import type {Interval} from '../src/types.ts';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
@@ -30,7 +30,7 @@ test('delayed bootstrap cannot override a manually changed timeframe',async()=>{
 
 test('untouched initial selection still restores saved workspace preferences',async()=>{const initial=deferred<Response>();const f=await harness(async path=>path==='/api/workspaces/main'?initial.promise:Response.json({drawings:[item()]}));try{await act(async()=>initial.resolve(Response.json(workspace(2,'ETHUSDT'))));assert.deepEqual(f.restored,['ETHUSDT']);assert.equal(f.api().available,true);}finally{await f.close();}});
 
-import {drawingManagement} from '../src/drawings.ts';
+import {drawingManagement} from '../src/drawings/model.ts';
 test('atomic group response loss retries identical payload and one undo restores both drawings',async()=>{
  const a={...item(),management:drawingManagement()},b={...item(),drawing_id:'second',management:drawingManagement()};const writes:string[]=[];let lost=true;
  const f=await harness(async(path,options)=>{if(path.includes('drawing-operations')){writes.push(String(options?.body));const body=JSON.parse(String(options?.body));if(lost){lost=false;throw Error('lost response');}return Response.json({drawings:body.operations.map((o:any)=>({...a,...o,revision:o.expected_revision+1}))});}if(path==='/api/workspaces/main')return Response.json(workspace());return Response.json({drawings:[a,b]});});

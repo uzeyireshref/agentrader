@@ -8,7 +8,7 @@ import time
 
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.order_rules import validate_order
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.bot.risk import number
 from agentrader.bot.v2_preflight import fresh
 

@@ -14,7 +14,9 @@ from agentrader.chart.chart_bindings import binding_hash
 from agentrader.integration.chart_execution import guard_chart_entry
 from agentrader.chart.drawings.service import DrawingError, identifier
 from agentrader.migrations import connect
-from agentrader.bot.plans import digest, plan_authority_proof, timestamp, validate_plan, transaction
+from agentrader.shared.records import digest, transaction
+from agentrader.bot.plans import plan_authority_proof, validate_plan
+from agentrader.shared.validation import timestamp
 from agentrader.integration.preview_preflight import local_preview_provider, preflight_preview
 from agentrader.shared.mutation_deadline import authority_valid, capture_authority, command_deadline, sample_authority_clock
 
@@ -209,7 +211,7 @@ def run_approval_worker(settings, *, once=False, interval=2, error_records=None)
     from agentrader.shared.config import Config
     from agentrader.shared.exchange import DemoExchange
     from agentrader.shared.locking import execution_lock, execution_lock_path
-    from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
+    from agentrader.bot.v2_preflight import ReadOnlyDemoAccount
     from agentrader.bot.risk import RiskLimits
     path=settings.application_database.with_suffix(settings.application_database.suffix+'.approval.lock')
     with execution_lock(path):

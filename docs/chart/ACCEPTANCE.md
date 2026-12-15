@@ -22,7 +22,7 @@ Güncel üretim paketi `index-DIUEWtQr.js`. Üretim paketiyle güçlü güncel k
 | G06 Tarayıcı performansı | 4.000 mum/200 karma çizim; üç geçerli 60 sn p95 koşusu; D1–D4 ile güncel üretim asset hash eşleşmesi; 30 dakika 2 sn oturum ve 61 tam veri/native seri örneği; Heap bütçesi, snapshot farkı ve uzun aralıklar kayıtlı | R06, R07, OBS01 |
 | G07 Erişilebilirlik ve mobil kullanım | Klavye zoom/pan/End, görünür odak, skip-link ve input izolasyonu; 390×844 dahil emüle responsive düzen; Headless Fullscreen API giriş/çıkış/red ve koordinat kontrolleri | R01, R02, R07 |
 
-Ayrıntılı dosya bağlantıları, rapor hash’leri ve kapsam durumları [makine okunur incelemede](../../reports/chart-acceptance-review-20261110.json) yer alır.
+Ayrıntılı dosya bağlantıları, rapor hash’leri ve kapsam durumları makine okunur incelemede (yerel çıktı `../../reports/chart-acceptance-review-20261110.json`) yer alır.
 
 ## Kalan işlerin kapanış koşulları
 
@@ -91,14 +91,14 @@ E2: mevcut grafik **sürüm adayını** paket/bağımlılık/hash bilgisi, çal�
 
 ## CL01 güncellemesi — 10 Kasım 2026
 
-R03 tanımlı iki browser sekmesi/gerçek HTTP-SQLite akışları13 kontrolle kapandı. [Kanıt](../../reports/chart-two-tab-validation-20261110.json). Önceki E1 tablosu inceleme tarihinin kaydıdır; R03’ün güncel durumu bu ek ve kabul matrisidir. Kullanıcı E5 grafik kapanış sırasını onayladı; bot bağlantısı onaylanmadı. R04/CL02 ve diğer açıklar sürer.
+R03 tanımlı iki browser sekmesi/gerçek HTTP-SQLite akışları13 kontrolle kapandı. Kanıt (yerel çıktı `../../reports/chart-two-tab-validation-20261110.json`). Önceki E1 tablosu inceleme tarihinin kaydıdır; R03’ün güncel durumu bu ek ve kabul matrisidir. Kullanıcı E5 grafik kapanış sırasını onayladı; bot bağlantısı onaylanmadı. R04/CL02 ve diğer açıklar sürer.
 
 
 ## CL02–CL04 güncellemesi — 10 Kasım 2026
 
-Tam App gösterge effect yazım hatası yeniden üretildi ve düzeltildi;15 fault senaryosu/12.420 bağımsız değer kontrolü geçti. [CL02](../../reports/chart-app-fault-recovery-validation-20261110.json). R04 bu tanımlı native yazım/snapshot/update/history kapsamıyla kapandı; keyfi seri oluşturma/cihaz hatalarının tümü ispatlandı denmez.
+Tam App gösterge effect yazım hatası yeniden üretildi ve düzeltildi;15 fault senaryosu/12.420 bağımsız değer kontrolü geçti. CL02 (yerel çıktı `../../reports/chart-app-fault-recovery-validation-20261110.json`). R04 bu tanımlı native yazım/snapshot/update/history kapsamıyla kapandı; keyfi seri oluşturma/cihaz hatalarının tümü ispatlandı denmez.
 
-[CL03 raster matrisi](../../reports/chart-visual-raster-validation-20261110.json)9 durumda243 gerçek boyalı piksel probunu ≤1 CSS px ile geçti;3px kaydırılmış negatif kontrol başarısız sayıldı. Sıkışan Fibonacci metni seyreltilir, seviye çizgisi/fiyatı değişmez. R02’nin kontrollü raster kısmı kapandı; fiziksel ekran/DPR kabulü henüz verilmedi.
+CL03 raster matrisi (yerel çıktı `../../reports/chart-visual-raster-validation-20261110.json`)9 durumda243 gerçek boyalı piksel probunu ≤1 CSS px ile geçti;3px kaydırılmış negatif kontrol başarısız sayıldı. Sıkışan Fibonacci metni seyreltilir, seviye çizgisi/fiyatı değişmez. R02’nin kontrollü raster kısmı kapandı; fiziksel ekran/DPR kabulü henüz verilmedi.
 
 Kaynak değişti: App/LineSeriesWriter ve DrawingLayer/Fibonacci label helper. Önceki E1’deki kaynak hash eşliği tarihi kanıttır; yeni LineSeriesWriter için zorunlu rebuild ve fault regresyonları eklendi. Yeni bundle `index-z15JopqV.js`; önceki01 adayı/30 dakika kanıtı kendi eski paketine aittir. 127 frontend testi/derleme başarılı.
 

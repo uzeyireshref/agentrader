@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from './fixtures/vwap-parity.json';
-import {chartVwapSeries,vwapSeries,vwapRenderPlot} from '../src/vwap';
-import {defaultVwapIndicators,validIndicatorWorkspace,type IndicatorConfig} from '../src/indicatorConfig';
-import {LineSeriesWriter} from '../src/lineWriter';
-import type {VwapPlotPoint} from '../src/vwap';
+import {chartVwapSeries,vwapSeries,vwapRenderPlot} from '../src/indicators/vwap';
+import {defaultVwapIndicators,validIndicatorWorkspace,type IndicatorConfig} from '../src/indicators/indicatorConfig';
+import {LineSeriesWriter} from '../src/chart/lineWriter';
+import type {VwapPlotPoint} from '../src/indicators/vwap';
 import type {Candle,Interval} from '../src/types';
 const data=fixture as unknown as {datasets:Record<string,Candle[]>;cases:{dataset:string;config:IndicatorConfig;interval:Interval;symbol:string;result:ReturnType<typeof vwapSeries>}[]};
 test('chart VWAP matches full calculation through live changes and history replacement',()=>{

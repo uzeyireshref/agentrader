@@ -13,4 +13,4 @@
 
 Koşullu emirlerin resmi yolu STOP, STOP_MARKET, TAKE_PROFIT, TAKE_PROFIT_MARKET ve TRAILING_STOP_MARKET türlerini listeliyor. [Binance USD-M işlem belgeleri](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/trade)
 
-Yerel denetim 95 kayıt için 39 izinli adaptör yöntemi/yolu, ayrı istemcide 1 adres ve taranan kaynakta bulunmayan 55 adres saptadı. Bu değerler uçtan uca işlem desteği sayısı değildir. 12 order_rules regresyonu geçti. Borsa üzerinde yeni kabul testi yapılmadı. [Denetim kaydı](../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json)
+Yerel denetim 95 kayıt için 39 izinli adaptör yöntemi/yolu, ayrı istemcide 1 adres ve taranan kaynakta bulunmayan 55 adres saptadı. Bu değerler uçtan uca işlem desteği sayısı değildir. 12 order_rules regresyonu geçti. Borsa üzerinde yeni kabul testi yapılmadı. Denetim kaydı (yerel çıktı `../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json`)

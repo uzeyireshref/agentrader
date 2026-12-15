@@ -79,7 +79,7 @@ def main(argv=None):
             return 2
     if args.command=='prepare-demo-test':
         from agentrader.application.settings import WebSettings
-        from agentrader.bot.demo_test_preparation import local_prepare
+        from agentrader.acceptance.demo_test_preparation import local_prepare
         try:
             report=local_prepare(WebSettings.load(),args.symbol,args.direction);print(json.dumps(report,ensure_ascii=False))
             return 0 if report['state']=='DRAFT_READY_FOR_REVIEW' else 1
@@ -95,7 +95,7 @@ def main(argv=None):
             print(json.dumps(dict(state='BLOCKED',error='HISTORY_RECONCILIATION_UNAVAILABLE',order_requests=0)));return 1
     if args.command=='acceptance-check':
         from agentrader.application.settings import WebSettings
-        from agentrader.bot.demo_readiness import local_audit
+        from agentrader.acceptance.demo_readiness import local_audit
         try:
             report=local_audit(WebSettings.load());print(json.dumps(report,ensure_ascii=False))
             return 0 if report['plan_review_ready'] else 1

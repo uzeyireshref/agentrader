@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange,ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.locking import execution_database, execution_lock, execution_lock_path
 from agentrader.bot.order_amend import OrderAmendments
 from agentrader.bot.plans import PlanService

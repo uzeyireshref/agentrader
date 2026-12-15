@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPSHandler
+from urllib.request import HTTPRedirectHandler, HTTPSHandler
 
 from agentrader.shared.errors import ExchangeError, LocalRateLimit
 from agentrader.shared.mutation_deadline import check_mutation_deadline
@@ -52,6 +52,11 @@ def response_json(response,method):
     if compressed:
         body = gzip.decompress(body)
     return json.loads(body)
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 
 class RequestBudgetExpired(ExchangeError):
     def __init__(self,method):
@@ -116,7 +121,7 @@ class _AuthorityHTTPSConnection(HTTPSConnection):
             budget = _deadline.get()
             if budget is not None and time.monotonic() >= budget:
                 raise PreDispatchBudgetExpired(method)
-            from agentrader.bot.single_action import check_first_write
+            from agentrader.shared.mutation_deadline import check_first_write
             check_first_write()
             self._pending_method = None
         return super().send(data)

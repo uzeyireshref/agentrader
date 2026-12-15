@@ -1,10 +1,9 @@
 """Bounded, stable API-visible history. No ledger adoption or risk release."""
-import json
 import time
 from collections import Counter
 
 from agentrader.bot.history import IncompleteHistory,account_trades
-from agentrader.bot.plans import canonical
+from agentrader.shared.records import canonical
 from agentrader.bot.risk import number
 from agentrader.shared.query_routes import HISTORY_PATHS
 

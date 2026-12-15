@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.bot.grid import preview_grid, verify_leverage
 from agentrader.bot.risk import RiskLimits
 

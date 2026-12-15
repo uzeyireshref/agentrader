@@ -3,9 +3,10 @@ import json
 import re
 import time
 
-from agentrader.bot.plans import digest,exact_fields,positive
+from agentrader.shared.records import digest
+from agentrader.shared.validation import positive, exact_fields
 from agentrader.bot.risk import number,RiskLimits
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 
 CREATE='CREATE_NATIVE_TRAILING'
 QUERY='QUERY_NATIVE_TRAILING'
@@ -206,13 +207,13 @@ def _observe(commands,body,*,cancel=False):
 
 def run(commands,body):
     from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.bot.plans import PlanService
     from agentrader.bot.order_send_guard import validate_before_send
     operation=body['request']['operation'];creation,s,params=source(commands,body)
     if operation==QUERY:return _observe(commands,body)
     deadline=MutationDeadline(body['expires_at'])
-    runner=V2Runner(PlanService(commands.store,commands.owner),commands.x,RiskLimits())
+    runner=SingleRunner(PlanService(commands.store,commands.owner),commands.x,RiskLimits())
     if operation==CANCEL:
         try:
             actual = read(commands.x, commands.store, params, journal=runner._protection_journal(s))

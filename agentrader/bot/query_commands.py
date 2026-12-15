@@ -5,12 +5,13 @@ import re
 import time
 from urllib.parse import urlsplit
 
-from agentrader.bot.plans import canonical,digest,exact_fields,transaction
+from agentrader.shared.records import canonical, digest
+from agentrader.shared.validation import exact_fields
 from agentrader.bot.risk import number
 from agentrader.bot.capabilities import failure_status
-from agentrader.bot.query_history import POLICIES,collect,validate_parameters,DAY
-from agentrader.shared.query_routes import QUERIES,HISTORY_PATHS,EXPORT_PATHS,arguments
-from agentrader.shared.exchange import ExchangeError
+from agentrader.bot.query_history import collect, validate_parameters, DAY
+from agentrader.shared.query_routes import QUERIES, EXPORT_PATHS, arguments
+from agentrader.shared.errors import ExchangeError
 
 OPERATIONS={'PUBLIC_QUERY','PRIVATE_QUERY','QUERY_HISTORY','CREATE_HISTORY_EXPORT','QUERY_HISTORY_EXPORT'}
 FIELDS=set('''symbol pair asset marginAsset orderId clientOrderId algoId clientAlgoId actualOrderId actualPrice actualQty

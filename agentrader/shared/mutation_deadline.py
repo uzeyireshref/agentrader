@@ -198,3 +198,12 @@ def check_mutation_deadline(method):
     if method != 'GET':
         for deadline in _sending.get():
             deadline.check()
+
+
+first_write_check = ContextVar('single_action_at_wire', default=None)
+
+
+def check_first_write():
+    verify = first_write_check.get()
+    if verify is not None:
+        verify()

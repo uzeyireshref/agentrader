@@ -6,10 +6,13 @@ from pathlib import Path as _Path
 _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 
 import hashlib
+import math
+import json
+import time
 import sys
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 from agentrader.chart.chart_evidence import snapshot
 from agentrader.shared.market_environment import SOURCE,ENVIRONMENT
 
@@ -45,3 +48,51 @@ def fixture_packet(packet):
             epoch=p['stream_epoch'],generation=p['generation'],revision=max(1,p['sequence'])).view()
         _snapshots[key]=dict(rows=rows,market=p.get('market'),proof=p['data_proof'],sequence=p['sequence'])
     return p
+
+
+def indicator_rows(interval, *, exact=False):
+    step = {'15m': 900, '5m': 300}[interval]
+    end = 1800000000 // step * step
+    candles = []
+    for i in range(300):
+        opening = 100 + i * .1 + math.sin(i * .17) * 5
+        close = opening + math.sin(i * 1.8) * 2
+        start = end - (299 - i) * step
+        volume = 15 + abs(math.sin(i)) * 65
+        row = dict(time=start, open=opening, close=close, high=max(opening, close) + 1,
+                   low=min(opening, close) - 1, volume=volume, quote_volume=1000,
+                   close_time=(start + step) * 1000 - 1, closed=i < 299)
+        if exact:
+            row['quote_volume'] = close * volume
+            row['exact'] = dict(schema='chart-exact-decimal/1', state='VERIFIED',
+                                provenance='UPSTREAM_DECIMAL_TEXT', volume=str(volume),
+                                quote_volume=str(row['quote_volume']))
+        candles.append(row)
+    return candles
+
+
+def indicator_feed(page, sockets, markets):
+    sequence = 0
+
+    def feed(symbol='BTCUSDT', interval='15m', data=None):
+        nonlocal sequence
+        if data is None:
+            data = indicator_rows(interval)
+        for _ in range(100):
+            matching = [ws for ws in sockets if parse_qs(urlparse(ws.url).query).get('symbol') == [symbol]
+                        and parse_qs(urlparse(ws.url).query).get('interval') == [interval]]
+            if matching:
+                break
+            page.wait_for_timeout(50)
+        assert matching
+        market = next(m for m in markets if m['symbol'] == symbol)
+        sequence += 1
+        packet = fixture_packet(dict(type='snapshot', **IDENTITY, symbol=symbol, interval=interval,
+                                     generation=1, sequence=sequence, status='LIVE',
+                                     received_at=int(time.time()*1000), market=market,
+                                     quality={'state':'OK','missing_bars':0}, candles=data))
+        matching[-1].send(json.dumps(packet))
+        page.get_by_text(str(len(data)) + ' mum', exact=True).wait_for()
+        page.wait_for_timeout(100)
+
+    return feed

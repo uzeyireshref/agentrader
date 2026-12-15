@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {snapDrawingPrice,onDrawingTick,snapPrice,onTick} from '../src/exactGeometry';
-import {cursorPrice,creationPreview} from '../src/creationPreview';
-import {moveGeometry} from '../src/drag';
-import {familyGeometry,validateFamily} from '../src/channelFamily';
-import {editGeometry} from '../src/editGeometry';
+import {cursorPrice,creationPreview} from '../src/drawings/creationPreview';
+import {moveGeometry} from '../src/drawings/drag';
+import {familyGeometry,validateFamily} from '../src/drawings/channelFamily';
+import {editGeometry} from '../src/drawings/editGeometry';
 import type {Candle} from '../src/types';
 test('signed drawing ticks preserve zero and round negative halves away from zero; market ticks stay positive',()=>{
  assert.equal(snapDrawingPrice('-1.125','.25'),'-1.25');assert.equal(snapDrawingPrice('1.125','.25'),'1.25');assert.equal(snapDrawingPrice('-.01','.25'),'0.00');assert.equal(snapDrawingPrice('1','.25','-2'),'-1.00');assert.ok(onDrawingTick('-1.25','.25'));assert.ok(onDrawingTick('0','.25'));assert.equal(onTick('-1.25','.25'),false);assert.throws(()=>snapPrice('-1','.25'));

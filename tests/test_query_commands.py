@@ -1,10 +1,9 @@
 import copy
-import io
 import json
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from cli_result import json_command
 from pathlib import Path
 from unittest.mock import Mock,patch
 from urllib.parse import urlparse,parse_qs
@@ -12,7 +11,8 @@ from urllib.parse import urlparse,parse_qs
 from agentrader.bot.exchange_commands import ExchangeCommands,validate_command
 from agentrader.bot.query_history import collect,POLICIES,DAY
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange,ExchangeError,allowed_requests
+from agentrader.shared.exchange import DemoExchange, allowed_requests
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.market_data import PublicMarket
 from agentrader.shared.query_routes import QUERIES,HISTORY_PATHS,EXPORT_PATHS
 from agentrader.shared.state import StateStore
@@ -268,10 +268,7 @@ class QueryCommandTests(unittest.TestCase):
     def test_cli_prepare_apply_show_and_reconcile_read(self):
         from agentrader.cli.exchange_command_cli import main
         file=Path(self.temp.name)/'read.json';file.write_text(json.dumps(self.request()),encoding='utf-8')
-        def call(args):
-            out=io.StringIO()
-            with redirect_stdout(out):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='g10'):
             p=call(['prepare',str(file)]);call(['show',p['command_id']]);call(['apply',p['command_id'],'--digest',p['digest']]);call(['reconcile',p['command_id']])
         self.assertEqual(len(self.x.calls),1)

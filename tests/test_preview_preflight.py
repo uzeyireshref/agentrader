@@ -3,7 +3,8 @@ import unittest
 from unittest.mock import Mock
 
 import test_signal_previews as preview_tests
-from agentrader.integration.preview_preflight import ReadOnlyDemoAccount, preflight_preview
+from agentrader.bot.v2_preflight import ReadOnlyDemoAccount
+from agentrader.integration.preview_preflight import preflight_preview
 from agentrader.bot.risk import RiskLimits
 
 

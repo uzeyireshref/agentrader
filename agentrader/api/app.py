@@ -42,7 +42,7 @@ from .error_diagnostics import CLIENT_PATH, install as install_error_diagnostics
 from agentrader.chart.drawings.service import DrawingError, DrawingService
 from agentrader.chart.drawings.actors import DrawingActor
 
-from ..application.commands import InvalidCommand, CommandConflict, CommandNotFound
+from ..application.commands import CommandConflict, CommandNotFound
 from ..application.queries import StorageUnavailable
 from ..application.service import ApplicationService
 from ..application.settings import WebSettings

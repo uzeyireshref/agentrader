@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseUtcDate,intervalOpen} from '../src/goToDate';
+import {parseUtcDate,intervalOpen} from '../src/chart/goToDate';
 test('UTC date parser rejects calendar rollover, missing time and offset injection',()=>{
  for(const s of ['2026-02-30T12:00','2026-13-01T00:00','2026-11-17','2026-11-17T25:00','2026-11-17T12:00+04:00','bad'])assert.equal(parseUtcDate(s),null,s);
  assert.equal(parseUtcDate('2026-11-17T12:35'),Date.UTC(2026,10,17,12,35)/1000);

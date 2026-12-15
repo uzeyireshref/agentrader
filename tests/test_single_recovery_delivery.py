@@ -11,7 +11,8 @@ import pytest
 
 from agentrader.bot.plans import PlanService
 from agentrader.bot.single_recovery import definitely_unsent
-from agentrader.bot.v2_runner import V2Runner, validate_before_send
+from agentrader.bot.single_runner import SingleRunner
+from agentrader.bot.execution_runner import validate_before_send
 from agentrader.shared.errors import ExchangeError
 from agentrader.shared.execution_owner import execution_owner, initialize_authority
 from agentrader.shared.mutation_deadline import MutationDeadlineExpired
@@ -86,7 +87,7 @@ def expire(runner, sid):
 
 
 def reopen(case, store):
-    return V2Runner(PlanService(store, 'local:test'), case.x, case.runner.limits)
+    return SingleRunner(PlanService(store, 'local:test'), case.x, case.runner.limits)
 
 
 @pytest.mark.parametrize('kind, expected', [('stop', 'STOP_MOVED'), ('target', 'MANAGING'), ('exit', 'EXIT_SUBMITTED')])
@@ -265,7 +266,7 @@ def test_temporary_preflight_read_failure_is_unsent(single, kind):
     case, sid, stop, target = single
     recovery_required(case, kind, stop, target)
     transient = ExchangeError('temporary', delivery_status='READ_FAILED', retryable=True)
-    with (patch('agentrader.bot.v2_runner.validate_before_send', side_effect=transient),
+    with (patch('agentrader.bot.execution_runner.validate_before_send', side_effect=transient),
           patch.object(case.x, 'mutation_sequence', 0, create=True)):
         with pytest.raises(ExchangeError, match='temporary'):
             case.runner.manage(sid, True)
@@ -373,7 +374,7 @@ def test_position_change_during_preflight_prevents_dispatch(single, kind):
         validate_before_send(exchange, proposals, *args, **kwargs)
         case.x.amount /= 2
 
-    with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=changed):
+    with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=changed):
         with pytest.raises(ValueError, match='gönderim öncesinde değişti'):
             case.runner.manage(sid, True)
     assert definitely_unsent(case.store.intent(latest(case.store.active_session(sid), kind)))
@@ -389,7 +390,7 @@ def test_retreated_crossing_at_send_boundary_switches_to_stop_repair(single):
         validate_before_send(exchange, proposals, *args, **kwargs)
         case.x.price = '80001'
 
-    with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=changed):
+    with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=changed):
         with pytest.raises(ValueError, match='çıkış koşulu'):
             case.runner.manage(sid, True)
     assert definitely_unsent(case.store.intent(latest(case.store.active_session(sid), 'exit')))
@@ -409,7 +410,7 @@ def test_normal_management_retries_initial_target_preflight_read(fence_appears):
             return validate_before_send(exchange, proposals, *args, **kwargs)
 
         case.authorize()
-        with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=preflight):
+        with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=preflight):
             opening = case.open()
         assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
         assert case.store.halt_reason() is None
@@ -443,8 +444,8 @@ def test_guardian_restores_missing_stop_before_unsent_target():
     case.setUp()
     try:
         case.plan['analysis_ref'] = 'shadow-event:' + 'a' * 64
-        with (patch('agentrader.bot.v2_runner.guard_chart_entry', return_value=True),
-              patch('agentrader.bot.v2_runner.require_guardian', return_value='fixture')):
+        with (patch('agentrader.bot.execution_runner.guard_chart_entry', return_value=True),
+              patch('agentrader.bot.execution_runner.require_guardian', return_value='fixture')):
             case.authorize()
             sid = case.open()['session_id']
         stop, target = [p['params']['clientAlgoId'] for p in case.store.active_session(sid)['protections']]
@@ -504,7 +505,7 @@ def test_active_target_evidence_required_to_replace_lost_stop(single, conflict):
         return [row | override if row['clientAlgoId'] == target else row for row in rows]
 
     with (patch.object(case.x, 'get', side_effect=inconsistent),
-          patch('agentrader.bot.v2_runner.validate_before_send', side_effect=preflight)):
+          patch('agentrader.bot.execution_runner.validate_before_send', side_effect=preflight)):
         with pytest.raises((ExchangeError, ValueError)):
             case.runner.manage(sid, True)
     assert not case.x.calls and case.runner.book.state(sid) == 'COMMITTED'
@@ -686,7 +687,7 @@ def test_ordinary_stop_move_retries_after_last_read_conflict():
 
         case.x.calls.clear()
         with (patch.object(case.x, 'get', side_effect=views),
-              patch('agentrader.bot.v2_runner.validate_before_send', side_effect=preflight),
+              patch('agentrader.bot.execution_runner.validate_before_send', side_effect=preflight),
               pytest.raises(ValueError)):
             case.runner.manage(sid, True)
         assert case.x.calls == []

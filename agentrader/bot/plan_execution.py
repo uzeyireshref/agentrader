@@ -2,7 +2,7 @@
 import time
 from decimal import Decimal, ROUND_FLOOR
 
-from agentrader.bot.plans import timestamp
+from agentrader.shared.validation import timestamp
 from agentrader.bot.risk import exceeds, number, size_for_risk
 from agentrader.bot.watchdog import Watchdog, identity
 from agentrader.bot.management import split_targets
@@ -105,8 +105,8 @@ def run_plan(service, exchange, limits, plan_id, version, execute=False):
         if plan['execution']['strategy'] == 'GRID':
             from agentrader.bot.grid_runner import GridRunner
             return GridRunner(service, exchange, limits).open(plan_id, version, execute)
-        from agentrader.bot.v2_runner import V2Runner
-        return V2Runner(service, exchange, limits).open(plan_id, version, execute)
+        from agentrader.bot.single_runner import SingleRunner
+        return SingleRunner(service, exchange, limits).open(plan_id, version, execute)
     if row['state'] != 'AUTHORIZED':
         raise ValueError('Plan henüz yetkili değil veya kullanıldı: ' + row['state'])
     if plan.get('market_guard'):

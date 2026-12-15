@@ -2,11 +2,11 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
 import fixture from './fixtures/ruler-parity.json';
-import {measureRuler,exactText,durationText} from '../src/ruler';
-import RulerReadout from '../src/RulerReadout';
-import {moveGeometry} from '../src/drag';
-import {editGeometry} from '../src/editGeometry';
-import type {Geometry} from '../src/drawings';
+import {measureRuler,exactText,durationText} from '../src/drawings/ruler';
+import RulerReadout from '../src/drawings/RulerReadout';
+import {moveGeometry} from '../src/drawings/drag';
+import {editGeometry} from '../src/drawings/editGeometry';
+import type {Geometry} from '../src/drawings/model';
 import type {Candle,Interval} from '../src/types';
 
 test('all twelve independent ruler references match Python including repeating fractions',()=>{

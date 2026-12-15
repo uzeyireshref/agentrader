@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {act,useState} from 'react';
-import type {Geometry} from '../src/drawings';
-import {familyDefaults} from '../src/channelFamily';
-import ChannelFamilySettings from '../src/ChannelFamilySettings';
+import type {Geometry} from '../src/drawings/model';
+import {familyDefaults} from '../src/drawings/channelFamily';
+import ChannelFamilySettings from '../src/drawings/ChannelFamilySettings';
 
 const dom=new JSDOM('<body></body>',{url:'http://localhost/'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});

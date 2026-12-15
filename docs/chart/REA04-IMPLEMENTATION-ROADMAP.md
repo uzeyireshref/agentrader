@@ -1,40 +1,42 @@
 # REA04 — profesyonel grafik geliştirme sırası
 
+> Kasım 2026 grafik sözleşmesinin tarihsel kaydı. Görev sırasını [güncel yol haritasından](../ROADMAP.md), açık kontrolleri [kabul kaydından](../VERIFICATION_STATUS.md) al.
+
 13 Kasım 2026 — **QA01 kontrollü masaüstü doğrulaması tamamlandı; uygulama planı 27/27.** [Kabul raporu](QA01-ACCEPTANCE.md): 920 Python/278 frontend testi, 18 raster durumu, 20 cleanup döngüsü, beş 60 saniyelik performans koşusu ve 10 temiz restore kontrolü geçti. rAF p95 her koşuda16,8 ms; wheel→frame-swap p95 78,487 ms. Genel sürüm/B5 fiziksel kabul açık; canlı entegrasyon kapalı. Sıradaki iş açık fiziksel kabul maddelerinin gözden geçirilmesi. Aşağıdaki önceki teslim kayıtları tarihseldir.
 
-13 Kasım2026 son durum: [P7 tamamlandı](P7-ISOLATED-REPLAY-DELIVERY.md);36/36 senaryo,20 tür/48 sorgu;920 Python/276 frontend testi, derleme,11 yeni ve12 P6 regresyon tarayıcı kontrolü geçti. Durum26/27; sıradakiQA01 genel kabul. Canlı entegrasyon kapalı; fiziksel destek/B5 açık. Aşağıdaki teslim sayıları tarihseldir.
+13 Kasım2026 son durum: P7 tamamlandı (Git `13813b4:docs/chart/P7-ISOLATED-REPLAY-DELIVERY.md`);36/36 senaryo,20 tür/48 sorgu;920 Python/276 frontend testi, derleme,11 yeni ve12 P6 regresyon tarayıcı kontrolü geçti. Durum26/27; sıradakiQA01 genel kabul. Canlı entegrasyon kapalı; fiziksel destek/B5 açık. Aşağıdaki teslim sayıları tarihseldir.
 
-13 Kasım2026 son durum: [P6 tamamlandı](P6-LOCAL-EVENTS-DELIVERY.md);873 Python/272 frontend testi, derleme,12 yeni ve11 P5 regresyon tarayıcı kontrolü geçti. Durum25/27; sıradakiP7 izole kuru çalışma ve entegrasyon kararı. Aşağıdaki teslim sayıları tarihseldir.
+13 Kasım2026 son durum: P6 tamamlandı (Git `13813b4:docs/chart/P6-LOCAL-EVENTS-DELIVERY.md`);873 Python/272 frontend testi, derleme,12 yeni ve11 P5 regresyon tarayıcı kontrolü geçti. Durum25/27; sıradakiP7 izole kuru çalışma ve entegrasyon kararı. Aşağıdaki teslim sayıları tarihseldir.
 
-13 Kasım2026 son durum: [P5 tamamlandı](P5-ELIGIBILITY-DELIVERY.md);854 Python/268 frontend testi, derleme,11 yeni ve16 P4 regresyon tarayıcı kontrolü geçti. Durum24/27; sıradakiP6 kalıcı semantik olay/yerel intent. Aşağıdaki teslim sayıları tarihseldir.
+13 Kasım2026 son durum: P5 tamamlandı (Git `13813b4:docs/chart/P5-ELIGIBILITY-DELIVERY.md`);854 Python/268 frontend testi, derleme,11 yeni ve16 P4 regresyon tarayıcı kontrolü geçti. Durum24/27; sıradakiP6 kalıcı semantik olay/yerel intent. Aşağıdaki teslim sayıları tarihseldir.
 
 12 Kasım2026 son durum: [P4 tamamlandı](P4-REVISION-BINDINGS-DELIVERY.md);839 Python/263 frontend testi, derleme,16 yeni ve29 regresyon tarayıcı kontrolü geçti. Durum23/27; sıradakiP5 uygunluk değerlendirmesi ve nedenli engeller. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T14 tamamlandı](T14-WORKSPACE-TEMPLATES-DELIVERY.md);828 Python/257 frontend testi, derleme,15 yeni ve47 regresyon tarayıcı kontrolü geçti. Durum22/27; sıradakiP4 revision bağlı araç/kural tanımları. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T14 tamamlandı (Git `13813b4:docs/chart/T14-WORKSPACE-TEMPLATES-DELIVERY.md`);828 Python/257 frontend testi, derleme,15 yeni ve47 regresyon tarayıcı kontrolü geçti. Durum22/27; sıradakiP4 revision bağlı araç/kural tanımları. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T11 tamamlandı](T11-VWAP-DELIVERY.md);820 Python/252 frontend testi, derleme,19 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum21/27; sıradakiT14 çalışma alanı ve şablonlar. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T11 tamamlandı (Git `13813b4:docs/chart/T11-VWAP-DELIVERY.md`);820 Python/252 frontend testi, derleme,19 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum21/27; sıradakiT14 çalışma alanı ve şablonlar. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [G05 tamamlandı](G05-MACD-BB-DELIVERY.md);809 Python/241 frontend testi, derleme,24 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum20/27; sıradakiT11 seanslı ve anchored VWAP. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: G05 tamamlandı (Git `13813b4:docs/chart/G05-MACD-BB-DELIVERY.md`);809 Python/241 frontend testi, derleme,24 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum20/27; sıradakiT11 seanslı ve anchored VWAP. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T10 tamamlandı](T10-SMA-ATR-DELIVERY.md);801 Python/233 frontend testi, derleme,19 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum19/27; sıradakiG05 MACD ve Bollinger Bands. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T10 tamamlandı (Git `13813b4:docs/chart/T10-SMA-ATR-DELIVERY.md`);801 Python/233 frontend testi, derleme,19 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum19/27; sıradakiG05 MACD ve Bollinger Bands. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T09 tamamlandı](T09-INDICATOR-CONFIG-DELIVERY.md);794 Python/227 frontend testi, derleme,14 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum18/27; sıradakiT10 SMA/ATR ve ayarlı EMA/RSI. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T09 tamamlandı (Git `13813b4:docs/chart/T09-INDICATOR-CONFIG-DELIVERY.md`);794 Python/227 frontend testi, derleme,14 yeni ve39 ilgili regresyon tarayıcı kontrolü geçti. Durum18/27; sıradakiT10 SMA/ATR ve ayarlı EMA/RSI. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T08 tamamlandı](T08-TIMEFRAMES-DELIVERY.md);788 Python/221 frontend testi, derleme,10 yeni ve42 ilgili regresyon tarayıcı kontrolü geçti. Durum17/27; sıradakiT09 gösterge yapılandırması. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T08 tamamlandı (Git `13813b4:docs/chart/T08-TIMEFRAMES-DELIVERY.md`);788 Python/221 frontend testi, derleme,10 yeni ve42 ilgili regresyon tarayıcı kontrolü geçti. Durum17/27; sıradakiT09 gösterge yapılandırması. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [G04 tamamlandı](G04-ANNOTATIONS-DELIVERY.md);782 Python/214 frontend testi, derleme,14 yeni ve128 regresyon tarayıcı kontrolü geçti. Durum16/27; sıradakiT08 zaman dilimleri ve üst-zaman bağlamı. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: G04 tamamlandı (Git `13813b4:docs/chart/G04-ANNOTATIONS-DELIVERY.md`);782 Python/214 frontend testi, derleme,14 yeni ve128 regresyon tarayıcı kontrolü geçti. Durum16/27; sıradakiT08 zaman dilimleri ve üst-zaman bağlamı. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T13 tamamlandı](T13-SCALE-SEMANTICS-DELIVERY.md);775 Python/206 frontend testi, derleme,14 yeni ve114 regresyon tarayıcı kontrolü geçti. Durum15/27; sıradakiG04 metin/not/fiyat etiketi. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T13 tamamlandı (Git `13813b4:docs/chart/T13-SCALE-SEMANTICS-DELIVERY.md`);775 Python/206 frontend testi, derleme,14 yeni ve114 regresyon tarayıcı kontrolü geçti. Durum15/27; sıradakiG04 metin/not/fiyat etiketi. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T12 tamamlandı](T12-FIBONACCI-DELIVERY.md);771 Python/199 frontend testi, derleme,13 yeni ve101 regresyon tarayıcı kontrolü geçti. Durum14/27; sıradakiT13 lineer/log ölçek semantiği. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T12 tamamlandı (Git `13813b4:docs/chart/T12-FIBONACCI-DELIVERY.md`);771 Python/199 frontend testi, derleme,13 yeni ve101 regresyon tarayıcı kontrolü geçti. Durum14/27; sıradakiT13 lineer/log ölçek semantiği. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T06 tamamlandı](T06-PARALLEL-CHANNEL-DELIVERY.md);764 Python/194 frontend testi, derleme,12 yeni ve89 regresyon tarayıcı kontrolü geçti. Durum13/27; sıradakiT12 ayarlanabilir Fibonacci ve extension. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T06 tamamlandı (Git `13813b4:docs/chart/T06-PARALLEL-CHANNEL-DELIVERY.md`);764 Python/194 frontend testi, derleme,12 yeni ve89 regresyon tarayıcı kontrolü geçti. Durum13/27; sıradakiT12 ayarlanabilir Fibonacci ve extension. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T04 tamamlandı](T04-POSITION-PLANNING-DELIVERY.md);757 Python/188 frontend testi, derleme,12 yeni ve77 regresyon tarayıcı kontrolü geçti. Durum12/27; sıradakiT06 paralel kanal. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T04 tamamlandı (Git `13813b4:docs/chart/T04-POSITION-PLANNING-DELIVERY.md`);757 Python/188 frontend testi, derleme,12 yeni ve77 regresyon tarayıcı kontrolü geçti. Durum12/27; sıradakiT06 paralel kanal. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T07 tamamlandı](T07-DRAWING-MANAGEMENT-DELIVERY.md);750 Python/182 frontend testi, derleme,12 yeni ve65 regresyon tarayıcı kontrolü geçti. Durum11/27; sıradakiT04 long/short planlama. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T07 tamamlandı (Git `13813b4:docs/chart/T07-DRAWING-MANAGEMENT-DELIVERY.md`);750 Python/182 frontend testi, derleme,12 yeni ve65 regresyon tarayıcı kontrolü geçti. Durum11/27; sıradakiT04 long/short planlama. Aşağıdaki teslim sayıları tarihseldir.
 
-12 Kasım2026 son durum: [T05 tamamlandı](T05-LINE-EXTENSIONS-DELIVERY.md);742 Python/176 frontend testi, derleme,10 yeni ve55 regresyon tarayıcı kontrolü geçti. Durum10/27; sıradakiT07. Aşağıdaki teslim sayıları tarihseldir.
+12 Kasım2026 son durum: T05 tamamlandı (Git `13813b4:docs/chart/T05-LINE-EXTENSIONS-DELIVERY.md`);742 Python/176 frontend testi, derleme,10 yeni ve55 regresyon tarayıcı kontrolü geçti. Durum10/27; sıradakiT07. Aşağıdaki teslim sayıları tarihseldir.
 
 12 Kasım2026 günceli: [G03 tamamlandı](G03-DATA-WINDOW-DELIVERY.md);173 frontend testi/derleme/14 yeni ve41 regresyon kontrolü geçti. Durum9/27; sıradakiT05. Alttaki teslim anı sayıları tarihsel; PLAN.md ve v3 JSON günceldir.
 

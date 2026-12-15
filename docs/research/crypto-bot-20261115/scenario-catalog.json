@@ -123,7 +123,8 @@
       "name": "Onaylı long giriş ve korumalar",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_authorized_long_protects_and_restart_never_reenters",
@@ -137,7 +138,8 @@
       "name": "Short hedge giriş ve korumalar",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_short_hedge_uses_correct_entry_and_protection_sides",
@@ -151,7 +153,8 @@
       "name": "Kaybolan giriş yanıtında çift emir önleme",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_lost_entry_response_is_recovered_without_second_entry",
@@ -165,7 +168,8 @@
       "name": "Kısmi girişin kalanını iptal ve koruma",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_partial_entry_is_canceled_before_protection",
@@ -179,7 +183,8 @@
       "name": "Bekleyen limit emrinin restart sonrası yönetimi",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_limit_pending_restart_does_not_cancel_or_reenter",
@@ -193,7 +198,8 @@
       "name": "Limit emrin vade sonunda iptali",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_limit_expiry_cancels_without_opening_position",
@@ -207,7 +213,8 @@
       "name": "Kademeli long hedefte artık miktarı koruma",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_staged_long_exit_leaves_residual_and_keeps_final_target",
@@ -221,7 +228,8 @@
       "name": "Break-even stopu doğrulayarak değiştirme",
       "assessment": "CODE_AND_REGRESSION_PRESENT",
       "source_files": [
-        "agentrader/bot/v2_runner.py"
+        "agentrader/bot/single_runner.py",
+        "agentrader/bot/execution_runner.py"
       ],
       "test_file": "tests/test_v2_runner.py",
       "test_method": "test_break_even_verifies_new_quantity_stop_before_canceling_old",

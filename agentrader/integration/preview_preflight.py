@@ -3,45 +3,9 @@ import copy
 import time
 
 from agentrader.chart.chart_bindings import binding_hash
-from agentrader.shared.exchange import PUBLIC, PRIVATE
 from agentrader.shared.market_environment import SOURCE, ENVIRONMENT
 from agentrader.bot.plan_v2 import validate_v2
-from agentrader.bot.v2_preflight import collect_flat_snapshot, prepare_single
-
-
-class ReadOnlyDemoAccount:
-    """Expose only allowlisted GET requests; no settings, orders or listen keys."""
-    def __init__(self, exchange):
-        self._exchange = exchange
-
-    @property
-    def config(self):
-        return self._exchange.config
-
-    @property
-    def offset_ms(self):
-        return getattr(self._exchange,'offset_ms',0)
-
-    def request(self, method, path, params=None):
-        if method != 'GET' or path not in PUBLIC | PRIVATE:
-            raise ValueError('READ_ONLY_DEMO_REQUEST_REQUIRED')
-        return self._exchange.request(method, path, params)
-
-    def get(self, path, params=None):
-        return self.request('GET', path, params)
-
-    def sync_time(self):
-        # The concrete adapter's implementation performs only GET /time.
-        return self._exchange.sync_time()
-
-    def read_symbol_metadata(self,symbol):
-        # Fixed GET-only metadata capability, never a general writer delegation.
-        from agentrader.bot.v2_preflight import symbol_metadata
-        result=symbol_metadata(self._exchange,symbol)
-        if isinstance(getattr(self,'calls',None),list):
-            self.calls.extend(dict(method='GET',path=p,private=p in PRIVATE) for p in
-                ('/fapi/v1/symbolConfig','/fapi/v1/leverageBracket','/fapi/v1/exchangeInfo'))
-        return result
+from agentrader.bot.v2_preflight import ReadOnlyDemoAccount, collect_flat_snapshot, prepare_single
 
 
 def checked_preview(provider, limits, *, clock=time.time):
@@ -90,7 +54,7 @@ def local_preview_provider(workspace, event_id, version, port):
     import re
     from urllib.request import build_opener, ProxyHandler, Request
     from agentrader.chart.drawings.service import identifier
-    from agentrader.shared.exchange import NoRedirect
+    from agentrader.shared.transport import NoRedirect
     identifier(workspace)
     if not re.fullmatch('[a-f0-9]{64}', event_id) or version < 1 or not 1 <= port <= 65535:
         raise ValueError('INVALID_PREVIEW_REFERENCE')

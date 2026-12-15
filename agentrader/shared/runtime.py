@@ -92,7 +92,7 @@ def supervise_session(runner, session_id, *, emit, execute=False, iterations=1,
         if execute and drain_on_exit:
             try:emit(runner.stop(session_id,close_position=False,execute=True))
             except (ValueError,ExchangeError,OSError):
-                emit({'state':'ENTRY_STOP_INCOMPLETE' if type(runner).__name__=='V2Runner' else 'GRID_STOP_INCOMPLETE','session_id':session_id,
+                emit({'state':'ENTRY_STOP_INCOMPLETE' if type(runner).__name__=='SingleRunner' else 'GRID_STOP_INCOMPLETE','session_id':session_id,
                       'message':'Giriş iptalleri doğrulanamadı; mevcut oturumu devralın.'})
         raise
     if (execute and drain_on_exit and last and last['state'] not in ('CLOSED','MONITOR_BUDGET_DEFERRED')

@@ -2,7 +2,7 @@
 from agentrader.shared.market_environment import SOURCE, ENVIRONMENT
 from contextlib import closing
 from copy import deepcopy
-import json,re,uuid
+import json, re
 from agentrader.migrations import connect
 from agentrader.chart.drawings.service import DrawingService,DrawingError,DrawingConflict,DrawingNotFound,identifier
 from agentrader.chart.drawings.calculations import canonical_hash,verified_grid,CalculationBlocked

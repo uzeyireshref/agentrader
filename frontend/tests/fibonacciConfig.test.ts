@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseFibLevels,normalizeFibLevels,fibValue,tryFibValue,fibLevels,legacyFibLevels} from '../src/fibonacci.ts';
+import {parseFibLevels,normalizeFibLevels,fibValue,tryFibValue,fibLevels,legacyFibLevels} from '../src/drawings/fibonacci.ts';
 import {exactDecimal,onTick} from '../src/exactGeometry.ts';
-import {editGeometry} from '../src/editGeometry.ts';
-import {moveGeometry} from '../src/drag.ts';
-import {visibleFibonacciLabels} from '../src/fibonacciLabels.ts';
-import type {Geometry} from '../src/drawings.ts';
+import {editGeometry} from '../src/drawings/editGeometry.ts';
+import {moveGeometry} from '../src/drawings/drag.ts';
+import {visibleFibonacciLabels} from '../src/drawings/fibonacciLabels.ts';
+import type {Geometry} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const fib=():Geometry=>({schema:'chart-fibonacci/1',kind:'fibonacci',symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'fib',anchors:[{time:1800000000,price:'100.25'},{time:1800009000,price:'110.75'}],levels:['0','0.236','1','1.618','2.618'],time_scope:'bounded'});
 test('decimal ratios normalize without float loss and duplicates/precision/limits are rejected',()=>{assert.deepEqual(parseFibLevels('-00,2500; +01.000\n-0.000'),['-0.25','1','0']);for(const values of [['0','0.00'],['0','11'],['0','0.1234567890123'],['0','1e0'],['0']])assert.throws(()=>normalizeFibLevels(values));});

@@ -17,7 +17,7 @@ from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
 from agentrader.bot.preflight_errors import PreflightRejection
 from agentrader.shared.state import StateStore
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from test_orders import SYMBOL
 from test_plan_v2 import plan_v2
 
@@ -113,7 +113,7 @@ class MultiSessionTests(unittest.TestCase):
         self.store=StateStore(self.path);self.addCleanup(self.store.close)
         self.service=PlanService(self.store,'local:test');self.x=MultiExchange()
         self.limits=replace(RiskLimits(),max_positions=2,max_notional=Decimal('150'))
-        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.runner=SingleRunner(self.service,self.x,self.limits)
     def tearDown(self):
         # Shared pytest fixtures call tearDown directly, outside TestCase.run.
         self.doCleanups()
@@ -269,12 +269,12 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.x.calls,before)
 
     def assert_second_rejected(self, limits, reason, *, first_limits=None):
-        self.runner = V2Runner(self.service,self.x,first_limits or limits)
+        self.runner = SingleRunner(self.service,self.x,first_limits or limits)
         self.open('BTCUSDT')
         plan = self.authorize('ETHUSDT')
         before = list(self.x.calls)
         with self.assertRaises(PreflightRejection) as raised:
-            V2Runner(self.service, self.x, limits).open(plan['plan_id'], 1, True)
+            SingleRunner(self.service, self.x, limits).open(plan['plan_id'], 1, True)
         self.assertEqual(raised.exception.reason, reason)
         self.assertEqual(self.x.calls, before)
         self.assertEqual(self.service.show(plan['plan_id'], 1)['state'], 'AUTHORIZED')
@@ -334,7 +334,7 @@ class MultiSessionTests(unittest.TestCase):
     def test_restart_preserves_ownership_and_full_reservations(self):
         btc=self.open('BTCUSDT');eth=self.open('ETHUSDT');count=len(self.x.calls)
         self.store.close();self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
-        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.runner=SingleRunner(self.service,self.x,self.limits)
         self.assertEqual(self.runner.manage(btc,True)['state'],'MANAGING')
         self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
         self.assertEqual(len(self.x.calls),count)
@@ -359,7 +359,7 @@ class MultiSessionTests(unittest.TestCase):
                                    unRealizedProfit='-0.15', maintMargin=maintenance, openOrderInitialMargin=pending, marginAsset='USDT')
             return rows
         self.x.get=read
-        runner=V2Runner(self.service,self.x,self.limits,decision_only=True)
+        runner=SingleRunner(self.service,self.x,self.limits,decision_only=True)
         plan=self.plan('BTCUSDT')
         plan.update(stop=None,targets=[])
         plan['execution']['margin_mode']='ISOLATED'
@@ -428,7 +428,7 @@ class MultiSessionTests(unittest.TestCase):
         eth=self.open('ETHUSDT')
         self.x.prices['SOLUSDT']='80000'
         self.x.caps['SOLUSDT']=50
-        runner=V2Runner(self.service,self.x,self.limits,decision_only=True)
+        runner=SingleRunner(self.service,self.x,self.limits,decision_only=True)
         original=self.x.get
         before=list(self.x.calls)
         for copies in (0,2):
@@ -457,7 +457,7 @@ class MultiSessionTests(unittest.TestCase):
     def _reject_final_peer(self, reason):
         btc=self.open('BTCUSDT')
         plan=self.authorize('ETHUSDT')
-        runner=V2Runner(self.service,self.x,self.limits,decision_only=True)
+        runner=SingleRunner(self.service,self.x,self.limits,decision_only=True)
         original=self.x.get
         def read(path,params=None):
             row=original(path,params)
@@ -501,14 +501,14 @@ class MultiSessionTests(unittest.TestCase):
     def test_changed_api_account_is_not_allowed_to_adopt_active_sessions(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
         self.x.config=Config('other-key','other-secret')
-        other=V2Runner(self.service,self.x,self.limits)
+        other=SingleRunner(self.service,self.x,self.limits)
         with self.assertRaises(ValueError):other.open(p['plan_id'],1,True)
         self.assertEqual(len(self.x.calls),count)
 
     def wide_limits(self):
         self.limits=replace(self.limits,max_notional=Decimal('400'),max_trade_loss=Decimal('100'),
                             max_total_loss=Decimal('100'),max_daily_loss=Decimal('100'))
-        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.runner=SingleRunner(self.service,self.x,self.limits)
 
     def open_grid(self,symbol):
         p=self.authorize(symbol,grid=True);runner=GridRunner(self.service,self.x,self.limits)
@@ -613,7 +613,7 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.x.amounts,amounts)
 
     def test_corrupted_peer_risk_envelope_cannot_reduce_shared_budget(self):
-        from agentrader.bot.plans import canonical,digest
+        from agentrader.shared.records import canonical, digest
         btc=self.open('BTCUSDT');eth=self.open('ETHUSDT');before=len(self.x.calls)
         row=self.store.db.execute('SELECT body FROM risk_reservations WHERE reservation_id=?',(btc,)).fetchone()
         body=json.loads(row['body']);body['exposures'][0]['quantity']='0.0001'
@@ -698,7 +698,7 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(len(self.x.calls),before)
 
     def test_peer_unrealized_loss_blocks_new_entry_without_touching_peer(self):
-        self.runner=V2Runner(self.service,self.x,replace(self.limits,max_daily_loss=Decimal('25')))
+        self.runner=SingleRunner(self.service,self.x,replace(self.limits,max_daily_loss=Decimal('25')))
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');before=len(self.x.calls)
         self.x.unrealized='-24'
         with self.assertRaises(ValueError):self.runner.open(p['plan_id'],1,True)
@@ -747,7 +747,7 @@ class MultiSessionTests(unittest.TestCase):
         return prior
 
     def _cross_peer_entry(self, final_loss=False, partial=None, profit=Decimal(0)):
-        runner = V2Runner(self.service,self.x,self.limits,decision_only=True)
+        runner = SingleRunner(self.service,self.x,self.limits,decision_only=True)
         prior = self._partial_peer(runner,partial) if partial else self.open('BTCUSDT')
         target = self.authorize('ETHUSDT')['plan_id']
         before = list(self.x.calls)
@@ -807,7 +807,7 @@ class MultiSessionTests(unittest.TestCase):
         reads.clear()
         if partial in ('new','open'):
             with self.assertRaises(PreflightRejection) as caught:
-                V2Runner(self.service,self.x,replace(self.limits,max_notional=Decimal('100')),decision_only=True).open(target,1,False)
+                SingleRunner(self.service,self.x,replace(self.limits,max_notional=Decimal('100')),decision_only=True).open(target,1,False)
             self.assertEqual(caught.exception.reason,'NOTIONAL_LIMIT')
             reads.clear()
         if partial=='canceled':
@@ -856,7 +856,7 @@ class MultiSessionTests(unittest.TestCase):
             plan['execution']['margin_mode']='ISOLATED'
             self.authorize(plan=plan)
             return plan['plan_id']
-        runner = V2Runner(self.service,self.x,self.limits,decision_only=True)
+        runner = SingleRunner(self.service,self.x,self.limits,decision_only=True)
         prior = runner.open(authorize('BTCUSDT'),1,True)['session_id']
         self.assertEqual(self.x.amounts['BTCUSDT'],Decimal('0.0007'))
         target = authorize('ETHUSDT')
@@ -869,7 +869,7 @@ class MultiSessionTests(unittest.TestCase):
             self.assertEqual(self.x.calls,before)
         self.x.available = '3.5'
         with self.assertRaises(PreflightRejection) as blocked:
-            V2Runner(self.service,self.x,replace(self.limits,max_positions=1),decision_only=True).open(target,1,True)
+            SingleRunner(self.service,self.x,replace(self.limits,max_positions=1),decision_only=True).open(target,1,True)
         self.assertEqual(blocked.exception.reason, 'POSITION_COUNT_LIMIT')
         self.assertEqual(self.x.calls,before)
         self.assertEqual(runner.open(target,1,True)['status'],'protected')

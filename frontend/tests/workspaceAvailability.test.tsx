@@ -3,16 +3,16 @@ import assert from "node:assert/strict";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import WorkspaceTemplates from "../src/WorkspaceTemplates";
+import WorkspaceTemplates from "../src/chart/WorkspaceTemplates";
 import {
   defaultChartView,
   templateIndicators,
   type ChartProfile,
   type ChartTemplate,
-} from "../src/chartProfiles";
-import { defaultVwapIndicators } from "../src/indicatorConfig";
-import type { useChartProfiles } from "../src/useChartProfiles";
-import type { Drawing } from "../src/drawings";
+} from "../src/chart/chartProfiles";
+import { defaultVwapIndicators } from "../src/indicators/indicatorConfig";
+import type { useChartProfiles } from "../src/chart/useChartProfiles";
+import type { Drawing } from "../src/drawings/model";
 
 test("workspace writes wait for a loaded profile while reload and close remain available", async () => {
   const dom = new JSDOM("<html><body><div id='root'></div></body></html>");

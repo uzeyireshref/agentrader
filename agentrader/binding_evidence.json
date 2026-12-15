@@ -11,7 +11,7 @@
     },
     {
       "path": "agentrader/chart/drawings/service.py",
-      "sha256": "ca9c3eb68e88eecc87e84eeed2897b5ae10aca7d0cc6efe501ad33cfdb84cf23"
+      "sha256": "625bec0eb1f219e5f4969930c455b6ba708af03d7d8375bace5bcd4e062565cf"
     },
     {
       "path": "agentrader/chart/drawings/contracts.py",
@@ -19,7 +19,7 @@
     },
     {
       "path": "agentrader/chart/chart_bindings.py",
-      "sha256": "998a1d0fdec124510e71469a1b49721d68147566bf1a9d60e6f7d77f64fffeb5"
+      "sha256": "b632a5ab8b1cc26f8dce9ec7bdcc8f6539e9c56ba80f5e6fb0057c51c46dbb5b"
     },
     {
       "path": "agentrader/chart/binding_catalog.py",
@@ -31,7 +31,7 @@
     },
     {
       "path": "agentrader/chart/drawings/channel.py",
-      "sha256": "68d949c34490ba31371627237b81303f998d4981c02388b8af28796131839bd6"
+      "sha256": "baf058f5943c98e29f7c993e1dfc077cc2636df136b67f5c4fcd6c6e21a3fc62"
     },
     {
       "path": "agentrader/chart/drawings/position.py",
@@ -71,7 +71,7 @@
     },
     {
       "path": "agentrader/chart/local_chart_events.py",
-      "sha256": "71e7b5d1122633ccce77cba335a9526c3f6da95ee91516640bef86ebb112571b"
+      "sha256": "2e55c42e5131f7fde70a9a2caa502821f6e27b1b6873efa92f7dbe8d02f78c4a"
     },
     {
       "path": "agentrader/chart/chart_replay.py",
@@ -91,7 +91,7 @@
     },
     {
       "path": "agentrader/shared/market_data.py",
-      "sha256": "399ca58cc4dd8e5a9a219c9661ede45f600cff89ad2faa1f4eaea238925b116f"
+      "sha256": "7501f59a57ce272228e98c7fd9ddf4027aad87dad80fd21fd97cffbc753b5ecb"
     },
     {
       "path": "agentrader/chart/drawings/tool_access.py",
@@ -147,7 +147,7 @@
     },
     {
       "path": "agentrader/chart/chart_profiles.py",
-      "sha256": "fb1f0067cbeb6a6342f861c8a8696e6fa0db2da288f31133c2350888d16ba994"
+      "sha256": "6082933f36e18e472b44658890c199dffd52145acf56c3ac28467e4b1f69219c"
     },
     {
       "path": "agentrader/migrations/__init__.py",
@@ -159,7 +159,7 @@
     },
     {
       "path": "agentrader/api/app.py",
-      "sha256": "2735124285903a0a3f5c92af90f3acce47fdc2384ef116b76026ed0f8eb3b323"
+      "sha256": "124831001c76751d1071316c08b7029e8699608a7474c1ce7f080d121bad8431"
     },
     {
       "path": "agentrader/integration/chart_bot.py",
@@ -171,7 +171,7 @@
     },
     {
       "path": "agentrader/__main__.py",
-      "sha256": "23c8a6f71ba9429efb07d62b211d4c2fb434f872ebe453c942bef4d6214fd024"
+      "sha256": "727eec2c4d03d7ce279c6b603f3f839e792fad64834f17e16a9edc2f584d6682"
     },
     {
       "path": "agentrader/chart/drawings/projection.py",
@@ -299,7 +299,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/lineGeometry.test.ts",
-          "sha256": "d020457a120e5b66eaec48ac811c84a3bf12522b3d611075617636189d72f8ea"
+          "sha256": "1f10a13c0bdf716b9a8d7ca44f2c7926584ee13a8b576df4966243d45bddfab3"
         },
         {
           "path": "tests/test_line_extensions.py",
@@ -339,7 +339,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/lineGeometry.test.ts",
-          "sha256": "d020457a120e5b66eaec48ac811c84a3bf12522b3d611075617636189d72f8ea"
+          "sha256": "1f10a13c0bdf716b9a8d7ca44f2c7926584ee13a8b576df4966243d45bddfab3"
         },
         {
           "path": "tests/test_line_extensions.py",
@@ -379,7 +379,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/lineGeometry.test.ts",
-          "sha256": "d020457a120e5b66eaec48ac811c84a3bf12522b3d611075617636189d72f8ea"
+          "sha256": "1f10a13c0bdf716b9a8d7ca44f2c7926584ee13a8b576df4966243d45bddfab3"
         },
         {
           "path": "tests/test_line_extensions.py",
@@ -448,7 +448,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/fibonacciConfig.test.ts",
-          "sha256": "d24e2f15377c77456389e5876a3f97e81d05a0d37fcaa61821bcdaa64f9efefb"
+          "sha256": "dbbe752fa1d9effc2dc15e4f716940c0244de828861cecbfa488593fd4575ee1"
         },
         {
           "path": "tests/test_configurable_fibonacci.py",
@@ -480,7 +480,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/fibonacciConfig.test.ts",
-          "sha256": "d24e2f15377c77456389e5876a3f97e81d05a0d37fcaa61821bcdaa64f9efefb"
+          "sha256": "dbbe752fa1d9effc2dc15e4f716940c0244de828861cecbfa488593fd4575ee1"
         },
         {
           "path": "tests/test_configurable_fibonacci.py",
@@ -558,7 +558,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/channel.test.ts",
-          "sha256": "f6e70e06fb0f4e1f73b7596789dc97960bdfe4b53c2b3437ffa7af4f64e75f66"
+          "sha256": "78b2f7032b63e11b63cd6a576c2f0746a77704ff78f1772342b64def86502183"
         },
         {
           "path": "tests/test_parallel_channel.py",
@@ -627,7 +627,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/position.test.ts",
-          "sha256": "4b523ff269ae47f9ba5a219ccb86ad15e871040a7da2a2e0d2efef952568409d"
+          "sha256": "6d0d28b6b88070333b72a2636d07866716846ec2e4ecd218a328bb23e3695c25"
         },
         {
           "path": "tests/test_chart_position.py",
@@ -696,7 +696,7 @@
       "artifacts": [
         {
           "path": "frontend/tests/position.test.ts",
-          "sha256": "4b523ff269ae47f9ba5a219ccb86ad15e871040a7da2a2e0d2efef952568409d"
+          "sha256": "6d0d28b6b88070333b72a2636d07866716846ec2e4ecd218a328bb23e3695c25"
         },
         {
           "path": "tests/test_chart_position.py",

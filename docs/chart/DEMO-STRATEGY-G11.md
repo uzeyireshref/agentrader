@@ -24,10 +24,10 @@ Sunucuda ilgili pazar için gerçek aktif veri aboneliği bulunmalıdır. Salt o
 
 ## Gerçek kabul
 
-`scripts/integration/observe_g11_chart_strategy.py`, anahtarsız gerçek Binance Demo REST ve WebSocket akışını, üretim MarketFeedHub/ChartMarket ile başlatır. Kullanıcının veritabanından ve sunucusundan ayrı bir çalışma alanı, port ve uygulama/piyasa/strateji depoları kullanır. Strateji ayrı `python -m agentrader chart-bot ... strategy-watch` sürecidir; test istemcisinin sentetik çizimleri canlı strateji yerine sayılmaz.
+`scripts/integration/observe_chart_strategy.py`, anahtarsız gerçek Binance Demo REST ve WebSocket akışını, üretim MarketFeedHub/ChartMarket ile başlatır. Kullanıcının veritabanından ve sunucusundan ayrı bir çalışma alanı, port ve uygulama/piyasa/strateji depoları kullanır. Strateji ayrı `python -m agentrader chart-bot ... strategy-watch` sürecidir; test istemcisinin sentetik çizimleri canlı strateji yerine sayılmaz.
 
 Gözlem önce doğrulanmış salt okunur bağlamı kaydeder. Manuel geometri ve not sentinel'i yanında bot iki farklı kapalı mumda aynı çizgiyi oluşturur/günceller. Gerçek abonelik kontrollü olarak kaldırıldığında stratejinin durduğu doğrulanır. Sunucu ve veri akışı yeniden açılır; aynı kapalı mum ikinci nesne oluşturmaz. Ayrı strateji süreci yeniden başlatılıp sonraki kapalı mumda aynı nesneyle devam eder. Manuel geometri, köken, revizyon ve not birebir korunur.
 
 Sentetik kayıp yanıt ve stale ara aşama testleri gerçek HTTP fixture'ında ayrıca çalışır. Gerçek gözlemde sentetik mum, paket veya FRESH durumu enjekte edilmez. Kontrollü abonelik kesintisi gerçek borsa kesintisi gözlemi değildir. Emir gönderimi, hesap erişimi ve fiziksel UI kabulü bu gözlemin kapsamına girmez. Yeni migration yoktur; mevcut sürüm 13 korunur.
 
-Nihai kanıt: [G11 raporu](../../reports/chart-interface-g11-20261115/README.md). Son kaynaklarla yapılan kabul `live-current/` altındadır; önceki keşif gözlemi nihai kabul yerine kullanılmaz.
+Nihai kanıt: G11 raporu (yerel çıktı `../../reports/chart-interface-g11-20261115/README.md`). Son kaynaklarla yapılan kabul `live-current/` altındadır; önceki keşif gözlemi nihai kabul yerine kullanılmaz.

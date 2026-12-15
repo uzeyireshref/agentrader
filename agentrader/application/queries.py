@@ -1,7 +1,6 @@
 """Sanitized local observations. Opens the execution store in SQLite read-only mode."""
 from contextlib import closing
 import json
-import math
 from pathlib import Path
 import sqlite3
 import time

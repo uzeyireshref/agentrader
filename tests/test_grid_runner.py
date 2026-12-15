@@ -138,7 +138,7 @@ class GridRunnerTests(unittest.TestCase):
         self.plan=grid_plan();self.snap=grid_snapshot()
         self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
         self.x=GridExchange();self.runner=GridRunner(self.service,self.x,limits())
-        self.mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap));self.mock.start()
+        self.mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap));self.mock.start()
 
     def tearDown(self):self.mock.stop();self.store.close();self.temp.cleanup()
 

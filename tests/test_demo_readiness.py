@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from agentrader.shared.config import Config
-from agentrader.bot.demo_readiness import audit,AuditExchange
+from agentrader.acceptance.demo_readiness import audit,AuditExchange
 from agentrader.cli.service_cli import main
 from test_v2_preflight import SnapshotExchange
 
@@ -80,7 +80,7 @@ class DemoReadinessTests(unittest.TestCase):
         self.assertEqual(x.calls,[])
 
     def test_cli_returns_nonzero_for_blocked_report_and_has_no_execute_flag(self):
-        with patch('agentrader.bot.demo_readiness.local_audit',return_value=dict(state='BLOCKED',plan_review_ready=False,order_requests=0)),redirect_stdout(io.StringIO()) as output:
+        with patch('agentrader.acceptance.demo_readiness.local_audit',return_value=dict(state='BLOCKED',plan_review_ready=False,order_requests=0)),redirect_stdout(io.StringIO()) as output:
             self.assertEqual(main(['acceptance-check']),1)
         self.assertEqual(json.loads(output.getvalue())['order_requests'],0)
         with redirect_stdout(io.StringIO()):

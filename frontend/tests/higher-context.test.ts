@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {higherIntervals,referenceTime,validHigherContext,type HigherContext} from '../src/higherContextModel';
+import {higherIntervals,referenceTime,validHigherContext,type HigherContext} from '../src/chart/higherContextModel';
 import {steps} from '../src/evidence';
 import {intervals,type Candle} from '../src/types';
 const boundary=1800000000000;

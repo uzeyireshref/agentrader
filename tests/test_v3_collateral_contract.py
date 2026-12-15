@@ -3,9 +3,8 @@ from decimal import Decimal
 import unittest
 from unittest.mock import patch
 from agentrader.shared.config import Config
-from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
+from agentrader.bot.v2_preflight import ReadOnlyDemoAccount, collateral_usdt, collect_flat_snapshot
 from agentrader.bot.history_reconciliation import HistoryReads
-from agentrader.bot.v2_preflight import collateral_usdt,collect_flat_snapshot
 from agentrader.bot.risk import RiskLimits
 from test_v2_preflight import SnapshotExchange
 

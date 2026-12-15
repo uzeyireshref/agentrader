@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from agentrader.bot.plans import transaction
+from agentrader.shared.records import transaction
 from agentrader.bot.risk import number
 from agentrader.bot.uncertainty import uncertain_financial
 from agentrader.shared.execution_owner import execution_owner, require_owner, transfer_owner
@@ -134,7 +134,7 @@ def confirmation_blocked(app, store, owner, account_ref):
     """Prove an interrupted confirmation from its stored review and command journal."""
     from agentrader.application.bot_inbox import BotInbox, checksum
     from agentrader.bot.operation_catalog import OPERATIONS
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
 
     if 'app_bot_jobs' not in tables(app):
         return False
@@ -251,7 +251,7 @@ def restore_stores(settings, exchange, expected_account_ref):
 
 
 def compare_source_evidence(prior, store):
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
 
     proof_tables = ('managed_sessions', 'intents', 'single_protection_evidence', 'risk_reservations',
                     'plan_actions', 'v2_cancellations', 'batch_cancellations',
@@ -278,9 +278,10 @@ def compare_source_evidence(prior, store):
 def moved_stop_recovery(store, exchange, owner):
     from agentrader.bot.history import conditional_child
     from agentrader.bot.plans import PlanService
-    from agentrader.bot.v2_runner import ALGO_TERMINAL, V2Runner
+    from agentrader.bot.execution_runner import ALGO_TERMINAL
+    from agentrader.bot.single_runner import SingleRunner
 
-    runner = V2Runner(PlanService(store, owner), exchange, None)
+    runner = SingleRunner(PlanService(store, owner), exchange, None)
     recovery = []
     for session in store.sessions():
         transitions = session.get('stop_transitions', [])
@@ -356,7 +357,7 @@ def complete_restore_review(settings, exchange, *, expected_account_ref):
 
 def validate_interrupted_dispatch(authority, store):
     """Accept only terminal evidence for the exact interrupted broker request."""
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
 
     def verify_post(route, params):
         cid = params.get('newClientOrderId') or params.get('clientAlgoId')

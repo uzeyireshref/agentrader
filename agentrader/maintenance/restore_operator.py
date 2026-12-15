@@ -4,7 +4,7 @@ import time
 
 from agentrader.bot.account_ownership import AccountOwnership
 from agentrader.bot.history import record_closed_trade_proof, save_trade_checkpoints
-from agentrader.bot.plans import canonical, digest, transaction
+from agentrader.shared.records import canonical, digest, transaction
 from agentrader.bot.restore_close import read_operator_orders
 from agentrader.shared.execution_owner import execution_owner
 from agentrader.shared.locking import mutation_lock

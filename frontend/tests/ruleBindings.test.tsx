@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {act} from 'react';
 import {JSDOM} from 'jsdom';
 import RuleBindings from '../src/RuleBindings';
-import {defaultFullIndicators} from '../src/indicatorConfig';
+import {defaultFullIndicators} from '../src/indicators/indicatorConfig';
 const dom=new JSDOM('<body></body>',{url:'http://localhost'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
 dom.window.HTMLDialogElement.prototype.showModal=function(){};

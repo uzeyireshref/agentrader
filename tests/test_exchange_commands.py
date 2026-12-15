@@ -1,9 +1,8 @@
-import io
 import json
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from cli_result import json_command
 from pathlib import Path
 from unittest.mock import patch
 
@@ -127,10 +126,7 @@ class ExchangeCommandTests(unittest.TestCase):
     def test_cli_prepare_show_cancel(self):
         from agentrader.cli.exchange_command_cli import main
         r=self.request('GET_MARK_PRICE');file=Path(self.folder.name)/'command.json';file.write_text(json.dumps(r))
-        def run(args):
-            output=io.StringIO()
-            with redirect_stdout(output):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,output.getvalue());return json.loads(output.getvalue())
+        run = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.execution_lock'):
             run(['context']);p=run(['prepare',str(file)]);run(['show',p['command_id']]);run(['cancel',p['command_id'],'--digest',p['digest']])
         self.assertEqual(self.x.reads+self.x.calls,[])

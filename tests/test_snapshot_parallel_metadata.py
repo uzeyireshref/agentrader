@@ -10,7 +10,7 @@ from test_v2_preflight import SnapshotExchange
 
 class ParallelMetadataTests(unittest.TestCase):
     def test_read_only_account_keeps_parallel_fixed_get_metadata(self):
-        from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
+        from agentrader.bot.v2_preflight import ReadOnlyDemoAccount
         fixture=SnapshotExchange();x=DemoExchange(Config('fixture','fixture'));barrier=threading.Barrier(3);methods=[]
         paths={'/fapi/v1/symbolConfig','/fapi/v1/leverageBracket','/fapi/v1/exchangeInfo'}
         def request(client,method,path,params=None):

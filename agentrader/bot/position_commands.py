@@ -5,13 +5,15 @@ import time
 from dataclasses import replace
 from fractions import Fraction
 
-from agentrader.bot.plans import canonical,digest,exact_fields,plan_authority_proof,positive,timestamp,transaction
+from agentrader.shared.records import canonical, digest, transaction
+from agentrader.shared.validation import positive, exact_fields, timestamp
+from agentrader.bot.plans import plan_authority_proof
 from agentrader.bot.risk import number,RiskLimits
 from agentrader.bot.native_trailing import bound_session
 from agentrader.bot.lot_rules import market_close_quantity, order_lots
 from agentrader.bot.portfolio import exposure_payload
 from agentrader.bot.single_recovery import OrderEvidence, broker_id
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
     check_execution_authority, command_deadline, execution_authority)
 
@@ -219,11 +221,11 @@ def read_order(exchange,store,params,owner,*,write=False):
 
 
 def _context(commands,body,limits):
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.bot.plans import PlanService
     s=bound_session(commands.store,body['position']['session_id'],commands.account_ref,commands.owner)
     if body['position']!={'session_id':s['id'],'plan_digest':s['plan_ref']['digest']}:raise ValueError('Pozisyon komutu plan bağı bozuk.')
-    runner=V2Runner(PlanService(commands.store,commands.owner),commands.x,limits)
+    runner=SingleRunner(PlanService(commands.store,commands.owner),commands.x,limits)
     return runner,s
 
 

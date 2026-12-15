@@ -1,13 +1,14 @@
 """User-authorized native batches; independent member results and no repost."""
 import copy
-import json
 import re
 import time
 
-from agentrader.bot.plans import PlanService,canonical,digest,exact_fields,timestamp,transaction
+from agentrader.shared.records import canonical, digest, transaction
+from agentrader.bot.plans import PlanService
+from agentrader.shared.validation import exact_fields, timestamp
 from agentrader.bot.position_commands import risk_limits
 from agentrader.bot.risk import number,RiskLimits
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 
 CREATE='BATCH_CREATE_ORDERS';AMEND='BATCH_AMEND_ORDERS';CANCEL='BATCH_CANCEL_ORDERS'
 OPERATIONS={CREATE,AMEND,CANCEL}
@@ -53,13 +54,13 @@ def _plans(commands,request,*,authorized=True):
 
 
 def _inputs(commands,request,rows,*,reserved=False):
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.bot.v2_preflight import collect_flat_snapshot,prepare_single
     from agentrader.bot.portfolio import Exposure
     from agentrader.bot.cancel_timers import assert_entry_allowed
     from agentrader.integration.chart_execution import guard_chart_entry
     from agentrader.bot.recovery_guardian import require_guardian
-    limits=risk_limits(request['parameters']['risk_limits']);runner=V2Runner(PlanService(commands.store,commands.owner),commands.x,limits)
+    limits=risk_limits(request['parameters']['risk_limits']);runner=SingleRunner(PlanService(commands.store,commands.owner),commands.x,limits)
     if commands.store.halt_reason() or commands.store.unresolved_account_command():raise ValueError('Çözülmemiş hesap/durdurma varken toplu giriş yapılamaz.')
     start=time.time();prepared=[];snaps=[]
     for row in rows:
@@ -216,9 +217,9 @@ def reconcile(commands,body):
         else:state='APPLIED' if result['state']=='APPLIED' else 'FINAL_WITH_ERRORS' if result['state']=='FINAL_WITH_ERRORS' else 'UNKNOWN'
         return commands._finish(body['command_id'],state,result)
     from agentrader.bot.single_commands import reconcile as single
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     service,rows=_plans(commands,body['request'],authorized=False);results=[]
-    runner=V2Runner(service,commands.x,risk_limits(body['request']['parameters']['risk_limits']))
+    runner=SingleRunner(service,commands.x,risk_limits(body['request']['parameters']['risk_limits']))
     # SINGLE result verification is read-only; use a result sink, never mutate this parent per member.
     class Sink:
         def __init__(self):self.__dict__.update(commands.__dict__)

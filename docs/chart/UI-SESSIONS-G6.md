@@ -42,4 +42,4 @@ Depo süreç belleğindedir; migration veya kalıcı UI yazımı yoktur. En fazl
 
 `context_id` G2 piyasa/kalıcı içerik kimliğidir; UI heartbeat ile değişmez. `ui_context_id` ayrı rapor sequence'i ve uzlaştırılmış snapshot'tan üretilir. `consistency_scope=INDEPENDENT_TRANSIENT_SESSION_NOT_MARKET_SNAPSHOT` atomik piyasa+UI snapshot garantisi vermediğini açıklar. G7 nesne kökeni/manüel koruma ve G8 gerçek bot adaptörü bu paketin kapsamı dışındadır.
 
-Kabul komutu: `python scripts/integration/check_g6_ui_sessions.py`. Sonuçlar [G6 raporunda](../../reports/chart-interface-g6-20261115/README.md); gerçek üretim App + izole yerel HTTP/SQLite ve sentetik piyasa fixture'ı kullanılır.
+Kabul komutu: `python scripts/integration/check_ui_sessions.py`. Sonuçlar G6 raporunda (yerel çıktı `../../reports/chart-interface-g6-20261115/README.md`); gerçek üretim App + izole yerel HTTP/SQLite ve sentetik piyasa fixture'ı kullanılır.

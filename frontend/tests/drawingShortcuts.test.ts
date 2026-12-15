@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
-import {installDrawingShortcuts} from '../src/drawingShortcuts.ts';
+import {installDrawingShortcuts} from '../src/drawings/drawingShortcuts.ts';
 test('drawing history/delete keys are scoped, preserve native form editing and cancel drafts',()=>{
  const dom=new JSDOM('<main><div tabindex="0"></div><input/><textarea></textarea></main><aside tabindex="0"></aside>');
  Object.assign(globalThis,{document:dom.window.document,Element:dom.window.Element});

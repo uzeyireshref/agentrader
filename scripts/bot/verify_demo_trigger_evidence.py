@@ -13,7 +13,7 @@ import sqlite3
 import sys
 import time
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 from scripts.bot.run_demo_trigger_acceptance import native_result,verify_generated_fill
 from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange

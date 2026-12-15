@@ -1,11 +1,11 @@
 import {useEffect,useRef,useState} from 'react';
 import {createChart,CandlestickSeries,LineSeries,HistogramSeries,ColorType,type IChartApi,type ISeriesApi,type UTCTimestamp} from 'lightweight-charts';
 import {fixtures,fixtureRows,fixtureDrawings,comparePoint,type Fixture} from './fixtureReference';
-import {ema,rsi} from './indicators';
-import {LineSeriesWriter} from './lineWriter';
-import DrawingLayer from './DrawingLayer';
+import {ema,rsi} from './indicators/series';
+import {LineSeriesWriter} from './chart/lineWriter';
+import DrawingLayer from './drawings/DrawingLayer';
 import AlignmentPanel from './AlignmentPanel';
-import type {Geometry} from './drawings';
+import type {Geometry} from './drawings/model';
 export default function FixtureLab(){
  const [name,setName]=useState('time_gap'),[start,setStart]=useState(0),[selected,setSelected]=useState<string|null>(null),[revision,setRevision]=useState(0),[report,setReport]=useState<unknown>(null),[hover,setHover]=useState<unknown>(null);
  const fixture=fixtures.find(f=>f.name===name)!,rows=fixtureRows(fixture).slice(start);

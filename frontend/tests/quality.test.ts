@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {DragGuard,logicalToTime,moveGeometry} from '../src/drag.ts';
-import {timeToLogical,type Geometry} from '../src/drawings.ts';
+import {DragGuard,logicalToTime,moveGeometry} from '../src/drawings/drag.ts';
+import {timeToLogical,type Geometry} from '../src/drawings/model.ts';
 import {applyPacket,initialState,validCandle,type Candle,type Packet} from '../src/types.ts';
 const candle=(time:number,closed=false):Candle=>({time,open:100,high:110,low:90,close:105,volume:10,quote_volume:1050,close_time:time*1000+899999,closed});
 const rows=[candle(1000),candle(1900),candle(4600),candle(5500)];

@@ -14,7 +14,7 @@ from agentrader.bot.exchange_commands import ExchangeCommands,validate_command
 from agentrader.bot.position_commands import INCREASE,REDUCE,CLOSE,REVERSE
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared import mutation_deadline as clocks
 from agentrader.shared.state import StateStore
@@ -40,7 +40,7 @@ def fixed_trade_clock(instant):
         initialize_book(book,store,account_ref,clock=clock or (lambda:instant))
 
     with (patch('time.time',return_value=instant),
-          patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=snapshot),
+          patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=snapshot),
           patch('agentrader.bot.v2_preflight.collect_flat_snapshot',side_effect=snapshot),
           patch.object(ReservationBook,'__init__',build_book)):
         yield
@@ -163,7 +163,7 @@ class SourceCancellationTests(unittest.TestCase):
 
     def test_legacy_unlinked_cancel_rejects_different_api_key_binding(self):
         from agentrader.bot.uncertainty import uncertain_financial
-        from agentrader.bot.plans import digest
+        from agentrader.shared.records import digest
         import json
 
         f=self.fixture
@@ -184,7 +184,7 @@ class SourceCancellationTests(unittest.TestCase):
     def test_expired_target_at_first_delete_is_definitely_not_sent(self):
         f=self.fixture
         prepared=f.commands.prepare(self.request)
-        cancel=V2Runner._cancel
+        cancel=SingleRunner._cancel
         uptime=[clocks.continuous_time()]
 
         def expire_then_cancel(runner,*args,**kwargs):
@@ -193,7 +193,7 @@ class SourceCancellationTests(unittest.TestCase):
 
         before=list(f.x.calls)
         with (patch.object(clocks,'continuous_time',side_effect=lambda:uptime[0]),
-              patch.object(V2Runner,'_cancel',expire_then_cancel)):
+              patch.object(SingleRunner,'_cancel',expire_then_cancel)):
             report=f.commands.apply(prepared['command_id'],prepared['digest'],execute=True)
         self.assertEqual(report['state'],'NOT_SENT')
         self.assertEqual(report['result']['source_cancel']['delivery_state'],'NOT_SENT')
@@ -345,7 +345,7 @@ class PositionCommandTests(unittest.TestCase):
         self.owner='local:position';self.service=PlanService(self.store,self.owner);self.x=PositionExchange()
         self.plan=plan_v2();self.plan['entry'].update(condition='IMMEDIATE',trigger_price=None)
         created=self.service.create(self.plan,self.owner);self.service.authorize(self.plan['plan_id'],1,created['authorization_token'],'approve',self.owner)
-        self.limits=replace(RiskLimits(),max_notional=Decimal('200'));self.runner=V2Runner(self.service,self.x,self.limits)
+        self.limits=replace(RiskLimits(),max_notional=Decimal('200'));self.runner=SingleRunner(self.service,self.x,self.limits)
         self.sid=self.runner.open(self.plan['plan_id'],1,True)['session_id'];self.commands=ExchangeCommands(self.x,self.store,self.owner)
     def tearDown(self):self.store.close();self.folder.cleanup()
     def request(self,op=REDUCE,key='change'):
@@ -400,7 +400,7 @@ class PositionCommandTests(unittest.TestCase):
         from agentrader.application.settings import WebSettings
 
         self.limits = replace(self.limits, max_notional=Decimal('300'), max_positions=2)
-        self.runner = V2Runner(self.service, self.x, self.limits)
+        self.runner = SingleRunner(self.service, self.x, self.limits)
         peer = plan_v2()
         peer.update(plan_id='ethusdt', symbol='ETHUSDT')
         peer['entry'].update(condition='IMMEDIATE', trigger_price=None)
@@ -596,7 +596,7 @@ class PositionCommandTests(unittest.TestCase):
         cid, start, child = self._pending_manual_reduction()
         self.x.prices['BTCUSDT'] = '77000'
         self.x.partial_change = False
-        runner = V2Runner(self.service, self.x, self.limits)
+        runner = SingleRunner(self.service, self.x, self.limits)
         self.assertEqual(runner.manage(self.sid, True)['state'],'EXIT_SUBMITTED')
         self.assertEqual(self.x.amounts['BTCUSDT'],number('0.0002'))
         self.assertEqual(runner.manage(self.sid, True)['state'],'EXIT_REQUIRED')
@@ -674,7 +674,7 @@ class PositionCommandTests(unittest.TestCase):
         self.store.close()
         self.store=StateStore(self.path)
         self.service=PlanService(self.store,self.owner)
-        self.runner=V2Runner(self.service,self.x,self.limits)
+        self.runner=SingleRunner(self.service,self.x,self.limits)
         self.commands=ExchangeCommands(self.x,self.store,self.owner)
 
     def test_partial_reverse_keeps_two_new_fills_and_protection_after_reopen(self):
@@ -708,7 +708,7 @@ class PositionCommandTests(unittest.TestCase):
         self.assertEqual(report['state'],'APPLIED',report)
         sid=report['result']['next_session_id']
         recovery=RecoveryExchange(self.x,self.store,sid,False)
-        runner=V2Runner(self.service,recovery,self.limits)
+        runner=SingleRunner(self.service,recovery,self.limits)
         calls=list(self.x.calls)
         read=self.x.get
         history_queries=[]
@@ -1017,14 +1017,11 @@ class PositionCommandTests(unittest.TestCase):
         result=self.commands.reconcile(p['command_id']);self.assertEqual(result['state'],'UNKNOWN')
         self.assertEqual(result['result']['phase'],'OPEN_REJECTED');self.assertEqual(result['result']['next_filled_quantity'],'0')
     def test_cli_position_prepare_apply_show_and_reconcile(self):
-        import io,json
-        from contextlib import redirect_stdout
+        import json
+        from cli_result import json_command
         from agentrader.cli.exchange_command_cli import main
         file=Path(self.folder.name)/'position.json';file.write_text(json.dumps(self.request()),encoding='utf-8')
-        def call(args):
-            out=io.StringIO()
-            with redirect_stdout(out):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='position'):
             p=call(['prepare',str(file)]);self.assertEqual(self.changes(),[])
             r=call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo']);self.assertEqual(r['result']['phase'],'FULL_FILL')
@@ -1033,19 +1030,19 @@ class PositionCommandTests(unittest.TestCase):
         # This fake exchange fills synchronously. Start the opposite session
         # after the old close's timestamp, including Windows clock granularity.
         # Production correctly rejects same-millisecond foreign-history ambiguity.
-        original_open=V2Runner.open
+        original_open=SingleRunner.open
         def separated_open(runner,*args,**kwargs):
             if isinstance(runner.x,HedgePositionExchange) and runner.x.trades:
                 time.sleep(0.02)
             return original_open(runner,*args,**kwargs)
-        clock_boundary=patch.object(V2Runner,'open',separated_open)
+        clock_boundary=patch.object(SingleRunner,'open',separated_open)
         clock_boundary.start();self.addCleanup(clock_boundary.stop)
         store=StateStore(Path(self.folder.name)/'hedge.db')
         try:
             x=HedgePositionExchange();service=PlanService(store,self.owner)
             plan=copy.deepcopy(self.plan);plan.update(plan_id='hedge-short',direction='SHORT',position_mode='hedge',stop='81600',targets=[{'price':'78400','fraction':'1'}])
             created=service.create(plan,self.owner);service.authorize(plan['plan_id'],1,created['authorization_token'],'approve',self.owner)
-            runner=V2Runner(service,x,self.limits);sid=runner.open(plan['plan_id'],1,True)['session_id'];commands=ExchangeCommands(x,store,self.owner)
+            runner=SingleRunner(service,x,self.limits);sid=runner.open(plan['plan_id'],1,True)['session_id'];commands=ExchangeCommands(x,store,self.owner)
             increase=self.request(INCREASE,key='hedge-increase');increase['parameters']['session_id']=sid
             inc=commands.prepare(increase);result=commands.apply(inc['command_id'],inc['digest'],execute=True)
             self.assertEqual(result['state'],'APPLIED',result);self.assertEqual(x.amounts['BTCUSDT'],number('-.0014'))

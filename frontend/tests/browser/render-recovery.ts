@@ -1,6 +1,6 @@
 import {createChart,CandlestickSeries,HistogramSeries,type UTCTimestamp} from 'lightweight-charts';
-import {ChartSeriesWriter} from '../../src/seriesWriter';
-import {RenderRecovery,applyRenderedPacket} from '../../src/renderRecovery';
+import {ChartSeriesWriter} from '../../src/chart/seriesWriter';
+import {RenderRecovery,applyRenderedPacket} from '../../src/chart/renderRecovery';
 import {initialState,type Candle,type Packet} from '../../src/types';
 
 const check=(value:unknown,message:string)=>{if(!value)throw Error(message);};

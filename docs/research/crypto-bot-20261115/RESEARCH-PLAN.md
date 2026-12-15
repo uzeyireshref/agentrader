@@ -252,7 +252,7 @@ Dosyalar paket ilerledikçe oluşturulur. Aşağıdaki liste hedef teslim yapıs
 | Araştırma sonuç raporu | Kapsam hesabı, doğrulanmış bulgular ve kalan deneyler |
 | Geliştirme planı | Sonuçlara bağlı paketler ve kabul kapıları |
 
-Mevcut [kapsam düzeltmesi](EXCHANGE-CAPABILITY-SCOPE.md), [95 işlem envanteri](EXCHANGE-OPERATIONS.md), [önceki senaryolar](SCENARIOS.md) ve [kanıt raporu](../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json) başlangıç girdileridir. Her biri yeni ürün kapsamı ve yeni ölçümlerle güncellenir veya sürümlü teslimlere bağlanır.
+Mevcut [kapsam düzeltmesi](EXCHANGE-CAPABILITY-SCOPE.md), [95 işlem envanteri](EXCHANGE-OPERATIONS.md), [önceki senaryolar](SCENARIOS.md) ve kanıt raporu (yerel çıktı `../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json`) başlangıç girdileridir. Her biri yeni ürün kapsamı ve yeni ölçümlerle güncellenir veya sürümlü teslimlere bağlanır.
 
 ## 18. Paket kapanış ve araştırma tamamlanma ölçütleri
 
@@ -355,4 +355,4 @@ Başlangıç incelemesinden elde edilen bulgular aşağıdadır.
 
 Kaynaklar 15 Kasım 2026 tarihinde incelendi. İndirilebilir resmi OpenAPI şeması bağlantısına doğrudan erişim 202 ve boş gövde döndürdü. Şema dosyası alınmış olarak işaretlenmedi. Belgelerdeki alanlar, resmi SDK ve koleksiyonlarla karşılaştırılarak araştırma sürdürülecek.
 
-Mevcut ayrıntılar [düzeltilmiş kapsam](EXCHANGE-CAPABILITY-SCOPE.md), [REST işlem tablosu](EXCHANGE-OPERATIONS.md) ve [parametre/kod kanıtı](../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json) belgelerinde bulunuyor.
+Mevcut ayrıntılar [düzeltilmiş kapsam](EXCHANGE-CAPABILITY-SCOPE.md), [REST işlem tablosu](EXCHANGE-OPERATIONS.md) ve parametre/kod kanıtı (yerel çıktı `../../../reports/crypto-bot-research-20261115/exchange-operation-audit.json`) belgelerinde bulunuyor.

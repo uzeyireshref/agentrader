@@ -5,7 +5,7 @@ from fractions import Fraction
 
 from agentrader.bot.grid import arithmetic_levels
 from agentrader.bot.plan_v2 import validate_v2
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.brackets import select_bracket
 from agentrader.bot.risk import exceeds, number

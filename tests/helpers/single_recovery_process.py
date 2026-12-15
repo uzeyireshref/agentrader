@@ -7,7 +7,7 @@ import time
 from unittest.mock import patch
 
 from agentrader.bot.risk import number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.bot.order_send_guard import validate_before_send
 from agentrader.cli import plan_cli
 from agentrader.shared.execution_owner import dispatch_record, execution_owner
@@ -64,8 +64,8 @@ def main():
                 hold()
             return result
 
-    save = V2Runner._save
-    replace = V2Runner._fresh_restore_protection
+    save = SingleRunner._save
+    replace = SingleRunner._fresh_restore_protection
     reserve = StateStore.reserve
     update = StateStore.update
 
@@ -96,11 +96,11 @@ def main():
     broker.request = dispatch
     os.environ['AGENTRADER_EXECUTION_DATABASE'] = str(database)
     with (patch.object(plan_cli, 'DemoExchange', return_value=broker),
-          patch('agentrader.bot.v2_runner.validate_before_send', side_effect=preflight),
+          patch('agentrader.bot.execution_runner.validate_before_send', side_effect=preflight),
           patch.object(plan_cli.Config, 'load', return_value=broker.config),
           patch.object(plan_cli.getpass, 'getuser', return_value='test'),
-          patch.object(V2Runner, '_save', save_session),
-          patch.object(V2Runner, '_fresh_restore_protection', replace_protection),
+          patch.object(SingleRunner, '_save', save_session),
+          patch.object(SingleRunner, '_fresh_restore_protection', replace_protection),
           patch.object(StateStore, 'reserve', reserve_intent),
           patch.object(StateStore, 'update', update_intent)):
         return plan_cli.main(['manage', sid, '--execute-demo', '--iterations', '1'])

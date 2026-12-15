@@ -3,7 +3,7 @@ import type {IChartApi,ISeriesApi,MouseEventParams,Time} from 'lightweight-chart
 import type {Candle} from './types';
 import {UiPublisher,chartUiVisibility,type UiPolicy,type UiSnapshot,type UiEnvelope} from './uiSession';
 import {emptyCrosshair,currentUiCrosshair,hoverCandle,type UiCrosshair} from './uiCrosshair';
-import {candleAt, matchesCandle} from './chartReadiness';
+import {candleAt, matchesCandle} from './chart/chartReadiness';
 export function useUiSession(policy:UiPolicy|null,options:{visible?:boolean;chart:()=>IChartApi|null;series:()=>ISeriesApi<'Candlestick'>|null;rows:Candle[];marketKey:string;collect:(hover:UiCrosshair)=>UiSnapshot}){
  const latest=useRef(options);latest.current=options;const publisher=useRef<UiPublisher|null>(null),hover=useRef(emptyCrosshair()),market=useRef(options.marketKey);
  if(market.current!==options.marketKey){market.current=options.marketKey;hover.current=emptyCrosshair();}

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 from agentrader.shared.config import Config
-from agentrader.bot.demo_test_preparation import candidate,prepare
+from agentrader.acceptance.demo_test_preparation import candidate,prepare
 from agentrader.bot.risk import RiskLimits,number
 from test_v2_preflight import snapshot
 

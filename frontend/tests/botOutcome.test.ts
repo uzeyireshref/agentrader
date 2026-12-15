@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {jobOutcome, cancellationText, firstMonitorPending, entryReceipt} from '../src/botOutcome';
-import {draftForServer} from '../src/botApi';
-import {initialBotDraft} from '../src/botPrototype';
-import type {BotJob, BotStatus, LiveSession} from '../src/botApi';
+import {jobReceipts, jobOutcome, cancellationText, firstMonitorPending, entryReceipt} from '../src/trading/botOutcome';
+import {draftForServer} from '../src/trading/botApi';
+import {previewBotDraft} from '../src/trading/orderDraft';
+import type {BotSnapshot, BotJob, BotStatus, LiveSession} from '../src/trading/botApi';
 test('queue success does not hide uncertain, rejected or partial business results',()=>{
  const job={state:'SUCCEEDED',result:null} as BotJob;
  assert.equal(jobOutcome(job),'Talep işlendi');
@@ -48,8 +48,8 @@ test('pending cancel is distinct from terminal partial entry and from a racing f
 });
 
 test('only resting SINGLE orders carry a partial fill preference',()=>{
-  const draft = {...initialBotDraft,keepRemainder:true};
-  assert.equal(draftForServer(initialBotDraft).keepRemainder,true);
+  const draft = {...previewBotDraft,keepRemainder:true};
+  assert.equal(draftForServer(previewBotDraft).keepRemainder,true);
   assert.equal(draftForServer({...draft,keepRemainder:false}).keepRemainder,false);
   for(const kind of ['GRID','NEUTRAL'] as const)
     assert.equal(draftForServer({...draft,kind}).keepRemainder,undefined);
@@ -57,5 +57,33 @@ test('only resting SINGLE orders carry a partial fill preference',()=>{
   for(const tif of ['GTC','GTX','GTD','IOC','FOK'] as const){
     const sent = draftForServer({...draft,options:{tif,stp:'',expires:'2030-01-01T00:00:00Z'}});
     assert.equal(sent.keepRemainder,['IOC','FOK'].includes(tif)?undefined:true);
+  }
+});
+
+test('an interrupted confirmation needs a matching protected fill and a fresh active monitor', () => {
+  const job = {action:'CONFIRM', job_id:'confirm', state:'NEEDS_REVIEW',
+    updated_at:2, error_code:'WORKER_INTERRUPTED'} as BotJob;
+  const older = {...job, job_id:'other', updated_at:1};
+  const session = {confirmation_id:'confirm', session_id:'s', state:'PROTECTED',
+    entry_observation:{status:'FILLED'}, runtime_health:{state:'MANAGING'}};
+  const monitor = {session_id:'s', monitor:{health:'FRESH'}};
+  function select(live = {}, watch = {}) {
+    const snapshot = {sessions:[{...session, ...live}], plans:[], commands:[]} as unknown as BotSnapshot;
+    const status = {monitors:[{...monitor, ...watch}]} as BotStatus;
+    return jobReceipts([job, older], snapshot, status);
+  }
+  assert.deepEqual(select().reviewJobs, [older]);
+  assert.equal(select().latestReview, older);
+  for (const pending of [
+    select({confirmation_id:'unrelated'}),
+    select({entry_observation:{status:'PARTIALLY_FILLED'}}),
+    select({monitor_paused:true}),
+    select({}, {session_id:'different'}),
+    select({}, {monitor_paused:true}),
+    select({}, {monitor:{health:'STALE'}}),
+    jobReceipts([job, older], null, null),
+  ]) {
+    assert.deepEqual(pending.reviewJobs, [job, older]);
+    assert.equal(pending.latestReview, job);
   }
 });

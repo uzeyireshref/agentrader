@@ -2,8 +2,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import type {IChartApi,ISeriesApi} from 'lightweight-charts';
-import {installDominantWheel} from '../src/chartNavigation';
-import {installChartGestures} from '../src/chartGestures';
+import {installDominantWheel} from '../src/chart/chartNavigation';
+import {installChartGestures} from '../src/chart/chartGestures';
 
 const dom=new JSDOM('<div id="surface"><div id="host"><div id="canvas"></div></div></div>');
 Object.assign(globalThis,{window:dom.window,Node:dom.window.Node,WheelEvent:dom.window.WheelEvent});

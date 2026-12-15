@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {renderToStaticMarkup} from 'react-dom/server';
-import BotCommandSummary from '../src/BotCommandSummary';
-import type {CommandResult} from '../src/botApi';
+import BotCommandSummary from '../src/trading/BotCommandSummary';
+import type {CommandResult} from '../src/trading/botApi';
 const render=(operation:string,scope:Record<string,unknown>,parameters:Record<string,unknown>)=>renderToStaticMarkup(<BotCommandSummary command={{command_id:'cmd-demo',state:'PREPARED',request:{operation,scope,parameters}} as CommandResult}/>);
 test('review exposes account-wide and cross-product effects in ordinary language',()=>{
  const account=render('CANCEL_ACCOUNT_ORDERS',{account_wide:true},{include_foreign:true});

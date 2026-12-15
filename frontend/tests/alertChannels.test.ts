@@ -1,8 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {selectedChannels,inheritChannels,channelsSummary,type ChannelPolicy} from '../src/alertChannels.ts';
-import {collectEvents,eventChannels,type AlertEvent} from '../src/alertNotifications.ts';
-import {alarmPayload,normalizeDefinition} from '../src/alertConditions.ts';
+import {selectedChannels,inheritChannels,channelsSummary,type ChannelPolicy} from '../src/alerts/alertChannels.ts';
+import {collectEvents,eventChannels,type AlertEvent} from '../src/alerts/alertNotifications.ts';
+import {alarmPayload,normalizeDefinition} from '../src/alerts/alertConditions.ts';
 const policy=(changes={})=>({schema:'alert-notification-channels/1',mode:'custom',inApp:false,sound:false,desktop:false,...changes} as ChannelPolicy);
 const event=(id:string,p:unknown):AlertEvent=>({id,name:id,symbol:'BTCUSDT',close:'100',message:'',created_at:1000,candle_time:1,definition:{notification_channels:p}});
 test('channel selection inherits old preferences but malformed explicit policies fail closed',()=>{

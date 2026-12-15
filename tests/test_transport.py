@@ -17,7 +17,8 @@ from urllib.parse import parse_qs,urlsplit
 from urllib.request import Request
 
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange,ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired, send_mutation
 from agentrader.shared.transport import JsonTransport,RequestGovernor,retry_after_seconds,rate_headers
 

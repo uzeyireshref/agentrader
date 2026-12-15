@@ -1,7 +1,6 @@
 """Offline deploy-boundary checks; no cloud, credentials, broker, or real DB access."""
 import hashlib
 import fcntl
-import importlib.util
 import io
 import json
 import os
@@ -16,10 +15,50 @@ import unittest
 from unittest.mock import Mock, patch
 import zipfile
 
-spec = importlib.util.spec_from_file_location('server_deploy', Path(__file__).with_name('server_deploy.py'))
-deploy = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(deploy)
+if __name__ == '__main__' and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from deploy.github import package, server_deploy as deploy
 COMMIT = 'a' * 40
+
+
+class BuildBoundary(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.lock = self.root / 'requirements-linux.lock'
+        self.lock.write_text('fake-dep==1.0\n')
+        self.deps = self.root / 'wheelhouse'
+        self.deps.mkdir()
+        self.wheel = self.deps / 'fake_dep-1.0-py3-none-any.whl'
+        self.wheel.touch()
+
+    def test_exact_dependency_set(self):
+        package.check_dependencies(self.deps, self.lock)
+        self.wheel.unlink()
+        with self.assertRaisesRegex(ValueError, 'MISSING_DEPENDENCY'):
+            package.check_dependencies(self.deps, self.lock)
+        (self.deps / 'fake_dep-2.0-py3-none-any.whl').touch()
+        with self.assertRaisesRegex(ValueError, 'UNEXPECTED_DEPENDENCY'):
+            package.check_dependencies(self.deps, self.lock)
+
+    def test_duplicate_and_link_rejected(self):
+        extra = self.deps / 'fake_dep-1.0-1-py3-none-any.whl'
+        extra.touch()
+        with self.assertRaisesRegex(ValueError, 'UNEXPECTED_DEPENDENCY'):
+            package.check_dependencies(self.deps, self.lock)
+        extra.unlink()
+        self.wheel.unlink()
+        self.wheel.symlink_to(self.lock)
+        with self.assertRaisesRegex(ValueError, 'UNEXPECTED_DEPENDENCY'):
+            package.check_dependencies(self.deps, self.lock)
+
+    def test_stale_output_not_sealed(self):
+        for name in ('agentrader-1.whl', 'beta_ops.py', 'beta_notify.py',
+                     'release-validation.json', 'stale.log'):
+            (self.root / name).touch()
+        with self.assertRaisesRegex(ValueError, 'UNEXPECTED_PACKAGE_CONTENT'):
+            package.seal(self.root, COMMIT)
+        self.assertFalse((self.root / 'manifest.json').exists())
 
 
 class StagingBoundary(unittest.TestCase):

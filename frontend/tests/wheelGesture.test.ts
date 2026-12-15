@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {WheelGestureAxis} from '../src/chartNavigation';
+import {WheelGestureAxis} from '../src/chart/chartNavigation';
 test('horizontal gesture does not become zoom when minor-axis noise wins later frames',()=>{
  const gesture=new WheelGestureAxis();
  for(const [i,[dx,dy]] of [[12,2],[4,7],[0,5],[8,-3]].entries())assert.equal(gesture.choose(dx,dy,false,i*30),'horizontal');

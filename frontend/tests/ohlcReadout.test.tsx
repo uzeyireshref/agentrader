@@ -4,7 +4,7 @@ import {act} from 'react';
 import {JSDOM} from 'jsdom';
 import type {IChartApi,ISeriesApi,MouseEventParams,Time} from 'lightweight-charts';
 import type {Candle} from '../src/types.ts';
-import OhlcReadout,{OHLC_EMPTY,formatOhlc} from '../src/OhlcReadout.tsx';
+import OhlcReadout,{OHLC_EMPTY,formatOhlc} from '../src/chart/OhlcReadout.tsx';
 const dom=new JSDOM('<!doctype html><html><body></body></html>',{url:'http://localhost/'});
 Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
 const {createRoot}=await import('react-dom/client');

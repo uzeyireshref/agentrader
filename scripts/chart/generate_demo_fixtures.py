@@ -8,7 +8,7 @@ _sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
 import json, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT))
+
 from agentrader.chart.chart_bindings import binding_hash
 from agentrader.chart.drawings.calculations import canonical_hash
 from agentrader.chart.chart_evidence import digest

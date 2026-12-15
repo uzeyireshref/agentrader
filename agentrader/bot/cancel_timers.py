@@ -3,9 +3,10 @@ import json
 import re
 import time
 
-from agentrader.bot.plans import canonical,digest,exact_fields,transaction
+from agentrader.shared.records import canonical, digest, transaction
+from agentrader.shared.validation import exact_fields
 from agentrader.bot.risk import number
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.mutation_deadline import (MutationDeadline, MutationDeadlineExpired,
     authority_valid, capture_authority, sample_authority_clock, send_mutation)
 

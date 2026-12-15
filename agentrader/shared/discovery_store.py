@@ -4,7 +4,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from agentrader.bot.plans import canonical,digest
+from agentrader.shared.records import canonical, digest
 from agentrader.shared.storage_context import tables
 
 

@@ -1,6 +1,8 @@
 # Grafik verisi güvenilirlik uygulama planı — CL05
 
-13 Kasım 2026 güncellemesi: [P7 izole yürütme tamamlandı](P7-ISOLATED-REPLAY-DELIVERY.md);36/36 senaryo ve20 tür/48 sorgu kontrolü geçti. Canlı entegrasyon kapalı; QA01/B5/fiziksel kabul açık. Aşağıdaki 10 Kasım taslağı tarihsel plan olarak korunur; güncel yürütme raporu ve açık DR01 amendment teslim belgesindedir.
+> Kasım 2026 grafik sözleşmesinin tarihsel kaydı. Görev sırasını [güncel yol haritasından](../ROADMAP.md), açık kontrolleri [kabul kaydından](../VERIFICATION_STATUS.md) al.
+
+13 Kasım 2026 güncellemesi: P7 izole yürütme tamamlandı (Git `13813b4:docs/chart/P7-ISOLATED-REPLAY-DELIVERY.md`);36/36 senaryo ve20 tür/48 sorgu kontrolü geçti. Canlı entegrasyon kapalı; QA01/B5/fiziksel kabul açık. Aşağıdaki 10 Kasım taslağı tarihsel plan olarak korunur; güncel yürütme raporu ve açık DR01 amendment teslim belgesindedir.
 
 **Güncel sıralama:** [Çekirdek plan v2](PLAN.md) geçerlidir. P1 tamamlandı; önce T01/T02, sonra P2/P3. Bu belgedeki “sıradaki P2” ifadeleri önceki sıra kaydıdır. P2–P7 teknik bitiş koşulları yeni araç kapsamıyla korunur.
 

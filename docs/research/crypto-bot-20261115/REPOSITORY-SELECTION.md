@@ -31,7 +31,7 @@ Resmi Python connector birincil model/sözleşme referansı seçildi. Spot belge
 
 ## Skill sonucu
 
-Resmi binance skilli CLI kurulumu ve doğrudan işlem yürütme odaklıdır. Hummingbot skilleri kendi API/conda/Docker altyapılarını gerektirir. Bu hazır paketler kurulmadı. Araştırma kaynakları ve mevcut denetimler üzerinden projeye özel agentrader-exchange-development skilli oluşturuldu, doğrulandı ve Codex skill dizinine kuruldu. Bu resmi Binance skilli veya GitHub reposunun aynen kurulumu olarak sunulmaz. Sonraki kullanıcı turunda keşfedilebilir. ccxt-python yeniden kurulmadı.
+15 Kasım araştırması üçüncü taraf bir işlem aracı yerine proje becerisini seçti. Güncel kaynak [depo becerisidir](../../../.agents/skills/agentrader-exchange-development/SKILL.md). Kişisel kurulumun eşliği ayrı doğrulanır. ccxt-python yeniden kurulmadı.
 
 ## Lisans ve güncellik bulguları
 

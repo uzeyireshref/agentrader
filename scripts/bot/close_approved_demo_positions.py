@@ -20,12 +20,12 @@ import sys
 import time
 
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT))
+
 from agentrader.application.settings import WebSettings
 from agentrader.application.queries import execution_status
 from agentrader.chart.chart_bindings import binding_hash
 from agentrader.shared.config import Config
-from agentrader.bot.demo_readiness import inventory
+from agentrader.bot.history_reconciliation import position_inventory
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.execution import DurableExchange
 from agentrader.shared.locking import execution_lock, execution_lock_path
@@ -43,8 +43,8 @@ REPORT=ROOT/'reports/demo-approved-reductions-20261114.json'
 def verified_inventory(x):
     start=time.monotonic()
     if x.get('/fapi/v1/positionSide/dual').get('dualSidePosition') is not False:raise ValueError('ONE_WAY_SCOPE_REQUIRED')
-    a=inventory(x.get('/fapi/v3/account')['positions'],'one-way')
-    b=inventory(x.get('/fapi/v3/positionRisk'),'one-way')
+    a=position_inventory(x.get('/fapi/v3/account')['positions'],'one-way')
+    b=position_inventory(x.get('/fapi/v3/positionRisk'),'one-way')
     if a!=b:raise ValueError('POSITION_SNAPSHOTS_DISAGREE')
     if x.get('/fapi/v1/openOrders') or x.get('/fapi/v1/openAlgoOrders'):raise ValueError('OPEN_ORDERS_CHANGED')
     if time.monotonic()-start>15:raise ValueError('POSITION_SNAPSHOT_EXPIRED')

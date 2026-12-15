@@ -3,7 +3,7 @@ import json
 from decimal import Decimal
 
 from agentrader.bot.history import TERMINAL_ORDER_STATES
-from agentrader.bot.plans import canonical, transaction
+from agentrader.shared.records import canonical, transaction
 from agentrader.bot.single_recovery import (
     ProtectionEvidenceError, bind_protection, broker_id, close_all_reduce_only_echo, corroborate_protection,
     definitely_unsent, protection_conflicts, raw_order,

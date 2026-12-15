@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {annotationText,annotationLines} from '../src/annotations.ts';
-import {moveGeometry} from '../src/drag.ts';
-import {editGeometry} from '../src/editGeometry.ts';
-import {supportsView} from '../src/viewScale.ts';
-import type {Geometry} from '../src/drawings.ts';
+import {annotationText,annotationLines} from '../src/drawings/annotations.ts';
+import {moveGeometry} from '../src/drawings/drag.ts';
+import {editGeometry} from '../src/drawings/editGeometry.ts';
+import {supportsView} from '../src/chart/viewScale.ts';
+import type {Geometry} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const note=():Geometry=>({schema:'chart-annotation/1',kind:'note',symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'Not',text:'İlk satır\nİkinci satır',anchors:[{time:1800000000,price:'100.25'}]});
 test('plain annotation body preserves unicode and markup as text while enforcing limits',()=>{assert.equal(annotationText('note','İlk\r\nİkinci'),'İlk\nİkinci');assert.equal(annotationText('text','<script>😀</script>'),'<script>😀</script>');assert.equal(annotationText('price_label',''),'');const unicode=Array(8).fill('😀'.repeat(120)).join('\n');assert.equal(annotationText('note',unicode),unicode);for(const text of ['','x\x00','a\n'.repeat(8),'x'.repeat(257)])assert.throws(()=>annotationText('note',text));assert.throws(()=>annotationText('price_label','a\nb'));});

@@ -17,7 +17,7 @@ import sys
 import time
 import uuid
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 from scripts.bot.run_bounded_demo_acceptance import AcceptanceRunner,make_plan,test_limits,fresh_snapshot,flatten_owned
 from scripts.bot.run_bounded_demo_acceptance import (
     acceptance_database, pause_acceptance, release_acceptance_halt, require_acceptance_halt,

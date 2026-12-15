@@ -2,9 +2,11 @@
 import hashlib
 import json
 from agentrader.bot.entry_options import validate_options
-from agentrader.bot.plans import PlanService,digest,exact_fields
+from agentrader.shared.records import digest
+from agentrader.bot.plans import PlanService
+from agentrader.shared.validation import exact_fields
 from agentrader.bot.risk import RiskLimits
-from agentrader.shared.exchange import ExchangeError
+from agentrader.shared.errors import ExchangeError
 
 
 def validate_reference(params):
@@ -28,13 +30,13 @@ def bound_plan(commands,request):
 
 
 def run(commands,body):
-    from agentrader.bot.v2_runner import V2Runner
+    from agentrader.bot.single_runner import SingleRunner
     from agentrader.shared.mutation_deadline import MutationDeadline
     p=body['request']['parameters']
     try:
         service,row=bound_plan(commands,body['request'])
         if row['state']!='AUTHORIZED':raise ValueError('SINGLE plan yetkili değil veya giriş hakkı kullanıldı.')
-        V2Runner(service,commands.x,RiskLimits()).open(
+        SingleRunner(service,commands.x,RiskLimits()).open(
             p['plan_id'],p['version'],execute=True,entry_deadline=MutationDeadline(body['expires_at']))
     except (ValueError,ExchangeError):
         # The existing plan claim and order journal establish delivery evidence.

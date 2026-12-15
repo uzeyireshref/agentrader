@@ -5,7 +5,8 @@ from decimal import Decimal, ROUND_CEILING, ROUND_FLOOR
 from pathlib import Path
 from uuid import uuid4
 
-from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 
 
 def build_limit(symbol_info, bid):

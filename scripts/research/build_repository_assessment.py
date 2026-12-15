@@ -55,8 +55,7 @@ def main():
     out=dict(reviewed_at_utc=datetime.now(timezone.utc).isoformat(),repository_count=len(rows),repositories=rows,
              selected_runtime_replacement=None,
              selected_skill=dict(name='agentrader-exchange-development',kind='PROJECT_SPECIFIC_CREATED_SKILL',
-                                 source='tools/skills/agentrader-exchange-development',
-                                 installed_path='C:/Users/asus/.codex/skills/agentrader-exchange-development',
+                                 source='.agents/skills/agentrader-exchange-development',
                                  primary_upstream_reference='binance/binance-connector-python',
                                  third_party_skill_installed=False,ccxt_python_reinstalled=False))
     (DATA/'repository-assessment.json').write_text(json.dumps(out,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
@@ -66,7 +65,7 @@ def main():
         link='https://github.com/'+r['repository']+'/tree/'+r['commit']
         md+=f"| [{r['repository']}]({link}) | {r['target_gap']}. {r['reuse_mode']} | {r['integration_cost']} | {r['decision']} |\n"
     md+='\n## Seçim\n\nResmi Python connector birincil model/sözleşme referansı seçildi. Spot belgeleri ve Postman tamamlayıcı kaynak. Hypothesis durum makinesi testleri için tercih edilen geliştirme aracı adayıdır. Runtime bağımlılığı eklenmedi. Nautilus, Hummingbot ve CCXT seçili kod örnekleri olarak değerlendirildi.\n\n'
-    md+='## Skill sonucu\n\nResmi binance skilli CLI kurulumu ve doğrudan işlem yürütme odaklıdır. Hummingbot skilleri kendi API/conda/Docker altyapılarını gerektirir. Bu hazır paketler kurulmadı. Araştırma kaynakları ve mevcut denetimler üzerinden projeye özel agentrader-exchange-development skilli oluşturuldu, doğrulandı ve Codex skill dizinine kuruldu. Bu resmi Binance skilli veya GitHub reposunun aynen kurulumu olarak sunulmaz. Sonraki kullanıcı turunda keşfedilebilir. ccxt-python yeniden kurulmadı.\n\n'
+    md+='## Skill sonucu\n\n15 Kasım araştırması üçüncü taraf bir işlem aracı yerine proje becerisini seçti. Güncel kaynak [depo becerisidir](../../../.agents/skills/agentrader-exchange-development/SKILL.md). Kişisel kurulumun eşliği ayrı doğrulanır. ccxt-python yeniden kurulmadı.\n\n'
     md+='## Lisans ve güncellik bulguları\n\nGitHub NOASSERTION etiketi kullanılabilir lisans sonucu sayılmadı. Hypothesis kaynak lisansı MPL-2.0, cryptofeed AGPL-3.0-or-later, vectorbt Commons Clause koşullu, Timescale dosya/dizine bağlı karma lisans olarak kaynak dosyalarından incelendi. Bu bulgular lisans uygunluğu onayı değildir. Kod kopyalama kararı ilgili dosyanın koşullarına bağlıdır. Hummingbotta eski Testnet host sabiti, CM algo konusunda resmi SDK/CLI ile güncel uygulama arasında kapsam farkı görüldü. Hiçbir üçüncü taraf motor tam veya güncel Binance desteği kanıtı sayılmadı.\n'
     (DATA/'REPOSITORY-SELECTION.md').write_text(md,encoding='utf-8')
     print(json.dumps(dict(repository_count=len(rows),evidence_file_count=sum(len(x['evidence']) for x in rows),selected_skill=out['selected_skill']),ensure_ascii=False))

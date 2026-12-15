@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agentrader.bot.execution import DurableExchange
-from agentrader.bot.plans import PlanService, example_plan, validate_plan, timestamp
+from agentrader.bot.plans import PlanService, example_plan, validate_plan
+from agentrader.shared.validation import timestamp
 from agentrader.bot.plan_execution import run_plan, prepare
 from agentrader.bot.risk import RiskLimits
 from agentrader.shared.state import StateStore

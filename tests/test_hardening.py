@@ -203,7 +203,7 @@ class HardeningTests(unittest.TestCase):
     def test_frontend_operations_match_backend_mutation_contract(self):
         import re
         from agentrader.bot.exchange_commands import OPERATIONS
-        source=(Path(__file__).resolve().parents[1]/'frontend/src/BotLiveCommands.tsx').read_text(encoding='utf-8')
+        source=(Path(__file__).resolve().parents[1]/'frontend/src/trading/BotLiveCommands.tsx').read_text(encoding='utf-8')
         choices=re.search(r'const\s+choices\s*=\s*(.*?);',source,re.S).group(1)
         operations=re.findall(r'''\[\s*["']([A-Z_]+)["']''',choices)
         self.assertEqual(len(operations),len(set(operations)))
@@ -237,7 +237,7 @@ class HardeningTests(unittest.TestCase):
         job=self.f.job('PREVIEW_CONTROL',dict(kind='RESUME_MONITOR',session_id='session',close_position=False))
         review=self.engine.review('CONTROL',dict(kind='RESUME_MONITOR',session_id='session',close_position=False),dict(session_id='session',symbol='BTCUSDT',engine='v2',state='PROTECTED'),job['job_id'])
         self.inbox.claim();self.inbox.finish(job['job_id'],result=review)
-        with patch('agentrader.bot.account_runtime.V2Runner',return_value=runner):
+        with patch('agentrader.bot.account_runtime.SingleRunner',return_value=runner):
             result=self.engine.confirm(self.inbox,dict(review_id=job['job_id'],review_digest=review['review_digest'],account_ref=self.engine.account_ref),True)
         self.assertEqual(result['state'],'MONITOR_RESUMED');self.assertFalse(runner.manage.call_args.kwargs['execute'])
         self.assertEqual(self.store.halt_reason(),'existing halt')
@@ -273,7 +273,7 @@ class HardeningTests(unittest.TestCase):
             self.inbox.claim();self.inbox.finish(job['job_id'],result=review)
             return self.engine.confirm(self.inbox,dict(review_id=job['job_id'],review_digest=review['review_digest'],account_ref=self.engine.account_ref),True)
         self.store.halt('V2 yönetim kontrolü başarısız; oturum uzlaştırılmalı.')
-        with patch('agentrader.bot.account_runtime.V2Runner',return_value=runner):
+        with patch('agentrader.bot.account_runtime.SingleRunner',return_value=runner):
             runner.manage.return_value['protections_verified']=1
             partial=confirm('partial')
             self.assertFalse(partial['entry_halt_cleared']);self.assertTrue(self.store.halt_reason())

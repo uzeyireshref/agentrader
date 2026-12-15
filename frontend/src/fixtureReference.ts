@@ -1,6 +1,6 @@
 import reference from '../../reports/indicator-reference-20261109.json';
 import type {Candle} from './types';
-import type {Drawing} from './drawings';
+import type {Drawing} from './drawings/model';
 export type Fixture={name:string;times:number[];closes:string[];ema20:string[];ema50:string[];rsi14:string[]};
 export const fixtures:Fixture[]=reference.cases;
 export function fixtureRows(f:Fixture):Candle[]{return f.closes.map((price,i)=>{const close=Number(price);return {time:f.times[i],open:close,high:close+1,low:close-1,close,volume:i+1,quote_volume:close*(i+1),close_time:f.times[i]*1000+899999,closed:i<f.times.length-1};});}

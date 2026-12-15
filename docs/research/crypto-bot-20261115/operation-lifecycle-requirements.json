@@ -572,7 +572,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/market_data_api.py",
       "source_line": 338,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1020,7 +1025,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/market_data_api.py",
       "source_line": 151,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 48
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1636,7 +1650,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 648,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/account_commands.py",
+          "line": 135
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 126
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1669,7 +1692,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 411,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1702,7 +1730,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 960,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1736,7 +1769,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 1046,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1768,7 +1806,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 1430,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1897,7 +1940,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 1312,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/account_commands.py",
+          "line": 135
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 123
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -1930,7 +1982,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/trade_api.py",
       "source_line": 594,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/account_commands.py",
+          "line": 127
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -2093,7 +2154,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/account_api.py",
       "source_line": 48,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -2381,7 +2447,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_coin_futures/src/binance_sdk_derivatives_trading_coin_futures/rest_api/api/account_api.py",
       "source_line": 136,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/account_commands.py",
+          "line": 127
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -2573,7 +2648,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_options/src/binance_sdk_derivatives_trading_options/rest_api/api/market_data_api.py",
       "source_line": 83,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 56
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -2829,7 +2909,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_options/src/binance_sdk_derivatives_trading_options/rest_api/api/market_data_api.py",
       "source_line": 47,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 55
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 56
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -3711,7 +3800,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_options/src/binance_sdk_derivatives_trading_options/rest_api/api/account_api.py",
       "source_line": 104,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 56
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -7383,7 +7477,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_portfolio_margin_pro/src/binance_sdk_derivatives_trading_portfolio_margin_pro/rest_api/api/account_api.py",
       "source_line": 493,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 65
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8011,7 +8110,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_portfolio_margin_pro/src/binance_sdk_derivatives_trading_portfolio_margin_pro/rest_api/api/account_api.py",
       "source_line": 535,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 67
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8043,7 +8147,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 316,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 44
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8077,16 +8186,28 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 22
+        },
+        {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 373
+          "line": 526
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 249
+          "line": 315
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 146
+          "line": 276
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 65
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 66
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -8120,7 +8241,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1247,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 67
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8152,7 +8278,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 385,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 46
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8184,7 +8315,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1078,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 40
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8219,83 +8355,119 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
-          "line": 26
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 473
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 375
-        },
-        {
-          "file": "agentrader/bot/order_amend.py",
-          "line": 114
-        },
-        {
-          "file": "agentrader/bot/orders.py",
-          "line": 38
-        },
-        {
-          "file": "agentrader/bot/plan_execution.py",
-          "line": 126
-        },
-        {
-          "file": "agentrader/bot/positions.py",
-          "line": 139
-        },
-        {
-          "file": "agentrader/bot/v2_preflight.py",
-          "line": 92
-        },
-        {
-          "file": "agentrader/bot/v2_preflight.py",
-          "line": 72
-        },
-        {
-          "file": "agentrader/bot/v2_preflight.py",
-          "line": 89
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 344
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 394
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 472
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 616
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 657
-        },
-        {
-          "file": "agentrader/bot/watchdog.py",
-          "line": 381
-        },
-        {
-          "file": "agentrader/chart/chart_market.py",
-          "line": 61
-        },
-        {
-          "file": "agentrader/cli/grid_cli.py",
-          "line": 23
-        },
-        {
-          "file": "agentrader/cli/market_cli.py",
           "line": 27
         },
         {
-          "file": "agentrader/integration/preview_preflight.py",
-          "line": 44
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 14
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 683
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 543
+        },
+        {
+          "file": "agentrader/bot/order_amend.py",
+          "line": 118
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 30
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 32
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 38
+        },
+        {
+          "file": "agentrader/bot/orders.py",
+          "line": 39
+        },
+        {
+          "file": "agentrader/bot/plan_execution.py",
+          "line": 134
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 315
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 498
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 564
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 140
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 764
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 524
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1024
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1203
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1848
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 2037
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1729
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1917
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 62
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 222
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 389
+        },
+        {
+          "file": "agentrader/chart/chart_market.py",
+          "line": 90
+        },
+        {
+          "file": "agentrader/cli/grid_cli.py",
+          "line": 26
+        },
+        {
+          "file": "agentrader/cli/market_cli.py",
+          "line": 28
         },
         {
           "file": "agentrader/integration/signal_previews.py",
@@ -8304,6 +8476,18 @@
         {
           "file": "agentrader/shared/market_data.py",
           "line": 34
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 45
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 39
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 249
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -8337,7 +8521,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 557,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8369,7 +8558,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 503,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 51
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8401,7 +8595,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 915,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 43
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8433,7 +8632,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 275,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 64
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8465,7 +8669,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 595,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 47
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8497,7 +8706,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1293,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 68
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8531,12 +8745,20 @@
       "bot_support": "OTHER_CLIENT_REFERENCE",
       "source_references": [
         {
+          "file": "agentrader/chart/chart_market.py",
+          "line": 177
+        },
+        {
           "file": "agentrader/shared/market_data.py",
           "line": 35
         },
         {
           "file": "agentrader/shared/market_data.py",
-          "line": 103
+          "line": 112
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 45
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -8570,7 +8792,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 843,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 48
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8602,7 +8829,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 968,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 57
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8637,7 +8869,11 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
-          "line": 23
+          "line": 24
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 37
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -8673,8 +8909,28 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 15
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 449
+        },
+        {
+          "file": "agentrader/bot/exchange_commands.py",
+          "line": 487
+        },
+        {
           "file": "agentrader/bot/execution.py",
-          "line": 76
+          "line": 79
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 80
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 309
         },
         {
           "file": "agentrader/bot/grid_native_stop.py",
@@ -8685,44 +8941,36 @@
           "line": 83
         },
         {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 471
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 153
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 224
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 537
-        },
-        {
           "file": "agentrader/bot/isolated_margin.py",
           "line": 182
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 91
+          "line": 97
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 109
+          "line": 115
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 373
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 296
+          "line": 542
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 107
+          "line": 111
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 26
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 57
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 39
         },
         {
           "file": "agentrader/bot/plan_execution.py",
@@ -8730,35 +8978,39 @@
         },
         {
           "file": "agentrader/bot/plan_execution.py",
-          "line": 114
+          "line": 122
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 292
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 532
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 142
+          "line": 143
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1755
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 149
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 589
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 518
+          "line": 277
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 331
+          "line": 338
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 384
+          "line": 392
         },
         {
           "file": "agentrader/cli/grid_cli.py",
-          "line": 26
+          "line": 29
         },
         {
           "file": "agentrader/integration/signal_previews.py",
@@ -8767,6 +9019,18 @@
         {
           "file": "agentrader/shared/market_data.py",
           "line": 34
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 50
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 66
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 249
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -8800,7 +9064,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1133,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 49
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8832,7 +9101,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1379,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 41
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8864,7 +9138,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 81,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 69
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8896,7 +9175,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1663,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 53
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8931,7 +9215,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/orders.py",
-          "line": 42
+          "line": 43
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 56
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -8965,7 +9253,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1477,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 54
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -8999,16 +9292,16 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 23
+          "file": "agentrader/acceptance/demo_readiness.py",
+          "line": 21
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 35
+          "line": 52
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 389
+          "line": 397
         },
         {
           "file": "agentrader/chart/chart_clock.py",
@@ -9016,7 +9309,7 @@
         },
         {
           "file": "agentrader/cli/market_cli.py",
-          "line": 23
+          "line": 24
         },
         {
           "file": "agentrader/integration/signal_previews.py",
@@ -9025,6 +9318,22 @@
         {
           "file": "agentrader/shared/market_data.py",
           "line": 34
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 44
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 45
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 38
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 248
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -9058,7 +9367,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1331,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 42
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -9122,7 +9436,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/market_data_api.py",
       "source_line": 1519,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 55
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 55
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -9378,7 +9701,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 1659,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 32
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -9446,8 +9774,44 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 385
+        },
+        {
+          "file": "agentrader/application/bot_worker.py",
+          "line": 533
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 100
+          "line": 258
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 201
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/close_status.py",
+          "line": 23
         },
         {
           "file": "agentrader/bot/execution.py",
@@ -9455,7 +9819,23 @@
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 115
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 182
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 201
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 226
         },
         {
           "file": "agentrader/bot/grid_native_stop.py",
@@ -9479,155 +9859,239 @@
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 410
+          "line": 617
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 445
+          "line": 63
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 55
+          "line": 618
         },
         {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 303
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 446
+          "file": "agentrader/bot/history.py",
+          "line": 358
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 70
-        },
-        {
-          "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
-        },
-        {
-          "file": "agentrader/bot/history_reconciliation.py",
-          "line": 114
-        },
-        {
-          "file": "agentrader/bot/management.py",
-          "line": 69
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 39
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 360
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 171
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 238
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 210
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 211
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 217
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 361
-        },
-        {
-          "file": "agentrader/bot/order_amend.py",
-          "line": 72
-        },
-        {
-          "file": "agentrader/bot/order_rules.py",
-          "line": 109
-        },
-        {
-          "file": "agentrader/bot/positions.py",
           "line": 88
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 85
+          "file": "agentrader/bot/history_reconciliation.py",
+          "line": 89
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 119
+          "file": "agentrader/bot/history_reconciliation.py",
+          "line": 132
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 116
+          "file": "agentrader/bot/management.py",
+          "line": 75
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 158
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 107
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 167
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 453
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 460
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 461
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 96
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/native_trailing.py",
           "line": 113
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 558
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 247
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 577
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 633
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 95
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 578
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 97
         },
         {
-          "file": "agentrader/bot/watchdog.py",
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 222
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 253
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 194
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
           "line": 42
         },
         {
-          "file": "agentrader/bot/watchdog.py",
-          "line": 195
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 509
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 275
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 282
+        },
+        {
+          "file": "agentrader/bot/order_rules.py",
+          "line": 191
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 262
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 89
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 120
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 117
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 205
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 238
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 257
+        },
+        {
+          "file": "agentrader/bot/single_action.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 401
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 412
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 508
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 417
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 905
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 906
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 911
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 890
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 103
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 147
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 310
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 703
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1507
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1508
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1628
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1980
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1991
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 103
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 270
+          "line": 45
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 198
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 274
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 84
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 74
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 200
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 247
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 25
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 26
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -9665,8 +10129,44 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 385
+        },
+        {
+          "file": "agentrader/application/bot_worker.py",
+          "line": 533
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 100
+          "line": 258
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 201
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/close_status.py",
+          "line": 23
         },
         {
           "file": "agentrader/bot/execution.py",
@@ -9674,7 +10174,23 @@
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 115
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 182
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 201
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 226
         },
         {
           "file": "agentrader/bot/grid_native_stop.py",
@@ -9698,155 +10214,239 @@
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 410
+          "line": 617
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 445
+          "line": 63
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 55
+          "line": 618
         },
         {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 303
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 446
+          "file": "agentrader/bot/history.py",
+          "line": 358
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 70
-        },
-        {
-          "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
-        },
-        {
-          "file": "agentrader/bot/history_reconciliation.py",
-          "line": 114
-        },
-        {
-          "file": "agentrader/bot/management.py",
-          "line": 69
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 39
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 360
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 171
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 238
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 210
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 211
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 217
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 361
-        },
-        {
-          "file": "agentrader/bot/order_amend.py",
-          "line": 72
-        },
-        {
-          "file": "agentrader/bot/order_rules.py",
-          "line": 109
-        },
-        {
-          "file": "agentrader/bot/positions.py",
           "line": 88
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 85
+          "file": "agentrader/bot/history_reconciliation.py",
+          "line": 89
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 119
+          "file": "agentrader/bot/history_reconciliation.py",
+          "line": 132
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 116
+          "file": "agentrader/bot/management.py",
+          "line": 75
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 158
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 107
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 167
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 453
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 460
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 461
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 96
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/native_trailing.py",
           "line": 113
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 558
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 247
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 577
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 633
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 95
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 578
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 97
         },
         {
-          "file": "agentrader/bot/watchdog.py",
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 222
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 253
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 194
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
           "line": 42
         },
         {
-          "file": "agentrader/bot/watchdog.py",
-          "line": 195
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 509
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 275
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 282
+        },
+        {
+          "file": "agentrader/bot/order_rules.py",
+          "line": 191
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 262
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 89
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 120
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 117
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 205
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 238
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 257
+        },
+        {
+          "file": "agentrader/bot/single_action.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 401
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 412
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 508
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 417
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 905
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 906
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 911
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 890
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 103
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 147
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 310
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 703
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1507
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1508
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1628
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1980
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1991
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 103
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 270
+          "line": 45
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 198
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 274
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 84
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 74
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 200
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 247
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 25
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 26
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -9882,8 +10482,44 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 385
+        },
+        {
+          "file": "agentrader/application/bot_worker.py",
+          "line": 533
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 100
+          "line": 258
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 201
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/close_status.py",
+          "line": 23
         },
         {
           "file": "agentrader/bot/execution.py",
@@ -9891,7 +10527,23 @@
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 115
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 182
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 201
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 226
         },
         {
           "file": "agentrader/bot/grid_native_stop.py",
@@ -9915,155 +10567,239 @@
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 410
+          "line": 617
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 445
+          "line": 63
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 55
+          "line": 618
         },
         {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 303
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 446
+          "file": "agentrader/bot/history.py",
+          "line": 358
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 70
-        },
-        {
-          "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
-        },
-        {
-          "file": "agentrader/bot/history_reconciliation.py",
-          "line": 114
-        },
-        {
-          "file": "agentrader/bot/management.py",
-          "line": 69
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 39
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 360
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 171
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 238
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 210
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 211
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 217
-        },
-        {
-          "file": "agentrader/bot/neutral_runner.py",
-          "line": 361
-        },
-        {
-          "file": "agentrader/bot/order_amend.py",
-          "line": 72
-        },
-        {
-          "file": "agentrader/bot/order_rules.py",
-          "line": 109
-        },
-        {
-          "file": "agentrader/bot/positions.py",
           "line": 88
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 85
+          "file": "agentrader/bot/history_reconciliation.py",
+          "line": 89
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 119
+          "file": "agentrader/bot/history_reconciliation.py",
+          "line": 132
         },
         {
-          "file": "agentrader/bot/positions.py",
-          "line": 116
+          "file": "agentrader/bot/management.py",
+          "line": 75
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 158
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 107
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 167
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 453
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 460
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 461
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 96
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/native_trailing.py",
           "line": 113
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 558
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 247
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 577
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 633
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 95
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 578
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 97
         },
         {
-          "file": "agentrader/bot/watchdog.py",
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 222
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 253
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 194
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
           "line": 42
         },
         {
-          "file": "agentrader/bot/watchdog.py",
-          "line": 195
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 509
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 275
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 282
+        },
+        {
+          "file": "agentrader/bot/order_rules.py",
+          "line": 191
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 262
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 89
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 120
+        },
+        {
+          "file": "agentrader/bot/positions.py",
+          "line": 117
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 205
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 238
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 257
+        },
+        {
+          "file": "agentrader/bot/single_action.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 401
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 412
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 508
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 417
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 905
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 906
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 911
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 890
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 103
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 147
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 310
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 703
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1507
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1508
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1628
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1980
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1991
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 103
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 270
+          "line": 45
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 198
+        },
+        {
+          "file": "agentrader/bot/watchdog.py",
+          "line": 274
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 84
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 74
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 200
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 247
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 25
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 26
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10097,7 +10833,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 1863,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 140
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 78
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -10162,7 +10907,16 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 175,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 165
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 78
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -10202,11 +10956,27 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 99
+          "line": 136
+        },
+        {
+          "file": "agentrader/bot/batch_create.py",
+          "line": 138
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 311
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 321
+          "line": 353
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 242
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 376
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10248,11 +11018,27 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 99
+          "line": 136
+        },
+        {
+          "file": "agentrader/bot/batch_create.py",
+          "line": 138
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 311
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 321
+          "line": 353
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 242
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 376
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10295,11 +11081,27 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 99
+          "line": 136
+        },
+        {
+          "file": "agentrader/bot/batch_create.py",
+          "line": 138
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 311
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 321
+          "line": 353
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 242
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 376
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10334,7 +11136,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 242,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/bot/cancel_timers.py",
+          "line": 15
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -10366,7 +11173,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 2218,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 79
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -10402,11 +11214,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 19
+          "line": 28
         },
         {
           "file": "agentrader/bot/grid.py",
-          "line": 100
+          "line": 106
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10444,7 +11256,7 @@
       "source_references": [
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 21
+          "line": 30
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10482,7 +11294,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 25
+          "line": 34
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 19
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10518,20 +11334,52 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
-          "file": "agentrader/bot/account_commands.py",
-          "line": 111
+          "file": "agentrader/acceptance/demo_readiness.py",
+          "line": 41
         },
         {
-          "file": "agentrader/bot/account_ownership.py",
-          "line": 192
+          "file": "agentrader/application/bot_engine.py",
+          "line": 413
         },
         {
-          "file": "agentrader/bot/demo_readiness.py",
+          "file": "agentrader/application/terminal_recovery.py",
           "line": 60
         },
         {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 188
+        },
+        {
+          "file": "agentrader/bot/account_commands.py",
+          "line": 134
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 91
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 405
+        },
+        {
+          "file": "agentrader/bot/batch_commands.py",
+          "line": 108
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 167
+        },
+        {
+          "file": "agentrader/bot/cancel_timers.py",
+          "line": 62
+        },
+        {
+          "file": "agentrader/bot/close_status.py",
+          "line": 96
+        },
+        {
           "file": "agentrader/bot/execution.py",
-          "line": 180
+          "line": 228
         },
         {
           "file": "agentrader/bot/execution.py",
@@ -10539,55 +11387,103 @@
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 73
+          "line": 76
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 125
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 175
         },
         {
           "file": "agentrader/bot/grid.py",
-          "line": 98
+          "line": 103
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 354
+          "line": 468
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 448
+          "line": 620
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 64
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 46
+          "line": 63
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 195
+          "line": 191
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 110
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 365
+          "line": 516
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 25
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 38
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 124
+          "line": 125
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 137
+          "line": 138
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 440
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 405
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 532
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 561
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 596
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 107
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 318
+          "line": 229
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 289
+          "line": 293
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 102
+          "line": 105
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 31
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 246
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10621,7 +11517,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 1935,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 33
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -10656,23 +11557,59 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
-          "line": 36
+          "line": 37
+        },
+        {
+          "file": "agentrader/acceptance/demo_readiness.py",
+          "line": 41
+        },
+        {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 413
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 59
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 188
         },
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 111
+          "line": 134
         },
         {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 191
+          "line": 446
         },
         {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 60
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 405
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 453
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 448
+        },
+        {
+          "file": "agentrader/bot/batch_commands.py",
+          "line": 107
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 167
+        },
+        {
+          "file": "agentrader/bot/cancel_timers.py",
+          "line": 63
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 179
+          "line": 227
         },
         {
           "file": "agentrader/bot/execution.py",
@@ -10680,67 +11617,91 @@
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 73
+          "line": 76
         },
         {
           "file": "agentrader/bot/grid.py",
-          "line": 98
+          "line": 103
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 350
+          "line": 592
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 425
+          "line": 468
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 448
+          "line": 620
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 129
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 46
+          "line": 63
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 78
+          "line": 81
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 343
+          "line": 484
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 365
+          "line": 516
+        },
+        {
+          "file": "agentrader/bot/order_send_guard.py",
+          "line": 25
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 36
+          "line": 37
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 123
+          "line": 124
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 137
+          "line": 138
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 460
+        },
+        {
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 561
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 683
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 106
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 316
+          "line": 229
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 289
+          "line": 293
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 99
+          "line": 102
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 30
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 246
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -10777,8 +11738,28 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 108
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 128
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 75
+          "line": 201
         },
         {
           "file": "agentrader/bot/batch_cancel.py",
@@ -10794,131 +11775,199 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 32
+          "line": 35
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 37
+          "line": 40
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 65
+          "line": 74
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 91
+          "line": 113
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 129
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 200
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/exchange_commands.py",
+          "line": 496
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 429
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 431
+          "line": 484
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 462
+          "line": 600
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 522
+          "line": 646
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 278
+          "line": 373
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 432
+          "line": 750
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 491
+          "line": 601
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 705
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 141
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 154
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 155
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 119
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 133
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 168
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 116
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
+          "line": 89
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 51
+          "line": 57
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 158
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 153
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 279
+          "line": 370
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 308
+          "line": 490
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 347
+          "line": 36
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 33
+          "line": 423
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 402
+          "line": 424
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 147
+          "line": 578
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 335
+          "line": 189
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 348
+          "line": 476
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 390
+          "line": 491
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 425
+          "line": 566
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 148
+          "line": 605
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 382
+          "line": 190
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 403
+          "line": 558
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 426
+          "line": 579
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 443
+          "line": 606
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 631
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 54
+          "line": 59
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 81
+          "line": 85
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 228
+          "line": 245
         },
         {
           "file": "agentrader/bot/order_revisions.py",
@@ -10926,131 +11975,227 @@
         },
         {
           "file": "agentrader/bot/order_rules.py",
-          "line": 113
+          "line": 195
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 71
+          "line": 72
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 76
+          "line": 77
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 81
+          "line": 82
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 68
+          "line": 69
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 367
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 193
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 166
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 613
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 626
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 460
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 602
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 535
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 611
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 68
+          "line": 69
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 101
-        },
-        {
-          "file": "agentrader/bot/positions.py",
-          "line": 103
+          "line": 102
         },
         {
           "file": "agentrader/bot/positions.py",
           "line": 104
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 164
+          "file": "agentrader/bot/positions.py",
+          "line": 105
         },
         {
           "file": "agentrader/bot/recovery_guardian.py",
-          "line": 157
+          "line": 192
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 239
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
           "line": 246
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 282
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 546
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 237
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 354
+          "file": "agentrader/bot/restore_close.py",
+          "line": 14
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 399
+          "file": "agentrader/bot/single_action.py",
+          "line": 20
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 567
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 458
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 602
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1338
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 358
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1437
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 359
+          "file": "agentrader/bot/single_runner.py",
+          "line": 343
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 570
+          "file": "agentrader/bot/single_runner.py",
+          "line": 382
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 604
+          "file": "agentrader/bot/single_runner.py",
+          "line": 403
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 571
+          "file": "agentrader/bot/single_runner.py",
+          "line": 425
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 605
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1498
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1527
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1413
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1409
+        },
+        {
+          "file": "agentrader/bot/uncertainty.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 99
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 39
+          "line": 42
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 243
+          "line": 247
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 399
+          "line": 407
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 256
+          "line": 260
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 327
+          "line": 334
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 87
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 378
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 46
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 178
+          "line": 215
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 22
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 24
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -11087,8 +12232,28 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 108
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 128
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 75
+          "line": 201
         },
         {
           "file": "agentrader/bot/batch_cancel.py",
@@ -11104,131 +12269,199 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 32
+          "line": 35
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 37
+          "line": 40
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 65
+          "line": 74
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 91
+          "line": 113
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 129
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 200
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/exchange_commands.py",
+          "line": 496
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 429
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 431
+          "line": 484
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 462
+          "line": 600
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 522
+          "line": 646
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 278
+          "line": 373
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 432
+          "line": 750
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 491
+          "line": 601
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 705
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 141
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 154
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 155
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 119
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 133
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 168
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 116
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
+          "line": 89
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 51
+          "line": 57
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 158
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 153
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 279
+          "line": 370
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 308
+          "line": 490
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 347
+          "line": 36
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 33
+          "line": 423
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 402
+          "line": 424
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 147
+          "line": 578
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 335
+          "line": 189
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 348
+          "line": 476
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 390
+          "line": 491
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 425
+          "line": 566
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 148
+          "line": 605
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 382
+          "line": 190
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 403
+          "line": 558
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 426
+          "line": 579
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 443
+          "line": 606
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 631
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 54
+          "line": 59
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 81
+          "line": 85
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 228
+          "line": 245
         },
         {
           "file": "agentrader/bot/order_revisions.py",
@@ -11236,131 +12469,227 @@
         },
         {
           "file": "agentrader/bot/order_rules.py",
-          "line": 113
+          "line": 195
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 71
+          "line": 72
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 76
+          "line": 77
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 81
+          "line": 82
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 68
+          "line": 69
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 367
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 193
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 166
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 613
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 626
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 460
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 602
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 535
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 611
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 68
+          "line": 69
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 101
-        },
-        {
-          "file": "agentrader/bot/positions.py",
-          "line": 103
+          "line": 102
         },
         {
           "file": "agentrader/bot/positions.py",
           "line": 104
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 164
+          "file": "agentrader/bot/positions.py",
+          "line": 105
         },
         {
           "file": "agentrader/bot/recovery_guardian.py",
-          "line": 157
+          "line": 192
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 239
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
           "line": 246
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 282
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 546
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 237
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 354
+          "file": "agentrader/bot/restore_close.py",
+          "line": 14
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 399
+          "file": "agentrader/bot/single_action.py",
+          "line": 20
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 567
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 458
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 602
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1338
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 358
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1437
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 359
+          "file": "agentrader/bot/single_runner.py",
+          "line": 343
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 570
+          "file": "agentrader/bot/single_runner.py",
+          "line": 382
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 604
+          "file": "agentrader/bot/single_runner.py",
+          "line": 403
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 571
+          "file": "agentrader/bot/single_runner.py",
+          "line": 425
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 605
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1498
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1527
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1413
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1409
+        },
+        {
+          "file": "agentrader/bot/uncertainty.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 99
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 39
+          "line": 42
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 243
+          "line": 247
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 399
+          "line": 407
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 256
+          "line": 260
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 327
+          "line": 334
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 87
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 378
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 46
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 178
+          "line": 215
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 22
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 24
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -11398,8 +12727,28 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 108
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 128
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 75
+          "line": 201
         },
         {
           "file": "agentrader/bot/batch_cancel.py",
@@ -11415,131 +12764,199 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 32
+          "line": 35
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 37
+          "line": 40
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 65
+          "line": 74
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 91
+          "line": 113
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 129
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 200
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/exchange_commands.py",
+          "line": 496
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 429
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 431
+          "line": 484
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 462
+          "line": 600
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 522
+          "line": 646
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 278
+          "line": 373
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 432
+          "line": 750
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 491
+          "line": 601
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 705
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 141
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 154
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 155
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 119
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 133
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 168
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 116
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
+          "line": 89
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 51
+          "line": 57
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 158
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 153
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 279
+          "line": 370
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 308
+          "line": 490
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 347
+          "line": 36
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 33
+          "line": 423
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 402
+          "line": 424
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 147
+          "line": 578
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 335
+          "line": 189
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 348
+          "line": 476
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 390
+          "line": 491
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 425
+          "line": 566
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 148
+          "line": 605
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 382
+          "line": 190
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 403
+          "line": 558
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 426
+          "line": 579
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 443
+          "line": 606
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 631
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 54
+          "line": 59
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 81
+          "line": 85
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 228
+          "line": 245
         },
         {
           "file": "agentrader/bot/order_revisions.py",
@@ -11547,131 +12964,227 @@
         },
         {
           "file": "agentrader/bot/order_rules.py",
-          "line": 113
+          "line": 195
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 71
+          "line": 72
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 76
+          "line": 77
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 81
+          "line": 82
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 68
+          "line": 69
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 367
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 193
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 166
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 613
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 626
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 460
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 602
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 535
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 611
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 68
+          "line": 69
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 101
-        },
-        {
-          "file": "agentrader/bot/positions.py",
-          "line": 103
+          "line": 102
         },
         {
           "file": "agentrader/bot/positions.py",
           "line": 104
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 164
+          "file": "agentrader/bot/positions.py",
+          "line": 105
         },
         {
           "file": "agentrader/bot/recovery_guardian.py",
-          "line": 157
+          "line": 192
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 239
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
           "line": 246
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 282
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 546
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 237
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 354
+          "file": "agentrader/bot/restore_close.py",
+          "line": 14
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 399
+          "file": "agentrader/bot/single_action.py",
+          "line": 20
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 567
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 458
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 602
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1338
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 358
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1437
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 359
+          "file": "agentrader/bot/single_runner.py",
+          "line": 343
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 570
+          "file": "agentrader/bot/single_runner.py",
+          "line": 382
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 604
+          "file": "agentrader/bot/single_runner.py",
+          "line": 403
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 571
+          "file": "agentrader/bot/single_runner.py",
+          "line": 425
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 605
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1498
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1527
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1413
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1409
+        },
+        {
+          "file": "agentrader/bot/uncertainty.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 99
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 39
+          "line": 42
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 243
+          "line": 247
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 399
+          "line": 407
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 256
+          "line": 260
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 327
+          "line": 334
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 87
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 378
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 46
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 178
+          "line": 215
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 22
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 24
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -11707,8 +13220,28 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 94
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 108
+        },
+        {
+          "file": "agentrader/application/operations.py",
+          "line": 110
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 128
+        },
+        {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 75
+          "line": 201
         },
         {
           "file": "agentrader/bot/batch_cancel.py",
@@ -11724,131 +13257,199 @@
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 32
+          "line": 35
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 37
+          "line": 40
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 65
+          "line": 74
         },
         {
           "file": "agentrader/bot/batch_create.py",
-          "line": 91
+          "line": 113
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 123
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 129
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 200
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/cancel_commands.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/bot/exchange_commands.py",
+          "line": 496
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 110
+          "line": 116
+        },
+        {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 429
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 431
+          "line": 484
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 462
+          "line": 600
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 522
+          "line": 646
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 278
+          "line": 373
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 432
+          "line": 750
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 491
+          "line": 601
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 705
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 141
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 154
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 155
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 119
+        },
+        {
+          "file": "agentrader/bot/halted_entries.py",
+          "line": 133
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 168
+        },
+        {
+          "file": "agentrader/bot/history.py",
+          "line": 116
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 71
+          "line": 89
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 51
+          "line": 57
         },
         {
           "file": "agentrader/bot/management.py",
-          "line": 158
+          "line": 164
+        },
+        {
+          "file": "agentrader/bot/native_trailing.py",
+          "line": 153
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 279
+          "line": 370
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 308
+          "line": 490
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 347
+          "line": 36
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 33
+          "line": 423
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 402
+          "line": 424
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 147
+          "line": 578
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 335
+          "line": 189
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 348
+          "line": 476
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 390
+          "line": 491
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 425
+          "line": 566
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 148
+          "line": 605
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 382
+          "line": 190
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 403
+          "line": 558
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 426
+          "line": 579
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 443
+          "line": 606
+        },
+        {
+          "file": "agentrader/bot/neutral_runner.py",
+          "line": 631
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 54
+          "line": 59
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 81
+          "line": 85
         },
         {
           "file": "agentrader/bot/order_amend.py",
-          "line": 228
+          "line": 245
         },
         {
           "file": "agentrader/bot/order_revisions.py",
@@ -11856,131 +13457,227 @@
         },
         {
           "file": "agentrader/bot/order_rules.py",
-          "line": 113
+          "line": 195
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 71
+          "line": 72
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 76
+          "line": 77
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 81
+          "line": 82
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 68
+          "line": 69
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 367
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 193
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 166
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 613
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 626
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 460
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 602
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 535
+        },
+        {
+          "file": "agentrader/bot/position_commands.py",
+          "line": 611
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 63
+          "line": 64
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 68
+          "line": 69
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 101
-        },
-        {
-          "file": "agentrader/bot/positions.py",
-          "line": 103
+          "line": 102
         },
         {
           "file": "agentrader/bot/positions.py",
           "line": 104
         },
         {
-          "file": "agentrader/bot/recovery_guardian.py",
-          "line": 164
+          "file": "agentrader/bot/positions.py",
+          "line": 105
         },
         {
           "file": "agentrader/bot/recovery_guardian.py",
-          "line": 157
+          "line": 192
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 239
+        },
+        {
+          "file": "agentrader/bot/recovery_guardian.py",
           "line": 246
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 282
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 254
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 546
+          "file": "agentrader/bot/recovery_guardian.py",
+          "line": 237
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 354
+          "file": "agentrader/bot/restore_close.py",
+          "line": 14
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 399
+          "file": "agentrader/bot/single_action.py",
+          "line": 20
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 567
+          "file": "agentrader/bot/single_recovery.py",
+          "line": 458
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 602
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1338
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 358
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1437
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 359
+          "file": "agentrader/bot/single_runner.py",
+          "line": 343
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 570
+          "file": "agentrader/bot/single_runner.py",
+          "line": 382
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 604
+          "file": "agentrader/bot/single_runner.py",
+          "line": 403
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 571
+          "file": "agentrader/bot/single_runner.py",
+          "line": 425
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 605
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1498
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1527
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1413
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 1409
+        },
+        {
+          "file": "agentrader/bot/uncertainty.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 99
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 39
+          "line": 42
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 243
+          "line": 247
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 399
+          "line": 407
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 256
+          "line": 260
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 327
+          "line": 334
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 86
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 87
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 375
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 378
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 46
         },
         {
           "file": "agentrader/shared/runtime.py",
-          "line": 178
+          "line": 215
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 246
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 22
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 23
+        },
+        {
+          "file": "agentrader/shared/ws_orders.py",
+          "line": 24
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12047,8 +13744,8 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
-          "file": "agentrader/bot/order_amend.py",
-          "line": 182
+          "file": "agentrader/shared/query_routes.py",
+          "line": 79
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12086,7 +13783,7 @@
       "source_references": [
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 21
+          "line": 24
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12120,7 +13817,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 1033,
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 80
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -12156,55 +13858,55 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
+          "line": 38
+        },
+        {
+          "file": "agentrader/acceptance/demo_readiness.py",
           "line": 37
         },
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 24
-        },
-        {
-          "file": "agentrader/bot/account_ownership.py",
-          "line": 42
-        },
-        {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 56
+          "line": 33
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 77
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 322
+          "line": 80
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 41
+          "line": 58
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 66
+          "line": 69
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 32
+          "line": 33
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 133
-        },
-        {
-          "file": "agentrader/bot/v2_preflight.py",
-          "line": 101
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 269
+          "line": 134
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 46
+          "line": 49
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 45
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 18
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 63
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 250
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12273,8 +13975,20 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 165
+        },
+        {
           "file": "agentrader/bot/history.py",
-          "line": 24
+          "line": 216
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 78
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 248
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12308,7 +14022,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/trade_api.py",
       "source_line": 1710,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 28
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -12342,52 +14061,92 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/acceptance/demo_readiness.py",
+          "line": 40
+        },
+        {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 412
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 59
+        },
+        {
+          "file": "agentrader/application/terminal_recovery.py",
+          "line": 187
+        },
+        {
           "file": "agentrader/bot/account_commands.py",
-          "line": 110
+          "line": 134
         },
         {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 167
+          "line": 406
         },
         {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 59
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 404
+        },
+        {
+          "file": "agentrader/bot/batch_commands.py",
+          "line": 106
+        },
+        {
+          "file": "agentrader/bot/cancel_timers.py",
+          "line": 61
         },
         {
           "file": "agentrader/bot/execution.py",
           "line": 23
         },
         {
+          "file": "agentrader/bot/execution_runner.py",
+          "line": 482
+        },
+        {
           "file": "agentrader/bot/grid.py",
-          "line": 97
+          "line": 102
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 336
+          "line": 465
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 468
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 45
+          "line": 62
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 71
+          "line": 74
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 49
+          "line": 50
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 680
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 105
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 296
+          "line": 228
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 92
+          "line": 95
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 29
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 248
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12704,35 +14463,83 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
-          "line": 35
+          "line": 36
         },
         {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 56
+          "file": "agentrader/acceptance/demo_readiness.py",
+          "line": 37
+        },
+        {
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 14
+        },
+        {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 177
+        },
+        {
+          "file": "agentrader/application/worker_readiness.py",
+          "line": 64
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 126
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 371
+          "line": 446
+        },
+        {
+          "file": "agentrader/bot/grid_runner.py",
+          "line": 523
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 63
+          "line": 66
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 136
+          "line": 139
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 247
+          "line": 313
         },
         {
           "file": "agentrader/bot/recovery_guardian.py",
-          "line": 245
+          "line": 414
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 680
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 98
+          "line": 246
+        },
+        {
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 244
+        },
+        {
+          "file": "agentrader/maintenance/restore_review.py",
+          "line": 119
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 45
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 21
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 63
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 247
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12766,7 +14573,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 266,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 24
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -12798,7 +14610,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 1032,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 25
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -12833,7 +14650,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 26
+          "line": 35
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 20
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12871,7 +14692,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 26
+          "line": 35
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 20
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12908,7 +14733,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/history.py",
-          "line": 85
+          "line": 429
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 79
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -12942,7 +14771,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 565,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 81
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -13008,16 +14842,32 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 15
+        },
+        {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 334
+        },
+        {
           "file": "agentrader/bot/account_commands.py",
-          "line": 116
+          "line": 199
+        },
+        {
+          "file": "agentrader/bot/account_commands.py",
+          "line": 207
         },
         {
           "file": "agentrader/bot/grid.py",
-          "line": 92
+          "line": 94
+        },
+        {
+          "file": "agentrader/bot/grid.py",
+          "line": 105
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 376
+          "line": 524
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
@@ -13025,19 +14875,27 @@
         },
         {
           "file": "agentrader/bot/reservations.py",
-          "line": 69
+          "line": 138
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 92
+          "line": 116
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 89
+          "line": 222
         },
         {
-          "file": "agentrader/integration/preview_preflight.py",
-          "line": 44
+          "file": "agentrader/shared/query_routes.py",
+          "line": 27
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 64
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 249
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -13074,7 +14932,11 @@
       "source_references": [
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 25
+          "line": 34
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 19
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -13108,7 +14970,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 437,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 81
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -13175,55 +15042,55 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
+          "line": 38
+        },
+        {
+          "file": "agentrader/acceptance/demo_readiness.py",
           "line": 37
         },
         {
           "file": "agentrader/bot/account_commands.py",
-          "line": 24
-        },
-        {
-          "file": "agentrader/bot/account_ownership.py",
-          "line": 42
-        },
-        {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 56
+          "line": 33
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 77
-        },
-        {
-          "file": "agentrader/bot/grid_runner.py",
-          "line": 322
+          "line": 80
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 41
+          "line": 58
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 66
+          "line": 69
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 32
+          "line": 33
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 133
-        },
-        {
-          "file": "agentrader/bot/v2_preflight.py",
-          "line": 101
-        },
-        {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 269
+          "line": 134
         },
         {
           "file": "agentrader/bot/watchdog.py",
-          "line": 46
+          "line": 49
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 45
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 18
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 63
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 250
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -13257,7 +15124,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 897,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 17
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -13291,40 +15163,64 @@
       "bot_support": "ROUTE_PRESENT_WORKFLOW_RESTRICTED",
       "source_references": [
         {
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 15
+        },
+        {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 177
+        },
+        {
           "file": "agentrader/bot/account_commands.py",
-          "line": 77
+          "line": 109
         },
         {
           "file": "agentrader/bot/account_ownership.py",
-          "line": 43
+          "line": 132
+        },
+        {
+          "file": "agentrader/bot/account_ownership.py",
+          "line": 127
         },
         {
           "file": "agentrader/bot/grid.py",
-          "line": 101
+          "line": 107
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 324
+          "line": 447
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 68
+          "line": 71
+        },
+        {
+          "file": "agentrader/bot/single_runner.py",
+          "line": 681
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 91
+          "line": 119
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 89
+          "line": 244
         },
         {
-          "file": "agentrader/bot/v2_runner.py",
-          "line": 272
+          "file": "agentrader/bot/v2_preflight.py",
+          "line": 222
         },
         {
-          "file": "agentrader/integration/preview_preflight.py",
-          "line": 44
+          "file": "agentrader/shared/query_routes.py",
+          "line": 26
+        },
+        {
+          "file": "agentrader/shared/rate_budget.py",
+          "line": 64
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 247
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -13358,7 +15254,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 501,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 81
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -13422,7 +15323,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 56,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 13
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -13454,7 +15360,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 140,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 15
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -13489,31 +15400,39 @@
       "source_references": [
         {
           "file": "agentrader/__main__.py",
-          "line": 34
+          "line": 35
         },
         {
-          "file": "agentrader/bot/demo_readiness.py",
-          "line": 59
+          "file": "agentrader/acceptance/demo_readiness.py",
+          "line": 40
+        },
+        {
+          "file": "agentrader/application/bot_analytics.py",
+          "line": 14
+        },
+        {
+          "file": "agentrader/application/bot_engine.py",
+          "line": 507
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 177
+          "line": 225
         },
         {
           "file": "agentrader/bot/execution.py",
-          "line": 70
+          "line": 73
         },
         {
           "file": "agentrader/bot/grid_runner.py",
-          "line": 371
+          "line": 523
         },
         {
           "file": "agentrader/bot/history_reconciliation.py",
-          "line": 44
+          "line": 61
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
-          "line": 135
+          "line": 138
         },
         {
           "file": "agentrader/bot/isolated_margin.py",
@@ -13521,19 +15440,35 @@
         },
         {
           "file": "agentrader/bot/neutral_runner.py",
-          "line": 247
+          "line": 313
         },
         {
           "file": "agentrader/bot/orders.py",
-          "line": 35
+          "line": 36
         },
         {
           "file": "agentrader/bot/positions.py",
-          "line": 135
+          "line": 136
         },
         {
           "file": "agentrader/bot/v2_preflight.py",
-          "line": 104
+          "line": 228
+        },
+        {
+          "file": "agentrader/maintenance/restore_operator.py",
+          "line": 52
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 45
+        },
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 14
+        },
+        {
+          "file": "agentrader/shared/transport.py",
+          "line": 250
         }
       ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
@@ -13567,7 +15502,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/derivatives_trading_usds_futures/src/binance_sdk_derivatives_trading_usds_futures/rest_api/api/account_api.py",
       "source_line": 182,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/query_routes.py",
+          "line": 16
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -15323,7 +17263,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/margin_trading/src/binance_sdk_margin_trading/rest_api/api/account_api.py",
       "source_line": 367,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 59
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -15420,7 +17365,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/margin_trading/src/binance_sdk_margin_trading/rest_api/api/account_api.py",
       "source_line": 97,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 61
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -15453,7 +17403,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/margin_trading/src/binance_sdk_margin_trading/rest_api/api/account_api.py",
       "source_line": 146,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 61
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -15485,7 +17440,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/margin_trading/src/binance_sdk_margin_trading/rest_api/api/account_api.py",
       "source_line": 497,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 61
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -15875,7 +17835,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/spot/src/binance_sdk_spot/rest_api/api/trade_api.py",
       "source_line": 208,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -15909,7 +17874,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/spot/src/binance_sdk_spot/rest_api/api/trade_api.py",
       "source_line": 368,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -16340,7 +18310,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/spot/src/binance_sdk_spot/rest_api/api/general_api.py",
       "source_line": 40,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -16436,7 +18411,48 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/spot/src/binance_sdk_spot/rest_api/api/general_api.py",
       "source_line": 208,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 58
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 60
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 64
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 66
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 51
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 59
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 61
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 65
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 67
+        },
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -16468,7 +18484,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/spot/src/binance_sdk_spot/rest_api/api/account_api.py",
       "source_line": 235,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -16788,7 +18809,12 @@
       "source_url": "https://raw.githubusercontent.com/binance/binance-connector-python/6a75e7e5744904380ab0bfbd0bd3433b997010f5/clients/spot/src/binance_sdk_spot/rest_api/api/account_api.py",
       "source_line": 334,
       "bot_support": "MISSING_PRODUCT_OR_ROUTE",
-      "source_references": [],
+      "source_references": [
+        {
+          "file": "agentrader/shared/product_registry.py",
+          "line": 52
+        }
+      ],
       "test_status": "ACCEPTANCE_DESIGN_ONLY_FOR_THIS_OPERATION",
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
@@ -20650,5 +22676,6 @@
       "exchange_acceptance": "NOT_RUN",
       "classification_method": "Heuristic lifecycle grouping. Source-specific rules and product review take precedence."
     }
-  ]
+  ],
+  "source_reference_refresh": "2026-12-15 | Local source paths and lines only. Historical classifications unchanged."
 }

@@ -8,7 +8,8 @@ import shutil
 import sqlite3
 import time
 import json
-from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
+from urllib.request import build_opener, ProxyHandler, Request
+from agentrader.shared.transport import NoRedirect
 from urllib.parse import urlsplit
 
 from agentrader.application.bot_inbox import BotInbox
@@ -17,9 +18,7 @@ from agentrader.application.queries import StorageUnavailable
 from .backup import readonly, verify_backup
 
 
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+
 
 
 def probe_api(settings, port=8765):

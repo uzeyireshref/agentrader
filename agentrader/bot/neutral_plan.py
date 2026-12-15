@@ -1,52 +1,18 @@
 """A single authorized hedge plan with explicit LONG/SHORT budget shares."""
-import copy
 import time
 from decimal import Decimal,localcontext
 from fractions import Fraction
 
 from agentrader.bot.brackets import select_bracket
 from agentrader.bot.grid import arithmetic_levels
-from agentrader.bot.plans import exact_fields,positive,digest
+from agentrader.shared.records import digest
+from agentrader.shared.validation import positive
+from agentrader.bot.plan_v2 import validate_neutral
 from agentrader.bot.portfolio import Exposure,evaluate_portfolio,exposure_payload
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from agentrader.bot.risk import exceeds, number
 from agentrader.bot.lot_rules import order_lots, price_allowed, round_price
 from agentrader.bot.stop_costs import budget_unit_cost
-
-
-def validate_neutral(plan):
-    exact_fields(plan,'schema_version plan_id version environment exchange product symbol position_mode direction mode created_at expires_at entry sizing stop targets management max_runs analysis_ref rationale execution grid','Neutral plan')
-    if not isinstance(plan.get('execution'),dict) or not isinstance(plan.get('entry'),dict):
-        raise ValueError('Neutral yürütme/giriş nesneleri gerekli.')
-    if plan['entry'].get('condition')=='LIMIT':
-        raise ValueError('Neutral başlangıç LIMIT tohumu kullanmaz; hücre limitleri derlemede oluşturulur.')
-    if (plan.get('direction')!='NEUTRAL' or plan.get('position_mode')!='hedge' or
-            plan.get('execution',{}).get('strategy')!='NEUTRAL_GRID'):
-        raise ValueError('Neutral grid tek NEUTRAL planı ve hedge modu gerektirir.')
-    exact_fields(plan.get('stop'),'lower upper','Neutral stop sınırları')
-    exact_fields(plan.get('grid'),'lower upper intervals spacing anchor_price long_fraction short_fraction','Neutral grid')
-    g=plan['grid'];lo,hi,anchor=map(lambda k:positive(g[k],k),('lower','upper','anchor_price'))
-    low_stop,high_stop=positive(plan['stop']['lower'],'Alt stop'),positive(plan['stop']['upper'],'Üst stop')
-    if not low_stop<lo<anchor<hi<high_stop or positive(plan['entry']['reference_price'],'Referans')!=anchor:
-        raise ValueError('Neutral merkez referansla eşit; stoplar bandın dışında olmalı.')
-    if type(g['intervals'])is not int or not 2<=g['intervals']<=20:
-        raise ValueError('İlk neutral kapsamı 2–20 grid aralığı destekler.')
-    if positive(g['long_fraction'],'LONG payı')+positive(g['short_fraction'],'SHORT payı')!=1:
-        raise ValueError('Neutral tarafların bütçe payları toplamı 1 olmalı.')
-    if plan.get('targets')!=[]:
-        raise ValueError('Neutral çıkışları hücre hedefleri ve iki global stop sınırıyla tanımlanır; targets boş olmalı.')
-    if not isinstance(plan.get('management'),dict) or plan['management'].get('trailing') is not None:
-        raise ValueError('Neutral takip stopu bu kapsamda desteklenmiyor.')
-    # Reuse all v2 identity, authorization, expiry, sizing and grid cycle rules.
-    # These copies are validation views, never independent grants or sessions.
-    from agentrader.bot.plan_v2 import validate_v2
-    for side in ('LONG','SHORT'):
-        child=copy.deepcopy(plan);child['direction']=side;child['execution']['strategy']='GRID'
-        child['grid']={k:g[k] for k in ('lower','upper','intervals','spacing')}
-        child['stop']=plan['stop']['lower' if side=='LONG' else 'upper']
-        child['targets']=[{'price':plan['stop']['upper' if side=='LONG' else 'lower'],'fraction':'1'}]
-        validate_v2(child)
-    return plan
 
 
 def compile_neutral(plan,snapshot,limits,now=None):

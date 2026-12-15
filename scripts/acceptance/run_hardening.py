@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -26,7 +27,6 @@ def source_paths():
     result.add(ROOT/INDICATOR_REFERENCE_GENERATOR)
     for name in ('package.json','package-lock.json','tsconfig.json','vite.config.ts','index.html'):
         result.add(ROOT/'frontend'/name)
-    result.update(ROOT/p for p in ('scripts/maintenance/benchmark_hardening.py','scripts/maintenance/attest_execution_context.py'))
     result.update(ROOT/p for p in REQUIRED_PACKAGE_INPUTS | {'pyproject.toml'})
     result.update(p for p in (ROOT/'agentrader/web_assets').rglob('*') if p.is_file())
     result.update(ROOT/p for p in ('docs/development/exchange-operations-20261115/packages.json','docs/development/exchange-operations-20261115/G23-scope.json'))
@@ -37,9 +37,9 @@ def hashes():
     return {p.relative_to(ROOT).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in source_paths()}
 
 
-def run(name, args, cwd=ROOT):
+def run(name, args, cwd=ROOT, *, env=None):
     started=time.monotonic()
-    result=subprocess.run(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',env=os.environ|{'PYTHONIOENCODING':'utf-8'})
+    result=subprocess.run(args,cwd=cwd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',env=(os.environ if env is None else env)|{'PYTHONIOENCODING':'utf-8'})
     (OUT/(name+'.txt')).write_text(result.stdout,encoding='utf-8')
     print(name+': '+str(result.returncode),flush=True)
     if result.returncode:raise RuntimeError('ACCEPTANCE_FAILED: '+name)
@@ -60,15 +60,24 @@ def main():
     run('frontend-build',npm+['run','build'],ROOT/'frontend')
     before=hashes()
     started = time.monotonic()
-    regression = run_pytest(ROOT, 'tests')
-    seconds = round(time.monotonic()-started,3)
-    (OUT/'python-tests.txt').write_text(regression.output,encoding='utf-8')
-    if regression.returncode or regression.skipped or not regression.tests:
-        raise RuntimeError('PYTHON_ACCEPTANCE_INCOMPLETE')
-    tests = regression.tests
-    output,front_seconds=run('frontend-tests',npm+['--node-options=--test-reporter=tap','test'],ROOT/'frontend')
+    # Only snapshots from this Python run may feed the two React integration cases.
+    with tempfile.TemporaryDirectory(prefix='agentrader-snapshot-') as folder:
+        env = os.environ | {'AGENTRADER_PROTECTION_SNAPSHOT_DIR': folder}
+        regression = run_pytest(ROOT, 'tests', env=env)
+        seconds = round(time.monotonic()-started,3)
+        (OUT/'python-tests.txt').write_text(regression.output,encoding='utf-8')
+        if not regression.passed:
+            raise RuntimeError('PYTHON_ACCEPTANCE_INCOMPLETE')
+        tests = regression.tests
+        output, front_seconds = run(
+            'frontend-tests',
+            npm + ['--node-options=--test-reporter=tap', 'test', '--', 'tests/integration/protectionSnapshot.tsx'],
+            ROOT/'frontend', env=env,
+        )
     front_tests=int(re.search(r'# tests (\d+)',output).group(1))
-    if not re.search(r'# fail 0\b',output) or not re.search(r'# skipped 0\b',output):raise RuntimeError('FRONTEND_ACCEPTANCE_INCOMPLETE')
+    if not front_tests or not all(re.search(rf'^# {field} 0$', output, re.M)
+                                  for field in ('fail', 'skipped', 'cancelled', 'todo')):
+        raise RuntimeError('FRONTEND_ACCEPTANCE_INCOMPLETE')
     run('reliability',[sys.executable,'scripts/acceptance/run_reliability.py','--output',str(OUT/'reliability.json')])
     run('data-access-benchmark',[sys.executable,'scripts/maintenance/benchmark_hardening.py','--output',str(OUT/'after-data-access.json')])
     run('indicator-benchmark',npm+['exec','--','tsx','scripts/benchmark-indicators.ts',str(OUT/'indicators.json')],ROOT/'frontend')

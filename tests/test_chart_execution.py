@@ -15,7 +15,7 @@ from agentrader.shared.config import Config
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits
 from agentrader.shared.state import StateStore
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.integration.preview_preflight import local_preview_provider
 
 
@@ -58,13 +58,13 @@ class ChartExecutionTests(unittest.TestCase):
     def runner(self):
         self.addCleanup(patch.stopall)
         patch('time.time', return_value=1000).start()
-        patch('agentrader.bot.v2_runner.guard_chart_entry', side_effect=self.guard).start()
-        patch('agentrader.bot.v2_runner.require_guardian', return_value='isolated-guardian-fixture').start()
+        patch('agentrader.bot.execution_runner.guard_chart_entry', side_effect=self.guard).start()
+        patch('agentrader.bot.execution_runner.require_guardian', return_value='isolated-guardian-fixture').start()
         snap = snapshot()
         snap['mark']['markPrice'] = '100'
         snap['settings'].update(leverage=2, marginType='ISOLATED')
         snap.update(observed_at=1000, finished_at=1000, now_ms=1000000)
-        patch('agentrader.bot.v2_runner.collect_flat_snapshot', side_effect=lambda *a: copy.deepcopy(snap)).start()
+        patch('agentrader.bot.execution_runner.collect_flat_snapshot', side_effect=lambda *a: copy.deepcopy(snap)).start()
         original_get = self.x.get
         self.x.get = lambda path, params=None: [snap['settings']] if path.endswith('symbolConfig') else original_get(path, params)
         original_request = self.x.request
@@ -78,7 +78,7 @@ class ChartExecutionTests(unittest.TestCase):
         return self.new_runner()
 
     def new_runner(self):
-        runner = V2Runner(self.service, self.x, self.limits)
+        runner = SingleRunner(self.service, self.x, self.limits)
         runner.book.clock = lambda: 1000
         return runner
 

@@ -1,10 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {channelBasis,channelAt,channelValues,channelDistance} from '../src/channel.ts';
+import {channelBasis,channelAt,channelValues,channelDistance} from '../src/drawings/channel.ts';
 import {exactDecimal} from '../src/exactGeometry.ts';
-import {moveGeometry} from '../src/drag.ts';
-import {editGeometry} from '../src/editGeometry.ts';
-import type {Geometry} from '../src/drawings.ts';
+import {moveGeometry} from '../src/drawings/drag.ts';
+import {editGeometry} from '../src/drawings/editGeometry.ts';
+import type {Geometry} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const rows=Array.from({length:12},(_,i)=>({time:1800000000+i*900})) as Candle[];
 const channel=():Geometry=>({schema:'chart-channel/1',kind:'parallel_channel',symbol:'BTCUSDT',price_source:'LAST_PRICE',label:'channel',anchors:[{time:rows[2].time,price:'100.25'},{time:rows[6].time,price:'110.75'},{time:rows[4].time,price:'115.5'}]});

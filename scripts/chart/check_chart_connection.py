@@ -18,7 +18,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+
 from agentrader.shared.market_feed import FeedState, FeedUnavailable
 
 # Read-only observation of this pinned React version; no production debug API.

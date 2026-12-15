@@ -8,15 +8,15 @@ from agentrader.bot.portfolio import Exposure
 from agentrader.bot.risk import number
 from agentrader.shared.runtime import monitor_session
 from agentrader.bot.v2_preflight import prepare_single
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.bot.neutral_runner import NeutralGridRunner
 from agentrader.bot.neutral_plan import compile_neutral
 
 
 def plan_runner(service,exchange,limits,plan, *, decision_only=False):
     if decision_only and plan['execution']['strategy'] == 'SINGLE':
-        return V2Runner(service,exchange,limits,decision_only=True)
-    return {'GRID':GridRunner,'SINGLE':V2Runner,'NEUTRAL_GRID':NeutralGridRunner}[plan['execution']['strategy']](service,exchange,limits)
+        return SingleRunner(service,exchange,limits,decision_only=True)
+    return {'GRID':GridRunner,'SINGLE':SingleRunner,'NEUTRAL_GRID':NeutralGridRunner}[plan['execution']['strategy']](service,exchange,limits)
 
 
 def compile_plan(plan,snapshot,limits):
@@ -26,7 +26,7 @@ def compile_plan(plan,snapshot,limits):
 def runner_for(service,exchange,limits,session):
     engine=session.get('engine')
     if engine not in ('v2','grid-v2','neutral-v2'):raise ValueError('Çoklu izleme yalnız v2 oturumlarını destekler.')
-    return {'v2':V2Runner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[engine](service,exchange,limits)
+    return {'v2':SingleRunner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[engine](service,exchange,limits)
 
 
 def prepare_many(service,exchange,limits,references):

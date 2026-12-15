@@ -1,4 +1,4 @@
-"""Explicit local review handoff. Source binding is durable and checked by V2Runner.
+"""Explicit local review handoff. Source binding is durable and checked by SingleRunner.
 
 This module never approves a plan or submits an exchange request. Caller holds
 execution_lock when importing; the existing plans approve/run CLI remains explicit.
@@ -11,7 +11,8 @@ import time
 
 from agentrader.chart.chart_bindings import binding_hash
 from agentrader.shared.market_environment import SOURCE, ENVIRONMENT
-from agentrader.bot.plans import digest, timestamp
+from agentrader.shared.records import digest
+from agentrader.shared.validation import timestamp
 from agentrader.integration.preview_preflight import checked_preview, local_preview_provider, preflight_preview
 
 PREFIX = 'shadow-event:'

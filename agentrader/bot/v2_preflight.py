@@ -7,6 +7,7 @@ No settings or orders are changed here.
 from agentrader.bot.history import TERMINAL_ORDER_STATES, trading_income_usdt
 from agentrader.bot.brackets import select_bracket, symbol_brackets, symbol_row
 import time
+from agentrader.shared.exchange import PUBLIC, PRIVATE
 from agentrader.bot.preflight_errors import PreflightRejection, account_settings_mismatch
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -16,7 +17,7 @@ from math import lcm
 from agentrader.bot.management import split_targets
 from agentrader.bot.order_rules import fresh, symbol_filters, validate_order
 from agentrader.bot.plan_v2 import validate_v2
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.bot.portfolio import Exposure, evaluate_portfolio, exposure_payload
 from agentrader.bot.lot_rules import order_lots
 from agentrader.bot.stop_costs import budget_unit_cost, single_prices
@@ -188,6 +189,40 @@ def _funded_peers(proof, positions, account, normal):
     return {} if normal else funded
 
 
+class ReadOnlyDemoAccount:
+    """Expose only allowlisted GET requests; no settings, orders or listen keys."""
+    def __init__(self, exchange):
+        self._exchange = exchange
+
+    @property
+    def config(self):
+        return self._exchange.config
+
+    @property
+    def offset_ms(self):
+        return getattr(self._exchange,'offset_ms',0)
+
+    def request(self, method, path, params=None):
+        if method != 'GET' or path not in PUBLIC | PRIVATE:
+            raise ValueError('READ_ONLY_DEMO_REQUEST_REQUIRED')
+        return self._exchange.request(method, path, params)
+
+    def get(self, path, params=None):
+        return self.request('GET', path, params)
+
+    def sync_time(self):
+        # The concrete adapter's implementation performs only GET /time.
+        return self._exchange.sync_time()
+
+    def read_symbol_metadata(self,symbol):
+        # Fixed GET-only metadata capability, never a general writer delegation.
+        result=symbol_metadata(self._exchange,symbol)
+        if isinstance(getattr(self,'calls',None),list):
+            self.calls.extend(dict(method='GET',path=p,private=p in PRIVATE) for p in
+                ('/fapi/v1/symbolConfig','/fapi/v1/leverageBracket','/fapi/v1/exchangeInfo'))
+        return result
+
+
 def account_inventory(exchange, symbol, *, allow_target_owned=False):
     account,positions,normal,algos=read_many(exchange,(
         ('/fapi/v3/account',None),('/fapi/v3/positionRisk',None),
@@ -236,7 +271,6 @@ def collect_flat_snapshot(exchange, symbol, limits, clock=None, *, ownership=Non
                                    any(not s['protected'] for s in proof['sessions'])):
             raise PreflightRejection('SESSION_PROTECTION_UNVERIFIED','Risk artışında hedef dahil bütün oturumların koruması doğrulanmalı.')
     # With a daily cap, sample prices after the potentially paginated income history.
-    from agentrader.integration.preview_preflight import ReadOnlyDemoAccount
     need_income = not decision_only or limits.max_daily_loss is not None
     multi = config.get('multiAssetsMargin')
     prices = (('/fapi/v1/assetIndex', {'symbol':'USDTUSD'}),) if multi is True else ()

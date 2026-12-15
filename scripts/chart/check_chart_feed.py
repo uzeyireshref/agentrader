@@ -13,7 +13,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+
 from agentrader.chart.chart_market import ChartMarket
 from agentrader.shared.market_feed import MarketFeedHub
 

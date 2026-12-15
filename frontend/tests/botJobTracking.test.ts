@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {botRequest,runBotJob,BotApiError,BotJobTrackingError} from '../src/botApi';
+import {botRequest,runBotJob,BotApiError,BotJobTrackingError} from '../src/trading/botApi';
 
 test('a lost POST response retains request identity and is never resubmitted',async()=>{
  const original=globalThis.fetch;let posts=0,requestId='';

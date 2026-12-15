@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {LineSeriesWriter} from '../src/lineWriter.ts';
-import type {IndicatorPoint} from '../src/indicators.ts';
+import {LineSeriesWriter} from '../src/chart/lineWriter.ts';
+import type {IndicatorPoint} from '../src/indicators/series.ts';
 function fixture(){let points:IndicatorPoint[]=[];let resets=0;const calls:{time:number;historical:boolean}[]=[];const writer=new LineSeriesWriter({setData:value=>{points=[...value];resets++;},update:(p,historical=false)=>{const index=points.findIndex(old=>old.time===p.time);if(historical&&index<0)throw Error('non-existing historical point');if(!historical&&p.time<points.at(-1)!.time)throw Error('old data');if(index<0)points.push(p);else points[index]=p;calls.push({time:p.time,historical});}});return {writer,points:()=>points,resets:()=>resets,calls};}
 const values=[{time:1000,value:10},{time:1900,value:20},{time:2800,value:30}];
 test('open candle indicator tick updates one point instead of resetting whole series',()=>{const f=fixture();f.writer.write(values);const next=[...values.slice(0,-1),{time:2800,value:31}];f.writer.write(next);assert.equal(f.resets(),1);assert.deepEqual(f.calls,[{time:2800,historical:false}]);assert.deepEqual(f.points(),next);});

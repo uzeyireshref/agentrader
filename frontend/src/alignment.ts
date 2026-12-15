@@ -1,5 +1,5 @@
 import type {Candle} from './types';
-import type {Drawing} from './drawings';
+import type {Drawing} from './drawings/model';
 
 export type XY={x:number;y:number};
 export type EngineReference={time:(time:number)=>number|null;price:(price:number)=>number|null};

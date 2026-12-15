@@ -176,11 +176,11 @@ def reconcile(exchange, store, clear_halt=False):
         from agentrader.bot.native_trailing import session_proposals
         from agentrader.bot.plans import PlanService
         from agentrader.bot.position_commands import session_actions
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
 
         owner = store.db.execute("SELECT value FROM control WHERE name='plan_owner'").fetchone()
         if owner:
-            runner = V2Runner(PlanService(store, owner[0]), exchange, RiskLimits())
+            runner = SingleRunner(PlanService(store, owner[0]), exchange, RiskLimits())
             for session in single_sessions:
                 try:
                     managed.update(p['params']['clientAlgoId'] for p in session_proposals(

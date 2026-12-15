@@ -1,5 +1,7 @@
 # Müşteri demo betası — 21 Kasım 2026
 
+> Kasım pilot taslağıdır. Güncel tek kullanıcı kapsamı [proje bağlamında](../../PROJECT_CONTEXT.md), etkin görevler [yol haritasında](../../ROADMAP.md).
+
 ## Hedef ve sınır
 
 Tek davetli müşteri için ayrı sunucu, ayrı veri depoları ve ayrı Binance USD-M

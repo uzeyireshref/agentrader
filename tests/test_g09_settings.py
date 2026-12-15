@@ -1,10 +1,9 @@
 import copy
-import io
 import json
 import tempfile
 import time
 import unittest
-from contextlib import redirect_stdout
+from cli_result import json_command
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
 from unittest.mock import patch
@@ -14,7 +13,8 @@ from agentrader.bot.brackets import leverage_constraints,select_bracket
 from agentrader.bot.exchange_commands import ExchangeCommands,validate_command
 from agentrader.bot.plan_v2 import validate_v2
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange,ExchangeError,COIN_BASE_URL,allowed_requests
+from agentrader.shared.exchange import DemoExchange, COIN_BASE_URL, allowed_requests
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.state import StateStore
 from test_account_commands import SettingsExchange
 from test_plan_v2 import plan_v2
@@ -162,10 +162,7 @@ class G09SettingsTests(unittest.TestCase):
         self.assertEqual(self.x.reads+self.x.calls,[])
     def test_settings_cli_prepare_show_apply_and_reconcile(self):
         from agentrader.cli.settings_cli import main
-        def call(args):
-            out=io.StringIO()
-            with redirect_stdout(out):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.settings_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.settings_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.settings_cli.getpass.getuser',return_value='g09'):
             p=call(['prepare','--kind','POSITION_MODE','--value','true']);self.assertEqual(p['affected_products'],['USD-M','COIN-M'])
             call(['show',p['command_id']]);call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo']);call(['reconcile',p['command_id']])
@@ -173,10 +170,7 @@ class G09SettingsTests(unittest.TestCase):
     def test_common_cli_shared_scope_prepare_apply_show_reconcile(self):
         from agentrader.cli.exchange_command_cli import main
         file=Path(self.temp.name)/'mode.json';file.write_text(json.dumps(self.request()),encoding='utf-8')
-        def call(args):
-            out=io.StringIO()
-            with redirect_stdout(out):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,out.getvalue());return json.loads(out.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='g09'):
             p=call(['prepare',str(file)]);call(['show',p['command_id']]);call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo']);call(['reconcile',p['command_id']])
         self.assertEqual(len(self.x.calls),1)

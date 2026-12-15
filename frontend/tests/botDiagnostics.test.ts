@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {BotApiError,exchangeDiagnosticMessage,jobProblem,preflightDiagnosticMessage,type BotJob} from '../src/botApi';
+import {BotApiError,exchangeDiagnosticMessage,jobProblem,preflightDiagnosticMessage,type BotJob} from '../src/trading/botApi';
 test('completed job preserves an unsent close reason after reload',()=>{
  const job={action:'CONFIRM',state:'SUCCEEDED',result_state:'NOT_SENT'} as BotJob;
  assert.match(jobProblem({...job,preflight_reason:'LOCAL_RATE_LIMIT'})??'',/sorgu sınırına/);

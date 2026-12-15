@@ -9,7 +9,6 @@ from contextlib import ExitStack
 import copy,hashlib,json,socket,sys,tempfile,threading,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'scripts'))
 import httpx,uvicorn
 from playwright.sync_api import sync_playwright,expect
 from scripts.chart.run_chart_p7 import Harness

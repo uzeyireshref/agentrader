@@ -1,7 +1,7 @@
 """Read-only detection of unresolved financial delivery; no execution policy."""
 import json
 
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 
 
 def pending_entry_cancel(store, session, account_ref, *, target=None):

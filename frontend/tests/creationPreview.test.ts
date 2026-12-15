@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import type {Candle} from '../src/types.ts';
-import {creationPreview,drawingPriceExtent,cursorPrice} from '../src/creationPreview.ts';
+import {creationPreview,drawingPriceExtent,cursorPrice} from '../src/drawings/creationPreview.ts';
 const a={time:1800000000,price:'100'},b={time:1800001800,price:'120'},c={time:1800000900,price:'130'};
 test('cursor labels ignore invalid scale positions and tick values without throwing',()=>{
  for(const p of [null,NaN,Infinity,-10,0,.001])assert.equal(cursorPrice(p,'0.1'),null);

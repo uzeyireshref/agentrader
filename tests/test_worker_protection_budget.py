@@ -16,8 +16,9 @@ from agentrader.application.bot_worker import run_bot_worker
 from agentrader.application.service import ApplicationService
 from agentrader.application.settings import WebSettings
 from agentrader.bot.risk import RiskLimits, number
-from agentrader.bot.v2_runner import validate_before_send
-from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.bot.execution_runner import validate_before_send
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.execution_owner import initialize_authority
 from agentrader.shared.state import StateStore
 from agentrader.shared.transport import JsonTransport, remaining_budget
@@ -105,7 +106,7 @@ def seed(case, kind):
             return validate_before_send(exchange, proposals, *args, **kwargs)
 
         case.authorize()
-        with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=temporarily_unavailable):
+        with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=temporarily_unavailable):
             opening = case.open()
         assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
         sid = opening['session_id']
@@ -241,7 +242,7 @@ def test_worker_finishes_first_stop_and_target_after_a_bounded_retry(position):
             raise RequestBudgetExpired('GET')
         return validate_before_send(exchange, proposals, *args, **kwargs)
 
-    with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=expire_initial_stop):
+    with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=expire_initial_stop):
         opening = position.open()
     assert opening['state'] == 'MONITOR_BUDGET_DEFERRED'
     sid = opening['session_id']
@@ -313,7 +314,7 @@ def test_worker_recovers_unsent_target_after_transient_read_in_first_stop_turn(p
             raise ExchangeError('fixture read unavailable', delivery_status='READ_FAILED', retryable=True)
         return validate_before_send(exchange, proposals, *args, **kwargs)
 
-    with patch('agentrader.bot.v2_runner.validate_before_send', side_effect=temporary_read_failure):
+    with patch('agentrader.bot.execution_runner.validate_before_send', side_effect=temporary_read_failure):
         for _ in range(4):
             worker_turn(position.path, position.x, clock, 'healthy')
             session = position.store.active_session(sid)

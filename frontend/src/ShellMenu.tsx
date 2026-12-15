@@ -1,5 +1,5 @@
 import {useRef,type ReactNode} from 'react';
-import Icon from './ChartIcon';
+import Icon from './chart/ChartIcon';
 /** Native disclosure: keyboard accessible, closes on focus exit and Escape. */
 export default function ShellMenu({label,icon,children,rail=false}:{label:string;icon:string;children:ReactNode;rail?:boolean}){
  const ref=useRef<HTMLDetailsElement>(null);

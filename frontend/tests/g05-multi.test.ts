@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fixture from './fixtures/g05-multi-parity.json';
-import {defaultFullIndicators,validIndicatorWorkspace,confirmsIndicatorSave,type IndicatorWorkspace,type IndicatorConfig} from '../src/indicatorConfig';
-import {multiIndicator,histogramState,indicatorOutputs} from '../src/indicators';
-import {LineSeriesWriter} from '../src/lineWriter';
+import {defaultFullIndicators,validIndicatorWorkspace,confirmsIndicatorSave,type IndicatorWorkspace,type IndicatorConfig} from '../src/indicators/indicatorConfig';
+import {multiIndicator,histogramState,indicatorOutputs} from '../src/indicators/series';
+import {LineSeriesWriter} from '../src/chart/lineWriter';
 import type {Candle} from '../src/types';
 const rows=fixture.rows as Candle[];
 test('70 multi-output fixtures match every Python value and source timestamp',()=>{assert.equal(fixture.cases.length,70);for(const c of fixture.cases as unknown as {config:IndicatorConfig;outputs:Record<string,{time:number;value:number}[]>}[]){const data=multiIndicator(rows,c.config as IndicatorConfig,'15m');for(const [key,points] of Object.entries(c.outputs)){assert.equal(data[key].length,points.length);points.forEach((p,i)=>{assert.equal(data[key][i].time,p.time);assert.ok(Math.abs(data[key][i].value-p.value)<1e-9);});}}});

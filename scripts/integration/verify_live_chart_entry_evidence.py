@@ -14,7 +14,7 @@ import sqlite3
 import sys
 import time
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[2]))
+
 from scripts.integration.run_live_chart_entry_acceptance import chart_session
 from agentrader.application.settings import WebSettings
 from agentrader.chart.chart_bindings import BindingService,binding_hash
@@ -23,7 +23,7 @@ from agentrader.shared.config import Config
 from agentrader.shared.exchange import DemoExchange
 from agentrader.bot.history_reconciliation import HistoryReads,terminal_response
 from agentrader.chart.local_chart_events import closed_candidate
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.integration.shadow_tracking import PROFILE
 
 

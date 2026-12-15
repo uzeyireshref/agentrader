@@ -9,7 +9,6 @@ from contextlib import ExitStack
 import argparse,copy,hashlib,json,socket,sys,tempfile,threading,time,secrets
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT));sys.path.insert(0,str(ROOT/'scripts'))
 import httpx,uvicorn
 from playwright.sync_api import sync_playwright,expect
 from scripts.chart.run_chart_p7 import Harness
@@ -23,7 +22,8 @@ sys.path.insert(0,str(ROOT/'tests'))
 from test_orders import SYMBOL
 from test_v2_preflight import SnapshotExchange
 from agentrader.shared.config import Config
-from agentrader.integration.preview_preflight import ReadOnlyDemoAccount,local_preview_provider
+from agentrader.bot.v2_preflight import ReadOnlyDemoAccount
+from agentrader.integration.preview_preflight import local_preview_provider
 from agentrader.integration.chart_execution import review_preview,guard_chart_entry,require_demo_acceptance
 from agentrader.integration.chart_approval import pulse,process_once
 from agentrader.bot.plans import PlanService

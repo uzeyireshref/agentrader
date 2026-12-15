@@ -1,7 +1,7 @@
 """Retire resting entries during a monitor halt without resuming the strategy."""
 import json
 
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.bot.order_revisions import effective_params
 from agentrader.bot.risk import number
 from agentrader.bot.single_recovery import bind_protection, intent_for, verify_normal_views, verify_protection_views

@@ -6,7 +6,8 @@ import os
 from decimal import Decimal
 
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import BASE_URL, DemoExchange, ExchangeError
+from agentrader.shared.exchange import BASE_URL, DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.bot.orders import order_cycle
 from agentrader.bot.positions import position_cycle
 from agentrader.bot.execution import DurableExchange, reconcile

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {familyGeometry,familyModel,clipFamilyLine,validateFamily,type FamilyKind} from '../src/channelFamily.ts';
-import {moveGeometry,moveFamilyOnAxis} from '../src/drag.ts';
+import {familyGeometry,familyModel,clipFamilyLine,validateFamily,type FamilyKind} from '../src/drawings/channelFamily.ts';
+import {moveGeometry,moveFamilyOnAxis} from '../src/drawings/drag.ts';
 import type {Candle} from '../src/types.ts';
 const t=1800000000,rows=Array.from({length:40},(_,i)=>({time:t+i*900,open:100+i,high:105+i,low:95+i,close:100+i,volume:10,quote_volume:1000,close_time:(t+(i+1)*900)*1000-1,closed:true})) as Candle[];
 const anchors=[{time:t,price:'100'},{time:t+9000,price:'140'},{time:t+18000,price:'120'}];

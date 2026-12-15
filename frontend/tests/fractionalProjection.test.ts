@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {projectLogical,timeToLogical} from '../src/drawings.ts';
+import {projectLogical,timeToLogical} from '../src/drawings/model.ts';
 import {referenceTime} from '../src/alignment.ts';
 import type {Candle} from '../src/types.ts';
 // Installed LWC 5.2.1 _indexToCoordinate returns zero for noninteger indices.

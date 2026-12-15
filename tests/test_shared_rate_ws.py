@@ -322,7 +322,7 @@ class WsExecutionIntegrationTests(unittest.TestCase):
     def setUp(self):
         from agentrader.bot.plans import PlanService
         from agentrader.bot.risk import RiskLimits
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
         from test_plan_v2 import plan_v2
         from test_v2_preflight import snapshot
         from test_order_amend import AmendExchange
@@ -340,8 +340,8 @@ class WsExecutionIntegrationTests(unittest.TestCase):
         self.x=self.exchange()
         self.plan=plan_v2();self.plan['entry'].update(condition='IMMEDIATE',trigger_price=None)
         self.snap=snapshot();self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap));mock.start();self.addCleanup(mock.stop)
-        self.runner=V2Runner(self.service,self.x,RiskLimits())
+        mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap));mock.start();self.addCleanup(mock.stop)
+        self.runner=SingleRunner(self.service,self.x,RiskLimits())
 
     def exchange(self, channel='ws'):
         x=DemoExchange(self.backend.config,transport=JsonTransport(RequestGovernor(self.root/'rate.db')),order_transport=channel,store=self.store,ws_connector=lambda _:Socket(self.dispatch))
@@ -377,12 +377,12 @@ class WsExecutionIntegrationTests(unittest.TestCase):
     def test_lost_ws_entry_restart_management_and_rest_guard_never_repost(self):
         from agentrader.bot.plans import PlanService
         from agentrader.bot.risk import RiskLimits
-        from agentrader.bot.v2_runner import V2Runner
+        from agentrader.bot.single_runner import SingleRunner
         self.authorize();self.backend.timeout=True
         with self.assertRaises(ExchangeError):self.runner.open(self.plan['plan_id'],1,True)
         s=self.store.sessions()[0];self.assertEqual(self.store.intent(s['entry_id'])['state'],'UNKNOWN')
         self.store.close();self.store=StateStore(self.root/'execution.db');self.service=PlanService(self.store,'owner')
-        self.x=self.exchange();runner=V2Runner(self.service,self.x,RiskLimits())
+        self.x=self.exchange();runner=SingleRunner(self.service,self.x,RiskLimits())
         result=runner.manage(s['id'],True)
         self.assertEqual(result['state'],'MANAGING')
         self.assertEqual(len([c for c in self.backend.calls if c[:2]==('POST','/fapi/v1/order')]),1)

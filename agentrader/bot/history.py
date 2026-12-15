@@ -42,7 +42,7 @@ def record_closed_trade_proof(session, verified_trades):
     """Attach exact owned fills to the same record that will commit the verified close."""
     if not verified_trades:
         return
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
 
     body = _trade_binding(session) | dict(
         last_trade_ms=max(t['time'] for t in verified_trades),
@@ -56,7 +56,7 @@ def _exclude_closed_trades(runner, session, trades, known_orders):
     unknown = [t for t in trades if str(t['orderId']) not in known_orders]
     if not unknown:
         return trades
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
 
     candidates = runner.store.db.execute("""
         SELECT s.body,p.digest FROM managed_sessions s
@@ -259,7 +259,7 @@ def account_trades(exchange, symbol, start_ms, end_ms=None, *, page_size=1000, m
 
 def session_trades(runner,session,*,known_orders=None,recheck=False):
     """Return scoped fills and a raw checkpoint candidate for the ownership check."""
-    from agentrader.bot.plans import digest
+    from agentrader.shared.records import digest
     end=int(time.time()*1000)+getattr(runner.x,'offset_ms',0)
     start=session['started_ms'];window=6*86400000
     if not getattr(runner.x,'supports_trade_cursor',False):
@@ -370,7 +370,7 @@ def checked_trades_after_protections(runner, session, orders, protections, *, cl
 
 def save_trade_checkpoints(db, checkpoints):
     """Publish raw history only after its scoped ownership checks succeed."""
-    from agentrader.bot.plans import canonical,digest
+    from agentrader.shared.records import canonical, digest
 
     checkpoints = [candidate for candidate in checkpoints if candidate is not None]
     if not checkpoints:

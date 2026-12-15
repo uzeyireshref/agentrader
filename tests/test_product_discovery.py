@@ -18,7 +18,8 @@ from agentrader.bot.exchange_commands import ExchangeCommands
 from agentrader.shared.config import Config,DiscoveryCredentials
 from agentrader.shared.discovery_exchange import DiscoveryExchange
 from agentrader.shared.discovery_store import DiscoveryStore
-from agentrader.shared.exchange import DemoExchange,ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.shared.market_data import CandleStore
 from agentrader.shared.product_registry import PROFILES,profile,scoped_identity,inventory,EXECUTION_CONTEXT
 from agentrader.shared.state import StateStore

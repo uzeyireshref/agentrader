@@ -4,7 +4,8 @@ from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from agentrader.shared.config import Config
-from agentrader.shared.exchange import DemoExchange, ExchangeError
+from agentrader.shared.exchange import DemoExchange
+from agentrader.shared.errors import ExchangeError
 from agentrader.bot.user_stream import (DemoUserStream, LISTEN_PATH, STREAM_BASE,
                                     StreamProtocolError, StreamUnavailable, normalize_event, _Socket)
 

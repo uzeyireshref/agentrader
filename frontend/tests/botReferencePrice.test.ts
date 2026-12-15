@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {botReferencePrice} from '../src/botReferencePrice';
+import {botReferencePrice} from '../src/trading/botReferencePrice';
 
 test('Mark transfer uses the symbol tick without floating point drift',()=>{
  assert.equal(botReferencePrice('60470.73876812','0.10'),'60470.7');

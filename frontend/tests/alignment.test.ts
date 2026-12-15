@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {auditDrawing,referenceTime} from '../src/alignment.ts';
-import type {Drawing} from '../src/drawings.ts';
+import type {Drawing} from '../src/drawings/model.ts';
 import type {Candle} from '../src/types.ts';
 const rows=[{time:1000},{time:1900},{time:4600}] as Candle[];
 const item:Drawing={drawing_id:'test',revision:1,workspace_id:'main',geometry:{kind:'trend',symbol:'BTCUSDT',price_source:'LAST_PRICE',anchors:[{time:1900,price:'100'},{time:4600,price:'110'}],label:''},deleted:false,updated_at:1};

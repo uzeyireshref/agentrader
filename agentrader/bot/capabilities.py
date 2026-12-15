@@ -12,7 +12,8 @@ import uuid
 from collections import Counter
 from importlib.resources import files
 
-from agentrader.shared.exchange import BASE_URL, ExchangeError, allowed_requests
+from agentrader.shared.exchange import BASE_URL, allowed_requests
+from agentrader.shared.errors import ExchangeError
 from agentrader.bot.risk import number
 
 

@@ -24,7 +24,7 @@ import {
   startChartMarketSession,
   type MarketSocket,
   type MarketSessionEnvironment,
-} from "../src/chartMarketSession";
+} from "../src/chart/chartMarketSession";
 import {
   initialState,
   type Candle,
@@ -374,7 +374,7 @@ test("failed history remains retryable and successful nonterminal pages continue
 
 
 test("history GAP is exposed independently of the verified live window", async () => {
- const {marketReadiness}=await import('../src/chartReadiness');
+ const {marketReadiness}=await import('../src/chart/chartReadiness');
  const h=harness(),session=h.start();h.send(h.packet);
  const first=h.state.current.candles[0];const request=session.loadOlder();
  h.resolve({...h.packet,candles:[{...first,time:first.time-1800,close_time:first.close_time-1800000}],quality:{state:'GAP',missing_bars:1},has_more:true});

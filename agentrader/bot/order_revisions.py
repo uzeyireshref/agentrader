@@ -1,7 +1,7 @@
 """Verified amendments overlay immutable creation intents; unknown PUTs never do."""
 import json
 
-from agentrader.bot.plans import digest
+from agentrader.shared.records import digest
 from agentrader.bot.risk import number
 
 

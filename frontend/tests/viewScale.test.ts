@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readViewScale,saveViewScale,supportsView,applyViewScale,nativeViewScale} from '../src/viewScale.ts';
+import {readViewScale,saveViewScale,supportsView,applyViewScale,nativeViewScale} from '../src/chart/viewScale.ts';
 import type {ISeriesApi} from 'lightweight-charts';
 test('only explicitly versioned valid view preferences restore log',()=>{const storage=(value:string)=>({getItem:()=>value});assert.equal(readViewScale(storage('{"schema":"chart-view/1","price_scale":"LOG"}')),'LOG');for(const value of ['bad','null','{"schema":"future","price_scale":"LOG"}','{"price_scale":"LOG"}'])assert.equal(readViewScale(storage(value)),'LINEAR');let saved='';saveViewScale('LOG',{setItem:(_k,v)=>{saved=v;}});assert.deepEqual(JSON.parse(saved),{schema:'chart-view/1',price_scale:'LOG'});});
 test('unsupported sloped tools block in log while horizontal price levels and endpoint measures remain supported',()=>{assert.equal(supportsView('unknown-future-tool','LOG'),false);for(const kind of ['trend','ray','extended_line','parallel_channel']){assert.equal(supportsView(kind,'LOG'),false);assert.equal(supportsView(kind,'LINEAR'),true);}for(const kind of ['horizontal','horizontal_ray','fibonacci','fibonacci_extension','zone','ruler','long_plan','short_plan'])assert.equal(supportsView(kind,'LOG'),true);});

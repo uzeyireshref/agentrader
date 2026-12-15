@@ -9,7 +9,7 @@ from agentrader.bot.exchange_commands import ExchangeCommands,validate_command
 from agentrader.bot.native_trailing import CREATE,QUERY,CANCEL
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import RiskLimits,number
-from agentrader.bot.v2_runner import V2Runner
+from agentrader.bot.single_runner import SingleRunner
 from agentrader.shared.exchange import ExchangeError
 from agentrader.shared.state import StateStore
 from test_plan_v2 import plan_v2
@@ -62,9 +62,9 @@ class NativeTrailingTests(unittest.TestCase):
         self.service=PlanService(self.store,'local:native');self.x=NativeExchange();self.plan=plan_v2()
         self.plan['entry'].update(condition='IMMEDIATE',trigger_price=None)
         self.snap=snapshot();self.snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        self.mock=patch('agentrader.bot.v2_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(self.snap));self.mock.start()
+        self.mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(self.snap));self.mock.start()
         created=self.service.create(self.plan,'local:native');self.service.authorize(self.plan['plan_id'],1,created['authorization_token'],'approve','local:native')
-        self.runner=V2Runner(self.service,self.x,RiskLimits());self.sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
+        self.runner=SingleRunner(self.service,self.x,RiskLimits());self.sid=self.runner.open(self.plan['plan_id'],1,True)['session_id']
         self.commands=ExchangeCommands(self.x,self.store,'local:native')
     def tearDown(self):self.mock.stop();self.store.close();self.folder.cleanup()
     def request(self,op=CREATE,key='native',ref=None):
@@ -184,14 +184,11 @@ class NativeTrailingTests(unittest.TestCase):
             self.assertEqual(self.commands.apply(p['command_id'],p['digest'],execute=True)['state'],'EXPIRED')
         self.assertEqual(self.native_posts(),[])
     def test_real_cli_create_query_cancel_without_extra_permissions(self):
-        import io,json
-        from contextlib import redirect_stdout
+        import json
+        from cli_result import json_command
         from agentrader.cli.exchange_command_cli import main
         file=Path(self.folder.name)/'native.json'
-        def call(args):
-            output=io.StringIO()
-            with redirect_stdout(output):code=main(['--database',str(self.path)]+args)
-            self.assertEqual(code,0,output.getvalue());return json.loads(output.getvalue())
+        call = json_command(main, self.path)
         with patch('agentrader.cli.exchange_command_cli.DemoExchange',return_value=self.x),patch('agentrader.cli.exchange_command_cli.Config.load',return_value=self.x.config),patch('agentrader.cli.exchange_command_cli.getpass.getuser',return_value='native'):
             file.write_text(json.dumps(self.request()),encoding='utf-8');p=call(['prepare',str(file)])
             call(['apply',p['command_id'],'--digest',p['digest'],'--execute-demo'])
@@ -206,7 +203,7 @@ class NativeTrailingTests(unittest.TestCase):
             plan=copy.deepcopy(self.plan);plan.update(direction='SHORT',position_mode='hedge',stop='81600',targets=[{'price':'78400','fraction':'1'}])
             self.snap['position_mode']='hedge';created=service.create(plan,'local:native')
             service.authorize(plan['plan_id'],1,created['authorization_token'],'approve','local:native')
-            runner=V2Runner(service,x,RiskLimits());sid=runner.open(plan['plan_id'],1,True)['session_id'];commands=ExchangeCommands(x,store,'local:native')
+            runner=SingleRunner(service,x,RiskLimits());sid=runner.open(plan['plan_id'],1,True)['session_id'];commands=ExchangeCommands(x,store,'local:native')
             r=self.request();r['parameters'].update(session_id=sid,quantity=str(abs(x.amount)),activate_price='80000')
             p=commands.prepare(r);self.assertEqual(commands.apply(p['command_id'],p['digest'],execute=True)['state'],'NOT_SENT')
             r['client_command_id']='short-valid';r['parameters']['activate_price']='79500';p=commands.prepare(r)
