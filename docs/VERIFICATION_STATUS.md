@@ -6,15 +6,131 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [64. tur](#64-tur--limit-fiyatı) SINGLE LIMIT fiyatı yerelde sınandı. 63 ve 64. tur değişiklikleri henüz yayımlanmadı. |
+| Öncelikli denetim | [75. tur](#75-tur--işçi-durduğunda-kapanış-kaydı) aşama 8 seçili yerel kabul geçti. Kaynak sabitleme, paket kabulü ve dış doğrulama açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [64. tur](#64-tur--limit-fiyatı) yerel Chrome 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | 61 ve 62. turlarda BotInbox üzerinden ikişer, 63. turda Chrome üzerinden bir Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 16 Aralık 2026, 63. tur. `1cd166c` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, READY. Yönetim düzeltmesi yayımlanmadı. |
+| Demo VPS | 16 Aralık 2026, 65. tur. `ecaf123` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, READY, Guardian ARMED. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 75. tur · İşçi durduğunda kapanış kaydı
+
+`ecaf123` ve 65–75. turların yerel çalışma ağacı. Ağsız Ubuntu 24.04, geçici SQLite, sentetik hesap ve yeniden derlenmiş ön yüz. [74. tur](#74-tur--işçi-devri) tek çevrim deneyleri önce iki kez başarısız oldu. Kalıcı komut APPLIED iken yeniden yüklenen Kayıtlar sayfası ilk kesintiyi incelemede gösteriyordu. Aynı deneylerde düzeltme sonrası 2/2 geçti. İlk geliştirme koşularındaki Python sorgu dizesi ve TypeScript test verisi hataları düzeltildi.
+
+* [Chrome](../tests/browser/single_web.py) 30/30. Duran işçide aynı onay, tam dolum ve bırakılmış rezerv gösterildi. Hesap bağlantısı kapalı kaldı. İki ek Chrome deneyinde BTC GRID ve NEUTRAL ayrı ayrı açıkken 0,0007 ETH tek satışla kapandı. Yeniden yüklemede aynı komut bulundu. BTC emirleri ve rezervi değişmedi.
+* 12 yürütme kaydı ve 7 onay veya işçi durumu karşı örneği geçti. Hesap, sahip, plan, onay, miktar, sonuç, oturum veya rezerv uyuşmazlığında kayıt gösterilmedi. Güncel işçide ek geçmiş sorgusu çalışmadı.
+* Python 2.755/2.755. Ön yüz 615/615, koruma kayıtlarının React kontrolü 2/2, yerel dağıtım testleri 34/34. Starlette test istemcisi uyarısı sürüyor. Ek deneyler geçici kopyada yapıldı. GitHub, VPS ve Binance Demo bu kabulün dışında.
+
+## 74. tur · İşçi devri
+
+`ecaf123` ve 65–73. tur çalışma ağacı. Ağsız Ubuntu 24.04, geçici SQLite ve sentetik hesap. Ön yüz kaynakları değişmediği için 71. tur web paketi kullanıldı. [Chrome](../tests/browser/single_web.py) 10 + 10 + 9 ayrı senaryoda geçti. Arka uçta halt_fill, multi_session, neutral, grid_runner, position_commands ve market_close_limits grupları 252/252 geçti.
+
+* Ek Chrome deneyinde 0,0009 BTC satışı dolduğu anda işçi süreci sonlandırıldı. Komut SUBMITTING, pozisyon sıfır, iki koruma açık ve rezerv COMMITTED idi. Tarayıcı çevrimdışıyken yeni Python süreci aynı veritabanı ve sentetik borsa durumuyla yalnız iki korumayı iptal etti. Aynı komut APPLIED oldu. Yeniden yüklenen Kayıtlar ekranında aynı kimlik, tam dolum ve serbest rezerv doğrulandı.
+* İlk iki ek deneyde tek çevrimlik işçi APPLIED yazıp kapandı. Sayfa yeniden yüklendiğinde hesap bağlantısı kapalı ve onay incelemede göründü. Sürekli çalışan işçiyle iki deney geçti. İşçi kapalıyken güncel sonucun gösterilmesi açık. İlk deneylerde normal çıkış temizliği gerçekleştiği için korumalar açıkken devri yalnız ayrı süreç kesintisi kanıtladı.
+* Dört ek yürütücü deneyinde iki kısmi satışın ikisi de ilk sırada tamamlandı. Diğer satış dolduğunda yeni emir çıkmadı, süresi dolduğunda yalnız 0,0002 BTC satıldı. Toplam satış 0,0007 BTC, rezerv RELEASED.
+* İki ek işçi deneyinde GRID veya NEUTRAL açıkken 0,0007 ETH tek satışla kapandı. İlk UNKNOWN makbuzuna ait komut APPLIED oldu. ETH rezervi bırakıldı, BTC emirleri ve rezervi korundu. İlk kurulum geçici yetkiyi yüklemeyen dizinde durdu. Deneyler standart pytest yetkisiyle tekrarlandı. Karma hesap ekranı ve harici borsa sınanmadı.
+
+Ek deneyler yerel geçici koşulardır. Ürün kodu ve kalıcı testler değişmedi.
+
+## 73. tur · Manuel kapanış testleri
+
+`ecaf123` ve 65–72. turların çalışma ağacı, ağsız Ubuntu 24.04, geçici SQLite, sentetik broker. [Pozisyon komutları dosyasının](../tests/test_position_commands.py) tamamında tek tek uygulanan değişiklikler aşağıda. Sayılar her değişikliğin bozduğu test adedidir.
+
+| Deney kopyasındaki hata | Önce | Sonra |
+|---|---:|---:|
+| CLOSE makbuzunda yanlış alt emir kimliği | 0 | 2 |
+| UNKNOWN ve FULL_FILL sonrasında tekrar satış | 0 | 1 |
+| Yanıt kaybı anında ikinci satış | 0 | 1 |
+| Yanıt kaybında erken rezerv çözümü | 0 | 1 |
+| UNKNOWN her tekrarlandığında satış | 1 | 2 |
+| Mutabakat beklerken APPLIED | 1 | 2 |
+| Kısmi kapanışta APPLIED | 1 | 1 |
+| Kapanışta rezervin tutulması | 19 | 20 |
+| Kapanışın UNKNOWN kalması | 4 | 5 |
+| CLOSE alt sonucunda automatic_resend açık | 0 | 2 |
+
+İlk erken çözüm deneyi SQLite işlem çakışması üretti. Tabloda ayrı işlemle kalıcı RELEASED yazıldı ve COMMITTED beklentisi sınandı. İlk genel kimlik deneyi yalnız REVERSE ile yakalandığından son karşılaştırmada kimlik değişikliği CLOSE ile sınırlandı.
+
+Hatasız dosyada 64 ve 65 test geçti. Geniş koşu son dosyayı da içeren 733 testten geçti. Starlette istemcisi uyarısı sürüyor. SQLite yeniden açıldı, aynı komut ve özetle tekrar çağrıldı. İşletim sistemi süreci, Chrome, VPS ve Demo bu deneyin dışında.
+
+## 72. tur · Stop testleri
+
+`ecaf123` ve 65–71. turların yerel değişiklikleri, ağsız Ubuntu 24.04, geçici SQLite ve sentetik broker. Yalnız deney kopyasında her seferinde tek hata oluşturuldu. [Yürütücü](../tests/test_v2_runner.py) ve [stop kurtarma](../tests/protection/test_stop_recovery.py) seçimi için pytest filtresi `break_even or unverified_replacement_stop or unknown_conditional_cleanup or flat_waits` idi.
+
+| Kasıtlı değişiklik | Önce başarısız test | Sonra başarısız test |
+|---|---:|---:|
+| Zaman aşımı yakalandığında aynı stopu tekrar gönder | 0 | 3 |
+| İptal yanıtı kaybolmadan aynı stopu iki kez iptal et | 0 | 1 |
+| Hedef hâlâ açıkken rezervi bırak | 0 | 1 |
+| 71. tur öncesindeki NEW koşuluna dön | 1 | 1 |
+| Kapanışta rezervi tut | 3 | 4 |
+| Eski stop iptalini atla | 7 | 7 |
+| Yenileme miktarını 0,0001 yap | 8 | 9 |
+
+Hatasız koşuda önce 12, sonra 13 senaryo geçti. İlk denemede fazladan gönderim ilk niyet kaydından önceydi ve iki test bunu yakaladı. Tabloda aynı yedi değişiklik iki sürümde de uygulandı. Gecikme senaryosunda iptal sonucu iki yeniden açılıştan sonra deney girdisiyle sağlandı. Daha geniş 642 test geçti. Starlette istemcisi uyarısı sürüyor. Üretim kaynakları değişmedi.
+
+## 71. tur · Stop yenilemesi
+
+`ecaf123` ve 65–71. turların çalışma ağacı, ağsız Ubuntu 24.04, geçici SQLite ve sentetik broker. [Kalıcı test](../tests/protection/test_stop_recovery.py) önce CLOSED ve RELEASED sonrasında FINISHED yerine UNKNOWN okudu. Hedefin iptali gecikince ara çevrim bu kusuru örtüyordu. İlk gecikme denemesinde beklenen çevrim sayısı da yanlıştı. Kabulü terminal kanıta bağladık.
+
+* 18 yerel deneyde LONG ve SHORT için yenileme yanıtı, eski stop iptal yanıtı veya SUBMITTING aşamasında kesinti canlandırıldı. SQLite yeniden açıldığında etkin yenilemede tek stop kaldı. Alt emir önce dolduğunda hedef hemen veya üç çevrim sonra kapandı. Gecikmede terminal iptal bilgisi deney girdisinden geldi. İkinci iptal veya yeni satış olmadı.
+* Altı ek deneyde alt emir kaydı eksikken yazım yapılmadı ve rezerv korundu. Kanıt geri geldiğinde kapanış tamamlandı.
+* 641 odaklı Python testi geçti. Starlette test istemcisi uyarısı sürüyor. Beş yerel Chrome senaryosu geçti. Yanıtı kayıp stop yenilemesi doğrudan yürütücüde sınandı. Demo ve VPS doğrulaması yapılmadı.
+
+## 70. tur · Kilitte geç dolum
+
+`ecaf123` ve 65–69. turların yerel değişiklikleriyle ağsız Ubuntu, geçici SQLite ve sentetik broker kullanıldı. ETH SINGLE stop ayrıntısı kaybolduğunda BTC grid girişi iptalden önce, kısmen veya iptal sırasında doldu. Eski yolda altı çevrim sonunda tam dolumda GRID 0,0014 ve NEUTRAL 0,0008 BTC açık, etkin koruma sayısı sıfırdı. İlk düzeltmede pozisyon kapandı ancak eski koruma uyarısı CLOSED sonucunu örtüyordu. [Kalıcı test](../tests/test_halt_fill.py) satış kimliğini sembol, yön, tür ve miktar üzerinden, kapanışı oturum ve rezerv üzerinden sınar.
+
+* İki strateji, iki izleme sırası ve 11 durumdan 44 yerel deney. 16 doğrulanmış korumasız pozisyon tek satışla kapandı. Dört korumalı pozisyon açık kaldı. Miktar, hesap veya yön uyuşmazlığı, belirsiz teslimat, hedef ya da atanmamış sembolde sahipsiz emir nedeniyle 24 durumda satış yapılmadı. Giriş kilidi ve ETH rezervi korundu.
+* Altı ek deneyde SQLite yeniden açıldı. İki belirsiz iptalde terminal kanıt test girdisinde sonradan sağlandı. Tam dolumun ayrı çevrim kontrolünde ilk turda miktar sıfır, rezerv COMMITTED, ikinci turda RELEASED oldu. Açık oturuma erken CLOSED bildirimi inceleme kaydını değiştirmedi.
+* Sağlıklı stop varken strateji otomatik yeniden başlamaz. SESSION_REVIEW_REQUIRED görünür kalır ve duraklatılmış risk denetimi sürer. Hedefin kendi kanıtı yetersizse otomatik satış da yapılmaz. Demo yürütmesi ve yayın yok.
+
+Tam Python koşusunda 2.752 test ve ayrı altı yerel Chrome senaryosu geçti. Starlette test istemcisinin `httpx` kullanımına ilişkin uyarısı sürüyor.
+
+## 69. tur · Karma oturumlar
+
+`ecaf123` ve 65–68. turların yerel değişiklikleriyle ağsız Ubuntu, geçici SQLite ve sentetik broker kullanıldı. Başlangıçta BTC GRID veya NEUTRAL sembolündeki sahipsiz emir ETH SINGLE izlemesini duraklatıyor, azaltma NOT_SENT oluyordu. Ters yönde ETH stop detayı kaybolunca BTC kapatma komutu ProtectionEvidenceError ile duruyordu. Ayrıca hesap kilidinde yalnız girişleri durdurma deneyi iki stratejide de pozisyonu satıyordu.
+
+* İki strateji ve iki fiyat yönünde 12 gözlem. BTC'deki sahipsiz emirde ETH dört kez tek satışla CLOSED ve RELEASED oldu. ETH veya atanmamış XRP emrinde sekiz kez incelemeye geçildi. ETH satılmadı. Kilit nedeniyle bot kendi BTC giriş emirlerini iptal etti. Sahipsiz emirlere dokunulmadı.
+* Altı BTC kapatma deneyi sağlıklı eş, kayıp ETH stopu ve yabancı ETH emriyle tek kapanış ve RELEASED verdi. Yanlış hesap veya miktar, sahipsiz BTC veya XRP emriyle sekiz deneyde sıfır yazım, COMMITTED.
+* Dört işçi deneyinde önizleme ve onaydan sonra yalnız ETH için birer satış yapıldı. Azaltmada miktar 0,0007'den 0,0005'e indi. Kapanışta ilk makbuz UNKNOWN, kalıcı sonuç APPLIED, rezerv RELEASED oldu. Giriş kilidi korundu.
+* Giriş kilidinde altı yeni giriş durdurma deneyi DRAINING ve COMMITTED verdi. Ayrı fiyat stopu ve açık kapatma isteği sınandı. Etkin GRID veya NEUTRAL yanında SINGLE stop kaybı ya da yabancı SINGLE emri hâlâ SESSION_REVIEW_REQUIRED üretiyor. Üç izleme çevriminde mevcut grid stopu ve hedefi korundu. Geç dolum ve eksik grid koruması bu sonucun kapsamı dışında.
+
+Nihai yerel kabulde 2.750 Python testi ve altı ayrı Chrome senaryosu geçti. Starlette test istemcisinin bağımlılık uyarısı sürüyor. GitHub, VPS ve Binance Demo bu koşunun dışında kaldı.
+
+## 68. tur · Eş oturumlar
+
+`ecaf123` ve 65–67. turların yerel değişiklikleriyle ağsız Ubuntu, geçici SQLite ve sentetik broker kullanıldı. İlk koşuda BTC stop detayı kaybolunca ETH izlemesi durakladı ve azaltma NOT_SENT oldu. İlk düzeltmede azaltma geçti ama izleme hâlâ duruyordu. Bozuk açık emir cevabında boş nesne boş liste sayıldı. Düzeltilmiş kontrolde boş nesne, hatalı satır ve yanlış sembol sıfır yazımla durdu.
+
+* İki izleme sırası × iki komut × beş durum. BTC stop kaybı ve BTC'de yabancı emir varken ETH yönetimi sürdü. ETH'nin kendi miktar uyuşmazlığı ve yabancı emrinde sekiz ret, sıfır yazım. Atanmamış XRP emrinde hesap taraması inceleme istedi. Üç durumda toplam 12 açıkça istenen ETH azaltma veya kapatma tek satışla uygulandı. BTC rezervi ve giriş kilidi korundu. Dört olumsuz artış deneyi gönderimsiz kaldı.
+* Sekiz ayrı stop veya hedef geçişinde ETH tek satışla kapandı. İki koruma temizlendi, rezerv RELEASED oldu. Bilinçli stopsuz izole eşin bakiye kontrolleri ve diğer sembolde azaltma [çoklu oturum testinde](../tests/test_multi_session.py) birlikte doğrulandı.
+* Kritik BTC sırasında kapanmış ETH komutu ikinci işçi turunda da UNKNOWN kalıyordu. İşçi kabulünde her deney ayrı geçici yetkiyle çalıştırıldı. Son dört deneyde azaltma ve kapanış kayıtları APPLIED oldu. Kapanışın ilk makbuzu UNKNOWN kaldı. Tekrar satış olmadı.
+* Aynı iki durağan SINGLE için hesap taraması 26→20, ara izleme 30→20 GET. Bunlar yerel çağrı sayılarıdır. Binance ağırlığı ve uzak gecikme ölçülmedi.
+
+İlk genel koşuda iki defa okuma beklentisi başarısızdı. Yeni kontrol ilk sembolün yalnız kendi emrini, ikinci sembolün değişen yazım sırasından sonra kendi emrini okuduğunu doğruluyor. Kayıp stopta duraklama varsayımı yerine BTC için CRITICAL_UNPROTECTED ve ETH için MANAGING gözlendi. Nihai kaynakta 2.746 Python testi, 459 örtüşen odaklı kontrol ve ayrı altı yerel Chrome senaryosu geçti. Starlette TestClient bağımlılık uyarısı sürüyor.
+
+## 67. tur · Rezerv reddi
+
+`ecaf123` üzerindeki 65–66. tur yerel değişiklikleriyle, ağsız Ubuntu ve sentetik hesap kullanıldı. BTC üst sınırı ETH önizlemesinden sonra 20x altına indiğinde işçi önce NEEDS_REVIEW döndürdü. Düzeltme sonrası aynı işin sonucu NOT_SENT, nedeni BRACKET_LIMIT oldu. Özet ve ayrıntı eşleşti. Yeni rezerv, oturum, hesap kilidi veya borsa yazımı oluşmadı. BTC rezervi COMMITTED kaldı. Sınır normale dönünce yeni önizleme ve onay tek ETH giriş emri üretti.
+
+339 odaklı kontrol ve üç Chrome senaryosu (yanıt kaybı, iptal, sıfır dolum) geçti. Ayrı geçici Chrome deneyinde önizlemeden sonra sentetik eş rezervi eklendi. Kayıtlarda “Gönderilmedi” ve basamak açıklaması görüldü. İlk otomasyon kayıt ekranında önizleme düğmesini aradı. Yeni işlem sekmesine dönünce tekrar önizleme ve tek emir doğrulandı. Dış işlem veya yayın yapılmadı.
+
+## 66. tur · Portföy basamakları
+
+`ecaf123` ve 65. turun yerel iptal nedeni düzeltmesi üzerinde, ağsız Ubuntu ve geçici SQLite kullanıldı. Sentetik BTC için eski bakım oranı %6, güncel oran %0,5 iken ETH önizlemesi geçti, rezerv LIQUIDATION_BUFFER verdi. Ortak basamak seçimiyle iki risk çıktısı eşitlendi. 40 bağlı, 25 yeni teminat ve 1,30 ücret için 26,30 serbest bakiye geçti, bir yüz milyonda bir eksiği reddedildi. BTC üst sınırı 20x'ten 10x'e indiğinde eski yol ikinci bir rezerv kaydı oluşturuyordu. Şimdi ilk kontrolde yalnız BTC kalıyor. Sınır son kontrolde değişirse ETH rezervi çözülüyor. İki bağımsız bağlantıda eşzamanlı iki rezerv için 51 bakiyede ikisi, 50,99999999 bakiyede biri kabul edildi (her biri 10 koşu).
+
+Python genel koşusu 2.743 geçti. Bu kopyada üretilmiş replay özeti vardı. Depodaki özetle 385 odaklı kontrol ve beş yerel Chrome senaryosu geçti. İlk temiz derleme eksik gösterge referansı üretildikten sonra geçti. Son test genişletmesinde eksik izole basamak kanıtı test girdisinde tamamlandı, etkilenen 67 kontrol yeniden geçti. Sayılar örtüşür. Yeni dış deney yapılmadı.
+
+## 65. tur · GTC ve iptal
+
+İlk kopyada bir dosyanın satır sonları değişmişti. Git nesneleriyle eşleşen 1.043 dosyada kabul tekrarlandı. 2.742 Python, 617 ön yüz, 317 güvenilirlik ve 34 dağıtım kontrolü geçti. İki derleme, 244 RECORD girdisi, çevrimdışı kurulum ve [GitHub paketi](https://github.com/uzeyireshref/agentrader/actions/runs/49729928073) doğrulandı. Tekrar oynatma kaydındaki değişken kimlikler ve saatler ayrı karşılaştırıldı.
+
+Chrome'da ETHUSDT GTC Long, Mark'ın yaklaşık yüzde iki altında tek emirle NEW oldu. BTC taslağında seçilen ETH oturumu doğru kapsamı gösterdi. Aynı emir iptal edildi. Borsa CANCELED, dolum sıfır, komut APPLIED, oturum CLOSED ve rezerv RELEASED. Yenilemeden sonra Chrome pozisyon açılmadığını gösterdi. Dolum sonrası koruma bu deneyde sınanmadı.
+
+Yerel iptal nedeni düzeltmesinden önce sentetik gözlemde neden boştu. İlk olumsuz deneyde açık SQLite işlemi test kurulumunda düzeltildi. Sonraki kontrolde yanlış kimlik ve UNKNOWN kullanıcı iptali sayılmadı. Salt okunur Demo sorgusu eşleşti. 161 Python, 615 ön yüz kontrolü ve derleme geçti. Düzeltme yayımlanmadı. Kanıtlar yerel `.tmp/R/r65` altında.
 
 ## 64. tur · LIMIT fiyatı
 

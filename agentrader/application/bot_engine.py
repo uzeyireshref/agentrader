@@ -230,13 +230,21 @@ class BotEngine:
                             plan['confirmation_id'] = session['confirmation_id']
                         if has_projection and session.get('entry_id') and session['entry_id'] == plan.get('action_id'):
                             canceled = self.store.db.execute("""
-                                SELECT quantity, filled, observed_ms FROM order_projection
-                                WHERE owner=? AND symbol=? AND client_id=? AND status='CANCELED'
-                            """, (sid, session['symbol'], session['entry_id'])).fetchone()
+                                SELECT quantity, filled, observed_ms, COALESCE(
+                                    (SELECT value FROM control WHERE name='entry_cancel_reason:' || o.client_id),
+                                    (SELECT 'OPERATOR' FROM control r
+                                     JOIN exchange_commands c ON c.command_id=substr(r.value,5)
+                                     JOIN json_each(c.result,'$.orders') item
+                                     WHERE r.name='entry_revoked:' || o.client_id AND r.value LIKE 'g07:%'
+                                       AND c.owner=? AND c.account_ref=? AND c.state='APPLIED'
+                                       AND c.operation='CANCEL_SELECTED_ORDERS'
+                                       AND item.value->>'namespace'='NORMAL' AND item.value->>'status'='CANCELED'
+                                       AND item.value->>'symbol'=o.symbol AND item.value->>'client_id'=o.client_id)
+                                ) AS reason FROM order_projection o
+                                WHERE o.owner=? AND o.symbol=? AND o.client_id=? AND o.status='CANCELED'
+                            """, (self.settings.owner, self.account_ref, sid, session['symbol'], session['entry_id'])).fetchone()
                             if canceled and 0 <= number(canceled['filled']) < number(canceled['quantity']):
-                                reason = self.store.db.execute('SELECT value FROM control WHERE name=?',
-                                    ('entry_cancel_reason:'+session['entry_id'],)).fetchone()
-                                plan['canceled_entry'] = dict(canceled, reason=reason[0] if reason else None)
+                                plan['canceled_entry'] = dict(canceled)
                         evidence = read_session_evidence(self.store.db, sid)
                         if evidence:
                             for order in evidence[1]['orders'].values():
@@ -285,7 +293,7 @@ class BotEngine:
     def prepare_plan(self,draft,jid,authorize_only=False):
         self.check_source(draft);plan=make_plan(draft,jid,self.clock())
         runner = plan_runner(self.plans, self.x, self.limits, plan, decision_only=True)
-        snapshot = runner._snapshot(plan['symbol'],preview=plan['execution']['strategy']=='SINGLE')
+        snapshot = runner._snapshot(plan['symbol'])
         compiled = compile_plan(plan, snapshot, self.limits)
         if (plan['execution']['strategy'] == 'SINGLE' and compiled['state'] == 'READY'
                 and snapshot.get('ownership_verified')):

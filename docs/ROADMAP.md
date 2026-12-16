@@ -8,13 +8,13 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 [53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklatılmış izleme ve [davranış incelemesindeki](VERIFICATION_STATUS.md#davranış-incelemesi) dört başarısız kontrol yerelde düzeltildi. NEUTRAL kalan emri, yabancı emir ve yanlış sembol bulguları ile seçili inceleme dışındaki testlerin elle doğrulanması açık.
 
-[64. turda](VERIFICATION_STATUS.md#64-tur--limit-fiyatı) SINGLE fiyat politikası yerelde sınandı. Yönetim ve fiyat düzeltmeleri için [dış kabul](#risk-denetimi-sonrasında-web-emri-sadeleştirmesi) açık.
+[65. turda](VERIFICATION_STATUS.md#65-tur--gtc-ve-iptal) uzak GTC ve yönetim kapsamı Demo kabulünü geçti. [67. turda](VERIFICATION_STATUS.md#67-tur--rezerv-reddi) SINGLE portföy ve rezerv reddi yerelde doğrulandı.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 
 ## Risk denetimi sonrasında web emri sadeleştirmesi
 
-[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) SINGLE için aşama 1 ve 2 kabulü geçti. Aşama 3'te sonraki yayınla Chrome Demo'da açık fiyatlı uzak GTC emrinin kimliğini, gerçekleşen miktarı, iptal sonrası kalanı ve rezervi doğrula. Dolum olursa koruma ve kapanış kanıtı gerekir. Taslak ve oturum sembolleri farklıyken yönetim kapsamını tekrar doğrula. Ardından aşama 4'ün açık portföy ve teminat örneklerine dön.
+[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) SINGLE için ilk üç aşamanın hedeflenen kabulleri ve aşama 4 yerel kabulü geçti. [Aşama 5](VERIFICATION_STATUS.md#70-tur--kilitte-geç-dolum) için yerel kabul geçti. [71. tur](VERIFICATION_STATUS.md#71-tur--stop-yenilemesi) ile aşama 6 SINGLE yerel kabulü geçti. Aşama 7'de [stop yenileme ve alt emir kapanışı](VERIFICATION_STATUS.md#72-tur--stop-testleri) denetlendi. [Manuel kapanış](VERIFICATION_STATUS.md#73-tur--manuel-kapanış-testleri) ile seçili SINGLE test denetimi geçti. [Aşama 8 yerel deneyleri](VERIFICATION_STATUS.md#74-tur--işçi-devri) çalışan işçiyle geçti. [75. turda](VERIFICATION_STATUS.md#75-tur--işçi-durduğunda-kapanış-kaydı) işçi kapalıyken kapanış kaydı ve iki karma hesap ekranı geçti. Sırada 65–75. tur kapsamını sabitlemek, paket ve yayın öncesi kabulü tamamlamak var. Dış kabul açık. Sonraki yayında 65. turun seçili emir iptal nedenini eski kayıttan Chrome'da doğrula.
 
 ## Uzun süreli Demo veya gerçek Binance öncesi
 

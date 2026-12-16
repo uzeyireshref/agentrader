@@ -68,7 +68,7 @@ class AccountOwnership:
 
     def verify(self,*,positions=None,normal=None,algos=None,account_positions=None,verified_trades=None,
                closing_session=None, operator_orders=(), neutral_evidence=None, snapshot_mode=None, snapshot_settings=None,
-               filled_entry=None, protection_details=None, strategy_marks=None, action_details=None, read_normal=None):
+               filled_entry=None, protection_details=None, strategy_marks=None, action_details=None, managed_session=None):
         observed_trades={}
         checkpoints=[]
         terminal_intents=[]
@@ -78,6 +78,28 @@ class AccountOwnership:
         from agentrader.bot.neutral_runner import NeutralGridRunner
         from agentrader.bot.v2_preflight import read_many, read_results, single_details
         sessions=[s for s in self.store.sessions() if s['id']!=self.exclude_session]
+        peers = set()
+        if len(sessions)>1 and self.session_views:
+            target, = self.session_views.values()
+            # A paused grid must still prove its own fills after an entry cancel race.
+            if target['phase'] in ('STOPPING','DRAINING') or (target['phase']=='ACTIVE' and self.store.halt_reason()
+                    and self.store.db.execute('SELECT 1 FROM control WHERE name=?',
+                                              ('bot_monitor_paused:'+target['id'],)).fetchone()):
+                from agentrader.shared.restore_fence import review_required
+                if not review_required(self.store.path,self.store.db):
+                    managed_session = target
+        if managed_session is not None:
+            # Skip only distinct, locally bound peers. Unassigned symbols remain visible.
+            peers = {s['symbol'] for s in sessions if s['id'] != managed_session['id']}
+            if (len(peers)!=len(sessions)-1 or managed_session['symbol'] in peers
+                    or any(s.get('account_ref')!=self.runner.account_ref or s['symbol']!=s['plan']['symbol'] or
+                           s.get('engine') not in ('v2','grid-v2','neutral-v2') for s in sessions)):
+                raise ValueError('Yönetilen hesap veya sembol sahipliği belirsiz.')
+            sessions = [s for s in sessions if s['id']==managed_session['id']]
+            if len(sessions)!=1 or sessions[0]['symbol']!=managed_session['symbol']:
+                raise ValueError('Yönetilen oturum kimliği değişti.')
+            if filled_entry and self.runner.management_scope=='symbol':
+                peers.clear()
         symbols=set();expected={}
         proofs=[];normal_map={};algo_map={};child_ids=set();isolated={};opening_fees={}
         funded_candidates = {}
@@ -404,6 +426,8 @@ class AccountOwnership:
             positions, normal, algos = read_many(self.x, (('/fapi/v3/positionRisk', None),
                                                          ('/fapi/v1/openOrders', None), ('/fapi/v1/openAlgoOrders', None)))
         positions=self.x.get('/fapi/v3/positionRisk') if positions is None else positions
+        if peers:
+            positions = [row for row in positions if row['symbol'] not in peers]
         actual={}
         stopless_wallets={}
         for p in positions:
@@ -442,9 +466,7 @@ class AccountOwnership:
             if any(q and account_map.get(key,number(0))!=q for key,q in actual.items()):
                 raise ValueError('Hesap görünümü sahip olunan pozisyonları eksik gösteriyor.')
         if normal is None:
-            if read_normal is not None:
-                normal = read_normal('/fapi/v1/openOrders')
-            elif strategy_marks is not None:
+            if strategy_marks is not None:
                 opened, mark = read_results(self.x, (('/fapi/v1/openOrders',None),
                     ('/fapi/v1/premiumIndex',{'symbol':filled_entry[1]['symbol']})))
                 normal = opened()
@@ -452,6 +474,9 @@ class AccountOwnership:
             else:
                 normal = self.x.get('/fapi/v1/openOrders')
         algos = read_algos()
+        if peers:
+            normal = [row for row in normal if row['symbol'] not in peers]
+            algos = [row for row in algos if row['symbol'] not in peers]
         for session in sessions:
             if session['engine'] == 'v2':
                 symbol = session['symbol']

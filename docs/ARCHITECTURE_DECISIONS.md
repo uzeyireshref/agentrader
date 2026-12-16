@@ -14,6 +14,8 @@ Yalnız giriş kilidi, izleme başarısızlığı anlamına gelmez. Kilit korunu
 
 ## SINGLE web kararları · 13 Aralık 2026
 
+* [68. tur](VERIFICATION_STATUS.md#68-tur--eş-oturumlar). [69. tur](VERIFICATION_STATUS.md#69-tur--karma-oturumlar) ile aynı hesapta farklı sembollerde GRID ve NEUTRAL eşleri de kapsanır. Hedef SINGLE girişi terminal ise işçi izlemesi ile açıkça istenen azaltma ve kapatma hedef oturumun emir, dolum, pozisyon ve rezervini doğrular. GRID ve NEUTRAL için bağımsız doğrulama DRAINING, STOPPING ve [kilit altında duraklatılmış](VERIFICATION_STATUS.md#70-tur--kilitte-geç-dolum) ACTIVE oturumun risk kontrolünü kapsar. Son durumda hesap giriş kilidi ve hedefin duraklama kaydı birlikte gerekir. DRAINING sırasında giriş kilidi tek başına kapanış başlatmaz. Fiyat stopu ve koruma kontrolleri geçerlidir. Hesap taraması atanmamış sembolleri korur. Giriş, artış, ters işlem ve kurtarmada bu kapsam daraltılmaz. Kritik koruma sırasında ancak izleme tamamlandıktan sonra, süre ve zamanlayıcılar uygunsa kapalı ve rezervi çözülmüş komutun sonucu uzlaştırılabilir. Yeni koruma kurulumu önceliklidir.
+
 * 16 Aralık ek kararı. İzleme duraklatıldığında başarılı risk kontrolü hizmeti başlatmaz. Giriş kilitliyken çoklu SINGLE kapanışı, yalnız hedef duraklatılmışsa ve inceleme dışında başka engel yoksa, bu turda hedef ve tüm eşler doğrulanmış olmak koşuluyla kalan izleme süresini kullanabilir. Hedefin yeniden doğrulanması ve gönderim sınırları korunur.
 
 * Demo adaptörü aynı okuma aşamasında 10 saniyeden genç saat ölçümünü, duvar ve monoton saat farkı 50 ms altında kaldığında kullanabilir. Açık saat eşitlemesi her defasında borsayı sorgular. Hesap, fiyat ve koruma verileri bu yolla saklanmaz.
@@ -76,6 +78,8 @@ Kullanıcı tarafından belirlenen ürün çerçevesi tek kullanıcı, tek hesap
 | AT-10 · Readiness kanıtının ayrı hata sınırı | Liveness, ilerleme, iş yürütme ve yeni finansal risk izni ayrı ölçülür. Finansal hazırlık otoritesi proof commit’inden sonra kurulur. [Readiness](../agentrader/application/worker_readiness.py) · [Terminal](../agentrader/application/bot_engine.py) | Yalnız proof yazımı kesilirse yeni risk kapatılır. Salt okunur işler ve izinli risk azaltıcı işlemler kendi guard, owner ve onaylarını uygular. Genel persistence veya restore arızası ayrı engeldir. 6.4 R.2 PASS. |
 
 ## Kalıcı mühendislik invariantları
+
+İşçi güncel değilken son 100 kullanıcı işinde doğrulanmış CLOSE_POSITION kapanışı salt okunur geçmiş olarak gösterilebilir. İlk makbuz değişmez. Yalnız eşleşen onay, önizleme, hesap, sahip, komut, plan, kapalı oturum, tam dolum ve bırakılmış rezerv birlikte geçerlidir. Geri yükleme incelemesi bu gösterimi engeller. Bu kanıt hesap bağlantısı veya emir yetkisi sağlamaz.
 
 SINGLE kapanışında giriş kilidi korunur. Yalnız bu çevrimde hedefin ve diğer SINGLE oturumlarının izlemesi doğrulandığında ve diğer oturumlar duraklatılmadığında incelenmiş kapanış kalan süreyi kullanabilir. Duraklatılmış hedefte tek kapanış emri girişin tamamını doldurmuşsa yalnız bu komutun UNKNOWN kaydı sıfır pozisyon mutabakatını engellemez. Diğer belirsizlikler ve rezerv bırakma koşulları korunur.
 

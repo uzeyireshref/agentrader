@@ -12,7 +12,37 @@ class StorageUnavailable(RuntimeError):
     pass
 
 
-def execution_status(database, owner, clock=time.time):
+def _recorded_closes(db, owner, reviews):
+    from agentrader.shared.records import digest
+    from agentrader.bot.native_trailing import verify_session_binding
+    from agentrader.bot.risk import number
+
+    receipts = {}
+    rows = db.execute('''SELECT c.command_id,c.body,c.result,s.body AS session,p.session_id,p.owner,p.action_id,p.digest
+        FROM json_each(?) j JOIN exchange_commands c ON c.command_id=j.key AND c.digest=j.value->>1
+        JOIN managed_sessions s ON s.session_id=(CASE WHEN json_valid(c.body) THEN c.body END)->>'$.request.parameters.session_id' AND s.active=0
+        JOIN risk_reservations r ON r.reservation_id=s.session_id AND r.account_ref=c.account_ref AND r.state='RELEASED'
+        JOIN plan_versions p ON p.plan_id=s.body->>'$.plan_ref.plan_id' AND p.version=s.body->>'$.plan_ref.version'
+        WHERE c.owner=? AND c.account_ref=j.value->>2 AND c.operation='CLOSE_POSITION' AND c.state='APPLIED'
+          AND p.state='CLOSED' AND p.session_id=s.session_id''', (json.dumps(reviews), owner))
+    for row in rows:
+        try:
+            cid = row['command_id']
+            job, expected, account = reviews[cid]
+            body, result, session = (json.loads(row[k]) for k in ('body','result','session'))
+            if (digest(body) != expected or result['phase'] != 'FULL_FILL' or result['source_plan_state'] != 'CLOSED'
+                    or number(result['remaining_quantity']) != 0
+                    or not 0 < number(result['filled_quantity']) == number(result['requested_quantity'])
+                    or session['id'] != row['session_id'] or session['status'] != 'CLOSED' or session['active'] is not False):
+                continue
+            verify_session_binding(session, row, row['session_id'], account, owner)
+            receipts[job] = cid
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    return receipts
+
+
+def execution_status(database, owner, clock=time.time, *, close_reviews=None):
     database = Path(database)
     if not database.exists():
         return {'storage': 'NOT_INITIALIZED', 'observation': 'LOCAL_ONLY', 'exchange_access': 'NOT_CHECKED',
@@ -89,10 +119,14 @@ def execution_status(database, owner, clock=time.time):
                     WHERE operation IN ('CLOSE_POSITION','REDUCE_POSITION')
                     AND state IN ('APPLIED','FINAL_WITH_ERRORS')""",(owner,))]
             from agentrader.shared.restore_fence import review_required
+            restoring = review_required(database,db)
+            receipts = {}
+            if close_reviews and owner_row and not restoring and {'exchange_commands','risk_reservations','plan_versions'} <= tables:
+                receipts = _recorded_closes(db, owner, close_reviews)
             return {'storage': 'AVAILABLE', 'observation': 'LOCAL_ONLY', 'exchange_access': 'NOT_CHECKED',
                     'settled_reductions':settled,
                     'worker_evidence': json.loads(proof[0]) if proof else None,
-                    'restore_required':review_required(database,db),
+                    'restore_required':restoring, 'recorded_closes':receipts,
                     'entry_halted': halted, 'active_sessions': sessions, 'intent_counts': counts}
     except (sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         raise StorageUnavailable('Yerel işlem durumu okunamadı.') from None

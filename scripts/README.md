@@ -27,7 +27,7 @@ Komut örnekleri proje kökünden çalışır. Testler için kilitli Ubuntu orta
 | --- | --- | --- |
 | Belge ve taşıma | [Yerleşim kontrolü](maintenance/check_project_layout.py) ile temiz kopyada import ve yolları tara. Ajan rehberinin bağlantılarını ve başlıklarını ayrıca kontrol et. | Yerel raporlar olmadan başla. Eksik kaynak bağlantısı hata vermeli. |
 | SINGLE web | [Terminal](../tests/test_bot_terminal.py), [çoklu oturum](../tests/test_multi_session.py) ve [tarayıcı](../tests/browser/single_web.py) senaryolarını seç. Tarayıcı dosyasını yalnız izole pytest koşucusunda açıkça hedefle. | Kayıp yanıtta aynı kimlikle sonucu yeniden bul. İkinci gönderim olmamalı. |
-| Ortak yürütme | [SINGLE](../tests/test_v2_runner.py), [GRID](../tests/test_grid_runner.py) ve [NEUTRAL](../tests/test_neutral.py) yollarında etkilenen kararları izle. | Engelli tarafın yanında izinli eşin ilerlediğini ve kalan rezervi doğrula. |
+| Ortak yürütme | [SINGLE](../tests/test_v2_runner.py), [stop yenileme ve kapanış](../tests/protection/test_stop_recovery.py), [GRID](../tests/test_grid_runner.py) ve [NEUTRAL](../tests/test_neutral.py) yollarında etkilenen kararları izle. | Engelli tarafın yanında izinli eşin ilerlediğini ve kalan rezervi doğrula. |
 | Paket ve dağıtım | [Yerel sürüm](acceptance/verify_local_release.py), [wheel](acceptance/check_beta_wheel.py) ve [dağıtım sınırı](../deploy/github/test_deploy.py) kontrollerini kapsamına göre seç. | Eksik veya değişmiş girdinin kabul edilmediğini doğrula. |
 
 Finansal deneyleri kilitli Ubuntu 24.04 ortamında sentetik broker, geçici SQLite ve alt süreçleri kapsayan ağ izolasyonuyla çalıştır. Bağımsız incelemede aynı kaynakta farklı bir olay sırası kullan ve beklenen sonucu ayrı gözlemlerden çıkar.

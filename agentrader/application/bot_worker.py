@@ -342,8 +342,9 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
                 if session.get('engine') == 'v2' and session['status'] == 'OPENING' and not (retrying or halted):
                     runner.defer_initial_protection_read = True
-                if not (retrying or halted) and (inventory=='managed' or inventory=='last' and index+1<len(sessions)):
-                    runner.focused_monitor = session['status'] in ('PROTECTED','MANAGING_WITHOUT_STOP') or first_session==sid
+                if session.get('engine')=='v2' and (session['status'] in ('PROTECTED','MANAGING_WITHOUT_STOP') or first_session==sid):
+                    focused = not (retrying or halted) and (inventory=='managed' or inventory=='last' and index+1<len(sessions))
+                    runner.management_scope = 'symbol' if focused else 'account'
                 if (session.get('engine')=='v2' and len(sessions)>1 and mutation_before is not None
                         and not (retrying or halted) and time.monotonic()-turn_started < engine.limits.max_age_seconds):
                     runner.monitor_entries = filled_entries
@@ -655,18 +656,19 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                 next_close_check = 0
             active_singles = current_singles
             single_session = active[0][0] if len(active) == 1 and active[0][1] == 'v2' else None
-            protecting = any(kind=='v2' and status in ('OPENING','PROTECTION_REQUIRED','CRITICAL_UNPROTECTED')
-                             and state in ('FILLED','PARTIALLY_FILLED') and not paused
-                             for _,kind,status,state,paused in active)
+            protection_states = {status for _,kind,status,state,paused in active
+                                 if kind=='v2' and status in ('OPENING','PROTECTION_REQUIRED','CRITICAL_UNPROTECTED')
+                                 and state in ('FILLED','PARTIALLY_FILLED') and not paused}
             # Monitor all peers first. Spend only slack from this turn, never
             # extend a protection window or compete with a due timer.
             now = time.monotonic()
             slack = min(remaining_budget(12), 12 - (now - started))
-            if completed and not protecting and not timers and not delayed and slack >= 3 and now >= next_close_check:
+            if (completed and protection_states <= {'CRITICAL_UNPROTECTED'} and not timers
+                    and not delayed and slack >= 3 and now >= next_close_check):
                 next_close_check = now + idle_job_budget
                 # A clean execution store may not have any reservations yet.
                 if engine.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='risk_reservations'").fetchone():
-                    command_id = engine.commands.pending_reduction(close_cursor)
+                    command_id = engine.commands.pending_reduction(close_cursor, closed_only=bool(protection_states))
                     if command_id:
                         close_cursor = command_id
                         with request_budget(3):
@@ -675,7 +677,7 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
             if (inventory!='managed' and observed and readiness.reasons in ([], ['ENTRY_HALTED'])
                     and active and len(verified_at)==len(active)):
                 next_inventory = started + min(idle_scan_cap, engine.limits.max_age_seconds)
-            return active, single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
+            return active, single_session, bool(protection_states), None if observed else READINESS_STORAGE_UNAVAILABLE
 
     def publish(phase=None, error=None):
         # Shared application state is advisory and must not delay protection

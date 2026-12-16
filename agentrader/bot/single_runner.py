@@ -49,6 +49,7 @@ class ExitObservationPending(ValueError):
 
 class SingleRunner(ExecutionRunner):
     defer_initial_protection_read = False
+    management_scope = None
 
     def _scope(self, session, entry=False):
         row = self.service.show(session['plan_ref']['plan_id'], session['plan_ref']['version'])
@@ -221,36 +222,36 @@ class SingleRunner(ExecutionRunner):
         if execute and guardian_required(self.store.path, plan):
             execution_runner.require_guardian(self.store.path,self.service.owner,self.x,self.limits)
         try:
-            snapshot = self._snapshot(plan['symbol'],preview=not execute)
+            snapshot = self._snapshot(plan['symbol'])
             prepared = prepare_single(plan, snapshot, self.limits)
+            if execute and expected_preflight is not None:
+                from agentrader.bot.preflight_identity import preflight_fingerprint, PreflightChanged
+                if prepared['state']!='READY' or preflight_fingerprint(prepared)!=expected_preflight:
+                    raise PreflightChanged('Reviewed order changed before reservation')
+            if not execute or prepared['state'] != 'READY':
+                self._preview_risk(snapshot,prepared)
+                return prepared | {'executed': False}
+            sid = 'v2-' + digest([plan_id, version, row['digest']])[:28]
+            with self._claim_opening(row, sid, prepared, snapshot, authorize=_authorize) as (db, entry_id):
+                deadline = self.service.entry_deadline(self.service.row(db, plan_id, version))
+                proposal = prepared['entry']
+                proposal['params']['newClientOrderId'] = entry_id
+                session = {'id': sid, 'engine': 'v2', 'symbol': plan['symbol'], 'active': True,
+                           'status': 'OPENING', 'entry_id': entry_id, 'account_ref': self.account_ref,
+                           'started_ms': int(time.time()*1000)+getattr(self.x,'offset_ms',0), 'plan': plan,
+                           'plan_ref': {'plan_id': plan_id, 'version': version, 'digest': row['digest']},
+                           'prepared': prepared, 'protections': [], 'exits': []}
+                if _authorize is not None and confirmation_id:
+                    session['confirmation_id'] = confirmation_id
+                for index, protection in enumerate(prepared['protections']):
+                    protection['params']['clientAlgoId'] = self._id(session, 'protection-'+str(index))
+                    session['protections'].append(protection)
+                self.store.create_session(session, _db=db)
         except PreflightRejection as error:
             if _authorize is None:
                 raise
             return {'state':'NOT_SENT', 'executed':False, 'delivery_status':'NOT_SENT',
                     'reason':error.reason, 'automatic_resend':False}
-        if execute and expected_preflight is not None:
-            from agentrader.bot.preflight_identity import preflight_fingerprint, PreflightChanged
-            if prepared['state']!='READY' or preflight_fingerprint(prepared)!=expected_preflight:
-                raise PreflightChanged('Reviewed order changed before reservation')
-        if not execute or prepared['state'] != 'READY':
-            self._preview_risk(snapshot,prepared)
-            return prepared | {'executed': False}
-        sid = 'v2-' + digest([plan_id, version, row['digest']])[:28]
-        with self._claim_opening(row, sid, prepared, snapshot, authorize=_authorize) as (db, entry_id):
-            deadline = self.service.entry_deadline(self.service.row(db, plan_id, version))
-            proposal = prepared['entry']
-            proposal['params']['newClientOrderId'] = entry_id
-            session = {'id': sid, 'engine': 'v2', 'symbol': plan['symbol'], 'active': True,
-                       'status': 'OPENING', 'entry_id': entry_id, 'account_ref': self.account_ref,
-                       'started_ms': int(time.time()*1000)+getattr(self.x,'offset_ms',0), 'plan': plan,
-                       'plan_ref': {'plan_id': plan_id, 'version': version, 'digest': row['digest']},
-                       'prepared': prepared, 'protections': [], 'exits': []}
-            if _authorize is not None and confirmation_id:
-                session['confirmation_id'] = confirmation_id
-            for index, protection in enumerate(prepared['protections']):
-                protection['params']['clientAlgoId'] = self._id(session, 'protection-'+str(index))
-                session['protections'].append(protection)
-            self.store.create_session(session, _db=db)
         entry_sent = False
         try:
             self.journal.register(entry_id, sid, plan['symbol'], proposal['params']['side'], prepared['quantity'])
@@ -582,19 +583,11 @@ class SingleRunner(ExecutionRunner):
         algos = dict(algos) | native
         sessions = self.store.sessions()
         multi = len(sessions) > 1
-        symbols = [row['symbol'] for row in sessions] if focused else []
-
-        def listing(path):
-            if not symbols:
-                return self.x.get(path)
-            rows = []
-            pages = read_many(self.x, [(path, {'symbol':symbol}) for symbol in symbols])
-            for symbol, page in zip(symbols, pages, strict=True):
-                if not isinstance(page,list) or any(not isinstance(o,dict) or o.get('symbol')!=symbol for o in page):
-                    raise ValueError('İzlenen sembolün emir listesi doğrulanamadı.')
-                rows.extend(page)
-            return rows
-        algo_orders = listing('/fapi/v1/openAlgoOrders')
+        scoped = multi and self.management_scope and not recovering and entry['status'] in NORMAL_TERMINAL
+        if multi:
+            focused = scoped and self.management_scope=='symbol'
+        query = {'symbol':s['symbol']} if focused else None
+        algo_orders = self.x.get('/fapi/v1/openAlgoOrders', query)
         if not isinstance(algo_orders, list) or any(not isinstance(row, dict) for row in algo_orders):
             raise ValueError('SINGLE açık koşullu emir listesi doğrulanamadı.')
         proposals = [*declared_protections(s), *native_proposals]
@@ -678,11 +671,16 @@ class SingleRunner(ExecutionRunner):
             trades, checkpoint = checked_trades_after_protections(self,s,normal_orders + children,algos)
             expected = sum((number(t['qty'])*(1 if t['side'] == 'BUY' else -1) for t in trades), number(0))
         ps = s['prepared']['entry']['params']['positionSide']
-        reads = [('/fapi/v1/accountConfig', None), ('/fapi/v3/positionRisk', None),
+        reads = [('/fapi/v1/accountConfig', None), ('/fapi/v3/positionRisk', query if scoped else None),
                  ('/fapi/v1/symbolConfig', None if multi else {'symbol':s['symbol']})]
-        if not multi:
-            reads.append(('/fapi/v1/openOrders', {'symbol':s['symbol']} if focused else None))
+        if not multi or scoped:
+            reads.append(('/fapi/v1/openOrders', query))
         mode_data, positions, settings, *others = read_many(self.x, reads)
+        for page in (positions, algo_orders, *others):
+            if not isinstance(page,list) or any(not isinstance(row,dict) or not row.get('symbol') for row in page):
+                raise ValueError('Pozisyon veya emir listesi doğrulanamadı.')
+            if query and (scoped or page is not positions) and any(row['symbol']!=s['symbol'] for row in page):
+                raise ValueError('İzlenen sembolün emir listesi doğrulanamadı.')
         mode = mode_data.get('dualSidePosition')
         if mode is not (s['plan']['position_mode'] == 'hedge'):
             raise ValueError('V2 hesap modu değişti.')
@@ -723,7 +721,7 @@ class SingleRunner(ExecutionRunner):
         if multi:
             fills = {} if verified_trades is not None else None
             AccountOwnership(self).verify(positions=positions, algos=algo_orders, snapshot_mode=mode,
-                                          read_normal=listing if focused else None,
+                                          normal=others[0] if scoped else None, managed_session=s if scoped else None,
                                           snapshot_settings=settings, filled_entry=(s['id'],entry), protection_details=algos,
                                           strategy_marks=strategy_marks if amount else None, action_details=changed_orders,
                                           verified_trades=fills)
@@ -1555,7 +1553,7 @@ class SingleRunner(ExecutionRunner):
                                       AND state IN ('ACKNOWLEDGED','UNKNOWN','SUBMITTING')""",
                                       (digest(body),)).fetchone():
                             self._record_stop_cancellation(db, proposal, actual)
-                        elif intent and intent['state'] == 'NEW':
+                        elif intent and intent['state'] in ('NEW', 'SUBMITTING', 'UNKNOWN'):
                             self.store.update(cid, actual['algoStatus'], raw_order(actual), transaction=db)
                 self.book.close_session(s,flat_verified=True,orders_terminal=True,_db=db)
         else:self._save(s)
@@ -1706,7 +1704,7 @@ class SingleRunner(ExecutionRunner):
         native_failures = [] if not execute and not restoring else None
         strategy_marks = [] if not restoring and entry['status']=='FILLED' else None
         exposure = self._exposure(s, entry, algos, observed_orders, exit_orders=exit_orders,
-                                  focused=self.focused_monitor and not (restoring or growing or protection_only),
+                                  focused=self.management_scope == 'symbol' and not (restoring or growing or protection_only),
                                   recovering=restoring, native_listing=native_listing,
                                   native_failures=native_failures, strategy_marks=strategy_marks)
         amount = exposure.amount

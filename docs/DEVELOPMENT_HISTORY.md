@@ -1,5 +1,49 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 75. tur çevrimdışı kapanış kanıtı
+
+İşçi durduğunda hesap görüntüsü yenilenemiyor, eski onay uyarısı doğrulanmış kapanışı örtüyordu. [Durum okuması](../agentrader/application/queries.py) onay ve önizlemeyi aynı hesapta kapalı SINGLE oturumu, tam dolum ve bırakılmış rezervle eşleştiriyor. [Ekran](../frontend/src/trading/BotRecords.tsx) ilk yanıtı koruyup son doğrulanmış sonucu ayrıca gösteriyor. [Kabul](VERIFICATION_STATUS.md#75-tur--işçi-durduğunda-kapanış-kaydı).
+
+## 16 Aralık 2026 · 74. tur işçi devri
+
+[Chrome ve süreç kabulünde](VERIFICATION_STATUS.md#74-tur--işçi-devri) satıştan sonra kesilen işçinin iki korumasını yeni süreç temizledi. Aynı kapanış tarayıcıya yansıdı. Tek çevrimden sonra işçi kapalı kalırsa ekranda inceleme uyarısı sürüyor.
+
+## 16 Aralık 2026 · 73. tur manuel kapanış testleri
+
+Normal ve yanıtı kayıp kapanış aynı satış ve temizlik kontrollerini kullanıyor. [Yeni senaryoda](VERIFICATION_STATUS.md#73-tur--manuel-kapanış-testleri) 0,0007 BTC satışı dolduktan sonra iki koruma hâlâ açıkken aynı komut tekrar sunuldu. Ek yazım olmadı. İzleme iki korumayı iptal edince aynı alt emirle APPLIED doğrulandı.
+
+## 16 Aralık 2026 · 72. tur stop testleri
+
+Zaman aşımından sonraki yazım sayısını referans almak, ilk denemedeki tekrarları gizliyordu. [Beş yenileme senaryosu](../tests/protection/test_stop_recovery.py) artık ilk gönderimden önce başlayan aynı yazım günlüğünü kontrol ediyor. Alt emir dolumuna geciken hedef iptali eklendi. [Deney sonuçları](VERIFICATION_STATUS.md#72-tur--stop-testleri).
+
+## 16 Aralık 2026 · 71. tur stop yenilemesi
+
+[Doğrulanmış kapanış](../agentrader/bot/single_runner.py) iptal kaydı olmayan korumalarda yalnız NEW durumunu güncelliyordu. Yanıtı kayıp stop hemen dolduğunda kapalı oturumda UNKNOWN kalıyordu. Aynı işlem içinde doğrulanmış terminal sonuç SUBMITTING ve UNKNOWN kayıtlarına da yazılıyor. [Kabul](VERIFICATION_STATUS.md#71-tur--stop-yenilemesi).
+
+## 16 Aralık 2026 · 70. tur giriş kilidinde geç dolum
+
+Duraklama ACTIVE fazını değiştirmediğinden [sahiplik denetimi](../agentrader/bot/account_ownership.py) geç dolumda bozuk eşin stopunu da arıyordu. Giriş kilidi ve hedefin duraklama kaydı birlikte mevcutken aynı oturum doğrulaması kullanılabiliyor. [İzleme kaydı](../agentrader/shared/state.py) kapanış bildirimi ve kalıcı kapalı oturum eşleşince önceki koruma uyarısının güncel sonucu örtmesini engelliyor. [Yerel sonuçlar](VERIFICATION_STATUS.md#70-tur--kilitte-geç-dolum).
+
+## 16 Aralık 2026 · 69. tur karma oturumlar
+
+[Sahiplik denetiminde](../agentrader/bot/account_ownership.py) oturumların tamamının SINGLE olması koşulu, farklı semboldeki grid hatasını azaltma komutuna taşıyordu. Aynı doğrulama şimdi kimliği ve hesabı eşleşen ayrı sembolleri yönetim sırasında ayırıyor. Gridler giriş durdurma ve kapanışta aynı kontrolü kullanıyor. Hesap kilidi DRAINING aşamasını doğrudan satışa çevirdiği için iki yürütücünün geçiş koşulu düzeltildi. [Kabul ve sınırlar](VERIFICATION_STATUS.md#69-tur--karma-oturumlar).
+
+## 16 Aralık 2026 · 68. tur çoklu SINGLE izlemesi
+
+Her sembolü yönetirken diğerlerinin emir ve dolumlarını yeniden doğrulamak, tek stop kaybını sağlıklı oturumun incelemesine taşıyordu. [İşçi](../agentrader/application/bot_worker.py) ve operatör azaltmaları artık aynı [sahiplik kontrolünü](../agentrader/bot/account_ownership.py) ilgili oturum için çalıştırıyor. Tekrarlı emir listesi çağrısı kaldırıldı. Kritik eş, kapanmış oturumun komut kaydını süresiz bekletiyordu. Mevcut uzlaştırma sırası yalnız kapanmış ve rezervi çözülmüş kayıtlar için bu durumda da çalışıyor. [Deney ve sınırlar](VERIFICATION_STATUS.md#68-tur--eş-oturumlar).
+
+## 16 Aralık 2026 · 67. tur gönderim öncesi ret
+
+[SINGLE girişinde](../agentrader/bot/single_runner.py) kesin ret sınıflandırması hazırlıktan sonra bitiyordu. Rezerv reddi genel işçi yoluna düşüyordu. Mevcut hata işleyicisi artık geri alınan rezerv işlemini de kapsıyor. Emir kaydı ve gönderim bu sınırın dışında kaldı. [Kuyruk ve tarayıcı kabulü](VERIFICATION_STATUS.md#67-tur--rezerv-reddi) geçti.
+
+## 16 Aralık 2026 · 66. tur risk rezervi
+
+Önizleme güncel basamakları seçiyor, rezerv eski oranı okuyordu. [Rezerv defteri](../agentrader/bot/reservations.py) iki kararda aynı seçimi kullanıyor. Açık eş varken mevcut basamak sorgusu portföyü getiriyor. Veritabanı işlemi içinde yeni ağ çağrısı yok. [İki yönlü karşı örnek](VERIFICATION_STATUS.md#66-tur--portföy-basamakları) izinli giriş ve erken ret ayrımını gösteriyor.
+
+## 16 Aralık 2026 · 65. tur Chrome GTC iptali
+
+`ecaf123` ile uzak GTC gönderimi ve seçilen emrin iptali [Demo'da doğrulandı](VERIFICATION_STATUS.md#65-tur--gtc-ve-iptal). Günlük sıfır dolumu doğru gösterdi. Seçili iptal komutu ile otomatik iptal gerekçesi farklı kayıtlarda olduğundan kullanıcı talebi görünmedi. Yerel düzeltme, kapanmış girişin mevcut gerekçesi yoksa bağlantılı komutun hesap, sahip, sembol, emir kimliği ve kesin sonucunu denetliyor. Borsa çağrısı eklenmedi.
+
 ## 16 Aralık 2026 · 64. tur SINGLE LIMIT fiyatı
 
 `1cd166c` tabanında [web planı](../agentrader/application/bot_engine.py) bekleyen fiyat iznini yalnız GTX için üretiyordu. Mark 80.000 ve tolerans 50 baz puanken 79.000 alış ve 81.000 satış, varsayılan LIMIT, GTC ve GTD için önizlemede reddedildi. [Plan doğrulamasıyla](../agentrader/bot/plan_v2.py) üretim aynı uygunluk kuralını kullanıyor. [Ön kontrol](../agentrader/bot/v2_preflight.py) onaylı limit fiyatını koruyor. [Yerel karşı örnekler](VERIFICATION_STATUS.md#64-tur--limit-fiyatı) dış kabulden ayrı tutuluyor.

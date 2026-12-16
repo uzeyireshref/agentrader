@@ -671,7 +671,7 @@ class GridRunner(ExecutionRunner):
         info=next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols']if i['symbol']==s['symbol'])
         sign=1 if s['plan']['direction']=='LONG'else -1
         self._advance_grid_trailing(s,amount,mark,info)
-        if (self._protection_crossed(s, price) or self.store.halt_reason()
+        if (self._protection_crossed(s, price) or (s['phase']=='ACTIVE' and self.store.halt_reason())
                 or self._bad_grid_algos(s,algos)):
             self._stop(s,'Stop/hedef/süre/yetki veya koruma durumu grid girişlerini durdurdu.')
         if s['phase']=='ACTIVE' and (self.service.entry_deadline(self._scope(s), first=False).remaining()<=0

@@ -111,6 +111,8 @@ class ReservationBook:
             ):
                 from agentrader.bot.preflight_errors import PreflightRejection
                 raise PreflightRejection('LIQUIDATION_UNAVAILABLE', 'Etkin izole rezervin bakım basamakları kanıtlanmadı.')
+            if snapshot.get('portfolio_brackets') is not None:
+                combined = self._current_tiers(combined, snapshot)
             risk = evaluate_portfolio(combined, capacity, snapshot['daily_loss'],
                                       snapshot['observed_at'], self.clock(), limits,
                                       collateral_valuation_verified=True)
@@ -118,18 +120,16 @@ class ReservationBook:
                        (reservation_id, self.account_ref, canonical(body), digest(body), 'RESERVED'))
         return {'reservation_id': reservation_id, 'state': 'RESERVED', 'duplicate': False, 'risk': risk}
 
-    def evaluate(self,snapshot,limits,*,exchange=None,extra_exposures=(),standalone_symbol=None):
-        """Keep all exposures and fees until terminal proof."""
+    @staticmethod
+    def _current_tiers(combined, snapshot, exchange=None):
         from agentrader.bot.brackets import select_bracket, symbol_brackets
-        combined, capacity = self._combined(self.store.db,snapshot,extra_exposures)
-        if not combined:raise ValueError('Hesap risk rezervi gerekli.')
         observed_symbol=snapshot.get('symbol_info',{}).get('symbol')
         observed_ladder=snapshot.get('brackets')
-        if exchange is not None or observed_ladder:
+        portfolio=snapshot.get('portfolio_brackets')
+        if exchange is not None or observed_ladder or portfolio is not None:
             tiers={}
             ladders={observed_symbol:observed_ladder} if observed_ladder and any(e.symbol==observed_symbol for e in combined) else {}
             missing=sorted({e.symbol for e in combined}-ladders.keys())
-            portfolio=snapshot.get('portfolio_brackets')
             if missing and (portfolio is not None or exchange is not None):
                 if portfolio is None:
                     portfolio=exchange.get('/fapi/v1/leverageBracket',{'symbol':missing[0]} if len(missing)==1 else None)
@@ -145,6 +145,13 @@ class ReservationBook:
                 if e.symbol in tiers else e
                 for e in combined
             ]
+        return combined
+
+    def evaluate(self,snapshot,limits,*,exchange=None,extra_exposures=(),standalone_symbol=None):
+        """Keep all exposures and fees until terminal proof."""
+        combined, capacity = self._combined(self.store.db,snapshot,extra_exposures)
+        if not combined:raise ValueError('Hesap risk rezervi gerekli.')
+        combined = self._current_tiers(combined, snapshot, exchange)
         if standalone_symbol is not None:
             own=[e for e in combined if e.symbol==standalone_symbol]
             if len(own)!=1:raise ValueError('Grid yenilemesi için tek bağlı sembol rezervi gerekli.')

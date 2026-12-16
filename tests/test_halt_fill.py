@@ -7,6 +7,50 @@ from agentrader.application.bot_engine import BotEngine
 from agentrader.application.bot_worker import monitor
 from agentrader.shared.exchange import ExchangeError
 from agentrader.bot.risk import number
+from types import SimpleNamespace
+
+
+@pytest.mark.parametrize('neutral',[False,True])
+def test_paused_grid_late_fill_with_missing_peer_stop(neutral):
+    from test_multi_session import MultiSessionTests
+    from test_neutral import NeutralTests
+    case=NeutralTests() if neutral else MultiSessionTests()
+    case.setUp()
+    try:
+        if neutral:
+            sid,_,peer=case._neutral_with_single()
+        else:
+            case.wide_limits()
+            peer=case.open('ETHUSDT')
+            case.x.limit_pending=True
+            case.runner,sid=case.open_grid('BTCUSDT')
+        x=case.x
+        x.mutation_sequence=0
+        engine=BotEngine(SimpleNamespace(owner=case.service.owner),x,case.store,case.limits)
+        del x.algos[next(k for k,a in x.algos.items() if a['symbol']=='ETHUSDT' and a['type']=='STOP_MARKET')]
+        for algo in x.algos.values():
+            if algo['symbol']=='BTCUSDT':
+                algo.update(algoStatus='EXPIRED',updateTime=algo['updateTime']+1)
+        cid=next(r['proposal']['params']['newClientOrderId'] for r in case.store.active_session(sid)['orders'] if r['kind']=='OPEN')
+        start=len(x.calls)
+        monitor(engine,{},first_session=peer)
+        assert case.store.halt_reason() and x.orders[cid]['status']=='NEW'
+        x.fill(cid)
+        quantity=x.amounts['BTCUSDT']
+        assert quantity>0
+        for _ in range(6):
+            monitor(engine,{},first_session=peer)
+        sale,=[p for m,_,p in x.calls[start:] if m=='POST']
+        assert (sale['symbol'],sale['type'],sale['side'],number(sale['quantity']))==('BTCUSDT','MARKET','SELL',quantity)
+        assert x.amounts=={'BTCUSDT':0,'ETHUSDT':number('.0007')}
+        assert case.runner.book.state(sid)=='RELEASED' and case.runner.book.state(peer)=='COMMITTED'
+        assert case.store.halt_reason() and case.store.active_session(sid) is None
+        assert case.store.db.execute("SELECT json_extract(value,'$.state') FROM control WHERE name=?",
+                                     ('runtime_health:'+sid,)).fetchone()[0]=='CLOSED'
+    finally:
+        case.tearDown()
+
+
 @pytest.mark.parametrize('strategy', ['single','grid','neutral'])
 @pytest.mark.parametrize('race', ['before_listing','partial','lost_cancel','foreign_uncertainty'])
 def test_paused_worker_reconciles_filled_opener(strategy,race):

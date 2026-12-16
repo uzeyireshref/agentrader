@@ -9,18 +9,21 @@ type JobsProps = {
 export function JobRecords({receipts, onDetail}: JobsProps) {
   return (
     <>
-      {receipts.map(({j, close, live, closed, submitted, resolved}) => {
+      {receipts.map(({j, close, live, closed, submitted, resolved, recorded}) => {
         const cancellation = closed && cancellationText(closed);
         const observation = live && live.entry_observation?.status !== 'UNKNOWN' && entryReceipt(live);
         const problem = !resolved && jobProblem(j);
         return (
         <article className="bot-live-session" key={j.job_id}>
-          <strong>{jobNames[j.action] ?? j.action}{j.action === 'CONFIRM' && j.state === 'SUCCEEDED' && !close && !cancellation && !observation && ' · İlk yanıt'}</strong>
+          <strong>{jobNames[j.action] ?? j.action}{j.action === 'CONFIRM' && j.state === 'SUCCEEDED' && !close && !recorded && !cancellation && !observation && ' · İlk yanıt'}</strong>
           {observation ? <p role="status"><strong>{live?.symbol}</strong> · {observation}</p> :
           cancellation ? <p role="status"><strong>{closed?.plan.symbol}</strong> · {cancellation}</p> :
-          close && j.state === 'SUCCEEDED' ? null : <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
+          (close || recorded) && j.state === 'SUCCEEDED' ? null : <span className="bot-job-state" data-state={submitted ? "RECEIPT" : j.state}>
             {j.state === 'NEEDS_REVIEW' && resolved ? 'İlk yanıt alınamadı. Kapanış doğrulandı.' : submitted ? 'Giriş emri gönderildi. Gerçekleşme bu yanıtla doğrulanmadı.' : jobOutcome(j)}
           </span>}
+          {recorded && <p>Güncel kapanış sonucu · Son doğrulanmış kayıt. Emir tamamen gerçekleşti. Risk rezervi bırakıldı.
+            <small>{recorded}</small>
+          </p>}
           {close && <p>
             {(close.operation ?? close.request?.operation) === 'REDUCE_POSITION' ? 'Güncel azaltma sonucu' : 'Güncel kapanış sonucu'} · {commandOutcome(close.state,close.close_phase)} {closePhase(close)}
             <small>{close.command_id}</small>

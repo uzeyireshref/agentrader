@@ -19,6 +19,7 @@ export type BotJob<T = unknown> = {
 };
 export type BotStatus = {
   settled_reductions?: string[];
+  recorded_closes?: Record<string, string>;
   progress?:{phase:string;updated_at:number}|null;
   enabled: boolean;
   worker: string;

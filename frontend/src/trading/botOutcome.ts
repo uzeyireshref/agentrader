@@ -57,6 +57,7 @@ export function cancellationText(plan: PlanRow): string | undefined {
   const entry = plan.canceled_entry;
   if (!entry || plan.state !== 'CLOSED' || !plan.released_session_id) return;
   const reasons = new Map([
+    ['OPERATOR', 'Seçili giriş emri için kullanıcı iptal talebi onaylandı.'],
     ['DEADLINE', 'Planın giriş süresi dolduğu veya süre doğrulanamadığı için bot iptal istedi.'],
     ['OUT_OF_RANGE', 'Fiyat veya emir süresi plan koşullarının dışına çıktığı için bot iptal istedi.'],
     ['REVOKED', 'Giriş yetkisi geçerliliğini kaybettiği için bot iptal istedi.'],
@@ -136,7 +137,7 @@ export function jobReceipts(jobs: BotJob[], snapshot: BotSnapshot | null, status
   const reductionsByJob = new Map(snapshot?.commands.filter(c => c.confirmation_id).map(c => [c.confirmation_id, c]));
   const receipts = jobs.map(j => {
     const confirm = j.action === 'CONFIRM';
-    const close = confirm && snapshot && snapshot.observed_at >= j.updated_at ? reductionsByJob.get(j.job_id) : undefined;
+    const current = confirm && snapshot && snapshot.observed_at >= j.updated_at ? reductionsByJob.get(j.job_id) : undefined;
     const result = j.result as {state?:string;session_id?:string}|null;
     const submitted = confirm && j.state === 'SUCCEEDED' && (j.result_state ?? result?.state) === 'ENTRY_SUBMITTED';
     const interrupted = confirm && j.state === 'NEEDS_REVIEW' &&
@@ -145,13 +146,18 @@ export function jobReceipts(jobs: BotJob[], snapshot: BotSnapshot | null, status
     const live = sid || interrupted ? snapshot?.sessions.find(s => interrupted ? s.confirmation_id === j.job_id : s.session_id === sid) : undefined;
     const closed = sid || interrupted ? snapshot?.plans.find(p => p.state === 'CLOSED' && p.released_session_id &&
       (interrupted ? p.confirmation_id === j.job_id : p.released_session_id === sid)) : undefined;
+    const archived = confirm && (interrupted || j.state === 'SUCCEEDED') && status?.worker === 'NOT_READY'
+      ? status.recorded_closes?.[j.job_id] : undefined;
+    const recorded = archived && /^cmd-[a-f0-9]{40}$/.test(archived) && (!current ||
+      (current.command_id === archived && ['UNKNOWN','SUBMITTING'].includes(current.state))) ? archived : undefined;
+    const close = recorded ? undefined : current;
     const confirmedClose = close?.request?.operation === 'CLOSE_POSITION' && close.state === 'APPLIED' && close.source_plan_state === 'CLOSED'
       && snapshot?.plans.some(p => p.state === 'CLOSED' && p.released_session_id && p.released_session_id === close.request.parameters?.session_id);
     const protectedFill = interrupted && live?.entry_observation?.status === 'FILLED' &&
       live.state === 'PROTECTED' && !live.monitor_paused && live.runtime_health?.state === 'MANAGING' &&
       status?.monitors?.some(m => m.session_id === live.session_id && !m.monitor_paused && m.monitor.health === 'FRESH');
-    const resolved = confirmedClose || protectedFill || (interrupted && !!closed);
-    return {j, close, live, closed, submitted, resolved};
+    const resolved = confirmedClose || protectedFill || (interrupted && !!closed) || !!recorded;
+    return {j, close, live, closed, submitted, resolved, recorded};
   });
   const reviewJobs = receipts.filter(({j,resolved}) => j.state === 'NEEDS_REVIEW' && !resolved).map(({j}) => j);
   const latestReview = reviewJobs.reduce<BotJob | undefined>((last, job) =>

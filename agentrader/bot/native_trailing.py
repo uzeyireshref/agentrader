@@ -35,6 +35,11 @@ def bound_session(store,sid,account_ref,owner):
     if row is None:raise ValueError('Trailing oturumu bulunamadı.')
     s=json.loads(row['body']);ref=s['plan_ref']
     plan=store.db.execute('SELECT * FROM plan_versions WHERE plan_id=? AND version=?',(ref['plan_id'],ref['version'])).fetchone()
+    return verify_session_binding(s,plan,sid,account_ref,owner)
+
+
+def verify_session_binding(s,plan,sid,account_ref,owner):
+    ref=s['plan_ref']
     if (s.get('engine')!='v2' or s.get('account_ref')!=account_ref or plan is None or plan['owner']!=owner or
             plan['digest']!=ref['digest'] or digest(s['plan'])!=ref['digest'] or plan['session_id']!=sid or
             plan['action_id']!=s['entry_id'] or s['plan']['execution']['strategy']!='SINGLE'):

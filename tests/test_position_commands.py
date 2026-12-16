@@ -384,9 +384,42 @@ class PositionCommandTests(unittest.TestCase):
         self.assert_long('.0005')
 
     def test_close_releases_only_after_flat_and_terminal_protection(self):
+        self.check_full_close(lost=False)
+
+    def test_lost_close_reopens_without_another_sale(self):
+        self.check_full_close(lost=True)
+
+    def check_full_close(self, *, lost):
         original = {a['clientAlgoId'] for a in self.x.get('/fapi/v1/openAlgoOrders')}
         self.assertEqual(len(original), 2)
+        start = len(self.x.calls)
+        self.x.lost = lost
         prepared, receipt = self.execute(CLOSE)
+        cid = prepared['command_id']
+        method, path, sale = self.x.calls[start]
+        self.assertEqual((method, path, sale['symbol'], sale['side'], sale['type'], sale['quantity'], sale['reduceOnly']),
+                         ('POST', '/fapi/v1/order', 'BTCUSDT', 'SELL', 'MARKET', '0.0007', 'true'))
+        child = self.x.orders[sale['newClientOrderId']]['orderId']
+        if lost:
+            self.assertEqual(len(self.x.calls), start + 1)
+            self.assertEqual(self.runner.book.state(self.sid), 'COMMITTED')
+            self.assertEqual((receipt['state'], receipt['close_phase']), ('UNKNOWN', 'FULL_FILL'))
+            self.assertIs(receipt['result']['automatic_resend'], False)
+            self.assertEqual(receipt['result']['child_order_id'], child)
+            self.assertEqual(self.x.amounts['BTCUSDT'], 0)
+            self.assertEqual({a['clientAlgoId'] for a in self.x.get('/fapi/v1/openAlgoOrders')}, original)
+            self.reopen_execution()
+            replay = self.commands.apply(cid, prepared['digest'], execute=True)
+            self.assertEqual((replay['duplicate'], replay['state']), (True, 'UNKNOWN'))
+            self.assertEqual(self.commands.reconcile(cid)['state'], 'UNKNOWN')
+            self.assertEqual(len(self.x.calls), start + 1)
+            self.assertEqual(self.runner.book.state(self.sid), 'COMMITTED')
+            self.assertEqual(self.runner.manage(self.sid, True)['state'], 'CLOSED')
+            receipt = self.commands.reconcile(cid)
+        self.assertEqual(receipt['result']['child_order_id'], child)
+        self.assertIs(receipt['result']['automatic_resend'], False)
+        self.assertCountEqual([(m, path, p.get('clientAlgoId')) for m, path, p in self.x.calls[start+1:]],
+                              [('DELETE', '/fapi/v1/algoOrder', key) for key in original])
         self.assertEqual(receipt['state'], 'APPLIED')
         self.assertEqual(receipt['result']['source_plan_state'], 'CLOSED')
         self.assertEqual(self.x.amounts['BTCUSDT'], 0)
@@ -451,8 +484,7 @@ class PositionCommandTests(unittest.TestCase):
         self.assertIsNone(self.store.halt_reason())
         self.assertEqual(self.commands.show(prepared['command_id'])['state'],'UNKNOWN')
         self.assertEqual(self.runner.book.state(eth),'COMMITTED')
-        self.store.close()
-        self.store = StateStore(self.path)
+        self.reopen_execution()
         settings = WebSettings(application_database=self.path.with_name('web.db'), execution_database=self.path,
                                market_database=self.path.with_name('market.db'), owner=self.owner,
                                token='t'*40, bot_enabled=True)
@@ -469,11 +501,11 @@ class PositionCommandTests(unittest.TestCase):
 
         with patch.object(self.x, 'get', side_effect=missing_child):
             run_bot_worker(settings, execute=True, once=True, factory=factory)
-        unresolved = ExchangeCommands(self.x, self.store, self.owner).show(prepared['command_id'])
+        unresolved = self.commands.show(prepared['command_id'])
         self.assertEqual((unresolved['state'], unresolved['close_phase']), ('UNKNOWN', 'UNRESOLVED_CHILD'))
         self.assertEqual(self.x.calls, writes)
         run_bot_worker(settings, execute=True, once=True, factory=factory)
-        result = ExchangeCommands(self.x, self.store, self.owner).show(prepared['command_id'])
+        result = self.commands.show(prepared['command_id'])
         self.assertEqual((result['state'], result['result']['phase']), ('APPLIED', 'FULL_FILL'))
         self.assertTrue(self.store.active_session(eth))
         self.assertEqual(self.x.calls, writes)
@@ -609,6 +641,7 @@ class PositionCommandTests(unittest.TestCase):
         prepared, result = self.execute(request=request)
         self.assertEqual([m for m,_,_ in self.x.calls[start:]], ['POST'])
         self.assertEqual(result['state'],'UNKNOWN')
+        self.assertIsNone(self.commands.pending_reduction('',closed_only=True))
         cid = self.commands.pending_reduction('')
         self.assertEqual(cid,prepared['command_id'])
         return cid, start, self.x.orders[self.changes()[0]['newClientOrderId']]

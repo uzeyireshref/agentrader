@@ -1287,7 +1287,17 @@ class BotTerminalTests(unittest.TestCase):
         self.check_resting_limit({'tif':'GTX'}, 'GTX')
 
     def test_default_limit_preserves_exact_price_through_confirm(self):
-        self.check_resting_limit(None, 'GTC')
+        from agentrader.application.bot_worker import monitor
+        cid = self.check_resting_limit(None, 'GTC')
+        monitor(self.engine, {})
+        self.job('PREVIEW_COMMAND', dict(operation='CANCEL_SELECTED_ORDERS', scope={'symbol':'BTCUSDT'},
+            parameters=dict(include_foreign=False, targets=[dict(namespace='NORMAL', client_id=cid)])), 'cancel-preview')
+        self.consent(self.process(), 'cancel-limit')
+        self.assertEqual(self.process(True)['result']['state'], 'APPLIED')
+        monitor(self.engine, {})
+        self.assertEqual(self.x.orders[cid]['status'], 'CANCELED')
+        plan, = self.engine.snapshot('BTCUSDT')['plans']
+        self.assertEqual(plan['canceled_entry']['reason'], 'OPERATOR')
 
     def check_resting_limit(self, options, tif):
         from types import SimpleNamespace
@@ -1309,6 +1319,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertEqual((resting['status'], resting['clientOrderId']), ('NEW', order['newClientOrderId']))
         self.assertEqual(self.x.amount, 0)
         self.assertEqual(self.store.intent(resting['clientOrderId'])['state'], 'NEW')
+        return resting['clientOrderId']
 
     def test_single_session_write_failure_leaves_no_approval_or_symbol_lock(self):
         draft, _ = self.plan_fixture()

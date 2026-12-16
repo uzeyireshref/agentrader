@@ -18,6 +18,81 @@ from agentrader.shared.runtime import monitor_session, supervise_session
 from agentrader.shared.state import StateStore
 
 
+@pytest.mark.parametrize('short, hedge, loss', [
+    (False, False, None), (True, False, None), (True, True, None),
+    (False, False, 'algo_timeout'), (False, False, 'cancel_timeout'),
+])
+def test_break_even_handover(case, short, hedge, loss):
+    x = case.x
+    if hedge:
+        case.plan['position_mode'] = case.snap['position_mode'] = 'hedge'
+        x.hedge = True
+    sid = case.break_even_plan(short=short)
+    old = next(k for k, a in x.algos.items() if a['type'] == 'STOP_MARKET')
+    start = len(x.calls)
+    if loss:
+        setattr(x, loss, True)
+        with pytest.raises(ExchangeError) as error:
+            case.runner.manage(sid, True)
+        assert error.value.delivery_status == 'UNKNOWN'
+        if loss == 'algo_timeout':
+            assert x.algos[old]['algoStatus'] == 'NEW'
+            case.restart()
+    assert case.runner.manage(sid, True)['state'] == 'STOP_MOVED'
+    assert [(m, path) for m, path, _ in x.calls[start:]] == [('POST', ALGO), ('DELETE', ALGO)]
+    new, cancel = (p for _, _, p in x.calls[start:])
+    assert case.runner.manage(sid, True)['state'] == 'MANAGING'
+    assert len(x.calls) == start + 2
+    assert cancel['clientAlgoId'] == old and x.algos[old]['algoStatus'] == 'CANCELED'
+    assert [k for k, a in x.algos.items() if a['type'] == 'STOP_MARKET' and a['algoStatus'] == 'NEW'] == [new['clientAlgoId']]
+    assert new['side'] == ('BUY' if short else 'SELL')
+    assert new['triggerPrice'] == '80000' and new['quantity'] == '0.0004'
+    if hedge:
+        assert new['positionSide'] == 'SHORT' and 'reduceOnly' not in new
+    else:
+        assert new['reduceOnly'] == 'true'
+    assert case.runner.book.state(sid) == 'COMMITTED'
+
+
+@pytest.mark.parametrize('delayed', [False, True])
+def test_lost_break_even_fills_before_restart_and_reconciles_on_close(case, monkeypatch, delayed):
+    sid = case.break_even_plan()
+    x = case.x
+    start = len(x.calls)
+    x.algo_timeout = True
+    with pytest.raises(ExchangeError):
+        case.runner.manage(sid, True)
+    cid = case.runner._session(sid)['stop_transitions'][-1]['proposal']['params']['clientAlgoId']
+    assert [(m, path, p['clientAlgoId']) for m, path, p in x.calls[start:]] == [('POST', ALGO, cid)]
+    stop = x.algos[cid]
+    target = next(a for a in x.algos.values() if a['type'] == 'TAKE_PROFIT_MARKET')
+    child = x.request('POST', '/fapi/v1/order', dict(symbol='BTCUSDT', side='SELL',
+        positionSide='BOTH', type='MARKET', quantity='0.0004', newClientOrderId='native'))
+    stop.update(algoStatus='FINISHED', actualOrderId=str(child['orderId']), updateTime=2)
+    assert x.amount == 0
+    start = len(x.calls)
+    if delayed:
+        request = x.request
+
+        def defer(method, path, params):
+            if method == 'DELETE' and params.get('clientAlgoId') == target['clientAlgoId']:
+                x.calls.append((method, path, params))
+                raise ExchangeError('cancel timeout', delivery_status='UNKNOWN')
+            return request(method, path, params)
+
+        monkeypatch.setattr(x, 'request', defer)
+        for _ in range(2):
+            assert case.restart().manage(sid, True)['state'] == 'CLEANUP_REQUIRED'
+            assert target['algoStatus'] == 'NEW' and case.runner.book.state(sid) == 'COMMITTED'
+        target.update(algoStatus='CANCELED', updateTime=target['updateTime'] + 1)
+    assert case.restart().manage(sid, True)['state'] == 'CLOSED'
+    assert case.runner.book.state(sid) == 'RELEASED'
+    assert case.store.intent(cid)['state'] == 'FINISHED'
+    assert target['algoStatus'] == 'CANCELED'
+    assert all(m == 'DELETE' for m, _, _ in x.calls[start:])
+    assert sum(p['clientAlgoId'] == target['clientAlgoId'] for _, _, p in x.calls[start:]) == 1
+
+
 @pytest.mark.parametrize('detail_status', ['CANCELED', 'EXPIRED'])
 @pytest.mark.parametrize('entrypoint', ['runner', 'guardian'])
 def test_unconfirmed_terminal_sl_does_not_authorize_exit(case, detail_status, entrypoint):

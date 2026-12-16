@@ -136,24 +136,23 @@ class MultiSessionTests(unittest.TestCase):
         p=self.authorize(symbol)
         return self.runner.open(p['plan_id'],1,True)['session_id']
 
-    def _worker_pair(self):
+    def _web_settings(self):
         from agentrader.application.settings import WebSettings
+        return WebSettings(application_database=self.path.with_name('app.db'),execution_database=self.path,
+                             market_database=self.path.with_name('market.db'),owner='local:test',token='a'*40,bot_enabled=True)
+
+    def _worker_pair(self):
         self.open('BTCUSDT')
         target=self.open('ETHUSDT')
         self.x.mutation_sequence=0
-        settings=WebSettings(application_database=self.path.with_name('app.db'),execution_database=self.path,
-                             market_database=self.path.with_name('market.db'),owner='local:test',token='a'*40,bot_enabled=True)
-        return settings,target
+        return self._web_settings(),target
 
-    def test_halted_close_settles_paused_target_without_reopening_entries(self):
+    def _review_close(self,settings,sid):
         from contextlib import nullcontext
-        from unittest.mock import patch
         from agentrader.application.bot_engine import BotEngine
         from agentrader.application.bot_inbox import BotInbox
         from agentrader.application.bot_worker import run_bot_worker
         from agentrader.application.service import ApplicationService
-        from agentrader.shared.transport import remaining_budget, RequestBudgetExpired
-        settings,sid=self._worker_pair()
         ApplicationService(settings).initialize()
         inbox=BotInbox(settings)
         def turn(action,**payload):
@@ -161,6 +160,27 @@ class MultiSessionTests(unittest.TestCase):
             return run_bot_worker(settings,execute=True,once=True,
                 factory=lambda s:nullcontext(BotEngine(s,self.x,self.store,self.limits)))['result']
         review=turn('PREVIEW_COMMAND',operation='CLOSE_POSITION',scope={'symbol':'ETHUSDT'},parameters={'session_id':sid})
+        return turn,inbox,review
+
+    def test_closed_peer_settles_while_other_stop_is_missing(self):
+        settings,sid=self._worker_pair()
+        del self.x.algos[next(k for k,a in self.x.algos.items() if a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET')]
+        count=len(self.x.calls)
+        turn,inbox,review=self._review_close(settings,sid)
+        result=turn('CONFIRM',review_id=inbox.recent()[0]['job_id'],review_digest=review['review_digest'],
+                    account_ref=review['account_ref'],execute_demo=True)
+        self.assertEqual(self.store.db.execute('SELECT state FROM exchange_commands WHERE command_id=?',
+                                               (result['command_id'],)).fetchone()[0],'APPLIED')
+        self.assertEqual(sum(m=='POST' for m,_,_ in self.x.calls[count:]),1)
+        self.assertEqual(self.runner.book.state(sid),'RELEASED')
+        self.assert_flat('ETHUSDT')
+        self.assertTrue(self.store.halt_reason())
+
+    def test_halted_close_settles_paused_target_without_reopening_entries(self):
+        from unittest.mock import patch
+        from agentrader.shared.transport import remaining_budget, RequestBudgetExpired
+        settings,sid=self._worker_pair()
+        turn,inbox,review=self._review_close(settings,sid)
         self.store.halt('monitor failed')
         with self.store.db:
             self.store.db.execute('INSERT INTO control VALUES(?,?)',('bot_monitor_paused:'+sid,'{"reason":"RECONCILIATION_REQUIRED"}'))
@@ -195,6 +215,12 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(self.store.halt_reason(),'monitor failed')
         self.assertEqual(self.runner.book.state(sid),'RELEASED')
         self.assertEqual([s['symbol'] for s in self.store.sessions()],['BTCUSDT'])
+
+        confirmation = next(j for j in inbox.recent() if j['action']=='CONFIRM')
+        self.assertEqual(inbox.status()['recorded_closes'], {confirmation['job_id']:result['command_id']})
+        with self.store.db as db:
+            db.execute("UPDATE risk_reservations SET state='COMMITTED' WHERE reservation_id=?", (sid,))
+        self.assertFalse(inbox.status()['recorded_closes'])
 
     def test_idle_worker_wakes_for_new_job_and_checks_account_before_claim(self):
         scans = self._idle_scans(halted=False)
@@ -248,6 +274,12 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual([s['status'] for s in self.store.sessions()],['PROTECTED']*2)
         return scans
 
+    def _eth_draft(self):
+        return dict(symbol='ETHUSDT',kind='SINGLE',side='Long',entry='80000',stop='78000',
+                     target='84000',amount='60',orderType='LIMIT',
+                     execution=dict(leverage='20',margin='CROSSED',positionMode='one-way',
+                                    condition='IMMEDIATE',trigger='80000',driftBps='50'))
+
     def test_web_preview_checks_existing_reservation_before_consent_without_income(self):
         from types import SimpleNamespace
         from agentrader.application.bot_engine import BotEngine
@@ -261,10 +293,7 @@ class MultiSessionTests(unittest.TestCase):
                 raise AssertionError('unused history')
             return original(path, params)
         self.x.get = read
-        draft = dict(symbol='ETHUSDT',kind='SINGLE',side='Long',entry='80000',stop='78000',
-                     target='84000',amount='60',orderType='LIMIT',
-                     execution=dict(leverage='20',margin='CROSSED',positionMode='one-way',
-                                    condition='IMMEDIATE',trigger='80000',driftBps='50'))
+        draft=self._eth_draft()
         engine = BotEngine(SimpleNamespace(owner='local:test'), self.x, self.store,
                            replace(self.limits, max_positions=1))
         with self.assertRaises(PreflightRejection) as caught:
@@ -284,6 +313,46 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual(changed.exception.reason,'BRACKET_LIMIT')
         self.assertEqual(self.x.calls, before)
         self.assertEqual(self.runner.book.state(sid), 'COMMITTED')
+
+    def test_web_peer_tier_change_before_consent(self):
+        from agentrader.application.bot_engine import BotEngine
+        from contextlib import nullcontext
+        from agentrader.application.bot_inbox import BotInbox
+        from agentrader.application.bot_worker import process_bot_once
+        from agentrader.application.service import ApplicationService
+        sid=self.open('BTCUSDT')
+        before=list(self.x.calls)
+        draft=self._eth_draft()
+        settings=self._web_settings()
+        ApplicationService(settings).initialize()
+        inbox=BotInbox(settings)
+        engine=BotEngine(settings,self.x,self.store,self.limits)
+        def turn(action,rid,**payload):
+            inbox.accept(dict(request_id=rid,action=action,payload=payload))
+            return process_bot_once(inbox,execute=True,factory=lambda s:nullcontext(engine))
+        def confirm(review,rid):
+            r=review['result']
+            return turn('CONFIRM',rid,review_id=review['job_id'],review_digest=r['review_digest'],
+                        account_ref=r['account_ref'],execute_demo=True)
+        review=turn('PREVIEW_PLAN','first',draft=draft)
+        self.assertEqual(review['state'],'SUCCEEDED',review)
+        self.x.caps['BTCUSDT']=10
+        rejected=confirm(review,'blocked')
+        self.assertEqual(rejected['state'],'SUCCEEDED',rejected)
+        result=rejected['result']
+        self.assertEqual((result['state'],result['delivery_status'],result['reason']),('NOT_SENT','NOT_SENT','BRACKET_LIMIT'))
+        self.assertFalse(result['automatic_resend'])
+        summary=next(j for j in inbox.recent(summary=True) if j['job_id']==rejected['job_id'])
+        self.assertEqual((summary['result_state'],summary['preflight_reason']),('NOT_SENT','BRACKET_LIMIT'))
+        self.assertFalse(self.store.halt_reason())
+        self.assertEqual(self.x.calls,before)
+        self.assertEqual([s['id'] for s in self.store.sessions()],[sid])
+        self.assertEqual([r[0] for r in self.store.db.execute('SELECT reservation_id FROM risk_reservations')],[sid])
+        self.x.caps['BTCUSDT']=50
+        retry=confirm(turn('PREVIEW_PLAN','fresh',draft=draft),'retry')
+        self.assertEqual(retry['state'],'SUCCEEDED',retry)
+        self.assertEqual(sum(o['symbol']=='ETHUSDT' for o in self.x.orders.values()),1)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
 
     def test_two_symbols_open_and_manage_without_adopting_each_others_orders(self):
         btc=self.open('BTCUSDT')
@@ -321,15 +390,17 @@ class MultiSessionTests(unittest.TestCase):
                 monitor(engine,{},first_session=priority)
                 self.assertCountEqual([symbol for path,symbol in reads if path.endswith('/order')],self.x.prices.keys())
             self.assertEqual([call.args[0] for call in observed.call_args_list],[second,first,first,second])
+        symbols={s['id']:s['symbol'] for s in self.store.sessions()}
         def after_write(sid):
             if sid==second:
+                self.assertEqual([symbol for path,symbol in reads if path.endswith('/order')],[symbols[first]])
                 self.x.mutation_sequence+=1
             return owned(sid)
         owned=engine.owned_session
         reads.clear()
         with patch.object(engine,'owned_session',side_effect=after_write):
             monitor(engine,{},first_session=first)
-        self.assertCountEqual([symbol for path,symbol in reads if path.endswith('/order')],list(self.x.prices)*2)
+        self.assertEqual([symbol for path,symbol in reads if path.endswith('/order')],[symbols[first],symbols[second]])
         self.assertEqual(len(self.x.calls),6)
         # Same net position, but the two offsetting fills belong to neither plan.
         from agentrader.bot.history import UnboundTradeOrder
@@ -411,6 +482,36 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual({cid:a for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'},peer)
         self.assertEqual(self.runner.manage(eth,True)['state'],'MANAGING')
 
+    def _reduce_eth(self, sid, key='reduce-eth'):
+        from agentrader.bot.exchange_commands import ExchangeCommands
+        commands=ExchangeCommands(self.x,self.store,'local:test')
+        request=dict(schema_version=1,client_command_id=key,environment='demo',exchange='binance',product='USD-M',
+                     account_ref=commands.account_ref,operation='REDUCE_POSITION',scope={'symbol':'ETHUSDT'},
+                     parameters=dict(session_id=sid,reduction=dict(kind='QUANTITY',value='0.0002')))
+        plan=commands.prepare(request)
+        return commands.apply(plan['command_id'],plan['digest'],execute=True)['state']
+
+    def test_missing_peer_stop_keeps_entry_halt_and_healthy_reduction(self):
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.bot_worker import monitor
+        settings,eth=self._worker_pair()
+        btc=next(s['id'] for s in self.store.sessions() if s['symbol']=='BTCUSDT')
+        del self.x.algos[next(k for k,a in self.x.algos.items() if a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET')]
+        before=copy.deepcopy(self.x.algos)
+        count=len(self.x.calls)
+        monitor(BotEngine(settings,self.x,self.store,self.limits),{},first_session=btc)
+        health=dict(self.store.db.execute("SELECT name,json_extract(value,'$.state') FROM control WHERE name LIKE 'runtime_health:%'"))
+        self.assertEqual(health['runtime_health:'+btc],'CRITICAL_UNPROTECTED')
+        self.assertEqual(health['runtime_health:'+eth],'MANAGING')
+        self.assertIsNone(self.store.db.execute('SELECT 1 FROM control WHERE name=?',('bot_monitor_paused:'+eth,)).fetchone())
+        self.assertTrue(self.store.halt_reason())
+        self.assertEqual(self._reduce_eth(eth),'APPLIED')
+        self.assertEqual(self.x.amounts,{'BTCUSDT':Decimal('.0007'),'ETHUSDT':Decimal('.0005')})
+        self.assertEqual(len(self.x.calls),count+1)
+        self.assertEqual(self.x.algos,before)
+        self.assertTrue(self.store.halt_reason())
+        self.assertEqual(self.runner.book.state(eth),'COMMITTED')
+
     def test_foreign_open_order_cannot_reuse_other_symbols_broker_id(self):
         self.open('BTCUSDT');eth=self.open('ETHUSDT');count=len(self.x.calls)
         self.x.orders['manual']=dict(symbol='XRPUSDT',clientOrderId='manual',orderId=1,status='NEW',
@@ -418,6 +519,20 @@ class MultiSessionTests(unittest.TestCase):
         with self.assertRaises(PreflightRejection) as caught:self.runner.manage(eth,True)
         self.assertEqual(caught.exception.reason,'ORDER_OWNERSHIP_UNVERIFIED')
         self.assertEqual(len(self.x.calls),count)
+        self.x.orders['manual']['symbol']='ETHUSDT'
+        self.assertEqual(self._reduce_eth(eth,'same'),'NOT_SENT')
+        self.assertEqual(len(self.x.calls),count)
+        self.x.orders['manual']['symbol']='BTCUSDT'
+        from unittest.mock import patch
+        get=self.x.get
+        def malformed(path,params=None):
+            return {} if path.endswith('/openOrders') else get(path,params)
+        with patch.object(self.x,'get',side_effect=malformed):
+            self.assertEqual(self._reduce_eth(eth,'malformed'),'NOT_SENT')
+        self.assertEqual(len(self.x.calls),count)
+        self.assertEqual(self._reduce_eth(eth,'peer'),'APPLIED')
+        self.assertEqual(self.x.amounts['ETHUSDT'],Decimal('.0005'))
+        self.assertEqual(self.x.orders['manual']['status'],'NEW')
 
     def test_foreign_position_or_mismatched_peer_fill_blocks_management(self):
         self.open('BTCUSDT');eth=self.open('ETHUSDT');count=len(self.x.calls)
@@ -512,8 +627,12 @@ class MultiSessionTests(unittest.TestCase):
         from agentrader.application.bot_worker import monitor
         self.x.mutation_sequence=0
         terminal_reads.clear()
-        self.assertTrue(monitor(engine,{},first_session=next(s['id'] for s in self.store.sessions() if s['id']!=sid)))
+        eth=next(s['id'] for s in self.store.sessions() if s['id']!=sid)
+        self.assertTrue(monitor(engine,{},first_session=eth))
         self.assertEqual(terminal_reads.count(cid),1)
+        self.assertEqual(self._reduce_eth(eth),'APPLIED')
+        self.assertEqual(self.x.amounts,{'BTCUSDT':Decimal('.0003'),'ETHUSDT':Decimal('.0005')})
+        self.assertIsNone(self.store.halt_reason())
 
     def test_unprotected_peer_cannot_admit_new_entry(self):
         self.open('BTCUSDT');p=self.authorize('ETHUSDT');count=len(self.x.calls)
@@ -550,6 +669,19 @@ class MultiSessionTests(unittest.TestCase):
     def test_peer_conflict_at_final_check_releases_only_unsent_entry(self):
         self._reject_final_peer('SESSION_PROTECTION_UNVERIFIED')
 
+    def test_changed_peer_tier_rejects_before_claim(self):
+        btc=self.open('BTCUSDT')
+        plan=self.authorize('ETHUSDT')
+        before=list(self.x.calls)
+        self.x.caps['BTCUSDT']=10
+        for execute in (False,True):
+            with self.assertRaises(PreflightRejection) as caught:
+                self.runner.open(plan['plan_id'],1,execute)
+            self.assertEqual(caught.exception.reason,'BRACKET_LIMIT')
+            self.assertEqual([r[0] for r in self.store.db.execute('SELECT reservation_id FROM risk_reservations')],[btc])
+            self.assertEqual([s['id'] for s in self.store.sessions()],[btc])
+            self.assertEqual(self.x.calls,before)
+
     def test_final_ladder_must_cover_peer_at_current_leverage(self):
         self._reject_final_peer('BRACKET_LIMIT')
 
@@ -560,7 +692,7 @@ class MultiSessionTests(unittest.TestCase):
         original=self.x.get
         def read(path,params=None):
             row=original(path,params)
-            if reason=='BRACKET_LIMIT' and path.endswith('/leverageBracket') and not params:
+            if reason=='BRACKET_LIMIT' and path.endswith('/leverageBracket') and not params and len(self.store.sessions())==2:
                 next(r for r in row if r['symbol']=='BTCUSDT')['brackets'][0]['initialLeverage']=10
             elif reason=='SESSION_PROTECTION_UNVERIFIED' and path.endswith('/algoOrder') and row['type']=='STOP_MARKET' and len(self.store.sessions())==2:
                 row['triggerPrice']='70000'
@@ -635,6 +767,38 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual({cid:a for cid,a in self.x.algos.items() if a['symbol']=='BTCUSDT'},protected)
         self.assertGreater(self.x.amounts['BTCUSDT'],0)
         self.assertEqual(self.runner.manage(btc,True)['state'],'MANAGING')
+
+    def test_grid_entry_stop_under_halt_keeps_position_until_price_stop(self):
+        self.wide_limits()
+        self.x.limit_pending=True
+        grid,sid=self.open_grid('BTCUSDT')
+        self.store.halt('entry only')
+        amount=self.x.amounts['BTCUSDT']
+        grid.stop(sid,close_position=False,execute=True)
+        self.assert_draining_grid('BTCUSDT')
+        self.assertEqual(self.x.amounts['BTCUSDT'],amount)
+        self.x.prices['BTCUSDT']='76000'
+        grid.manage(sid,True)
+        self.assertEqual(self.x.amounts['BTCUSDT'],0)
+        self.assertEqual(self.store.halt_reason(),'entry only')
+
+    def test_grid_foreign_order_does_not_block_single_reduction(self):
+        self.wide_limits()
+        eth=self.open('ETHUSDT')
+        self.x.limit_pending=True
+        grid,btc=self.open_grid('BTCUSDT')
+        self.x.orders['manual']=dict(symbol='BTCUSDT',clientOrderId='manual',orderId=100,status='NEW',
+                                     side='BUY',positionSide='BOTH',type='LIMIT',origQty='1',executedQty='0',price='1')
+        before=len(self.x.calls)
+        self.assertEqual(self._reduce_eth(eth),'APPLIED')
+        self.assertEqual(self.x.amounts['ETHUSDT'],Decimal('.0005'))
+        self.assertEqual(len(self.x.calls),before+1)
+        self.assertEqual(self.x.orders['manual']['status'],'NEW')
+        with self.assertRaises(PreflightRejection) as caught:
+            grid.stop(btc,close_position=True,execute=True)
+        self.assertEqual(caught.exception.reason,'ORDER_OWNERSHIP_UNVERIFIED')
+        self.assertEqual(len(self.x.calls),before+1)
+        self.assertEqual(grid.book.state(btc),'COMMITTED')
 
     def test_two_grids_manage_and_close_independently(self):
         self.wide_limits();self.x.limit_pending=True

@@ -23,10 +23,12 @@ import test_bot_terminal as terminal
 
 
 @pytest.mark.parametrize('exit_path', ['entry_loss', 'outage', 'lost', 'pending', 'pending_close', 'pending_reduce',
-                                       'gradual_manual', 'gradual_native', 'gradual', 'gradual_no_stop', 'partial_log', 'partial_log_no_stop', 'cancel_log', 'interrupted', 'advancing', 'manual', 'native', 'expired_child', 'overlap', 'overlap_manual',
+                                       'gradual_manual', 'gradual_native', 'gradual', 'gradual_no_stop', 'partial_log', 'partial_log_no_stop', 'cancel_log', 'interrupted', 'stopped', 'advancing', 'manual', 'native', 'expired_child', 'overlap', 'overlap_manual',
                                        'overlap_close', 'overlap_gap', 'overlap_expired', 'pending_late', 'no_fill',
                                        'pending_close_offline', 'gradual_restart', 'cancel_restart','gradual_storage'])
 def test_browser_single(tmp_path, exit_path):
+    stopped = exit_path == 'stopped'
+    if stopped: exit_path = 'interrupted'
     lost_result = exit_path.endswith(('_restart','_storage'))
     storage = exit_path == 'gradual_storage'
     if lost_result:
@@ -565,10 +567,16 @@ def test_browser_single(tmp_path, exit_path):
                 time.sleep(.1)
             else:
                 pytest.fail('Close did not settle while the browser was offline')
+            if stopped:
+                stop.set()
+                thread.join(8)
+                assert not thread.is_alive()
             cdp('Network.emulateNetworkConditions',offline=False,latency=0,downloadThroughput=-1,uploadThroughput=-1)
             cdp('Page.reload')
             time.sleep(1)
             click('Kayıtlar')
+            if stopped:
+                wait("document.body.innerText.includes('Hesap bağlantısı kapalı') && document.body.innerText.includes('Son doğrulanmış kayıt')")
         wait("document.body.innerText.includes('Risk rezervi bırakıldı.') && document.body.innerText.includes('Emir tamamen gerçekleşti.')")
         wait("Array.from(document.querySelectorAll('.bot-live-session p')).some(p=>p.innerText.includes('Güncel kapanış sonucu') && p.innerText.includes('Emir tamamen gerçekleşti.'))")
         assert case.store.db.execute("select json_extract(result,'$.phase') from exchange_commands where operation='CLOSE_POSITION'").fetchone()[0]=='FULL_FILL'

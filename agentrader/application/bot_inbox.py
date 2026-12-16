@@ -40,6 +40,28 @@ class BotInbox:
         from agentrader.migrations import migrate
         migrate(self.settings.application_database)
 
+    def _close_reviews(self, db):
+        # Match the original consent to its immutable preview, never to the latest symbol.
+        reviews = {}
+        rows = db.execute('''SELECT j.*, p.result AS preview, p.result_hash AS preview_hash FROM (
+            SELECT job_id FROM app_bot_jobs WHERE owner=? AND action NOT IN ('SNAPSHOT','ANALYZE_PLAN')
+            ORDER BY created_at DESC,job_id DESC LIMIT 100
+        ) recent JOIN app_bot_jobs j USING(job_id) JOIN app_bot_jobs p ON p.owner=j.owner AND p.action='PREVIEW_COMMAND' AND p.state='SUCCEEDED'
+            AND p.job_id=json_extract(CASE WHEN json_valid(j.payload) THEN j.payload END,'$.review_id')
+        LEFT JOIN app_bot_job_outcomes o ON o.job_id=j.job_id
+        WHERE j.action='CONFIRM' AND (j.state='NEEDS_REVIEW' OR (j.state='SUCCEEDED' AND o.result_state='UNKNOWN'))
+            AND p.result IS NOT NULL''', (self.settings.owner,))
+        for row in rows:
+            try:
+                payload = json.loads(self._verified(row, pending=True)['payload'])
+                review = json.loads(row['preview'])
+                if (checksum(review) == row['preview_hash'] and review.pop('review_digest') == payload['review_digest'] == checksum(review)
+                        and review['account_ref'] == payload['account_ref'] and review['data']['request']['operation'] == 'CLOSE_POSITION'):
+                    reviews[review['payload']['command_id']] = (row['job_id'], review['payload']['digest'], payload['account_ref'])
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                continue
+        return reviews
+
     def status(self, *, execution=None):
         with closing(connect(self.settings.application_database)) as db:
             row=db.execute('SELECT * FROM app_bot_worker WHERE owner=?',(self.settings.owner,)).fetchone()
@@ -50,11 +72,12 @@ class BotInbox:
                 min(CASE WHEN state='RUNNING' THEN updated_at END) AS started
                 FROM app_bot_jobs WHERE owner=? AND state IN ('PENDING','RUNNING')""",(self.settings.owner,)).fetchone()
             progress=db.execute('SELECT phase,updated_at FROM app_bot_progress WHERE owner=?',(self.settings.owner,)).fetchone()
-        fresh=bool(row and 0<=self.clock()-row['updated_at']<=30 and row['mode']!='STOPPED')
+            fresh=bool(row and 0<=self.clock()-row['updated_at']<=30 and row['mode']!='STOPPED')
+            reviews = self._close_reviews(db) if not fresh and execution is None else {}
         from .queries import execution_status,StorageUnavailable
         if execution is None:
             try:
-                execution=execution_status(self.settings.execution_database,self.settings.owner,self.clock)
+                execution=execution_status(self.settings.execution_database,self.settings.owner,self.clock,close_reviews=reviews)
             except StorageUnavailable:
                 execution={}
         proof=execution.get('worker_evidence') or {}
@@ -80,6 +103,7 @@ class BotInbox:
                     readiness=dict(state='READY' if ready else 'NOT_READY',
                     live=fresh,progressing=advancing,reasons=list(dict.fromkeys(reasons)),observed_at=proof.get('observed_at')),
                     settled_reductions=execution.get('settled_reductions', []),
+                    recorded_closes=execution.get('recorded_closes', {}),
                     monitors=[{key: item[key] for key in ('session_id', 'symbol', 'monitor', 'monitor_paused','terminal_entry') if key in item}
                               for item in execution.get('active_sessions', [])]
                              if execution.get('storage')=='AVAILABLE' else None,

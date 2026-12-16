@@ -374,7 +374,7 @@ class ExchangeCommands:
                 return self._finish(body['command_id'],'UNKNOWN',{'delegate_state':child['state'],'automatic_resend':False})
         return self._setting_result(body)
 
-    def pending_reduction(self, after):
+    def pending_reduction(self, after, *, closed_only=False):
         """A reduction can finish while its SINGLE session stays open."""
         row = self.store.db.execute("""
             SELECT c.command_id FROM exchange_commands AS c
@@ -383,9 +383,9 @@ class ExchangeCommands:
             JOIN risk_reservations AS r ON r.reservation_id=s.session_id AND r.account_ref=c.account_ref
             WHERE c.owner=? AND c.account_ref=? AND c.operation IN ('CLOSE_POSITION','REDUCE_POSITION')
               AND c.state IN ('UNKNOWN','SUBMITTING') AND json_extract(s.body,'$.engine')='v2'
-              AND ((s.active=0 AND r.state='RELEASED') OR (s.active=1 AND r.state='COMMITTED'))
+              AND ((s.active=0 AND r.state='RELEASED') OR (NOT ? AND s.active=1 AND r.state='COMMITTED'))
             ORDER BY c.command_id<=?,c.command_id LIMIT 1
-        """, (self.owner, self.account_ref, after)).fetchone()
+        """, (self.owner, self.account_ref, closed_only, after)).fetchone()
         return row[0] if row else None
 
     def reconcile(self,command_id):

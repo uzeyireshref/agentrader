@@ -30,6 +30,9 @@ test('canceled entry distinguishes historical evidence, partial fills and unrele
   const plan = {state:'CLOSED', released_session_id:'session', digest:'digest', approval_until:2,
     plan:{plan_id:'p', version:1, symbol:'BTCUSDT', direction:'LONG'}, canceled_entry:entry};
   assert.match(cancellationText(plan)!, /Pozisyon açılmadı.*Kesin iptal nedeni kaydedilmemiş.*süresi dolmuştu/);
+  const manual = cancellationText({...plan, canceled_entry:{...entry, reason:'OPERATOR'}})!;
+  assert.match(manual, /Pozisyon açılmadı.*kullanıcı iptal talebi/);
+  assert.doesNotMatch(manual, /süresi dolmuştu/);
   assert.equal(cancellationText({...plan, released_session_id:undefined}), undefined);
   const partial = cancellationText({...plan, canceled_entry:{...entry, filled:'0.01', reason:'PARTIAL'}})!;
   assert.match(partial, /kalan giriş iptal edildi.*0.01 \/ 1/);
@@ -86,6 +89,13 @@ test('an interrupted confirmation needs a matching protected fill and a fresh ac
   }
   assert.deepEqual(select().reviewJobs, [older]);
   assert.equal(select().latestReview, older);
+  const offline: BotStatus = {enabled:true, worker:'NOT_READY', execution_enabled:false, error_code:null,
+    environment:'demo', product:'USD-M', recorded_closes:{confirm:'cmd-'+'a'.repeat(40)}};
+  const cached = (id: string) => ({observed_at:3, plans:[], sessions:[], commands:[
+    {command_id:id, state:'UNKNOWN', confirmation_id:'confirm'}
+  ]} as unknown as BotSnapshot);
+  assert.deepEqual(jobReceipts([job, older], null, offline).reviewJobs, [older]);
+  assert.deepEqual(jobReceipts([job, older], cached('cmd-'+'a'.repeat(40)), offline).reviewJobs, [older]);
   for (const pending of [
     select({confirmation_id:'unrelated'}),
     select({entry_observation:{status:'PARTIALLY_FILLED'}}),
@@ -95,6 +105,9 @@ test('an interrupted confirmation needs a matching protected fill and a fresh ac
     select({}, {session_id:'different'}),
     select({}, {monitor_paused:true}),
     select({}, {monitor:{health:'STALE'}}),
+    jobReceipts([job, older], cached('cmd-'+'b'.repeat(40)), offline),
+    jobReceipts([job, older], null, {...offline, worker:'FRESH'}),
+    jobReceipts([job, older], null, {...offline, recorded_closes:{confirm:'invalid'}}),
     jobReceipts([job, older], null, null),
   ]) {
     assert.deepEqual(pending.reviewJobs, [job, older]);

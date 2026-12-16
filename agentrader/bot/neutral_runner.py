@@ -538,7 +538,7 @@ class NeutralGridRunner(ExecutionRunner):
         observed_mark = self._strategy_mark(s, mark_data)
         mark, price = observed_mark.data, observed_mark.price
         info=next(i for i in exchange_info['symbols'] if i['symbol']==s['symbol'])
-        if self.store.halt_reason() or self._global_stop_crossed(s, price):
+        if self._global_stop_crossed(s, price) or (s['phase']=='ACTIVE' and self.store.halt_reason()):
             self._stop(s,'Neutral global stop/hesap durdurması.')
         if s['phase']=='ACTIVE' and (self.service.entry_deadline(self._scope(s), first=False).remaining()<=0 or
                 self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone()):

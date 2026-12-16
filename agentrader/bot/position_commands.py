@@ -226,6 +226,8 @@ def _context(commands,body,limits):
     s=bound_session(commands.store,body['position']['session_id'],commands.account_ref,commands.owner)
     if body['position']!={'session_id':s['id'],'plan_digest':s['plan_ref']['digest']}:raise ValueError('Pozisyon komutu plan bağı bozuk.')
     runner=SingleRunner(PlanService(commands.store,commands.owner),commands.x,limits)
+    if body.get('request',{}).get('operation') in (CLOSE, REDUCE):
+        runner.management_scope = 'symbol'
     return runner,s
 
 

@@ -1545,49 +1545,12 @@ class V2RunnerTests(unittest.TestCase):
         self.runner.manage(sid,True)
         return sid
 
-    def test_break_even_verifies_new_quantity_stop_before_canceling_old(self):
-        sid=self.break_even_plan()
-        self.assertEqual(self.runner.manage(sid,True)['state'],'STOP_MOVED')
-        old=self.store.sessions()[0]['protections'][0]['params']['clientAlgoId']
-        self.assertEqual(self.x.algos[old]['algoStatus'],'CANCELED')
-        new=self.x.calls[-2]
-        self.assertEqual(new[0],'POST')
-        self.assertEqual(new[2]['triggerPrice'],'80000')
-        self.assertEqual(new[2]['quantity'],'0.0004')
-        self.assertEqual(new[2]['reduceOnly'],'true')
-        before=len(self.x.calls)
-        self.assertEqual(self.runner.manage(sid,True)['state'],'MANAGING')
-        self.assertEqual(len(self.x.calls),before)
-
-    def test_lost_break_even_response_keeps_old_stop_until_read_verified(self):
-        sid=self.break_even_plan();self.x.algo_timeout=True
-        old=self.store.sessions()[0]['protections'][0]['params']['clientAlgoId']
-        with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
-        self.assertEqual(self.x.algos[old]['algoStatus'],'NEW')
-        posts=len([c for c in self.x.calls if c[0]=='POST' and c[2].get('quantity')=='0.0004'])
-        self.assertEqual(self.runner.manage(sid,True)['state'],'STOP_MOVED')
-        self.assertEqual(len([c for c in self.x.calls if c[0]=='POST' and c[2].get('quantity')=='0.0004']),posts)
-
-    def test_short_break_even_stop_has_buy_direction(self):
-        sid=self.break_even_plan(short=True)
-        self.runner.manage(sid,True)
-        new=self.x.calls[-2][2]
-        self.assertEqual(new['side'],'BUY')
-        self.assertEqual(new['triggerPrice'],'80000')
-
     def test_break_even_crossing_closes_using_effective_stop(self):
         sid=self.break_even_plan();self.runner.manage(sid,True)
         self.x.price='79900'
         self.assertEqual(self.runner.manage(sid,True)['state'],'EXIT_SUBMITTED')
         self.assertEqual(self.x.amount,0)
         self.assertEqual(self.runner.manage(sid,True)['state'],'CLOSED')
-
-    def test_break_even_old_stop_cancel_timeout_does_not_repeat_delete(self):
-        sid=self.break_even_plan();self.x.cancel_timeout=True
-        with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
-        deletes=len([c for c in self.x.calls if c[0]=='DELETE'])
-        self.assertEqual(self.runner.manage(sid,True)['state'],'STOP_MOVED')
-        self.assertEqual(len([c for c in self.x.calls if c[0]=='DELETE']),deletes)
 
     def test_unverified_replacement_stop_does_not_retire_existing_stop(self):
         sid=self.break_even_plan()
@@ -1614,14 +1577,6 @@ class V2RunnerTests(unittest.TestCase):
         with patch.object(self.x,'get',side_effect=get):
             with self.assertRaises(ValueError):self.runner.manage(sid,True)
         self.assertEqual(len(self.store.sessions()),1)
-
-    def test_hedge_break_even_has_position_side_without_reduce_only(self):
-        self.plan['position_mode']='hedge';self.snap['position_mode']='hedge';self.x.hedge=True
-        sid=self.break_even_plan(short=True)
-        self.runner.manage(sid,True)
-        new=self.x.calls[-2][2]
-        self.assertEqual(new['positionSide'],'SHORT')
-        self.assertNotIn('reduceOnly',new)
 
     def test_later_target_resizes_break_even_stop_before_retiring_previous(self):
         self.plan['targets']=[{'price':'81000','fraction':'.3'}, {'price':'82000','fraction':'.3'}, {'price':'83000','fraction':'.4'}]

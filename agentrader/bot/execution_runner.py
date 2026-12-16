@@ -49,7 +49,6 @@ class ExecutionRunner:
     def __init__(self, service, exchange, limits, *, decision_only=False):
         self.decision_only = decision_only
         self.monitor_entries = None
-        self.focused_monitor = False
         self.service, self.x, self.limits = service, exchange, limits
         self.store = service.store
         self.journal = OrderJournal(self.store)
@@ -104,12 +103,12 @@ class ExecutionRunner:
             raise PreflightRejection('SNAPSHOT_STALE','Gün değişti; günlük kayıp görünümü yenilenmeli.')
         return max(-pnl - min(number(assets[0]['unrealizedProfit']), number(0)), number(0))
 
-    def _snapshot(self,symbol,exclude_session=None,*,preview=False):
+    def _snapshot(self,symbol,exclude_session=None):
         from agentrader.bot.account_ownership import AccountOwnership
         options = {'decision_only': True} if self.decision_only else {}
         if any(s['id'] != exclude_session for s in self.store.sessions()):
             options.update(ownership=AccountOwnership(self,exclude_session),
-                           portfolio_brackets=preview or (self.decision_only and exclude_session is not None))
+                           portfolio_brackets=True)
         try:
             return collect_flat_snapshot(self.x,symbol,self.limits,**options)
         except ProtectionEvidenceError as error:

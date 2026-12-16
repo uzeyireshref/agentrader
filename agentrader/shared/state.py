@@ -167,7 +167,9 @@ class StateStore:
         conflicts = (read_protection_conflicts(self, session_id) if evidence else
                      protection_conflicts(dict(report, protection_conflicts=known)))
         if (paused and (previous.get('diagnostic') or {}).get('category')=='PROTECTION_EVIDENCE'
-                and conflicts==known):
+                and conflicts==known and not (body['state']=='CLOSED' and self.db.execute(
+                    "SELECT 1 FROM managed_sessions WHERE session_id=? AND active=0 AND json_extract(body,'$.status')='CLOSED'",
+                    (session_id,)).fetchone())):
             return  # A stale or uninformative read must not replace a pending review.
         if paused and body['service_stopped'] and body['state'] in SUCCESS_STATES:
             # A halted risk check does not resume the strategy monitor.

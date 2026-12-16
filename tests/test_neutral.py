@@ -820,7 +820,7 @@ class NeutralTests(unittest.TestCase):
             with self.assertRaises(ValueError):self.runner.manage(sid,True)
         self.assertEqual(len(self.x.calls),before);self.store.save_session(original)
 
-    def test_same_account_peer_single_remains_untouched_on_neutral_close(self):
+    def _neutral_with_single(self):
         from agentrader.bot.single_runner import SingleRunner
         self.limits=replace(self.limits,max_positions=3,max_notional=Decimal('600'))
         self.runner=NeutralGridRunner(self.service,self.x,self.limits);sid=self.start()
@@ -829,6 +829,37 @@ class NeutralTests(unittest.TestCase):
         p['entry'].update(condition='IMMEDIATE',trigger_price=None)
         created=self.service.create(p,'local:test');self.service.authorize(p['plan_id'],1,created['authorization_token'],'approve','local:test')
         peer=SingleRunner(self.service,self.x,self.limits);peer_id=peer.open(p['plan_id'],1,True)['session_id']
+        return sid,peer,peer_id
+
+    def test_halted_entry_stop_keeps_hedge_leg_until_explicit_close(self):
+        sid,peer,peer_id=self._neutral_with_single()
+        self.x.fill(self.order(0));self.runner.manage(sid,True)
+        self.store.halt('entry only')
+        before=dict(self.x.legs)
+        self.runner.stop(sid,close_position=False,execute=True)
+        self.assertEqual(self.x.legs,before)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+        self.assertTrue(all(o['side']=='SELL' and o['positionSide']=='LONG'
+                            for o in self.x.get('/fapi/v1/openOrders',{'symbol':'BTCUSDT'})))
+        self.assertTrue(any(a['type']=='STOP_MARKET' for a in self.x.get('/fapi/v1/openAlgoOrders',{'symbol':'BTCUSDT'})))
+        self.runner.stop(sid,close_position=True,execute=True)
+        self.close_until_flat(sid)
+        self.assertEqual(peer.book.state(peer_id),'COMMITTED')
+        self.assertEqual(self.store.halt_reason(),'entry only')
+
+    def test_neutral_close_with_missing_single_stop(self):
+        sid,peer,peer_id=self._neutral_with_single()
+        self.x.fill(self.order(0));self.runner.manage(sid,True)
+        del self.x.algos[next(k for k,a in self.x.algos.items() if a['symbol']=='ETHUSDT' and a['type']=='STOP_MARKET')]
+        before=len(self.x.calls)
+        self.runner.stop(sid,close_position=True,execute=True)
+        self.close_until_flat(sid)
+        self.assertEqual(self.x.amounts['ETHUSDT'],Decimal('.0007'))
+        self.assertEqual(peer.book.state(peer_id),'COMMITTED')
+        self.assertEqual([p['symbol'] for m,path,p in self.x.calls[before:] if m=='POST'],['BTCUSDT'])
+
+    def test_same_account_peer_single_remains_untouched_on_neutral_close(self):
+        sid,peer,peer_id=self._neutral_with_single()
         protected={cid:copy.deepcopy(a) for cid,a in self.x.algos.items() if a['symbol']=='ETHUSDT'}
         self.x.fill(self.order(0));self.runner.manage(sid,True)
         self.runner.stop(sid,close_position=True,execute=True);self.close_until_flat(sid)

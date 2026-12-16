@@ -116,7 +116,14 @@ class ReservationTests(unittest.TestCase):
                 peer=Exposure('BTCUSDT','LONG','4','100','95',10,old,'.005')
                 target=replace(peer,symbol='ETHUSDT',quantity='2.5',margin_mode=new)
                 snap=dict(flat_verified=True,observed_at=1001,daily_loss=None,collateral='100')
+                if old=='CROSSED':
+                    peer=replace(peer,maintenance_ratio='.06')
                 book.reserve(old,'owner','btc',[peer],snap,RiskLimits())
+                if old=='CROSSED':
+                    tier=dict(notionalFloor=0,notionalCap=100000,initialLeverage=10,maintMarginRatio='.005',cum='0')
+                    target=replace(target,maintenance_brackets=[tier])
+                    snap.update(brackets=[tier],symbol_info={'symbol':'ETHUSDT'},
+                                portfolio_brackets=[dict(symbol='BTCUSDT',brackets=[tier])])
                 book.mark_submitted(old)
                 # 40 already posted. Free cash must cover 25 new margin and 1.30 total fees.
                 snap.update(flat_verified=False,target_flat_verified=True,ownership_verified=True,
@@ -124,7 +131,9 @@ class ReservationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'masraf rezervi'):
                     book.evaluate(snap,RiskLimits(),extra_exposures=[target])
                 snap['collateral']='26.30'
+                preview=book.evaluate(snap,RiskLimits(),extra_exposures=[target])
                 result=book.reserve(old+'-eth','owner','eth',[target],snap,RiskLimits())
+                self.assertEqual(result['risk'],preview)
                 for risk in (result['risk'],book.evaluate(snap,RiskLimits())):
                     self.assertEqual(Decimal(risk['initial_margin']),65)
                     self.assertEqual(Decimal(risk['fee_reserve']),Decimal('1.30'))
