@@ -6,15 +6,25 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [60. tur](#60-tur--dakika-geçişi) geç REST okuması yerelde düzeltildi. Paket ve Demo kabulü açık. |
+| Öncelikli denetim | [61. tur](#61-tur--demo-ve-eşzamanlı-okumalar) tek geç yanıt Demo'da doğrulandı. Eşzamanlı okumaların ek düzeltmesi yerelde. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
-| SINGLE | İki Demo kapanış makbuzu tarayıcıda doğrulandı. Müdahalesiz tekrar açık. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 16 Aralık 2026, 59. tur. `ff4e646` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, Guardian ARMED. READY, giriş kilidi yok. |
+| SINGLE | 59. turda Chrome makbuzları, 61. turda BotInbox üzerinden müdahalesiz iki Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
+| Demo VPS | 16 Aralık 2026, 61. tur. `5cae386` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, Guardian ARMED. READY, giriş kilidi yok. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 61. tur · Demo ve eşzamanlı okumalar
+
+Ubuntu 24.04 kabulünde 2741 Python, 617 ön yüz, 317 güvenilirlik ve 34 dağıtım kontrolü geçti. Windows arşivi ilk bayt karşılaştırmasında satır sonlarından ayrıldı. Git nesneleri ve Linux arşivindeki 1043 dosya adayla eşleşti. İki derleme, 244 RECORD kaydı, çevrimdışı kurulum ve [GitHub paketi](https://github.com/uzeyireshref/agentrader/actions/runs/49715545924) kontrol edildi. VPS geçişinde Guardian başlamadan önce işçinin kilit sahipliği doğrulandı.
+
+Demo saat sorgusunda dakika sonundan 56 ms önceki sunucu zamanı ve sınırdan 63 ms sonraki yerel alım gözlendi. 787 eski dakikaya yazıldı, yeni dakika 1 ile başladı. İki ardışık SINGLE MARKET oturumu stop ve hedefle açıldı. İkisinde de ilk makbuz UNKNOWN / FULL_FILL olarak kaldı. Aynı kimlikli komut APPLIED / FULL_FILL oldu, rezerv bırakıldı. Kontrol sorgusu kesilmedi. Bu tur Chrome onayı veya makbuz kontrolü yapılmadı.
+
+İkinci kapanış sonrasında üç okuma 1416'dan başladı. İkisi 1421 ve 1426 ile eşleşti. Yeni dakika 1431 gözlemi ve 966 yerel ağırlıkla 2397'ye ulaştı. İşçinin bu yanıt için HTTP tarihi saklanmadığından neden kesinleşmedi. Aynı sayılar ve doğrulanmış eski tarih ile yerel tekrar iki yanıt sırasında da 900 yerine 2331 saydı. Ek düzeltmede iki sıra da 900 verdi. Dört ağırlığın 24 sırası, tam kanıt ve tek eksik yanıtlarla toplam 120 durumda sınandı. Eksik aralıkta güncel kota korundu. Kanıtlar yerel `.tmp/R/r61` altında.
+
+Yayın sonrası yerel değişiklikte 41 odaklı test ve 2741 Python testi geçti. Starlette test istemcisinde httpx uyarısı sürüyor. Ek değişiklik paketlenmedi ve VPS'te etkin değil.
 
 ## 60. tur · Dakika geçişi
 

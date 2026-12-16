@@ -175,10 +175,13 @@ def _previous_read(db, read, date, count):
             return False
     except (ValueError,OverflowError,OSError):
         return False
+    # Confirmed intervals never overlap. Their widths must cover the entire gap.
     return db.execute("""SELECT 1 FROM rate_reads r JOIN rate_buckets b USING(pool,window)
         WHERE r.pool=? AND r.window=? AND r.id=? AND r.reported IS NULL
-        AND b.kind='REQUEST_WEIGHT' AND b.seconds=60 AND b.observed>0
-        AND b.observed=r.baseline AND b.observed+r.cost=?""", (pool,window,receipt,count)).fetchone() is not None
+        AND b.kind='REQUEST_WEIGHT' AND b.seconds=60 AND r.baseline>0 AND b.observed+r.cost=?
+        AND b.observed-r.baseline=(SELECT COALESCE(SUM(p.cost),0) FROM rate_reads p
+            WHERE p.pool=r.pool AND p.window=r.window AND p.reported-p.cost>=r.baseline
+            AND p.reported<=b.observed)""", (pool,window,receipt,count)).fetchone() is not None
 
 
 def observe(governor, host, limits=(), retry=None, read=None, response_date=None):

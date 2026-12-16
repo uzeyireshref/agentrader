@@ -162,15 +162,20 @@ class SharedBudgetTests(unittest.TestCase):
         host='demo-fapi.binance.com'
         header='X-MBX-USED-WEIGHT-1M'
         old='Thu, 01 Jan 1970 00:02:59 GMT'
-        cases=((old,1278,True), ('Thu, 01 Jan 1970 00:02:58 GMT',1278,False),
-               ('Thu, 01 Jan 1970 00:03:00 GMT',1278,False), (old,1279,False),
-               ('invalid',1278,False), (None,1278,False))
-        for index,(date,count,previous) in enumerate(cases):
-            with self.subTest(date=date,count=count):
+        cases=((old,1278,True,()), ('Thu, 01 Jan 1970 00:02:58 GMT',1278,False,()),
+               ('Thu, 01 Jan 1970 00:03:00 GMT',1278,False,()), (old,1279,False,()),
+               ('invalid',1278,False,()), (None,1278,False,()),
+               (old,1288,True,(1278,1283)), (old,1288,True,(1283,1278)),
+               (old,1288,False,(1283,)))
+        for index,(date,count,previous,peers) in enumerate(cases):
+            with self.subTest(date=date,count=count,peers=peers):
                 g=RequestGovernor(Path(self.folder.name)/str(index),lambda:self.now)
                 self.now=179.9
                 g.record(host,{header:'1273'})
                 def delayed(*args,**kwargs):
+                    reads=[reserve(peer,charges('demo','REST',5)) for _ in peers]
+                    for read,used in zip(reads,peers):
+                        peer.record(host,{header:str(used)},read=read)
                     self.now=180.1
                     reserve(peer,charges('demo','REST',40))
                     response=io.BytesIO(b'[]')

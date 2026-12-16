@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 61. tur eşzamanlı sayaçlar
+
+`5cae386` tek geç okumayı Demo'da doğru dakikaya bağladı. Ancak ilk ve son sayaç eşitliği, arada tamamlanan okumalar varsa yerel deneyde yanlış ret üretti. [Kota hesabı](../agentrader/shared/rate_budget.py) aradaki artışı mevcut eşleşmiş okumalardan doğruluyor. [Yayın ve yerel düzeltmenin ayrı sonuçları](VERIFICATION_STATUS.md#61-tur--demo-ve-eşzamanlı-okumalar).
+
 ## 16 Aralık 2026 · 60. tur dakika geçişi
 
 Geciken bir REST okuması yeni dakikanın başlangıç değerini yükseltiyor, sonraki düşük sayaçlar yerel rezervlerle eşleşemiyordu. [Mevcut eşleştirme](ARCHITECTURE_DECISIONS.md#rest-kota-hesabı-ve-boşta-izleme) önceki dakika için de sınırlandı. [Yerel deney](VERIFICATION_STATUS.md#60-tur--dakika-geçişi) yanlış reddi yeniden üretti. 59. turdaki VPS yanıtının tarihi bilinmiyor.

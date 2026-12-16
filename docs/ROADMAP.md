@@ -8,7 +8,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 [53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklatılmış izleme ve [davranış incelemesindeki](VERIFICATION_STATUS.md#davranış-incelemesi) dört başarısız kontrol yerelde düzeltildi. NEUTRAL kalan emri, yabancı emir ve yanlış sembol bulguları ile seçili inceleme dışındaki testlerin elle doğrulanması açık.
 
-[60. turdaki](VERIFICATION_STATUS.md#60-tur--dakika-geçişi) yerel düzeltmenin paket kabulünü tamamla. Yetkili Demo deneyinde dakika geçişini istek zamanı, yanıt tarihi ve sayaçla eşleştir. İki döngüyü kontrol sorgusu kesilmeden doğrula.
+[61. turda](VERIFICATION_STATUS.md#61-tur--demo-ve-eşzamanlı-okumalar) müdahalesiz iki Demo döngüsü geçti. Yerel eşzamanlı okuma düzeltmesinin paket kabulünü tamamla. Yetkili Demo ölçümünde aynı sayaçtan başlayan paralel okumaların tarihini ve ağırlıklarını izle. Tam kanıtta eski sayaç yeni dakikaya taşınmamalı, eksik kanıtta kota korunmalı.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 

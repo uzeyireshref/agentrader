@@ -4,7 +4,7 @@
 
 Uygun GET okumasının yerel ağırlığı yalnız aynı havuzda ve dakikada kendisine ayrılan kayıtla düşülebilir. Bildirilen sayaç aralığı önceki bir okumayla kesişemez. Eşleşmeyen gözlem, bekleyen okumaların alt sınırını yükseltir. Dakika içinde gözlenen en yüksek değer geriye alınmaz.
 
-[Kota veritabanı](../agentrader/shared/rate_budget.py) yeni okuma ayrılırken son iki dakikanın kayıtlarını tutar. Bir önceki dakikanın bekleyen REST okuması için tek geçerli HTTP Date, rezervin alındığı saniye ile o dakikanın sonu arasında olmalı. Önceki pozitif sayaç başlangıç değeriyle, artış da istek ağırlığıyla eşleşmeli. Ancak bu durumda gözlem eski dakikaya yazılır. Bu yerel eşleştirme kuralıdır. HTTP saati yaklaşık olduğundan eksik veya çelişkili kanıtta güncel dakika korunur.
+[Kota veritabanı](../agentrader/shared/rate_budget.py) yeni okuma ayrılırken son iki dakikanın kayıtlarını tutar. Bir önceki dakikanın bekleyen REST okuması için tek geçerli HTTP Date, rezervin alındığı saniye ile o dakikanın sonu arasında olmalı. Pozitif başlangıç sayacından son gözleme kadar tüm artışı eşleşmiş okumalar açıklamalı. Son artış istek ağırlığıyla eşleşmeli. Ancak bu durumda gözlem eski dakikaya yazılır. HTTP saati yaklaşık olduğundan eksik veya çelişkili kanıtta güncel dakika korunur.
 
 Yalnız giriş kilidi, izleme başarısızlığı anlamına gelmez. Kilit korunurken doğrulanmış durağan SINGLE oturumları aynı boşta bekleme süresini kullanabilir. Beklemeden sonra hesap genelinde tarama gerekir. Bu karar giriş yetkisi vermez.
 
