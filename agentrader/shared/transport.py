@@ -197,7 +197,8 @@ class RequestGovernor:
             retry = 300 if http_status==418 else 60
         from agentrader.shared.rate_budget import observe,header_observations
         if not limits and retry is None: return
-        observe(self,host,header_observations(limits),retry,read)
+        dates = [v for k,v in headers.items() if k.lower()=='date'] if read and headers else []
+        observe(self,host,header_observations(limits),retry,read,dates[0] if len(dates)==1 else None)
         self.path.parent.mkdir(parents=True,exist_ok=True)
         until = self.clock()+retry if retry is not None else 0
         with closing(sqlite3.connect(self.path,timeout=remaining_budget(5))) as db:

@@ -7,6 +7,7 @@ import json
 import math
 import sqlite3
 from contextlib import closing
+from email.utils import formatdate, parsedate_to_datetime
 from urllib.parse import urlsplit, parse_qs
 
 from agentrader.shared.errors import ExchangeError, LocalRateLimit
@@ -139,8 +140,8 @@ def reserve(governor, rows, track_read=True):
                 if track_read and pool.endswith(':REST') and kind == 'REQUEST_WEIGHT' and seconds == 60:
                     receipt = db.execute('INSERT INTO rate_reads(pool,window,cost,baseline) VALUES(?,?,?,?)',
                                          (pool,window,cost,row[1] if row else 0))
-                    read = pool, window, receipt.lastrowid
-                    db.execute('DELETE FROM rate_reads WHERE window < ?', (window,))
+                    read = pool, window, receipt.lastrowid, int(now)
+                    db.execute('DELETE FROM rate_reads WHERE window < ?', (window-1,))
                 db.execute('''INSERT INTO rate_buckets VALUES (?,?,?,?,?,0,?)
                     ON CONFLICT(pool,kind,seconds,window) DO UPDATE SET
                     local_count=local_count+excluded.local_count, ceiling=MIN(ceiling,excluded.ceiling)''',
@@ -164,7 +165,23 @@ def _blocked(delay):
                          delivery_status='NOT_SENT', retry_after=delay)
 
 
-def observe(governor, host, limits=(), retry=None, read=None):
+def _previous_read(db, read, date, count):
+    """Require both an origin date in the request minute and an exact counter increment."""
+    if not isinstance(date,str) or len(date)!=29: return False
+    pool, window, receipt, sent = read
+    try:
+        stamp = parsedate_to_datetime(date).timestamp()
+        if not sent <= stamp < (window+1)*60 or formatdate(stamp,usegmt=True)!=date:
+            return False
+    except (ValueError,OverflowError,OSError):
+        return False
+    return db.execute("""SELECT 1 FROM rate_reads r JOIN rate_buckets b USING(pool,window)
+        WHERE r.pool=? AND r.window=? AND r.id=? AND r.reported IS NULL
+        AND b.kind='REQUEST_WEIGHT' AND b.seconds=60 AND b.observed>0
+        AND b.observed=r.baseline AND b.observed+r.cost=?""", (pool,window,receipt,count)).fetchone() is not None
+
+
+def observe(governor, host, limits=(), retry=None, read=None, response_date=None):
     scope = context(host)
     if scope is None: return
     env, channel = scope; now = governor.clock()
@@ -195,6 +212,8 @@ def observe(governor, host, limits=(), retry=None, read=None):
                 # claim its own (count-cost, count] interval only once.
                 cost = 0
                 if channel == 'REST' and kind == 'REQUEST_WEIGHT' and seconds == 60:
+                    if read and read[:2] == (pool,key[3]-1) and _previous_read(db,read,response_date,count):
+                        key = (pool,kind,seconds,read[1])
                     if read and (pool,key[3]) == read[:2]:
                         claimed = db.execute('''UPDATE rate_reads AS r SET reported=CASE
                             WHEN baseline+cost<=? AND NOT EXISTS (
@@ -203,7 +222,7 @@ def observe(governor, host, limits=(), retry=None, read=None):
                                 AND other.reported>?-r.cost AND other.reported-other.cost<?)
                             THEN ? ELSE 0 END
                             WHERE pool=? AND window=? AND id=? AND reported IS NULL
-                            RETURNING cost,reported''', (count,count,count,count,*read)).fetchone()
+                            RETURNING cost,reported''', (count,count,count,count,*read[:3])).fetchone()
                         if claimed and claimed[1]:
                             cost = claimed[0]
                         read = None

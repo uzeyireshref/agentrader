@@ -6,15 +6,31 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [58. tur](#58-tur--kota-ve-izleme) yerel kota ve boşta izleme. [56. tur](#56-tur--demo) kilidi ve dış kabul açık. |
+| Öncelikli denetim | [60. tur](#60-tur--dakika-geçişi) geç REST okuması yerelde düzeltildi. Paket ve Demo kabulü açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | İki Demo kapanış makbuzu tarayıcıda doğrulandı. Müdahalesiz tekrar açık. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 16 Aralık 2026, 56. tur. `e54737f` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, Guardian ARMED. NOT_READY, ENTRY_HALTED ve WORKER_EVIDENCE_STALE. |
+| Demo VPS | 16 Aralık 2026, 59. tur. `ff4e646` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, Guardian ARMED. READY, giriş kilidi yok. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 60. tur · Dakika geçişi
+
+Ubuntu 24.04, ağ yalıtımı ve geçici SQLite. İlk test `ff4e646` üzerinde LocalRateLimit ile kaldı. [HTTP istemcisi testi](../tests/test_shared_rate_ws.py) diğer istemcinin yeni dakika rezervini korudu. 561 okumanın toplamı normal ve eşleşen geç yanıtta 1122 oldu. Eski davranış geç yanıtta 2400 sayıyordu. Tarih eksik, çift veya yeni dakikadaysa 2400 korundu. Gerçek doluluk ve Retry-After sonraki isteği engelledi. VPS'teki önceki olayın nedeni kesinleşmedi.
+
+Son HTTP testi eski kaynakta aynı retle kaldı. Değişiklik sonrası 41 odaklı kontrol ve 2741 Python testi geçti. Starlette test istemcisinde bir httpx uyarısı sürüyor. Temiz kopyada yerleşim kontrolü geçti. Yerel kanıtlar `.tmp/R/r60` altında.
+
+## 59. tur · Demo
+
+`ff4e646` için Ubuntu 24.04 kabulünde 2740 Python, 617 ön yüz, 316 güvenilirlik, 34 dağıtım ve 36 replay kontrolü geçti. [GitHub paketi](https://github.com/uzeyireshref/agentrader/actions/runs/49699528421) ile VPS arşivi eşleşti. Yerel wheel ile farklar replay kimlikleri, saatler ve RECORD ile sınırlı. 754 kaynak ve kurulu paket doğrulandı.
+
+Tek BTC izlenirken iki tam dakikanın REST kota toplamları kilitli eski sürümde 1948 ve 1900, kilitli yeni sürümde 1236 ve 1236. IP gözlemi ve eşleşmemiş yerel ağırlık birlikte ölçüldü. Bu ölçüm tek başına çağrı sayısını veya her değişikliğin ayrı katkısını göstermez. 56. tur kapanışı ve rezervi doğrulandı. Kilit kaldırıldıktan sonra [bakım devri](DEVELOPMENT_HISTORY.md#16-aralık-2026--59-tur-vps-bakımı) girişleri tekrar kapattı.
+
+Bakım kilidi kontrol sonrası kaldırıldı. READY durumunda iki tam dakika da 784 birim ölçüldü. BotInbox üzerinden iki SINGLE MARKET girişinde stop ve hedef borsada eşleşti. Her kapanış önce UNKNOWN / FULL_FILL döndü, aynı komut APPLIED / FULL_FILL oldu. İki rezerv de bırakıldı. Chrome yeniden yükleme sonrası her iki oturum kapalı ve iki komut da “Uygulandı” ve “Emir tamamen gerçekleşti.” olarak göründü. Girişler tarayıcıdan yapılmadı.
+
+İkinci korumayı denetleyen bağımsız GET yerelde engellendi. Yeni dakikada koruma doğrulandı ve henüz gönderilmemiş kapanış bir kez çalıştırıldı. Yeni kilit oluşmadı. Kesintisiz tekrar açık. Önceki dakikada gözlenen 1276, sonraki dakikada 1278 oldu ve yerel ağırlık 1122'ye çıktı. Ağsız Ubuntu deneyinde 561 adet iki birimlik okuma, önceki yanıt dakika bitmeden gelirse 1122, geç gelirse 2400 sayıldı. Sonraki tek birim yalnız geç yanıtta reddedildi. VPS istek zamanları saklanmadığı için bu mekanizmanın olayla bağı kesinleşmedi.
 
 ## 58. tur · Kota ve izleme
 

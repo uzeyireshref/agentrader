@@ -1,5 +1,15 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 60. tur dakika geçişi
+
+Geciken bir REST okuması yeni dakikanın başlangıç değerini yükseltiyor, sonraki düşük sayaçlar yerel rezervlerle eşleşemiyordu. [Mevcut eşleştirme](ARCHITECTURE_DECISIONS.md#rest-kota-hesabı-ve-boşta-izleme) önceki dakika için de sınırlandı. [Yerel deney](VERIFICATION_STATUS.md#60-tur--dakika-geçişi) yanlış reddi yeniden üretti. 59. turdaki VPS yanıtının tarihi bilinmiyor.
+
+## 16 Aralık 2026 · 59. tur VPS bakımı
+
+56. tur kilidini kaldırırken işçi tek başına durdu. [Guardian](../agentrader/bot/recovery_guardian.py) aynı saniye yürütmeyi devraldı ve yeni girişleri kilitledi. İşçinin yeniden başlatılması yürütme kilidiyle çakıştı. İşçi önce başlatılınca BTC izlemesi ve Guardian normale döndü. [Bakım sırası](../deploy/github/README.md) düzeltildi. [Ölçümler](VERIFICATION_STATUS.md#59-tur--demo).
+
+Bakım kilidi kaldırıldıktan sonra iki ETH kapanışı uzlaştı. İkinci korumanın bağımsız kontrolü ortak kotaya takıldı. [Kota hesabı](../agentrader/shared/rate_budget.py) geç gelen sayacı yanıtın alındığı dakikaya yazabiliyor. [Geç yanıt testi](../tests/test_shared_rate_ws.py) belirsiz durumda yeni rezervi koruyor. Eski dakikaya ait olduğu doğrulanabilen yanıt ayrıca sınanmalı.
+
 ## 16 Aralık 2026 · 58. tur kota ve boşta izleme
 
 [57. turun karşı örneği](VERIFICATION_STATUS.md#57-tur--koruma-ve-kota) iki istek aynı anda sürerken son gelen düşük sayacın önceki yüksek sayaca göre değerlendirilmesinden kaynaklandı. [Kota hesabı](../agentrader/shared/rate_budget.py) şimdi isteğin başındaki sayaç ve aynı dakikada kullanılmış aralıklarla karşılaştırıyor. Ayrıca yalnız giriş kilidi varken sağlıklı oturumlar boşta beklemeyi atlıyordu. [İşçi](../agentrader/application/bot_worker.py) tam hesap kontrolleri arasında mevcut uyandırma mekanizmasını kullanıyor. [Yerel sonuçlar](VERIFICATION_STATUS.md#58-tur--kota-ve-izleme).

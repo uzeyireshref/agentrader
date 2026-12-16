@@ -51,6 +51,12 @@ Yalnızca son doğrulanan paket saklanır. Araç servisleri durdurmaz, veritaban
 dokunmaz ve bekleyen paketi kendiliğinden etkinleştirmez. Etkinleştirme için
 ayrı bir bakım işlemi gerekir. Eşzamanlı kurulum veya ikinci paket yazımı reddedilir.
 
+Açık oturumla yetkili bakımda önce API kabulünü durdurup kuyruğun boşaldığını doğrulayın.
+İşçiyi tek başına durdurmak Guardian devrini ve kalıcı giriş kilidini tetikleyebilir.
+İşler bitince önce Guardian’ı, ardından işçiyi durdurun. Dönüşte işçinin yürütme
+kilidini aldığını, ardından Guardian’ın ARMED olduğunu ve oturumların güncel
+izlendiğini doğrulayın. Yeni kilidi otomatik kaldırmayın.
+
 GitHub Actions, `STAGED_NOT_ACTIVE` yanıtındaki commit ve SHA-256 değerlerini
 denetler ve iş özetinde manuel etkinleştirme gerektiğini bildirir. Etkin sürümü
 `readlink /opt/agentrader/current` ile kontrol edin.

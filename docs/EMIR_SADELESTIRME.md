@@ -1,6 +1,6 @@
 # Emir açma ve toparlanma planı
 
-43. tur kararıyla bu plan [risk motoru denetimi](ROADMAP.md#güncel-sıra) tamamlanana kadar bekliyor. SINGLE aşama 2 geçti. Denetimden sonra aşama 1’in yeni onay ve kapanış makbuzu için [açık kabulü](VERIFICATION_STATUS.md#açık-kabuller) tamamlayıp aşama 3’e geç. Dış işlem ayrıca yetki gerektirir.
+43. tur kararıyla bu plan [risk motoru denetimi](ROADMAP.md#güncel-sıra) tamamlanana kadar bekliyor. [59. turun](VERIFICATION_STATUS.md#59-tur--demo) ardından SINGLE için kalan kabulü [güncel sıradan](ROADMAP.md#risk-denetimi-sonrasında-web-emri-sadeleştirmesi) izle. Dış işlem ayrıca yetki gerektirir.
 
 Hedef tek onayla bir giriş yapılması ve kullanıcının kalan miktarı, korumayı ve güncel sonucu aynı bilette görebilmesidir.
 

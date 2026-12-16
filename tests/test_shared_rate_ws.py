@@ -158,6 +158,31 @@ class SharedBudgetTests(unittest.TestCase):
         self.g.record('demo-fapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'2360'},read=debit)
         with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',1))
 
+    def test_boundary_read_needs_previous_date_and_contiguous_weight(self):
+        host='demo-fapi.binance.com'
+        header='X-MBX-USED-WEIGHT-1M'
+        old='Thu, 01 Jan 1970 00:02:59 GMT'
+        cases=((old,1278,True), ('Thu, 01 Jan 1970 00:02:58 GMT',1278,False),
+               ('Thu, 01 Jan 1970 00:03:00 GMT',1278,False), (old,1279,False),
+               ('invalid',1278,False), (None,1278,False))
+        for index,(date,count,previous) in enumerate(cases):
+            with self.subTest(date=date,count=count):
+                g=RequestGovernor(Path(self.folder.name)/str(index),lambda:self.now)
+                self.now=179.9
+                g.record(host,{header:'1273'})
+                def delayed(*args,**kwargs):
+                    self.now=180.1
+                    reserve(peer,charges('demo','REST',40))
+                    response=io.BytesIO(b'[]')
+                    response.headers={header:str(count),'Date':date}
+                    return response
+                peer=RequestGovernor(g.path,lambda:self.now)
+                url='https://'+host
+                JsonTransport(g).perform(Mock(open=delayed),lambda:Request(url+'/fapi/v3/positionRisk'),'GET',url)
+                g.record(host,{header:'40'})
+                reserve(g,charges('demo','REST',2320 if previous else 2360-count))
+                with self.assertRaises(LocalRateLimit):reserve(g,charges('demo','REST',1))
+
     def test_server_lower_limit_and_new_interval_are_enforced(self):
         observe(self.g,'testnet.binancefuture.com',[dict(rateLimitType='ORDERS',interval='SECOND',intervalNum=5,limit=2,count=1)])
         reserve(self.g,charges('demo','REST',1,1))
