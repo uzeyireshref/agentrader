@@ -226,7 +226,7 @@ def _result(commands,body):
                 if observed['terminal']:
                     for key,value in _aliases(target):
                         commands.store.db.execute("""UPDATE v2_cancellations SET state='TERMINAL_OBSERVED'
-                            WHERE command_id=? AND body=? AND state IN ('SUBMITTING','UNKNOWN')
+                            WHERE command_id=? AND body=? AND state IN ('SUBMITTING','UNKNOWN','RESPONSE_RECEIVED')
                             AND NOT EXISTS (SELECT 1 FROM control WHERE name=? AND value!=?)""",
                             (key,value,'cancel_account:'+key,commands.account_ref))
             if target['owned']:

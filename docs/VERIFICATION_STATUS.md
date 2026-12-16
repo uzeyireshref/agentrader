@@ -6,15 +6,25 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [75. tur](#75-tur--işçi-durduğunda-kapanış-kaydı) aşama 8 seçili yerel kabul geçti. Kaynak sabitleme, paket kabulü ve dış doğrulama açık. |
+| Öncelikli denetim | [76. tur](#76-tur--iptal-günlüğü) paket kabulü geçti. Aşama 8 dış kabul açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [64. tur](#64-tur--limit-fiyatı) yerel Chrome 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | 61 ve 62. turlarda BotInbox üzerinden ikişer, 63. turda Chrome üzerinden bir Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 16 Aralık 2026, 65. tur. `ecaf123` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, READY, Guardian ARMED. |
+| Demo VPS | 76. turda `da0d8cc` etkin. API ve sağlık kontrolü geçti. İki MARKET kapanışından sonra yalnız önceki BTC, izleme FRESH, Guardian ARMED, işçi READY. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 76. tur · İptal günlüğü
+
+[GitHub kabulü](https://github.com/uzeyireshref/agentrader/actions/runs/49789626415) ve yerel Ubuntu kabulü `da0d8cc` için geçti. 1.043 arşiv dosyası, 2.755 Python, 617 ön yüz ve 34 dağıtım testi, güvenilirlik, wheel ve RECORD doğrulandı. GitHub paketindeki replay kimlik ve saat farkları normalleştirilince olaylar eşleşti.
+
+Eski sürümde de görülen EXECUTION_REVIEW_REQUIRED tek seçili iptalin iki kaydına bağlandı. Sahiplik, komut, üye ve Demo emir sorgusu eşleşti. APPLIED, CANCELED, dolum yok. İki RESPONSE_RECEIVED kaldı.
+
+Yedek sonrasında iki eski kaydın kimliği, hesap bağlantısı ve dolumsuz iptali yeniden doğrulandı. Yalnız bu iki kayıt TERMINAL_OBSERVED yapıldı. Sağlık kontrolü geçti. BotInbox üzerinden iki ardışık korumalı MARKET işlemi manuel müdahalesiz kapandı. İlk makbuzlarda UNKNOWN ile FULL_FILL birlikte görüldü. Aynı komutlar 21,56 ve 19,59 saniyede APPLIED olarak doğrulandı. Rezervler bırakıldı. Yeni kilit ve açık emir yok. Sağlık tekrar geçti. Chrome ve yeni LIMIT bu kabulün dışında.
+
+Kalıcı düzeltme `da0d8cc` paketine dahil değil. Sahipli emir testi önce iki eski durumla başarısız oldu. Geçici kaynakta eksik scripts tamamlandıktan sonra 320 test geçti. Ek kontrolde eksik plan sahibi kurulduktan sonra kesin iptalde sağlık temiz, başka hesapta kayıtlar değişmedi, açık emirde UNKNOWN korundu. Tam paket kabulü bu düzeltme için açık.
 
 ## 75. tur · İşçi durduğunda kapanış kaydı
 

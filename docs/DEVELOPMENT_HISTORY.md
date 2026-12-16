@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 76. tur iptal günlüğü
+
+[İptal mutabakatı](../agentrader/bot/cancel_commands.py) yanıt kaybında kimlik kayıtlarını kapatıyor, normal yanıtta aynı kesin borsa sonucuna rağmen açık bırakıyordu. Yerel düzeltme mevcut koşula RESPONSE_RECEIVED ekledi. Sağlık denetimi ve sahiplik kontrolleri korundu. [Yayın sınırı ve karşı örnekler](VERIFICATION_STATUS.md#76-tur--iptal-günlüğü).
+
 ## 16 Aralık 2026 · 75. tur çevrimdışı kapanış kanıtı
 
 İşçi durduğunda hesap görüntüsü yenilenemiyor, eski onay uyarısı doğrulanmış kapanışı örtüyordu. [Durum okuması](../agentrader/application/queries.py) onay ve önizlemeyi aynı hesapta kapalı SINGLE oturumu, tam dolum ve bırakılmış rezervle eşleştiriyor. [Ekran](../frontend/src/trading/BotRecords.tsx) ilk yanıtı koruyup son doğrulanmış sonucu ayrıca gösteriyor. [Kabul](VERIFICATION_STATUS.md#75-tur--işçi-durduğunda-kapanış-kaydı).

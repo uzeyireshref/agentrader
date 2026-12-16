@@ -115,6 +115,7 @@ class CancelScopeTests(unittest.TestCase):
         self.assertIsNotNone(self.store.db.execute('SELECT 1 FROM control WHERE name=?',('entry_revoked:'+s['entry_id'],)).fetchone())
         self.assertEqual(runner.manage(s['id'],True)['state'],'CLOSED')
         self.assertEqual(runner.book.state(s['id']), 'RELEASED')
+        self.assertEqual([row[0] for row in self.store.db.execute('SELECT state FROM v2_cancellations')], ['TERMINAL_OBSERVED'] * 2)
         self.assertEqual(self.x.amounts['BTCUSDT'], 0)
 
     def test_expired_owned_cancel_cannot_defer_a_delete_to_monitor(self):
