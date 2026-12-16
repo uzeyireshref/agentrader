@@ -78,9 +78,9 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        {!market&&marketPrice&&<button type="button" disabled={!referencePrice} onClick={()=>{if(referencePrice)update({entry:referencePrice});}}>Referans fiyatına aktar</button>}
       </div>
      </div>
-     {single&&!market&&<p className="bot-note">{draft.options?.tif==='GTX'&&!draft.options.priceMatch
-       ? 'GTX yalnız deftere yazılır. Mark’ın altında alış veya üstünde satış için fiyat mesafesi sapma sınırına takılmaz. Stop, hedef ve borsa filtreleri geçerlidir.'
-       : 'Mark ile limit fiyatı arasındaki izin verilen fark '+execution.driftBps+' baz puan. Uzakta bekleyen emir için GTX seçeneğini inceleyin.'}</p>}
+     {single&&!market&&<p className="bot-note">{canKeepRemainder(draft)&&!draft.options?.priceMatch
+       ? <>{draft.options?.tif==='GTX'?'GTX yalnız deftere yazılır.':'Emir hemen eşleşebilir.'} Mark’ın altında alış veya üstünde satış için fiyat mesafesi sapma sınırına takılmaz. Stop, hedef ve borsa filtreleri geçerlidir.</>
+       : 'Mark ile limit fiyatı arasındaki izin verilen fark '+execution.driftBps+' baz puan.'}</p>}
     </section>
     <section className="bot-plan-step" aria-label="Yön ve ayarlar">
       {draft.kind!=='NEUTRAL'&&<div className="bot-direction" role="group" aria-label="Demo işlem yönü">

@@ -6,15 +6,37 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [61. tur](#61-tur--demo-ve-eşzamanlı-okumalar) tek geç yanıt Demo'da doğrulandı. Eşzamanlı okumaların ek düzeltmesi yerelde. |
+| Öncelikli denetim | [64. tur](#64-tur--limit-fiyatı) SINGLE LIMIT fiyatı yerelde sınandı. 63 ve 64. tur değişiklikleri henüz yayımlanmadı. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
-| Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
-| SINGLE | 59. turda Chrome makbuzları, 61. turda BotInbox üzerinden müdahalesiz iki Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 16 Aralık 2026, 61. tur. `5cae386` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, Guardian ARMED. READY, giriş kilidi yok. |
+| Web işlem alanı | [64. tur](#64-tur--limit-fiyatı) yerel Chrome 29/29. Aralıklı önizleme reddi izleniyor. |
+| SINGLE | 61 ve 62. turlarda BotInbox üzerinden ikişer, 63. turda Chrome üzerinden bir Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
+| Demo VPS | 16 Aralık 2026, 63. tur. `1cd166c` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, READY. Yönetim düzeltmesi yayımlanmadı. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 64. tur · LIMIT fiyatı
+
+Ubuntu 24.04 içinde ağsız sentetik borsada aynı 16 olayın önce 10'u, sonra 16'sı geçti. Önceki altı `PRICE_DRIFT_EXCEEDED` reddi artık açık fiyatla tek LIMIT üretti. Sekiz olumlu durumda emir ilk izlemede NEW kaldı, dolum yoktu. IOC, FOK, priceMatch ve ters yöndeki aşırı sapma iki yönde de emir üretmedi. Ayrı 12 son gönderim deneyinde sapma ve koruma ihlali, dokuz deneyde eski onay, değişmiş özet ve fiyat adımı ihlali sıfır yazımla sonuçlandı. Önceki planların toleransı ve MARKET geç fiyat reddi korundu. Kanıtlar yerel `.tmp/R/r64` altında.
+
+2.742 Python testi geçti. Starlette test istemcisinde httpx kullanım uyarısı sürüyor. Son test düzenlemesinde GTX karşı örneğini korumak için sıra değiştirildi, ilgili 22 kontrol ayrıca geçti. 615 ön yüz testi, aynı koşunun koruma verileriyle iki entegrasyon testi, derleme ve 29 yerel Chrome senaryosu geçti. Kademeli dolum açıkken ayrıca 12 sentetik olay doğrulandı. Uzak fiyat matrisi işçi ve sentetik borsa üzerinden çalıştı. Demo'da uzak LIMIT ve iptal kabulü açık.
+
+## 63. tur · Chrome ve oturum seçimi
+
+`1cd166c` üzerinde sıfır nominal bütçeye pozitif sayı uyarısı verildi. İş günlüğünde geçerli taslak için tek plan ön kontrolü ve tek giriş onayı vardı. ETHUSDT SINGLE MARKET Long tamamen doldu. İki koruma kimliği Demo açık emirleriyle eşleşti. Tek kapanışın ilk makbuzu 7,59 saniyede UNKNOWN / FULL_FILL, alt emir FILLED, yeniden gönderim kapalıydı. 14,56 saniye sonra aynı komut APPLIED / FULL_FILL oldu. Chrome yenilemesi öncesi ve sonrası aynı kimlikte tam gerçekleşme görüldü. Oturum CLOSED, rezerv RELEASED. Kilit kaldırılmadı.
+
+Yönetimde ETH seçilince BTC etiketi kaldı. Ön kontrol taslak sembolü değiştikten sonra da pasifti, hesabı yenileyince açıldı. Etiket sorunu yerelde tekrarlandı. İlk tam koşumda ters yön örneğinin motor, strateji ve durum bilgileri eksikti. Örnek tamamlandı. Ubuntu 24.04'te 615 React testi, 8 Python koruma kontrolü, aynı koşunun 2 React koruma testi ve derleme geçti. İlk hatalar ve tekrarlar yerel `.tmp/R/r63` altında. Yerel düzeltme Demo'da sınanmadı.
+
+Yerel derlemede 29 SINGLE Chrome senaryosu geçti. Ayrı React deneyinde BTC taslağı ve ETH kapanış seçimiyle güncel veride yalnız ETH için tek önizleme, 60 saniyelik veride sıfır istek gözlendi. Bu son deney sentetik veriye dayanıyor. Demo'daki pasif düğmenin o andaki kesin nedeni kaydedilmedi.
+
+## 62. tur · Paralel okumalar ve kapanış
+
+Ubuntu 24.04 kabulünde 2741 Python, 617 ön yüz, 317 güvenilirlik ve 34 dağıtım kontrolü geçti. 1043 Git girdisi, 244 RECORD kaydı, iki eş derleme ve çevrimdışı kurulum doğrulandı. [GitHub arşivi](https://github.com/uzeyireshref/agentrader/actions/runs/49720977066) VPS ile eşleşti.
+
+Üç paralel Demo saat sorgusunun ikisi 906'dan başladı. Sonuncunun sunucu zamanı dakika bitiminden 69 ms önce, yerel alımı 49 ms sonraydı. 920 eski dakikaya işlendi. Sonraki kontrol 13 gösterdi. Eksik kanıtı koruyan olumsuz senaryolar [yerel matriste](#61-tur--demo-ve-eşzamanlı-okumalar) sınandı.
+
+BotInbox üzerinden iki ardışık SINGLE MARKET girişinin stop ve hedefleri borsada eşleşti. İki kapanış da ilk makbuzda UNKNOWN / FULL_FILL ve alt emir FILLED, aynı kimlikli güncel komutta APPLIED / FULL_FILL oldu. İlk makbuzdan sonra kesinleşme 8,94 ve 8,85 saniye sürdü. Rezervler bırakıldı, iki döngü sonunda READY görüldü. Yeniden gönderim, kontrol kesintisi veya kilit kaldırma gerekmedi. Bu tur Chrome, GRID ve NEUTRAL kabulü kapsamıyor. Yerel kanıtlar `.tmp/R/r62` altında.
 
 ## 61. tur · Demo ve eşzamanlı okumalar
 

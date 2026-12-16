@@ -6,6 +6,12 @@ MATCHES={'OPPONENT','OPPONENT_5','OPPONENT_10','OPPONENT_20','QUEUE','QUEUE_5','
 STPS={'EXPIRE_MAKER','EXPIRE_TAKER','EXPIRE_BOTH'}
 
 
+def can_rest_at_limit(entry):
+    options = entry.get('order_options', {})
+    return (entry['condition'] == 'LIMIT' and 'price_match' not in options
+            and options.get('time_in_force', 'GTC') in ('GTC', 'GTD', 'GTX'))
+
+
 def validate_options(options):
     if not isinstance(options,dict) or options.keys()-{'time_in_force','price_match','self_trade_prevention_mode','good_till_date'}:
         raise ValueError('Normal emir seçenekleri geçersiz.')

@@ -39,7 +39,7 @@ test('batch refuses vanished, unauthorized, duplicate-version or duplicate-symbo
  for(const selected of [[],['a'],['a@1','a@1'],['a@1','b@1'],['c@1'],['missing@1']])assert.throws(()=>batchPlanRows([a,b,pending],selected));
 });
 test('reverse plan selection excludes wrong symbol, same direction and nonpending versions',()=>{
- const source={session_id:'v2-owned',symbol:'BTCUSDT',plan:{direction:'LONG'}} as LiveSession;
+ const source={session_id:'v2-owned',symbol:'BTCUSDT',engine:'v2',state:'PROTECTED',plan:{direction:'LONG',execution:{strategy:'SINGLE'}}} as LiveSession;
  const wrong=row('opposite',1,'PENDING_APPROVAL','BTCUSDT','SHORT');
  const selected=row('opposite',2,'PENDING_APPROVAL','BTCUSDT','SHORT');
  const plans=[wrong,selected,row('same',1,'PENDING_APPROVAL'),row('eth',1,'PENDING_APPROVAL','ETHUSDT','SHORT'),row('old',1,'EXPIRED','BTCUSDT','SHORT')];

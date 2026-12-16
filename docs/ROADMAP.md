@@ -8,13 +8,13 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 [53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklatılmış izleme ve [davranış incelemesindeki](VERIFICATION_STATUS.md#davranış-incelemesi) dört başarısız kontrol yerelde düzeltildi. NEUTRAL kalan emri, yabancı emir ve yanlış sembol bulguları ile seçili inceleme dışındaki testlerin elle doğrulanması açık.
 
-[61. turda](VERIFICATION_STATUS.md#61-tur--demo-ve-eşzamanlı-okumalar) müdahalesiz iki Demo döngüsü geçti. Yerel eşzamanlı okuma düzeltmesinin paket kabulünü tamamla. Yetkili Demo ölçümünde aynı sayaçtan başlayan paralel okumaların tarihini ve ağırlıklarını izle. Tam kanıtta eski sayaç yeni dakikaya taşınmamalı, eksik kanıtta kota korunmalı.
+[64. turda](VERIFICATION_STATUS.md#64-tur--limit-fiyatı) SINGLE fiyat politikası yerelde sınandı. Yönetim ve fiyat düzeltmeleri için [dış kabul](#risk-denetimi-sonrasında-web-emri-sadeleştirmesi) açık.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 
 ## Risk denetimi sonrasında web emri sadeleştirmesi
 
-[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) SINGLE aşama 2'nin dakika sınırı kabulü yeniden açık. Aşama 1'de kapanış sonucu doğrulandı. Yeni onayı doğrudan Chrome biletinden doğruladıktan ve kota kabulünü tamamladıktan sonra aşama 3'e dön.
+[Sekiz aşamalı planda](EMIR_SADELESTIRME.md) SINGLE için aşama 1 ve 2 kabulü geçti. Aşama 3'te sonraki yayınla Chrome Demo'da açık fiyatlı uzak GTC emrinin kimliğini, gerçekleşen miktarı, iptal sonrası kalanı ve rezervi doğrula. Dolum olursa koruma ve kapanış kanıtı gerekir. Taslak ve oturum sembolleri farklıyken yönetim kapsamını tekrar doğrula. Ardından aşama 4'ün açık portföy ve teminat örneklerine dön.
 
 ## Uzun süreli Demo veya gerçek Binance öncesi
 

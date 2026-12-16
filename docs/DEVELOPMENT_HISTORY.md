@@ -1,5 +1,17 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 64. tur SINGLE LIMIT fiyatı
+
+`1cd166c` tabanında [web planı](../agentrader/application/bot_engine.py) bekleyen fiyat iznini yalnız GTX için üretiyordu. Mark 80.000 ve tolerans 50 baz puanken 79.000 alış ve 81.000 satış, varsayılan LIMIT, GTC ve GTD için önizlemede reddedildi. [Plan doğrulamasıyla](../agentrader/bot/plan_v2.py) üretim aynı uygunluk kuralını kullanıyor. [Ön kontrol](../agentrader/bot/v2_preflight.py) onaylı limit fiyatını koruyor. [Yerel karşı örnekler](VERIFICATION_STATUS.md#64-tur--limit-fiyatı) dış kabulden ayrı tutuluyor.
+
+## 16 Aralık 2026 · 63. tur yönetim kapsamı
+
+[Chrome deneyinde](VERIFICATION_STATUS.md#63-tur--chrome-ve-oturum-seçimi) ETH oturumu seçiliyken işlem kapsamı BTC görünüyordu. Komut oturumu, etiket yeni işlem taslağını kullanıyordu. Yanlış sembole emir gönderildiğine dair kanıt yok. [Yönetim formunda](../frontend/src/trading/BotLiveCommands.tsx) altı komutun oturum seçimini ve uygunluk kontrolünü birleştirdik. Hesap yenileme koşulu değişmedi.
+
+## 16 Aralık 2026 · 62. tur SINGLE kota kabulü
+
+`1cd166c` ile paralel okumaların geç yanıtı Demo'da doğru dakikaya yazıldı. [İki kapanışta](VERIFICATION_STATUS.md#62-tur--paralel-okumalar-ve-kapanış) ilk makbuz, tam dolum sonrası [işçiye bırakılan oturum kontrolünü](../agentrader/bot/position_commands.py) bekliyordu. Komut geçmişinde her ikisi de UNKNOWN ardından APPLIED olarak kaydedildi.
+
 ## 16 Aralık 2026 · 61. tur eşzamanlı sayaçlar
 
 `5cae386` tek geç okumayı Demo'da doğru dakikaya bağladı. Ancak ilk ve son sayaç eşitliği, arada tamamlanan okumalar varsa yerel deneyde yanlış ret üretti. [Kota hesabı](../agentrader/shared/rate_budget.py) aradaki artışı mevcut eşleşmiş okumalardan doğruluyor. [Yayın ve yerel düzeltmenin ayrı sonuçları](VERIFICATION_STATUS.md#61-tur--demo-ve-eşzamanlı-okumalar).

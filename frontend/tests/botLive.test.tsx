@@ -17,7 +17,8 @@ test('live command forms preserve account scope, decimal text and normal/algo id
  assert.deepEqual(liveCommand('SET_POSITION_MODE','BTCUSDT',{enabled:'true'},null,[],[]),{operation:'SET_POSITION_MODE',scope:{affected_products:['USD-M','COIN-M']},parameters:{enabled:true}});
  assert.deepEqual(liveCommand('BATCH_CANCEL_ORDERS','BTCUSDT',{foreign:'false'},null,[],[{client_id:'normal-1',quantity:'',price:''}]).parameters,{targets:[{namespace:'NORMAL',client_id:'normal-1'}],include_foreign:false});
  assert.throws(()=>liveCommand('CLOSE_POSITION','BTCUSDT',{session:'unverified'},null,[],[]));
- const snapshot={sessions:[{session_id:'v2-id',symbol:'ETHUSDT'}]} as any;
+ const snapshot={sessions:[{session_id:'v2-id',symbol:'ETHUSDT',engine:'v2',state:'PROTECTED',plan:{execution:{strategy:'SINGLE'}}}]} as any;
+ assert.throws(()=>liveCommand('CLOSE_POSITION','BTCUSDT',{session:'v2-id'},{...snapshot,sessions:[{...snapshot.sessions[0],state:'CLOSED'}]},[],[]),/oturumu seçin/);
  const c=liveCommand('INCREASE_POSITION','BTCUSDT',{session:'v2-id',quantity:'0.000000000000000001',floor:'3000',ceiling:'3001'},snapshot,[],[]);
  assert.deepEqual(c.scope,{symbol:'ETHUSDT'});assert.equal(c.parameters.quantity,'0.000000000000000001');assert.equal(c.parameters.risk_limits,undefined);
 });

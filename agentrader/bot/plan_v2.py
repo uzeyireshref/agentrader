@@ -79,14 +79,14 @@ def validate_v2(plan):
             raise ValueError('Emir yanıt tercihi yalnız SINGLE girişinde destekleniyor.')
     if entry['condition'] not in ('IMMEDIATE','LIMIT','MARK_AT_OR_BELOW','MARK_AT_OR_ABOVE'):
         raise ValueError('Giriş koşulu desteklenmiyor.')
+    from agentrader.bot.entry_options import can_rest_at_limit, validate_options
     if 'order_options' in entry:
-        from agentrader.bot.entry_options import validate_options
         validate_options(entry['order_options'])
         if execution['strategy']!='SINGLE' or entry['condition']!='LIMIT':
             raise ValueError('Normal emir seçenekleri yalnız SINGLE LIMIT girişindedir.')
     if 'resting_price' in entry and (
-            entry['resting_price'] is not True or entry.get('order_options') != {'time_in_force':'GTX'}):
-        raise ValueError('Bekleyen fiyat yalnız açık fiyatlı GTX girişinde kullanılabilir.')
+            entry['resting_price'] is not True or execution['strategy'] != 'SINGLE' or not can_rest_at_limit(entry)):
+        raise ValueError('Bekleyen fiyat yalnız açık fiyatlı SINGLE GTC, GTD veya GTX girişinde kullanılabilir.')
     if 'partial_fill' in entry and (
             entry['partial_fill'] != 'KEEP' or execution['strategy'] != 'SINGLE'
             or entry['condition'] != 'LIMIT'

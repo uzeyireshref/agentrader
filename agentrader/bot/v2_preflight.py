@@ -367,11 +367,9 @@ def prepare_single(plan, snapshot, limits, now=None, *, observation=None):
         if (stop is not None and direction*(value-stop) <= 0 or
                 plan['targets'] and direction*(number(plan['targets'][0]['price'])-value) <= 0):
             raise PreflightRejection('PRICE_OUTSIDE_PROTECTION','Fiyat stop ve hedef aralığı dışında.')
-        # A new post-only plan may rest away from Mark. Its explicit limit
-        # remains bound to the approved reference, including at final send.
-        if (value == price and plan['entry'].get('resting_price') is True
-                and condition == 'LIMIT' and plan['entry'].get('order_options', {}).get('time_in_force') == 'GTX'
-                and direction * (price - entry) > 0):
+        # validate_v2 binds this permission to an explicit limit. Always check
+        # the submitted price against the approved reference, even at final send.
+        if value == price and plan['entry'].get('resting_price') is True and direction * (price - entry) > 0:
             continue
         if abs(value-reference)/reference*10000 > drift:
             raise PreflightRejection('PRICE_DRIFT_EXCEEDED','Fiyat onaylı tolerans dışında.')

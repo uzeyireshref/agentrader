@@ -270,7 +270,7 @@ test('SINGLE explains stopless peer restrictions and post-only distance before c
     assert.match(ctx.host.textContent??'',/GTX yalnız deftere yazılır/);
     await act(async()=>show(false));
     assert.doesNotMatch(ctx.host.textContent??'',/açık pozisyonun riski doğrulanır|GTX yalnız deftere yazılır/);
-    assert.match(ctx.host.textContent??'',/izin verilen fark/);
+    assert.match(ctx.host.textContent??'',/Emir hemen eşleşebilir.*sapma sınırına takılmaz/);
   } finally {await ctx.cleanup();}
 });
 
@@ -338,10 +338,13 @@ test('account snapshots accept unset risk limits and reject unset freshness',()=
 
 test('a pending account refresh leaves fresh controls usable and an invalid result blocks them', async()=>{
   let finish!: (response: Response) => void;
+  const data = snapshot();
+  const btc = data.sessions[0];
+  data.sessions.push({...btc,session_id:'eth',symbol:'ETHUSDT',plan:{...btc.plan,symbol:'ETHUSDT',plan_id:'eth-plan'}});
   const ctx = await mount('Yönetim', async (url, init) => {
     if (url === '/api/session') return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if (url === '/api/bot/status') return Response.json(healthy);
-    if (String(url).startsWith('/api/bot/snapshot')) return Response.json({snapshot:snapshot()});
+    if (String(url).startsWith('/api/bot/snapshot')) return Response.json({snapshot:data});
     if (init?.body) return new Promise<Response>(resolve => {finish = resolve;});
     return Response.json({jobs:[]});
   });
@@ -349,6 +352,23 @@ test('a pending account refresh leaves fresh controls usable and an invalid resu
   try {
     await act(async()=>ctx.root.render(terminal));
     assert.equal(disabled(prepare()), false);
+    const [operation, session] = ctx.host.querySelectorAll('select');
+    const choose = (el:HTMLSelectElement, value:string) => act(async()=>{
+      el.value=value; el.dispatchEvent(new ctx.dom.window.Event('change',{bubbles:true}));
+    });
+    await choose(operation,'CLOSE_POSITION');
+    const scope = () => ctx.host.querySelector('.bot-scope-label strong')?.textContent;
+    await choose(session,'eth');
+    assert.equal(scope(),'ETHUSDT');
+    await choose(session,'');
+    assert.equal(scope(),'Oturum seçin');
+    await choose(session,'fixture');
+    assert.equal(scope(),'BTCUSDT');
+    await choose(session,'eth');
+    await act(async()=>button(ctx.host,'Hesap ayarları').click());
+    assert.equal(scope(),previewBotDraft.symbol);
+    await act(async()=>button(ctx.host,'Pozisyon').click());
+    assert.equal(scope(),'ETHUSDT');
     await act(async()=>button(ctx.host, 'Hesabı yenile').click());
     assert.ok(finish);
     assert.equal(disabled(prepare()), false);

@@ -80,6 +80,16 @@ const readOnly = new Set([
   "PRIVATE_QUERY",
   "GET_MARK_PRICE",
 ]);
+const sessionOperations = new Set([
+  "INCREASE_POSITION", "REDUCE_POSITION", "CLOSE_POSITION",
+  "REVERSE_POSITION", "CREATE_NATIVE_TRAILING", "BATCH_AMEND_ORDERS",
+]);
+const commandSessions = (op: string, snapshot: BotSnapshot | null) => {
+  if (!sessionOperations.has(op)) return null;
+  return snapshot?.sessions.filter(s => s.engine === "v2" && s.plan.execution?.strategy === "SINGLE"
+    && !["CLOSED", "REJECTED", "FAILED"].includes(s.state)) ?? [];
+};
+
 export function liveCommand(
   op: string,
   symbol: string,
@@ -90,17 +100,9 @@ export function liveCommand(
 ): CommandInput {
   let scope: Record<string, unknown> = { symbol },
     p: Record<string, unknown> = {};
-  const session = snapshot?.sessions.find((s) => s.session_id === v.session);
-  if (
-    [
-      "INCREASE_POSITION",
-      "REDUCE_POSITION",
-      "CLOSE_POSITION",
-      "REVERSE_POSITION",
-      "CREATE_NATIVE_TRAILING",
-      "BATCH_AMEND_ORDERS",
-    ].includes(op)
-  ) {
+  const sessions = commandSessions(op, snapshot);
+  const session = sessions?.find(s => s.session_id === v.session);
+  if (sessions) {
     if (!session) throw Error("Doğrulanmış bot oturumu seçin.");
     scope = { symbol: session.symbol };
     p.session_id = session.session_id;
@@ -304,14 +306,8 @@ export default function BotLiveCommands({
       </select>
     </label>
   );
-  const sessions = [
-    "INCREASE_POSITION",
-    "REDUCE_POSITION",
-    "CLOSE_POSITION",
-    "REVERSE_POSITION",
-    "CREATE_NATIVE_TRAILING",
-    "BATCH_AMEND_ORDERS",
-  ].includes(op);
+  const sessions = commandSessions(op, snapshot);
+  const session = sessions?.find(s => s.session_id === v.session);
   return (
     <section className="bot-live-commands">
       <h2>Hesap ve bot yönetimi</h2>
@@ -375,11 +371,11 @@ export default function BotLiveCommands({
             </select>
           </label>
           <p className="bot-scope-label">
-            İşlem kapsamı <strong>{symbol}</strong>
+            İşlem kapsamı <strong>{sessions ? session?.symbol ?? "Oturum seçin" : symbol}</strong>
           </p>
           <fieldset className="bot-live-fieldset">
             <div className="bot-field-grid">
-              {sessions && snapshot?.sessions.find(s=>s.session_id===v.session)?.entry_observation?.cancel_pending &&
+              {session?.entry_observation?.cancel_pending &&
                 <p role="alert">Giriş iptali teyit bekliyor. Azaltma veya kapatma yalnızca doğrulanan miktarı kapsar. Sonradan yeni dolum olabilir.</p>}
               {sessions && (
                 <label>
@@ -390,15 +386,13 @@ export default function BotLiveCommands({
                     onChange={(e) => setV({ ...v, session: e.target.value })}
                   >
                     <option value="">Seçin</option>
-                    {snapshot?.sessions
-                      .filter((s) => s.engine === "v2" && s.plan.execution?.strategy === 'SINGLE' && !['CLOSED','REJECTED','FAILED'].includes(s.state))
-                      .map((s) => (
+                    {sessions.map((s) => (
                         <option value={s.session_id} key={s.session_id}>
                           {s.symbol} · {s.state} · {s.session_id}
                         </option>
                       ))}
                   </select>
-                  {!snapshot?.sessions.some(s=>s.engine==='v2'&&s.plan.execution?.strategy==='SINGLE'&&!['CLOSED','REJECTED','FAILED'].includes(s.state))&&<small>Bu işlem için uygun tek işlem oturumu yok. Önce Hesap sekmesindeki bot oturumlarını kontrol edin.</small>}
+                  {!sessions.length && <small>Bu işlem için uygun tek işlem oturumu yok. Önce Hesap sekmesindeki bot oturumlarını kontrol edin.</small>}
                 </label>
               )}
               {op === "SET_LEVERAGE" && field("leverage", "Kaldıraç", "number")}
@@ -455,7 +449,7 @@ export default function BotLiveCommands({
                     onChange={(e) => setV({ ...v, nextPlan: e.target.value })}
                   >
                     <option value="">Seçin</option>
-                    {reversePlanRows(snapshot?.plans??[],snapshot?.sessions.find(s=>s.session_id===v.session))
+                    {reversePlanRows(snapshot?.plans??[],session)
                       .map((r) => (
                         <option key={planSelectionKey(r)} value={planSelectionKey(r)}>
                           {r.plan.symbol} · {r.plan.direction} ·{" "}

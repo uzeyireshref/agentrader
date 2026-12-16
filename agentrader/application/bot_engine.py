@@ -30,6 +30,7 @@ def verified_store(path):
 
 def make_plan(draft,identity,now):
     from agentrader.bot.plan_v2 import validate_v2
+    from agentrader.bot.entry_options import can_rest_at_limit
     if not isinstance(draft,dict) or set(draft)-set('symbol side kind entry stop target amount grid options entryWindowMinutes execution orderType sizing targets breakEven response trailing source stopEnabled targetEnabled keepRemainder'.split()):raise BotError('INVALID_TERMINAL_DRAFT')
     entry_minutes = draft.get('entryWindowMinutes', 5)
     if type(entry_minutes) is not int or entry_minutes not in (5, 60):
@@ -65,9 +66,9 @@ def make_plan(draft,identity,now):
             if type(o.get('expires_ms')) is not int:raise BotError('GTD_UTC_REQUIRED')
             opts['good_till_date']=o['expires_ms']
         entry['order_options']=opts
-        if o['tif']=='GTX' and not o.get('priceMatch'):
-            entry['resting_price'] = True
     elif single and order=='MARKET' and draft.get('options'):raise BotError('MARKET_LIMIT_OPTIONS_FORBIDDEN')
+    if single and order=='LIMIT' and can_rest_at_limit(entry):
+        entry['resting_price'] = True
     g=draft.get('grid') or {}
     if not single and not isinstance(g, dict):
         raise BotError('INVALID_GRID_INTERVALS')

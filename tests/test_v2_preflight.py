@@ -71,18 +71,27 @@ class V2PreflightTests(unittest.TestCase):
                 collect_flat_snapshot(x, 'BTCUSDT', RiskLimits(), clock=lambda:1001, decision_only=True)
             self.assertEqual(caught.exception.reason, 'ACCOUNT_MODE_UNVERIFIED')
 
-    def test_post_only_distance_is_not_market_slippage(self):
-        self.plan['entry'].update(condition='LIMIT', trigger_price='79000', reference_price='79000',
-                                  order_options={'time_in_force':'GTX'})
+    def test_resting_limit_distance_is_not_market_slippage(self):
+        entry = self.plan['entry']
+        entry.update(condition='LIMIT', trigger_price='79000', reference_price='79000')
+        for tif in ('GTC', 'GTD', 'GTX'):
+            entry['order_options'] = {'time_in_force':tif}
+            if tif == 'GTD':
+                entry['order_options']['good_till_date'] = 1800000
+            entry.pop('resting_price', None)
+            with self.assertRaisesRegex(ValueError, 'tolerans'):
+                self.prepare()
+            entry['resting_price'] = True
+            self.assertEqual(self.prepare()['entry']['params']['timeInForce'], tif)
+        entry['reference_price'] = '80000'
         with self.assertRaisesRegex(ValueError, 'tolerans'):
             self.prepare()
-        self.plan['entry']['resting_price'] = True
-        self.assertEqual(self.prepare()['entry']['params']['timeInForce'], 'GTX')
+        entry['reference_price'] = '79000'
         self.snap['mark']['markPrice']='78500'
         with self.assertRaisesRegex(ValueError, 'tolerans'):
             self.prepare()
         self.plan.update(direction='SHORT',stop='82000',targets=[{'price':'78000','fraction':'1'}])
-        self.plan['entry'].update(trigger_price='81000', reference_price='81000')
+        entry.update(trigger_price='81000', reference_price='81000')
         self.snap['mark']['markPrice']='80000'
         self.assertEqual(self.prepare()['entry']['params']['side'], 'SELL')
         self.snap['mark']['markPrice']='82100'

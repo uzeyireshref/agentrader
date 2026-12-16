@@ -1284,10 +1284,18 @@ class BotTerminalTests(unittest.TestCase):
         self.assertIsNone(self.process(True))
 
     def test_new_post_only_review_preserves_exact_limit_through_confirm(self):
+        self.check_resting_limit({'tif':'GTX'}, 'GTX')
+
+    def test_default_limit_preserves_exact_price_through_confirm(self):
+        self.check_resting_limit(None, 'GTC')
+
+    def check_resting_limit(self, options, tif):
         from types import SimpleNamespace
         draft, snap = self.plan_fixture()
         self.x.limit_pending = True
-        draft.update(orderType='LIMIT', entry='79000', options={'tif':'GTX'})
+        draft.update(orderType='LIMIT', entry='79000')
+        if options:
+            draft['options'] = options
         self.job('PREVIEW_PLAN', {'draft':draft})
         p = self.process()
         self.assertEqual(p['state'], 'SUCCEEDED', p)
@@ -1296,7 +1304,7 @@ class BotTerminalTests(unittest.TestCase):
                                   readiness=SimpleNamespace(admit=lambda *a,**kw: None))
         self.assertEqual(result['state'], 'SUCCEEDED', result)
         order, = [p for method, _, p in self.x.calls if method == 'POST']
-        self.assertEqual((order['timeInForce'],order['price']), ('GTX','79000'))
+        self.assertEqual((order['timeInForce'],order['price']), (tif,'79000'))
         resting, = self.x.orders.values()
         self.assertEqual((resting['status'], resting['clientOrderId']), ('NEW', order['newClientOrderId']))
         self.assertEqual(self.x.amount, 0)
