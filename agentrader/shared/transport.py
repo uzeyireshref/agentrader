@@ -238,17 +238,10 @@ class JsonTransport:
                 request = request_factory()
                 read = None
                 if isinstance(self.governor,RequestGovernor):
-                    from agentrader.shared.rate_budget import reserve,rest_charges
+                    from agentrader.shared.rate_budget import reserve_rest
                     phase = 'local_quota'
                     try:
-                        debit = reserve(self.governor,rest_charges(request))
-                        if method=='GET' and urlsplit(request.full_url).path in (
-                                '/fapi/v1/openOrders','/fapi/v1/openAlgoOrders','/fapi/v1/order',
-                                '/fapi/v1/algoOrder','/fapi/v1/accountConfig','/fapi/v1/symbolConfig',
-                                '/fapi/v3/positionRisk','/fapi/v1/userTrades','/fapi/v1/time',
-                                '/fapi/v1/exchangeInfo','/fapi/v1/premiumIndex','/fapi/v1/leverageBracket',
-                                '/fapi/v3/account','/fapi/v1/positionSide/dual'):
-                            read = debit
+                        read = reserve_rest(self.governor,request,method)
                     except (sqlite3.Error,OSError):
                         raise ExchangeError('Ortak istek bütçesi kaydedilemedi; istek gönderilmedi.',delivery_status='NOT_SENT') from None
                 try:

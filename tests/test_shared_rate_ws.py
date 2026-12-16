@@ -128,6 +128,29 @@ class SharedBudgetTests(unittest.TestCase):
         self.g.record('demo-fapi.binance.com',{'X-MBX-USED-WEIGHT-1M':'1'})
         with self.assertRaises(LocalRateLimit):reserve(self.g,charges('demo','REST',1))
 
+    def test_parallel_reads_can_only_cover_distinct_counter_ranges_once(self):
+        host = 'demo-fapi.binance.com'
+        header = 'X-MBX-USED-WEIGHT-1M'
+        self.g.record(host, {header: '2160'})
+        first, last, overlap, repeated, _ = [
+            reserve(self.g, charges('demo', 'REST', 40)) for _ in range(5)]
+        peer = RequestGovernor(self.path, lambda: self.now)
+        peer.record(host, {header: '2240'}, read=last)
+        self.g.record(host, {header: '2200'}, read=first)
+        peer.record(host, {header: '2220'}, read=overlap)
+        self.g.record(host, {header: '2200'}, read=repeated)
+        peer.record(host, {header: '2280'}, read=last)
+        with self.assertRaises(LocalRateLimit):
+            reserve(self.g, charges('demo', 'REST', 1))
+        self.now += 60
+        self.g.record(host, {header: '2290'})
+        first, last = [reserve(self.g, charges('demo', 'REST', 40)) for _ in range(2)]
+        peer.record(host, {header: '2370'}, read=last)
+        self.g.record(host, {header: '2330'}, read=first)
+        reserve(self.g, charges('demo', 'REST', 30))
+        with self.assertRaises(LocalRateLimit):
+            reserve(peer, charges('demo', 'REST', 1))
+
     def test_late_read_cannot_spend_a_new_window_reservation(self):
         debit=reserve(self.g,charges('demo','REST',40))
         self.now+=60

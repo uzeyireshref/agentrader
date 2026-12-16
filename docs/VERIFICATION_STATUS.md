@@ -6,15 +6,39 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [55. tur](#55-tur--single-stop) yerel stop kabulü geçti. [54. tur](#54-tur--demo-kabulü) Demo kilidi ve iki kesintisiz döngü kabulü açık. |
+| Öncelikli denetim | [58. tur](#58-tur--kota-ve-izleme) yerel kota ve boşta izleme. [56. tur](#56-tur--demo) kilidi ve dış kabul açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | İki Demo kapanış makbuzu tarayıcıda doğrulandı. Müdahalesiz tekrar açık. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 16 Aralık 2026, 04.12 Bakü. `92f4b70` etkin. Yalnız önceki BTC, izleme FRESH, Guardian ARMED. NOT_READY, ENTRY_HALTED ve WORKER_EVIDENCE_STALE. |
+| Demo VPS | 16 Aralık 2026, 56. tur. `e54737f` etkin. Yalnız önceki BTC, açık emir yok, izleme FRESH, Guardian ARMED. NOT_READY, ENTRY_HALTED ve WORKER_EVIDENCE_STALE. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 58. tur · Kota ve izleme
+
+Ubuntu 24.04, dış ağdan yalıtılmış sentetik deneyler. 57. turdaki ters yanıt örneği önce 2410 ve ret, sonra her iki sırada 2370 ve kabul üretti. Dört farklı ağırlığın 24 sıralamasında yanıtsız isteğin rezervi kaldı. Dört bağımsız süreç birlikte sınıra ulaştığında sonraki dört deneme de engellendi. Eşleşmeyen başlık sonrası aynı sayaç ilk adayda yanlış düşüldü, alt sınır güncellemesinden sonra korundu.
+
+Sanal saatle 12 saniye boyunca yalnız giriş kilidi olan, duraklatılmamış stopsuz SINGLE oturumunda tam taramalar 12'den 3'e, GET sayısı 96'dan 24'e, hesaplanan ağırlık 1224'ten 306'ya indi. Olağan akış 233, duraklatılmış akış 1236 birimde kaldı. İki oturumda stop değişimi ve kuyruk beklemeyi kesti. İlk test tüm sorguları hesap çapında varsaydı. Çağrı izi stop yenileme öncesi ayrıca BTC kontrolü gerektiğini gösterdi. Test her iki oturumun tam taramalarını ve ek sembol kontrolünü birlikte doğruluyor.
+
+Tam Python kabulü 2740/2740, Starlette test istemcisi için bir httpx uyarısı var. Odaklı 128 kontrol, 57. turun işçi matrisi, BTC korunurken iki ETH döngüsü ve Chrome'da iki kısmi LIMIT kapanışı geçti. Temiz kopyada yerleşim kontrolü hatasız. Ham kanıtlar yerel `.tmp/R/r58` altında. VPS'teki gerçek tüketim ve kilitsiz iki Demo döngüsü açık.
+
+## 57. tur · Koruma ve kota
+
+Ubuntu 24.04, ağdan yalıtılmış sentetik borsa. Yeni işçi testi `e54737f` üzerinde giriş kilidiyle başarısız oldu. Adayda geçerli NEW onayından sonra yalnız ilk stop veya hedef okumasında iki kimlik de HTTP 400 / -2013 READ_FAILED dönerse oturum OPENING kalıyor. PROTECTION_REQUIRED yeni girişleri engelliyor. Sonraki izleme aynı emri ayrıntı ve listeyle doğruluyor. Kalıcı kayıp ve çelişki güvenli duruş üretti. İlk kabul hataları ve ek deneyler yerel `.tmp/R/r57` altında.
+
+Tam Python kabulü 2738/2738, Starlette test istemcisi için bir httpx uyarısı var. İşçi matrisi 18/18, Chrome kısmi LIMIT elle ve stopla kapanış 2/2. BTC açıkken iki ETH açma ve kapatma deneyi manuel kilit kaldırmadan geçti. İki kapanışta da ilk UNKNOWN aynı komutta APPLIED / FULL_FILL oldu, rezerv bırakıldı. Binance Demo'da denenmedi.
+
+Ayrı JsonTransport deneyinde başlangıç sayacı 2290, iki eşzamanlı GET ağırlığı 40'ar birim. Yanıt sayaçları 2330 ve 2370 sırasıyla geldiğinde kalan yerel tutar sıfır, ters sırada 40. Bir sonraki bir birimlik istek yalnız ikinci koşuda reddedildi. VPS'teki payı ölçülmedi. Kota kodu değişmedi.
+
+## 56. tur · Demo
+
+[GitHub dağıtımı](https://github.com/uzeyireshref/agentrader/actions/runs/49686624162) ve VPS geçişi tamamlandı. 1043 arşiv dosyası Git nesneleriyle eşleşti. Python 2737, frontend 617, güvenilirlik 315, dağıtım 34 geçti. İki yerel wheel özdeş, 244 RECORD girdisi doğrulandı. GitHub paketinde yalnız replay kimlikleri, saatleri ve ilgili RECORD farklıydı. VPS arşiv özeti GitHub ile eşleşti.
+
+54. tur kilidi kapanış, hesap ve izleme kontrolleriyle kaldırıldı. İlk ETH girişinde iki koruma borsada görüldü ancak yeni kilit oluştu. İkinci giriş yapılmadı. Tek kapanış komutu UNKNOWN / UNRESOLVED_CHILD sonrasında APPLIED / FULL_FILL oldu. Ham iş kaydında ilk sonuç kaldı. Chrome kalıcı iş günlüğü aynı komut için güncel tam gerçekleşmeyi, aynı oturum için kapanışı ve rezervin bırakıldığını gösterdi.
+
+İşçi hata kaydı 54. turda `92f4b70:single_runner.py:1578`, 56. turda `e54737f:execution_runner.py:199` satırına ulaşıldığını gösterdi. İkisinde de gönderim sonrası ilk ayrıntı kontrolünde istemci kimliğinin ardından borsa kimliği de HTTP 400 / -2013 döndü. Zaman sırası 54'te stop, 56'da hedef ile uyumlu. Sorgu kimliği logda yok. 56. turda bu hatanın bütçesi tükenmemişti. Sonraki okuma süre aşımları ayrı. Giriş öncesi gözlemde yerel REST sayacı bazı dakikalarda sınıra ulaştı. Çifte sayım kanıtlanmadı.
 
 ## 55. tur · SINGLE stop
 

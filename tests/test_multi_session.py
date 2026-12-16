@@ -197,12 +197,27 @@ class MultiSessionTests(unittest.TestCase):
         self.assertEqual([s['symbol'] for s in self.store.sessions()],['BTCUSDT'])
 
     def test_idle_worker_wakes_for_new_job_and_checks_account_before_claim(self):
+        scans = self._idle_scans(halted=False)
+        self.assertEqual({symbol for t,symbol in scans if t==13},set(self.x.prices))
+        self.assertLess(sum(symbol is None for _,symbol in scans),6)
+        self.assertIsNone(self.store.halt_reason())
+
+    def test_halted_idle_worker_still_wakes_on_stop_change_and_queued_job(self):
+        scans = self._idle_scans(halted=True)
+        # Each session checks the account. Replacing the expired BTC stop
+        # also needs its own symbol check immediately before dispatch.
+        self.assertCountEqual(scans, [(t, None) for t in (0,10,12,13)] * 2 + [(12, 'BTCUSDT')])
+        self.assertEqual(self.store.halt_reason(), 'operator')
+
+    def _idle_scans(self, *, halted):
         from contextlib import nullcontext
         from unittest.mock import patch
         from agentrader.application.bot_engine import BotEngine
         from agentrader.application.bot_inbox import BotInbox
         from agentrader.application.bot_worker import run_bot_worker
         settings,_=self._worker_pair()
+        if halted:
+            self.store.halt('operator')
         scans=[]
         get=self.x.get
         def read(path,params=None):
@@ -230,10 +245,8 @@ class MultiSessionTests(unittest.TestCase):
                            factory=lambda s:nullcontext(BotEngine(s,self.x,self.store,self.limits)))
         self.assertIn((0,None),scans)
         self.assertTrue(any(0<t<=10 and symbol is None for t,symbol in scans))
-        self.assertEqual({symbol for t,symbol in scans if t==13},set(self.x.prices))
-        self.assertLess(sum(symbol is None for _,symbol in scans),6)
-        self.assertIsNone(self.store.halt_reason())
         self.assertEqual([s['status'] for s in self.store.sessions()],['PROTECTED']*2)
+        return scans
 
     def test_web_preview_checks_existing_reservation_before_consent_without_income(self):
         from types import SimpleNamespace

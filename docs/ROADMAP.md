@@ -8,7 +8,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 [53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklatılmış izleme ve [davranış incelemesindeki](VERIFICATION_STATUS.md#davranış-incelemesi) dört başarısız kontrol yerelde düzeltildi. NEUTRAL kalan emri, yabancı emir ve yanlış sembol bulguları ile seçili inceleme dışındaki testlerin elle doğrulanması açık.
 
-[55. turda](VERIFICATION_STATUS.md#55-tur--single-stop) stop doğrulaması yerelde birleştirildi. Sırada kaynak ve paket kabulü, yetkili yayın ve Demo'da iki müdahalesiz döngü var. Tarayıcıda son kapanış makbuzunu ve yeniden girişe hazır olmayı doğrula. Yerel kota reddini stop okumasından ayrı izle. 54. tur kilidini ayrı yetki ve hesap kontrolü olmadan kaldırma.
+[57. tur koruma](VERIFICATION_STATUS.md#57-tur--koruma-ve-kota) ve [58. tur kota](VERIFICATION_STATUS.md#58-tur--kota-ve-izleme) düzeltmeleri için sırada ortak kaynak ve paket kabulü var. Yetkili yayın sonrası VPS'te kilitli ve hazır durumda boşta tüketimi ayrı ölç. İki ardışık Demo döngüsünde kapanış makbuzunu, rezervi, BTC izlemesini ve yeni girişe hazır olmayı doğrula. 56. tur kilidini ayrı yetki ve hesap kontrolü olmadan kaldırma.
 
 [Konsolidasyon kabulü](VERIFICATION_STATUS.md#konsolidasyon-kabulü) tamamlandı ve kaynak yerel Git geçmişinde sabitlendi. Yayın öncesinde [açık kabulleri](VERIFICATION_STATUS.md#açık-kabuller) ve [ayrı koşuları](../scripts/README.md#test-keşfi-ve-ayrı-koşular) gözden geçir. [Paketleme](../deploy/github/README.md#yerel-paket-kabulü) ve dağıtım için yetki sınırlarını koru.
 

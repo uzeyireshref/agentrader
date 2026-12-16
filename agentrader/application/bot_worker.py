@@ -340,6 +340,8 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                     engine.x.sync_time()
                 engine.owned_session(sid)
                 runner = runner_for(engine.plans,engine.x,engine.limits,session)
+                if session.get('engine') == 'v2' and session['status'] == 'OPENING' and not (retrying or halted):
+                    runner.defer_initial_protection_read = True
                 if not (retrying or halted) and (inventory=='managed' or inventory=='last' and index+1<len(sessions)):
                     runner.focused_monitor = session['status'] in ('PROTECTED','MANAGING_WITHOUT_STOP') or first_session==sid
                 if (session.get('engine')=='v2' and len(sessions)>1 and mutation_before is not None
@@ -370,7 +372,8 @@ def _monitor_sessions(engine,timers,error_records,sessions,first_session, *, ter
                 suspend_monitor_entries()
                 if timers and remaining_budget(12)>0:
                     report['state'] = 'MONITOR_TIMER_DEFERRED'
-            elif report['state'] == 'MARKET_DATA_DEFERRED':
+            elif report['state'] == 'MARKET_DATA_DEFERRED' or (
+                    report['state'] == 'PROTECTION_REQUIRED' and report.get('reconciliation_pending')):
                 from agentrader.shared.mutation_deadline import suspend_monitor_entries
                 suspend_monitor_entries()
             elif retrying:
@@ -669,7 +672,8 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                         with request_budget(3):
                             engine.commands.reconcile(command_id)
             observed = readiness.observe(engine, completed, delayed=delayed, job_budget=idle_job_budget)
-            if inventory!='managed' and observed and not readiness.reasons and active and len(verified_at)==len(active):
+            if (inventory!='managed' and observed and readiness.reasons in ([], ['ENTRY_HALTED'])
+                    and active and len(verified_at)==len(active)):
                 next_inventory = started + min(idle_scan_cap, engine.limits.max_age_seconds)
             return active, single_session, protecting, None if observed else READINESS_STORAGE_UNAVAILABLE
 
@@ -737,9 +741,10 @@ def _run_locked_worker(settings,inbox,execute,once,interval,sleep,factory,emit,t
                                 with phase_factory(settings) as engine:
                                     sequence = getattr(engine.x, 'mutation_sequence', None)
                                     active, single_session, protecting, worker_error = observe(engine)
-                                    # A static SINGLE costs ~110 REST units per session per scan.
-                                    # Leave room for a preview and confirmation in the same minute.
-                                    if (active and not once and not timers and not readiness.reasons and not worker_error
+                                    # An entry halt alone does not invalidate a verified idle scan.
+                                    # Keep the next scan account-wide and never grant entry authority.
+                                    if (active and not once and not timers and not worker_error
+                                            and readiness.reasons in ([], ['ENTRY_HALTED'])
                                             and sequence is not None and sequence == engine.x.mutation_sequence
                                             and all(kind=='v2' and sid in verified_at and not paused
                                                     and state in ('FILLED','CANCELED','EXPIRED','EXPIRED_IN_MATCH')

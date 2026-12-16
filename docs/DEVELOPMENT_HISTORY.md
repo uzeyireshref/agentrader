@@ -1,5 +1,17 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 58. tur kota ve boşta izleme
+
+[57. turun karşı örneği](VERIFICATION_STATUS.md#57-tur--koruma-ve-kota) iki istek aynı anda sürerken son gelen düşük sayacın önceki yüksek sayaca göre değerlendirilmesinden kaynaklandı. [Kota hesabı](../agentrader/shared/rate_budget.py) şimdi isteğin başındaki sayaç ve aynı dakikada kullanılmış aralıklarla karşılaştırıyor. Ayrıca yalnız giriş kilidi varken sağlıklı oturumlar boşta beklemeyi atlıyordu. [İşçi](../agentrader/application/bot_worker.py) tam hesap kontrolleri arasında mevcut uyandırma mekanizmasını kullanıyor. [Yerel sonuçlar](VERIFICATION_STATUS.md#58-tur--kota-ve-izleme).
+
+## 16 Aralık 2026 · 57. tur ilk koruma okuması
+
+[İşçi deneyi](VERIFICATION_STATUS.md#57-tur--koruma-ve-kota) iki kimlikle sonuçsuz kalan ilk okumayı aynı emrin sonraki izlemesine bıraktı. İşçi bu arada giriş kabul etmiyor. Doğrudan tek seferlik çağrının sonraki izleme güvencesi yok ve mevcut duruşu koruyor. Ayrı deneyde eşzamanlı iki başarılı GET yanıtının sırası yerel kota kararını değiştirdi.
+
+## 16 Aralık 2026 · 56. tur iki kimlikle okuma
+
+[Demo çağrı kayıtları](VERIFICATION_STATUS.md#56-tur--demo) 54. turdaki belirsiz çağrı noktasını da açıkladı. İki kimliğin de bulunamadığı ilk okuma, gönderim sonrası bütçe ertelemesinden farklı olarak genel yönetim hatasına düşüyor. Aynı turda yazma olduğundan güvenli salt okuma sayılmıyor ve hesap girişlerini durduruyor. Daha sonra korumaların görülmesi ve kapanışın kesinleşmesi bu kilidi kaldırmadı.
+
 ## 16 Aralık 2026 · 55. tur stop doğrulaması
 
 [Yerel deneyde](VERIFICATION_STATUS.md#55-tur--single-stop) hedef öncesi yenileme, ilk okumada kullanılabilen borsa kimliğini yok sayıyordu. Kısmi LIMIT kalan miktarı iptal ettiğinde ilk stop okuması izleme yoluna düşüyor ve henüz oluşmamış bir etkinlik kaydı bekliyordu. İki yol [aynı okuma kararını](../agentrader/bot/execution_runner.py) kullanıyor. Yalnız uygun onay kaydında HTTP 400 / -2013 okuma hatası için borsa kimliğiyle bir sorgu yapılır. Ayrıntı ve güncel liste doğrulaması korunur. Demo'daki hatanın tam çağrı noktası belirsiz.

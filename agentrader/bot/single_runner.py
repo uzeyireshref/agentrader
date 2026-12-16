@@ -48,6 +48,7 @@ class ExitObservationPending(ValueError):
 
 
 class SingleRunner(ExecutionRunner):
+    defer_initial_protection_read = False
 
     def _scope(self, session, entry=False):
         row = self.service.show(session['plan_ref']['plan_id'], session['plan_ref']['version'])
@@ -1975,7 +1976,12 @@ class SingleRunner(ExecutionRunner):
                                     'executed': True, 'automatic_resend': False}
                     # A successful HTTP POST is not proof of an active protection.
                     try:
-                        observed = self._protection_detail(s, cid, allow_broker_id=True)
+                        observed = self._protection_detail(
+                            s, cid, allow_broker_id=True,
+                            initial=self.defer_initial_protection_read and not recovering_protection)
+                        if observed is None:
+                            return dict(state='PROTECTION_REQUIRED', session_id=sid, executed=True,
+                                        reconciliation_pending=True, automatic_resend=False)
                         result = self._review_protection(s, proposal, observed)
                     except RequestBudgetExpired:
                         # The POST outcome is saved. The next turn queries this identity.

@@ -87,6 +87,9 @@ def schema(db):
         pool TEXT, kind TEXT, seconds INTEGER, window INTEGER,
         local_count INTEGER NOT NULL, observed INTEGER NOT NULL, ceiling INTEGER NOT NULL,
         PRIMARY KEY(pool,kind,seconds,window))''')
+    db.execute('''CREATE TABLE IF NOT EXISTS rate_reads (
+        id INTEGER PRIMARY KEY, pool TEXT NOT NULL, window INTEGER NOT NULL,
+        cost INTEGER NOT NULL, baseline INTEGER NOT NULL, reported INTEGER)''')
     db.execute('CREATE TABLE IF NOT EXISTS pool_cooldowns (pool TEXT PRIMARY KEY, until_ts REAL NOT NULL)')
     db.execute('CREATE TABLE IF NOT EXISTS rate_clock (id INTEGER PRIMARY KEY CHECK(id=1), last_ts REAL NOT NULL)')
     db.execute('''CREATE TABLE IF NOT EXISTS rate_dimensions (
@@ -101,7 +104,7 @@ def check_clock(db, now):
     db.execute('INSERT INTO rate_clock VALUES (1,?) ON CONFLICT(id) DO UPDATE SET last_ts=excluded.last_ts', (now,))
 
 
-def reserve(governor, rows):
+def reserve(governor, rows, track_read=True):
     if not rows: return
     now = governor.clock()
     if not math.isfinite(now) or now < 0: raise ValueError('RATE_CLOCK_INVALID')
@@ -119,6 +122,7 @@ def reserve(governor, rows):
                     if (pool,kind,seconds) not in dimensions:
                         dimensions.add((pool,kind,seconds)); rows.append((pool,kind,seconds,ceiling,cost))
             # All dimensions are checked and charged in one transaction.
+            read = None
             for pool, kind, seconds, limit, cost in rows:
                 if any(type(v) is not int or v <= 0 for v in (seconds, limit, cost)):
                     raise ValueError('RATE_CHARGE_INVALID')
@@ -132,13 +136,27 @@ def reserve(governor, rows):
                 used = row[0]+row[1] if row else 0
                 ceiling = min(limit, row[2]) if row else limit
                 if used+cost > ceiling: _blocked((window+1)*seconds-now+1)
+                if track_read and pool.endswith(':REST') and kind == 'REQUEST_WEIGHT' and seconds == 60:
+                    receipt = db.execute('INSERT INTO rate_reads(pool,window,cost,baseline) VALUES(?,?,?,?)',
+                                         (pool,window,cost,row[1] if row else 0))
+                    read = pool, window, receipt.lastrowid
+                    db.execute('DELETE FROM rate_reads WHERE window < ?', (window,))
                 db.execute('''INSERT INTO rate_buckets VALUES (?,?,?,?,?,0,?)
                     ON CONFLICT(pool,kind,seconds,window) DO UPDATE SET
                     local_count=local_count+excluded.local_count, ceiling=MIN(ceiling,excluded.ceiling)''',
                     (pool, kind, seconds, window, cost, ceiling))
             db.execute('DELETE FROM rate_buckets WHERE (window+2)*seconds<?', (now,))
-            pool,kind,seconds,_,cost=rows[0]
-            return pool,kind,seconds,int(now)//seconds,cost
+            return read
+
+
+def reserve_rest(governor, request, method):
+    tracked = method == 'GET' and urlsplit(request.full_url).path in (
+            '/fapi/v1/openOrders','/fapi/v1/openAlgoOrders','/fapi/v1/order',
+            '/fapi/v1/algoOrder','/fapi/v1/accountConfig','/fapi/v1/symbolConfig',
+            '/fapi/v3/positionRisk','/fapi/v1/userTrades','/fapi/v1/time',
+            '/fapi/v1/exchangeInfo','/fapi/v1/premiumIndex','/fapi/v1/leverageBracket',
+            '/fapi/v3/account','/fapi/v1/positionSide/dual')
+    return reserve(governor, rest_charges(request), tracked)
 
 
 def _blocked(delay):
@@ -173,14 +191,31 @@ def observe(governor, host, limits=(), retry=None, read=None):
                 db.execute('''INSERT INTO rate_dimensions VALUES (?,?,?,?) ON CONFLICT(pool,kind,seconds)
                     DO UPDATE SET ceiling=MIN(ceiling,excluded.ceiling)''',(pool,kind,seconds,ceiling))
                 key = (pool,kind,seconds,int(now)//seconds)
-                # Only absorb the matching debit if the cumulative counter advanced enough.
-                cost = read[4] if read and key == read[:4] else 0
-                if cost: read = None
+                # Responses can finish in reverse order. Each confirmed GET may
+                # claim its own (count-cost, count] interval only once.
+                cost = 0
+                if channel == 'REST' and kind == 'REQUEST_WEIGHT' and seconds == 60:
+                    if read and (pool,key[3]) == read[:2]:
+                        claimed = db.execute('''UPDATE rate_reads AS r SET reported=CASE
+                            WHEN baseline+cost<=? AND NOT EXISTS (
+                                SELECT 1 FROM rate_reads AS other
+                                WHERE other.pool=r.pool AND other.window=r.window
+                                AND other.reported>?-r.cost AND other.reported-other.cost<?)
+                            THEN ? ELSE 0 END
+                            WHERE pool=? AND window=? AND id=? AND reported IS NULL
+                            RETURNING cost,reported''', (count,count,count,count,*read)).fetchone()
+                        if claimed and claimed[1]:
+                            cost = claimed[0]
+                        read = None
+                    if not cost:
+                        # An unpaired observation proves no overlap for pending reads.
+                        db.execute('''UPDATE rate_reads SET baseline=MAX(baseline,?)
+                            WHERE pool=? AND window=? AND reported IS NULL''', (count,pool,key[3]))
                 db.execute('''INSERT INTO rate_buckets VALUES (?,?,?,?,0,?,?)
                     ON CONFLICT(pool,kind,seconds,window) DO UPDATE SET
-                    local_count=local_count-CASE WHEN local_count>=? AND observed+?<=excluded.observed THEN ? ELSE 0 END,
+                    local_count=local_count-?,
                     observed=MAX(observed,excluded.observed),ceiling=MIN(ceiling,excluded.ceiling)''',
-                    (*key, count, ceiling, cost, cost, cost))
+                    (*key, count, ceiling, cost))
 
 
 def header_observations(headers):

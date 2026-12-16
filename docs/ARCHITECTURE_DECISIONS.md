@@ -1,5 +1,11 @@
 # Mimari kararlar ve mühendislik invariantları
 
+## REST kota hesabı ve boşta izleme
+
+Uygun GET okumasının yerel ağırlığı yalnız aynı havuzda ve dakikada kendisine ayrılan kayıtla düşülebilir. Bildirilen sayaç aralığı önceki bir okumayla kesişemez. Eşleşmeyen gözlem, bekleyen okumaların alt sınırını yükseltir. Borsadan gözlenen en yüksek değer asla geriye alınmaz. [Kota veritabanı](../agentrader/shared/rate_budget.py) geçici okuma kayıtlarını sonraki dakikada yeni bir uygun okuma ayrılırken temizler.
+
+Yalnız giriş kilidi, izleme başarısızlığı anlamına gelmez. Kilit korunurken doğrulanmış durağan SINGLE oturumları aynı boşta bekleme süresini kullanabilir. Beklemeden sonra hesap genelinde tarama gerekir. Bu karar giriş yetkisi vermez.
+
 ## Risk kararlarının inceleme sırası
 
 43. tur kararı uyarınca [risk motoru denetimi](ROADMAP.md#güncel-sıra) diğer emir sadeleştirme aşamalarından önce gelir. [Tek girişte altı çağrı](VERIFICATION_STATUS.md#risk-motoru-denetim-girdisi) gözlemi tek başına kontrolleri birleştirmeye yetmez. Önizleme, kalıcı rezerv ve gönderim sınırlarındaki veri tazeliği, hesap kapsamı ve hata davranışı ayrı doğrulanmalıdır.

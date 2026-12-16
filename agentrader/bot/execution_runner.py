@@ -182,13 +182,16 @@ class ExecutionRunner:
             proposal, detail, read_listing if listing is None else listing, child_check=verify_child,
             terminal_check=terminal_check if verify_child else None)
 
-    def _protection_detail(self, session, cid, *, allow_broker_id, details=None):
+    def _protection_detail(self, session, cid, *, allow_broker_id, details=None, initial=False):
         path = '/fapi/v1/algoOrder'
+
+        def missing(exc):
+            return exc.code == -2013 and exc.http_status == 400 and exc.delivery_status == 'READ_FAILED'
+
         try:
-            return details[cid]() if details and cid in details else self.x.get(path, {'clientAlgoId': cid})
+            detail = details[cid]() if details and cid in details else self.x.get(path, {'clientAlgoId': cid})
         except ExchangeError as exc:
-            if (not allow_broker_id or exc.code != -2013
-                    or exc.http_status != 400 or exc.delivery_status != 'READ_FAILED'):
+            if not allow_broker_id or not missing(exc):
                 raise
             order = self._protection_journal(session).order(cid)
             # A partial LIMIT may withdraw its remainder before the first stop read.
@@ -196,7 +199,19 @@ class ExecutionRunner:
                     or order.get('unresolved') or order.get('verified') != ('NEW' if order.get('ever_active') else None)):
                 raise
             # Journal and open-list checks still apply to the alternate detail.
-            return self.x.get(path, {'algoId': order['algo_id']})
+            try:
+                detail = self.x.get(path, {'algoId': order['algo_id']})
+            except ExchangeError as alternate:
+                # Only a newly acknowledged order can wait for the worker's next
+                # observation. Monitoring an existing intent never defers here.
+                if (initial and missing(alternate) and not order['ever_active']
+                        and order['params']['type'] in ('STOP_MARKET', 'TAKE_PROFIT_MARKET')
+                        and order['last'].get('algoStatus') == 'NEW'):
+                    return None
+                raise
+        if not isinstance(detail, dict):
+            raise ValueError('Koruma emri ayrıntısı geçersiz.')
+        return detail
 
     def _refresh_managed_protections(self, session, prior, opened=None):
         from functools import cache

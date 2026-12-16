@@ -91,6 +91,40 @@ class BetaFlowTests(unittest.TestCase):
         session, = self.fixture.store.sessions()
         self.assertEqual(session['entry_id'], self.assert_single_fill())
 
+    def test_worker_waits_for_each_acknowledged_protection_without_resending(self):
+        from agentrader.application.bot_worker import run_bot_worker
+        from agentrader.application.worker_readiness import WorkerReadiness
+        from agentrader.shared.errors import ExchangeError
+        import time
+
+        consent = self.preview()
+        f = self.fixture
+        read, misses = f.x.get, {}
+
+        def delayed(path, params=None):
+            row = read(path, params)
+            if path.endswith('/algoOrder'):
+                keys = misses.setdefault(row['clientAlgoId'], [])
+                if len(keys) < 2:
+                    keys.append(next(iter(params)))
+                    raise ExchangeError('not indexed', -2013, 400, delivery_status='READ_FAILED')
+            return row
+
+        f.x.get = delayed
+        self.submit('CONFIRM', consent, 'confirm')
+        for pending in (1, 2, 0):
+            run_bot_worker(f.settings, execute=True, once=True, factory=f.factory)
+            self.assert_single_fill()
+            self.assertFalse(f.store.halt_reason())
+            blockers = WorkerReadiness().financial_blockers(f.engine, time.time())
+            self.assertEqual(blockers, ['PROTECTION_REQUIRED'] if pending else [])
+            self.assertEqual(len(misses), pending or 2)
+        self.assertEqual(f.store.sessions()[0]['status'], 'PROTECTED')
+        posts = [p for m, path, p in f.x.calls if m == 'POST' and path.endswith('/algoOrder')]
+        self.assertEqual([p['type'] for p in posts], ['STOP_MARKET', 'TAKE_PROFIT_MARKET'])
+        for p in posts:
+            self.assertEqual(misses[p['clientAlgoId']], ['clientAlgoId', 'algoId'])
+
     def test_running_confirmation_on_restart_is_never_automatically_replayed(self):
         consent = self.preview()
         job = self.submit('CONFIRM',consent,'confirm')
