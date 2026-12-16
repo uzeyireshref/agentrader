@@ -1561,22 +1561,6 @@ class SingleRunner(ExecutionRunner):
         state = self.service.show(s['plan_ref']['plan_id'], s['plan_ref']['version'])['state']
         return {'state': state, 'executed': execute, 'session_id': sid}
 
-    def _protection_detail(self, session, cid, *, details=None, monitoring=False, just_sent=False):
-        path = '/fapi/v1/algoOrder'
-        try:
-            return details[cid]() if details and cid in details else self.x.get(path, {'clientAlgoId': cid})
-        except ExchangeError as exc:
-            if (not (monitoring or just_sent) or exc.code != -2013
-                    or exc.http_status != 400 or exc.delivery_status != 'READ_FAILED'):
-                raise
-            order = self._protection_journal(session).order(cid)
-            if (order.get('delivery') != 'ACKNOWLEDGED' or not order.get('algo_id')
-                    or order.get('unresolved') or order.get('ever_active') != monitoring
-                    or monitoring and order.get('verified') != 'NEW'):
-                raise
-            # Journal and open-list checks still apply to the alternate detail.
-            return self.x.get(path, {'algoId': order['algo_id']})
-
     def _manage_exposure(self, s, entry, execute, restoring, protection_only, *, growing=False, details=None):
         from agentrader.shared.restore_fence import RestoreReviewRequired, verified_recovery_request
         from agentrader.shared.mutation_deadline import MutationDeadline, MutationDeadlineExpired
@@ -1642,7 +1626,7 @@ class SingleRunner(ExecutionRunner):
                     else:
                         monitoring = (not restoring and saved['state'] in ALGO_ACTIVE
                                       and not pending_sl and proposal not in retired)
-                        algos[cid] = self._protection_detail(s, cid, details=details, monitoring=monitoring)
+                        algos[cid] = self._protection_detail(s, cid, details=details, allow_broker_id=monitoring)
                 except ExchangeError as exc:
                     if exc.code != -2013:
                         raise
@@ -1991,7 +1975,7 @@ class SingleRunner(ExecutionRunner):
                                     'executed': True, 'automatic_resend': False}
                     # A successful HTTP POST is not proof of an active protection.
                     try:
-                        observed = self._protection_detail(s, cid, just_sent=True)
+                        observed = self._protection_detail(s, cid, allow_broker_id=True)
                         result = self._review_protection(s, proposal, observed)
                     except RequestBudgetExpired:
                         # The POST outcome is saved. The next turn queries this identity.

@@ -1,5 +1,13 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 16 Aralık 2026 · 55. tur stop doğrulaması
+
+[Yerel deneyde](VERIFICATION_STATUS.md#55-tur--single-stop) hedef öncesi yenileme, ilk okumada kullanılabilen borsa kimliğini yok sayıyordu. Kısmi LIMIT kalan miktarı iptal ettiğinde ilk stop okuması izleme yoluna düşüyor ve henüz oluşmamış bir etkinlik kaydı bekliyordu. İki yol [aynı okuma kararını](../agentrader/bot/execution_runner.py) kullanıyor. Yalnız uygun onay kaydında HTTP 400 / -2013 okuma hatası için borsa kimliğiyle bir sorgu yapılır. Ayrıntı ve güncel liste doğrulaması korunur. Demo'daki hatanın tam çağrı noktası belirsiz.
+
+## 16 Aralık 2026 · 54. tur yayını ve kalan giriş engeli
+
+[Demo kabulü](VERIFICATION_STATUS.md#54-tur--demo-kabulü) sırasında stop ve hedefin oluşturulması arasında -2013 gözlendi. [İlk okuma](../agentrader/bot/single_runner.py) kayıtlı borsa kimliğini kullanabiliyor. [Hedef öncesi yenileme](../agentrader/bot/execution_runner.py) aynı korumayı yalnız istemci kimliğiyle sorguluyor. Yerel deney iki yolu ayırdı. Dış olayın kesin çağrı noktası açık. Mevcut kilidin son tanısı yerel kota hatası içerdiğinden ilk olay için zaman sıralı işçi kayıtlarına bakılmalı.
+
 ## 16 Aralık 2026 · Duraklatılmış izleme ve onay takibi
 
 [53. turda](VERIFICATION_STATUS.md#53-tur--izleme-ve-onay) duraklama sırasında olumlu risk okumasının inceleme kaydını ezmesi önlendi. İşçi risk kontrolüne devam eder. Başarı zamanını hesaplarken açıkça boş kayıt korunur. Özet sorgusu NEEDS_REVIEW durumundaki doğrulanmış borsa tanısını da okur. İstemci ilk işin kimliği ve eylemi uyuşmadan yeni sonucu göstermez. Eksik alanlarla başarılı yanıt üreten testler API sözleşmesine uyarlandı.

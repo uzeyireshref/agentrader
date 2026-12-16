@@ -55,39 +55,47 @@ def test_finished_close_all_binds_echo_to_filled_child():
         conditional_child(runner, parent, terminal=True)
 
 
-@pytest.mark.parametrize('misses,code', [(1, -2013), (2, -2013), (1, -2014), ('wrong', -2013)])
-def test_acknowledged_target_detail_visibility(case, monkeypatch, misses, code):
+@pytest.mark.parametrize('kind,partial,fault', [
+    ('TAKE_PROFIT_MARKET', False, fault) for fault in ('client', 'both', 'other', 'wrong')
+] + [('STOP_MARKET', partial, 'client') for partial in (False, True)])
+def test_acknowledged_protection_detail_visibility(case, monkeypatch, kind, partial, fault):
     from agentrader.shared.errors import ExchangeError
 
-    case.authorize()
+    if partial:
+        case.limit_plan(partial=True)
+    else:
+        case.authorize()
     original = case.x.get
     misses_seen, lookups = [], []
 
     def get(path, params=None):
         detail = original(path, params)
-        if path == '/fapi/v1/algoOrder' and detail['orderType'] == 'TAKE_PROFIT_MARKET':
+        if path == '/fapi/v1/algoOrder' and detail['orderType'] == kind:
             lookups.append(params)
-            if 'clientAlgoId' in params or misses == 2:
+            if 'clientAlgoId' in params or fault == 'both':
                 misses_seen.append(detail['clientAlgoId'])
-                raise ExchangeError('synthetic read', code, 400, delivery_status='READ_FAILED')
-            if misses == 'wrong':
+                raise ExchangeError('synthetic read', -2014 if fault == 'other' else -2013, 400, delivery_status='READ_FAILED')
+            if fault == 'wrong':
                 return detail | {'clientAlgoId': 'different-order'}
         return detail
 
     monkeypatch.setattr(case.x, 'get', get)
-    if misses == 1 and code == -2013:
+    if fault == 'client':
         sid = case.open()['session_id']
         assert case.store.active_session(sid)['status'] == 'PROTECTED'
         assert case.store.halt_reason() is None
     else:
-        with pytest.raises(ValueError if misses == 'wrong' else ExchangeError):
+        with pytest.raises(ValueError if fault == 'wrong' else ExchangeError):
             case.open()
         assert case.store.halt_reason()
         sid = case.store.sessions()[0]['id']
-    posts = [params['clientAlgoId'] for method, path, params in case.x.calls
-             if method == 'POST' and path.endswith('/algoOrder') and params['type'] == 'TAKE_PROFIT_MARKET']
-    assert len(posts) == 1 and misses_seen == posts * (2 if misses == 2 else 1)
-    assert lookups == [{'clientAlgoId': posts[0]}] + ([{'algoId': case.x.algos[posts[0]]['algoId']}] if code == -2013 else [])
+    posts = [params for method, path, params in case.x.calls if method == 'POST' and path.endswith('/algoOrder')]
+    assert [p['type'] for p in posts] == ['STOP_MARKET', 'TAKE_PROFIT_MARKET']
+    cid, = (p['clientAlgoId'] for p in posts if p['type'] == kind)
+    checks = 2 if kind == 'STOP_MARKET' else 1
+    assert misses_seen == [cid] * (2 if fault == 'both' else checks)
+    reads = [{'clientAlgoId': cid}] + ([] if fault == 'other' else [{'algoId': case.x.algos[cid]['algoId']}])
+    assert lookups == reads * checks
     assert case.runner.book.state(sid) == 'COMMITTED'
 
 

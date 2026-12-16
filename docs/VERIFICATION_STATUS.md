@@ -6,15 +6,29 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Öncelikli denetim | [53. tur](#53-tur--izleme-ve-onay) iş kimliği, kayıp yanıt özeti ve duraklama görünümü yerelde düzeltildi. [51. tur](#51-tur--iki-demo-kapanışı) Demo kilidi ve dış kabul açık. |
+| Öncelikli denetim | [55. tur](#55-tur--single-stop) yerel stop kabulü geçti. [54. tur](#54-tur--demo-kabulü) Demo kilidi ve iki kesintisiz döngü kabulü açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
 | Paket ve dağıtım hazırlığı | [GitHub](https://github.com/uzeyireshref/agentrader/actions/runs/49604801316) ilk Python kabulü başarısız, test adı bilinmiyor. Aynı kaynakla ikinci koşum geçti. Paket ve VPS kurulumu doğrulandı. |
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [48. tur](#48-tur--yerel-kabul) Chrome tekrarı 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | İki Demo kapanış makbuzu tarayıcıda doğrulandı. Müdahalesiz tekrar açık. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 51. turda `273f5bd` etkin. Yalnız eski BTC, izleme FRESH, Guardian ARMED. Yeni girişler durdurulmuş. |
+| Demo VPS | 16 Aralık 2026, 04.12 Bakü. `92f4b70` etkin. Yalnız önceki BTC, izleme FRESH, Guardian ARMED. NOT_READY, ENTRY_HALTED ve WORKER_EVIDENCE_STALE. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## 55. tur · SINGLE stop
+
+`92f4b70` üzerindeki yerel değişiklikler Ubuntu 24.04'te ağdan yalıtılmış sentetik borsada sınandı. Önce MARKET, ilk düzeltmeden sonra da Chrome'da kısmi LIMIT gereksiz kilit üretti. Son durumda her iki akışta ilk okumada, hedef öncesinde veya ikisinde istemci kimliği görünmezken doğrulanmış borsa kimliğiyle tek stop ve tek hedef kuruldu. Her akışta dört olumlu ve on bir olumsuz senaryo geçti. İki kimliğin kaybı, çelişki veya geçersiz kanıtta hedef gönderilmedi ve rezerv korundu.
+
+Python 2737 geçti, Starlette test istemcisi için bir httpx kullanımdan kaldırma uyarısı var. Test parametreleri sadeleştirildikten sonra ilgili dosya 106/106 geçti. Chrome'da yedi standart deney ve gecikme eklenen iki kısmi LIMIT kapanışı geçti. API'de tekrarlanan onay aynı işe bağlandı. Ayrı motor deneyinde BTC korunurken iki ETH oturumu strateji çıkışıyla kilitsiz kapandı. İlk hatalar ve ek deneyler yerel `.tmp/R/r55` altında. Yayın, Demo ve tarayıcıda iki ardışık dış kapanış doğrulanmadı.
+
+## 54. tur · Demo kabulü
+
+[GitHub dağıtımı](https://github.com/uzeyireshref/agentrader/actions/runs/49679185870) ve VPS geçişi `92f4b70` ile tamamlandı. 1043 arşiv dosyası Git nesneleriyle eşleşti. Sembolik bağlantılı geçici dizinde iki farklı arşivde aynı 38 test kaldı. Doğrudan geçici dizinde 38/38 ve tam kabul geçti. Python 2735, frontend 617, güvenilirlik 315, dağıtım 34. İki yerel wheel özdeş, 244 RECORD girdisi ve iki kurulum doğrulandı. GitHub ile yerel pakette yalnız üretilen replay kimlikleri, saatleri ve ilgili RECORD farklıydı. GitHub ve VPS paket özetleri aynı.
+
+51. turdaki kilit iki kapanış ve hesap denetimlerinden sonra kaldırıldı. İlk yeni ETH girişinde stop oluşturulduktan yaklaşık 0,74 saniye sonra GET algoOrder HTTP 400 / -2013 görüldü. Hedef daha sonra oluştu. Yaklaşık 18 saniye sonra başlayan sekiz yerel kota reddi ilk hatadan ayrı. Bağımsız okuma kesildiği için kapanış ayrı çağrıda aynı oturumla sürdürüldü. Borsada iki koruma doğrulandı. Tek kapanış komutu UNKNOWN / UNRESOLVED_CHILD sonrasında APPLIED / FULL_FILL oldu. Oturum CLOSED, rezerv RELEASED. Borsada yalnız BTC kaldı ve açık emir görülmedi. Yeni kilit korunuyor. İki kesintisiz döngü kabulü başarısız. Tarayıcıdan son makbuz doğrulanmadı.
+
+Yerel ek deneyde ilk stop okuması borsa kimliğiyle başarılı olsa da hedef öncesinde istemci kimliği tekrar görünmezse CRITICAL_UNPROTECTED ve giriş kilidi oluştu. İki kimlik de görünmezse ikinci ayrıntı okuması hata verdi. Yanlış kimlik de duruş üretti. Tek geçici hata sonrasında iki koruma kuruldu. Demo kaydı çağrı noktasını ve sorgu kimliğini ayırmıyor. Deney kayıtları yerel `.tmp/R/r54` dizininde.
 
 ## 53. tur · İzleme ve onay
 

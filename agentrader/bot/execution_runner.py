@@ -182,6 +182,22 @@ class ExecutionRunner:
             proposal, detail, read_listing if listing is None else listing, child_check=verify_child,
             terminal_check=terminal_check if verify_child else None)
 
+    def _protection_detail(self, session, cid, *, allow_broker_id, details=None):
+        path = '/fapi/v1/algoOrder'
+        try:
+            return details[cid]() if details and cid in details else self.x.get(path, {'clientAlgoId': cid})
+        except ExchangeError as exc:
+            if (not allow_broker_id or exc.code != -2013
+                    or exc.http_status != 400 or exc.delivery_status != 'READ_FAILED'):
+                raise
+            order = self._protection_journal(session).order(cid)
+            # A partial LIMIT may withdraw its remainder before the first stop read.
+            if (order.get('delivery') != 'ACKNOWLEDGED' or not order.get('algo_id')
+                    or order.get('unresolved') or order.get('verified') != ('NEW' if order.get('ever_active') else None)):
+                raise
+            # Journal and open-list checks still apply to the alternate detail.
+            return self.x.get(path, {'algoId': order['algo_id']})
+
     def _refresh_managed_protections(self, session, prior, opened=None):
         from functools import cache
 
@@ -198,8 +214,10 @@ class ExecutionRunner:
             cid = proposal['params']['clientAlgoId']
             if cid not in prior:
                 continue
+            active = (proposal['params']['type'] != 'TRAILING_STOP_MARKET'
+                      and prior[cid].get('algoStatus') in ALGO_ACTIVE)
             try:
-                raw = self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': cid})
+                raw = self._protection_detail(session, cid, allow_broker_id=active)
             except ExchangeError as exc:
                 if exc.code != -2013:
                     raise
