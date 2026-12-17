@@ -94,7 +94,7 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
     if job is None:
         return None
     attempt = None
-    if error_records is not None and job['action'] not in ('SNAPSHOT', 'ANALYZE_PLAN'):
+    if error_records is not None and job['action'] not in ('SNAPSHOT', 'ANALYZE_PLAN', 'ANALYZE_PROTECTION'):
         attempt = ErrorAttempt(error_records, job['action'], 'worker', __name__, attempt_id=job['job_id'],
                                secrets=(inbox.settings.token, inbox.settings.bot_token))
         attempt.correlate(job_id=job['job_id'])
@@ -119,7 +119,7 @@ def _next_bot_completion(inbox, *, execute, factory, checkpoint, admission, read
         with factory(inbox.settings) as engine, no_store_wait(engine.store):
             with request_budget(queue_budget):
                 budget=admission(engine,job) if admission is not None else None
-            if job['action'] in ('SNAPSHOT','ANALYZE_PLAN'):
+            if job['action'] in ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION'):
                 budget=min(12,budget) if budget is not None else 12
             previous = getattr(engine.commands, 'read_checkpoint', None)
             previous_gate = getattr(engine,'review_gate',None)
@@ -516,7 +516,7 @@ def active_job_budget(action, *, slack, ready, protecting, timers, timer_budget,
     if timers or timer_budget is not None:
         return min(3, timer_budget) if timer_budget is not None else 3
     if ready and not protecting and (single_review or action in (
-            'SNAPSHOT', 'ANALYZE_PLAN', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION')):
+            'SNAPSHOT', 'ANALYZE_PLAN', 'ANALYZE_PROTECTION', 'PREVIEW_PLAN', 'PREVIEW_PLAN_AUTHORIZATION')):
         return max(3, min(8, slack))
     return 3
 

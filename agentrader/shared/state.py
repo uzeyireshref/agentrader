@@ -193,6 +193,12 @@ class StateStore:
         if type(report.get('read_attempt')) is int:body['read_attempt']=report['read_attempt']
         if isinstance(report.get('close_status'),list):body['close_status']=report['close_status']
         if isinstance(report.get('net_position_amount'),str):body['net_position_amount']=report['net_position_amount']
+        if healthy and body['state'] in ('GRID_RUNNING', 'GRID_DRAINING'):
+            body['grid_position'] = report.get('position')
+        if healthy and body['state'] in ('NEUTRAL_RUNNING', 'NEUTRAL_DRAINING'):
+            body['grid_positions'] = report.get('positions')
+        if healthy and 'grid' in report and ('grid_position' in body or 'grid_positions' in body):
+            body['grid'] = report['grid']
         if conflicts:body['protection_conflicts']=conflicts
         from agentrader.shared.operation_telemetry import runtime_note
         runtime_note(self.db,body['state'],observed_at)

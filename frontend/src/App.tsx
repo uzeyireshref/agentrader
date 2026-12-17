@@ -81,6 +81,8 @@ import {
 } from "./chart/chartCommands";
 import "./terminal.css";
 import "./trading/botTerminal.css";
+import "./trading/accountPositions.css";
+import "./trading/openOrders.css";
 import "./trading/botConnectedLayout.css";
 import TradingWorkspace from "./trading/TradingWorkspace";
 import {

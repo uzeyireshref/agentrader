@@ -14,8 +14,8 @@ def connect(path):
     db.execute(f"PRAGMA busy_timeout={int(1000 * remaining_budget(10))}")
     return db
 
-ACTIONS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','COMMAND_DETAIL','READ_COMMAND','SAVE_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_PLAN','PREVIEW_COMMAND','PREVIEW_CONTROL','CONFIRM','RECONCILE'}
-READS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','RECONCILE'}
+ACTIONS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION','COMMAND_DETAIL','READ_COMMAND','SAVE_PLAN','PREVIEW_PLAN_AUTHORIZATION','PREVIEW_PLAN','PREVIEW_COMMAND','PREVIEW_CONTROL','CONFIRM','RECONCILE'}
+READS={'CONTEXT','SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION','RECONCILE'}
 QUEUED_JOB_INTEGRITY_ERROR = 'BOT_QUEUED_JOB_INTEGRITY'
 READINESS_STORAGE_UNAVAILABLE = 'WORKER_READINESS_STORAGE_UNAVAILABLE'
 
@@ -34,7 +34,9 @@ class BotError(ValueError):
 
 
 class BotInbox:
-    def __init__(self,settings,clock=time.time):self.settings,self.clock=settings,clock
+    def __init__(self,settings,clock=None):
+        self.settings = settings
+        self.clock = time.time if clock is None else clock
 
     def initialize(self):
         from agentrader.migrations import migrate
@@ -44,7 +46,7 @@ class BotInbox:
         # Match the original consent to its immutable preview, never to the latest symbol.
         reviews = {}
         rows = db.execute('''SELECT j.*, p.result AS preview, p.result_hash AS preview_hash FROM (
-            SELECT job_id FROM app_bot_jobs WHERE owner=? AND action NOT IN ('SNAPSHOT','ANALYZE_PLAN')
+            SELECT job_id FROM app_bot_jobs WHERE owner=? AND action NOT IN ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION')
             ORDER BY created_at DESC,job_id DESC LIMIT 100
         ) recent JOIN app_bot_jobs j USING(job_id) JOIN app_bot_jobs p ON p.owner=j.owner AND p.action='PREVIEW_COMMAND' AND p.state='SUCCEEDED'
             AND p.job_id=json_extract(CASE WHEN json_valid(j.payload) THEN j.payload END,'$.review_id')
@@ -141,10 +143,21 @@ class BotInbox:
     @staticmethod
     def _validate_payload(action, p):
         if not isinstance(action,str) or action not in ACTIONS or not isinstance(p,dict):raise BotError('INVALID_BOT_JOB')
-        expected={'CONTEXT':set(),'SNAPSHOT':{'symbol'},'ANALYZE_PLAN':{'draft'},'COMMAND_DETAIL':{'command_id'},'READ_COMMAND':{'operation','scope','parameters'},'SAVE_PLAN':{'draft'},'PREVIEW_PLAN_AUTHORIZATION':{'draft'},'PREVIEW_PLAN':{'draft'},'PREVIEW_COMMAND':{'operation','scope','parameters'},
+        expected={'CONTEXT':set(),'SNAPSHOT':{'symbol'},'ANALYZE_PLAN':{'draft'},'ANALYZE_PROTECTION':{'symbol','basis','draft'},'COMMAND_DETAIL':{'command_id'},'READ_COMMAND':{'operation','scope','parameters'},'SAVE_PLAN':{'draft'},'PREVIEW_PLAN_AUTHORIZATION':{'draft'},'PREVIEW_PLAN':{'draft'},'PREVIEW_COMMAND':{'operation','scope','parameters'},
                   'PREVIEW_CONTROL':{'session_id','kind','close_position'},'CONFIRM':{'review_id','review_digest','account_ref','execute_demo'},'RECONCILE':{'command_id'}}[action]
+        if action=='PREVIEW_CONTROL' and p.get('kind')=='TIGHTEN_STOP':
+            expected |= {'basis','stop'}
+        if action=='PREVIEW_CONTROL' and p.get('kind')=='CHANGE_TARGETS':
+            expected |= {'basis','targets'}
+        if action=='PREVIEW_CONTROL' and p.get('kind')=='MOVE_TO_ENTRY':
+            expected |= {'basis'}
+        if action=='PREVIEW_CONTROL' and p.get('kind')=='CHANGE_STOP_POLICY':
+            expected |= {'basis','break_even_after_target','trailing'}
         if set(p)!=expected:raise BotError('INVALID_BOT_PAYLOAD')
-        if action=='SNAPSHOT' and (not isinstance(p['symbol'],str) or not re.fullmatch('[A-Z0-9]{2,20}USDT',p['symbol'])):raise BotError('INVALID_SYMBOL')
+        if action=='ANALYZE_PROTECTION' and (not isinstance(p['basis'],str)
+                or not re.fullmatch('[a-f0-9]{64}',p['basis']) or not isinstance(p['draft'],dict)):
+            raise BotError('INVALID_BOT_PAYLOAD')
+        if action in ('SNAPSHOT','ANALYZE_PROTECTION') and (not isinstance(p['symbol'],str) or not re.fullmatch('[A-Z0-9]{2,20}USDT',p['symbol'])):raise BotError('INVALID_SYMBOL')
         if action=='CONFIRM':
             if p['execute_demo'] is not True or not all(isinstance(p[k],str) and re.fullmatch('[a-f0-9]{64}',p[k]) for k in ('review_digest','account_ref')):raise BotError('EXPLICIT_DEMO_CONSENT_REQUIRED')
             if not isinstance(p['review_id'],str) or not re.fullmatch('job-[a-f0-9]{40}',p['review_id']):raise BotError('INVALID_REVIEW_ID')
@@ -170,7 +183,7 @@ class BotInbox:
             db.execute('BEGIN IMMEDIATE')
             old=db.execute('SELECT * FROM app_bot_jobs WHERE job_id=?',(jid,)).fetchone()
             coalesced=False
-            if old is None and action in ('SNAPSHOT','ANALYZE_PLAN'):
+            if old is None and action in ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION'):
                 old=db.execute("SELECT * FROM app_bot_jobs WHERE owner=? AND action=? AND payload_hash=? AND state IN ('PENDING','RUNNING') ORDER BY created_at,job_id LIMIT 1",
                                (self.settings.owner,action,h)).fetchone()
                 if old is not None:jid=old['job_id'];coalesced=True
@@ -187,8 +200,8 @@ class BotInbox:
                 if old['payload_hash']!=h:raise BotError('BOT_JOB_CONFLICT',409)
             else:
                 pending=db.execute("SELECT count(*) FROM app_bot_jobs WHERE owner=? AND state IN ('PENDING','RUNNING')",(self.settings.owner,)).fetchone()[0]
-                if action in ('SNAPSHOT','ANALYZE_PLAN'):
-                    reads=db.execute("SELECT count(*) FROM app_bot_jobs WHERE owner=? AND action IN ('SNAPSHOT','ANALYZE_PLAN') AND state IN ('PENDING','RUNNING')",(self.settings.owner,)).fetchone()[0]
+                if action in ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION'):
+                    reads=db.execute("SELECT count(*) FROM app_bot_jobs WHERE owner=? AND action IN ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION') AND state IN ('PENDING','RUNNING')",(self.settings.owner,)).fetchone()[0]
                     if reads>=2:raise BotError('BOT_READ_QUEUE_BUSY',429)
                 if pending>=50:raise BotError('BOT_QUEUE_FULL',429)
                 db.execute('INSERT INTO app_bot_jobs VALUES(?,?,?,?,?,?,?, ?,NULL,NULL,NULL)',
@@ -313,7 +326,7 @@ class BotInbox:
             columns += f", CASE WHEN {diagnostic} THEN j.result END AS exchange_result"
             columns += f", CASE WHEN {diagnostic} THEN j.result_hash END AS exchange_result_hash"
         join = 'LEFT JOIN app_bot_job_outcomes o ON o.job_id=j.job_id LEFT JOIN app_bot_job_timing t ON t.job_id=j.job_id' if summary else ''
-        snapshot_filter = '' if include_snapshots else "AND j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN')"
+        snapshot_filter = '' if include_snapshots else "AND j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION')"
         with closing(connect(self.settings.application_database)) as db:
             rows = db.execute(
                 f'SELECT {columns} FROM app_bot_jobs j {join} WHERE j.owner=? {snapshot_filter} ORDER BY j.created_at DESC,j.job_id DESC LIMIT 100',
@@ -373,7 +386,7 @@ class BotInbox:
         with closing(connect(self.settings.application_database)) as db,db:
             db.execute('BEGIN IMMEDIATE')
             rows=db.execute("""SELECT job_id FROM app_bot_jobs WHERE owner=?
-                AND action IN ('SNAPSHOT','ANALYZE_PLAN') AND state='SUCCEEDED'
+                AND action IN ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION') AND state='SUCCEEDED'
                 AND updated_at<? ORDER BY updated_at,job_id LIMIT ?""",
                 (self.settings.owner,self.clock()-retention_seconds,batch_size)).fetchall()
             ids=[(r[0],) for r in rows]
@@ -391,9 +404,9 @@ class BotInbox:
                 row = db.execute("""
                     SELECT j.*, EXISTS(SELECT 1 FROM app_bot_job_timing t WHERE t.job_id=j.job_id) AS has_timing
                     FROM app_bot_jobs j WHERE j.owner=? AND j.state='PENDING'
-                      AND (NOT ? OR j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN')
+                      AND (NOT ? OR j.action NOT IN ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION')
                            OR (j.action='SNAPSHOT' AND j.created_at<=?))
-                    ORDER BY CASE WHEN j.action IN ('SNAPSHOT','ANALYZE_PLAN') THEN 1 ELSE 0 END,
+                    ORDER BY CASE WHEN j.action IN ('SNAPSHOT','ANALYZE_PLAN','ANALYZE_PROTECTION') THEN 1 ELSE 0 END,
                              j.created_at,j.job_id LIMIT 1
                 """, (self.settings.owner, defer_background_reads, self.clock()-2)).fetchone()
                 if row is None:

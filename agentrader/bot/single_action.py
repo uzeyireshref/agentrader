@@ -238,7 +238,18 @@ class SingleAction:
             return
         target = params.get('clientAlgoId')
         coverage = self.proof['coverage'] or {}
-        if self.reason == 'retire-stop':
+        if self.reason == 'retire-target':
+            from agentrader.bot.target_revision import verify
+            session = self.store.active_session(self.session)
+            verify(self.store,session)
+            pending = session['pending_target']
+            params_new = pending['proposal']['params']
+            observed = self.proof['orders'].get(params_new['clientAlgoId'])
+            if (path==ALGO and target==pending['previous'] and has_timed_coverage(self.proof)
+                    and coverage['amount']==pending['amount'] and observed and observed['params']==params_new
+                    and observed.get('verified')=='NEW' and not observed['unresolved'] and timed_observation(observed)):
+                return
+        elif self.reason == 'retire-stop':
             session = self.store.active_session(self.session)
             transition = session.get('stop_transitions', [])[-1]
             if (path == ALGO and transition['state'] == 'VERIFIED' and transition['previous'] == target

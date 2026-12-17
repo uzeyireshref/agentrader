@@ -21,7 +21,7 @@ from agentrader.shared.records import digest, transaction
 from agentrader.shared.validation import timestamp
 from agentrader.bot.risk import number
 from agentrader.bot.preflight_errors import PreflightRejection
-from agentrader.bot.management import split_targets
+from agentrader.bot import target_revision
 from agentrader.bot.single_exposure import SingleExposure
 from agentrader.bot.lot_rules import market_close_quantity, order_lots, round_price
 from agentrader.bot.v2_preflight import (
@@ -77,7 +77,8 @@ class SingleRunner(ExecutionRunner):
         if params != expected or number(params['quantity']) <= 0:
             raise ValueError('V2 kayıtlı giriş kapsamı uyuşmuyor.')
         from agentrader.bot.plan_v2 import single_protection_levels
-        levels = list(single_protection_levels(plan))
+        target_revision.verify(self.store,session)
+        levels = list(single_protection_levels(dict(plan,targets=target_revision.targets(session))))
         if len(session['protections']) != len(levels):
             raise ValueError('V2 koruma paketi eksik.')
         restore_ids = session.get('restore_protection_ids', {})
@@ -95,6 +96,8 @@ class SingleRunner(ExecutionRunner):
                         'triggerPrice': str(number(trigger)), 'workingType': 'MARK_PRICE',
                         'algoType': 'CONDITIONAL', 'clientAlgoId': self._id(session, role)}
             proposal = session['protections'][index]
+            if kind=='TAKE_PROFIT_MARKET' and session.get('target_revision') and not nonce:
+                expected['clientAlgoId']=session['target_revision']['client_id']
             if kind == 'STOP_MARKET' and (repair := session.get('sl_repair')) is not None:
                 original_cid = self._id(session, 'protection-0')
                 original = dict(proposal, params=dict(expected, clientAlgoId=original_cid))
@@ -114,6 +117,8 @@ class SingleRunner(ExecutionRunner):
             if current['params']['type'] == 'STOP_MARKET' and nonce is None and session.get('sl_repair') is not None:
                 role = ['sl-repair', self._id(session, 'protection-0')]
             cid = self._id(session, role)
+            if index==1 and nonce is None and session.get('target_revision'):
+                cid=session['target_revision']['client_id']
             if (proposal != dict(current, params=dict(current['params'], clientAlgoId=cid)) or
                     cid in retired_ids or cid == current['params']['clientAlgoId']):
                 raise ValueError('RESTORE_PROTECTION_HISTORY_INVALID')
@@ -127,9 +132,18 @@ class SingleRunner(ExecutionRunner):
             previous_quantity = number(session['prepared']['quantity'])
         for index,transition in enumerate(transitions):
             reason=transition.get('reason','break-even')
-            if (reason not in ('break-even','trailing') or
-                    (reason=='trailing' and plan['management'].get('trailing') is None) or
-                    (reason=='break-even' and plan['management']['break_even_after_target'] is None)):
+            if reason == 'manual' and not transition.get('restore_nonce'):
+                receipt = self.store.db.execute('SELECT value FROM control WHERE name=?',
+                    ('manual-stop:'+transition['proposal']['params']['clientAlgoId'],)).fetchone()
+                if not receipt or receipt[0] != self._manual_stop_binding(session,transition):
+                    raise ValueError('Manuel stop onayı uyuşmuyor.')
+            policy=target_revision.policy(session,index)
+            restoring_same = (index>0 and transition.get('restore_nonce') is not None
+                              and transitions[index-1].get('reason')==reason
+                              and number(transition['proposal']['params']['triggerPrice'])==previous_trigger)
+            if (reason not in ('break-even','trailing','manual') or
+                    (not restoring_same and reason=='trailing' and policy['trailing'] is None) or
+                    (not restoring_same and reason=='break-even' and policy['break_even_after_target'] is None)):
                 raise ValueError('Stop geçişi onaylanan yönetim politikasıyla uyuşmuyor.')
             p=transition['proposal']['params'];q=number(p.get('quantity',0));trigger=number(p.get('triggerPrice',0))
             nonce = transition.get('restore_nonce')
@@ -145,6 +159,9 @@ class SingleRunner(ExecutionRunner):
             if ps=='BOTH':expected['reduceOnly']='true'
             sign=1 if plan['direction']=='LONG' else -1
             prior = transitions[index-1] if index else {}
+            if reason == 'manual' and nonce is not None and (
+                    prior.get('reason') != 'manual' or trigger != previous_trigger):
+                raise ValueError('Onarım son onaylı manuel stop fiyatını korumalı.')
             retry_of = prior['proposal']['params']['clientAlgoId'] if prior.get('state') == 'NOT_SENT' else None
             if (transition['proposal']['path']!='/fapi/v1/algoOrder' or p!=expected or
                     not 0<q<=previous_quantity or trigger<=0 or sign*(trigger-previous_trigger)<0 or
@@ -758,13 +775,14 @@ class SingleRunner(ExecutionRunner):
         return self.manage(sid, execute=True)
 
     def _manage_targets(self, s, entry, mark, algos, execute, source, evidence):
-        if len(s['plan']['targets']) <= 1:
+        targets = target_revision.targets(s)
+        if len(targets) <= 1:
             return self._trailing(s, entry, source.amount, mark, algos, execute)
         info = next(i for i in self.x.get('/fapi/v1/exchangeInfo')['symbols'] if i['symbol'] == s['symbol'])
         filters = {f['filterType']: f for f in info['filters']}
         rules = {'lot': filters['LOT_SIZE'], 'market': filters.get('MARKET_LOT_SIZE', filters['LOT_SIZE'])}
-        stages = split_targets(entry['executedQty'], s['plan']['targets'], rules, native_final_only=True)
-        after = s['plan']['management']['break_even_after_target']
+        stages = target_revision.allocation(s, entry['executedQty'], rules, native_final_only=True)
+        after = (target_revision.policy(s)['break_even_after_target'] or 0) - s.get('target_revision',{}).get('completed',0)
 
         def progress(stage):
             attempts = [p for p in s['exits'] if p.get('stage_index') == stage['index']]
@@ -774,7 +792,7 @@ class SingleRunner(ExecutionRunner):
             filled = sum((number(r['executedQty']) for r in results), number(0))
             return len(attempts), bool(results), number(stage['quantity']) - filled
 
-        if stages and after is not None and all(progress(stage)[2] == 0 for stage in stages[:after]):
+        if stages and 0 < after < len(stages) and all(progress(stage)[2] == 0 for stage in stages[:after]):
             average = number(entry.get('avgPrice', 0))
             if average <= 0:
                 raise ValueError('Girişe stop için gerçek ortalama gerçekleşme fiyatı gerekli.')
@@ -823,7 +841,11 @@ class SingleRunner(ExecutionRunner):
             return {'state': 'TARGET_EXIT_SUBMITTED', 'stage': stage['index'], 'session_id': s['id'], 'executed': True}
         return None
 
-    def _move_quantity_stop(self, s, entry, amount, mark, algos, execute, trigger, info, reason):
+    def _manual_stop_binding(self, s, transition):
+        return digest([self.account_ref,self.service.owner,s['id'],s['plan_ref'],transition['previous'],
+                       transition['proposal'],transition['consent']])
+
+    def _move_quantity_stop(self, s, entry, amount, mark, algos, execute, trigger, info, reason, *, consent=None):
         transitions = s.setdefault('stop_transitions', [])
         sign = 1 if s['plan']['direction'] == 'LONG' else -1
         if transitions and transitions[-1]['state'] in ('VERIFIED', 'APPLIED', 'PROTECTION_LOST'):
@@ -835,6 +857,10 @@ class SingleRunner(ExecutionRunner):
             if number(transitions[-1]['proposal']['params']['triggerPrice']) == trigger:
                 return None
         crossed = sign*(number(mark['markPrice'])-trigger) <= 0
+        if reason=='manual' and (crossed or (consent is None and (
+                not transitions or transitions[-1]['state'] not in ('PREPARED','VERIFIED')
+                or not self.store.intent(transitions[-1]['proposal']['params']['clientAlgoId'])))):
+            raise ValueError('Manuel stop geçişi yeni emir veya piyasa kapanışı yetkisi vermiyor.')
         if not execute and not crossed:
             return {'state': 'STOP_MOVE_REQUIRED', 'session_id': s['id'], 'executed': False}
         if execute:
@@ -878,12 +904,22 @@ class SingleRunner(ExecutionRunner):
             if s['plan']['position_mode'] == 'one-way':params['reduceOnly']='true'
             proposal = validate_order(params, info, s['plan']['position_mode'], 'REDUCE', mark['markPrice'], int(time.time()*1000))
             transitions.append({'proposal': proposal, 'previous': previous, 'state': 'PREPARED', 'reason': reason})
-            self._save(s)
+            if reason == 'manual':
+                transitions[-1]['consent'] = consent
+                with transaction(self.store) as db:
+                    db.execute('INSERT INTO control(name,value) VALUES(?,?)',
+                               ('manual-stop:'+params['clientAlgoId'], self._manual_stop_binding(s,transitions[-1])))
+                    db.execute('UPDATE managed_sessions SET body=? WHERE session_id=? AND active=1',
+                               (json.dumps(s),s['id']))
+            else:
+                self._save(s)
         transition = transitions[-1]
         params = transition['proposal']['params']
         if number(params['triggerPrice']) != trigger or number(params['quantity']) != abs(amount):
             raise ValueError('Bekleyen stop geçişi güncel fiyat/miktarla uyuşmuyor.')
         if transition['state'] == 'PREPARED' and self.store.intent(params['clientAlgoId']) is None:
+            if reason == 'manual' and not consent:
+                raise ValueError('Manuel stop için yeni onay gerekli.')
             self._post(s, transition['proposal'], normal_evidence=evidence, protection_evidence=algos, owned_amount=owned)
         actual = self._review_protection(s, transition['proposal'],
                                          self.x.get('/fapi/v1/algoOrder', {'clientAlgoId': params['clientAlgoId']}))
@@ -960,7 +996,7 @@ class SingleRunner(ExecutionRunner):
             if retired:
                 has_cancellation = db.execute('SELECT 1 FROM v2_cancellations WHERE command_id=?', (key,)).fetchone()
                 if has_cancellation or (not lost and not transition.get('restore_nonce')):
-                    self._record_stop_cancellation(db, proposal, previous)
+                    self._record_protection_cancellation(db, proposal, previous)
                 else:
                     db.execute('UPDATE intents SET state=?,response=? WHERE client_id=?',
                                (previous['algoStatus'], json.dumps(raw_order(previous)), transition['previous']))
@@ -980,7 +1016,7 @@ class SingleRunner(ExecutionRunner):
             raise ValueError('Önceki stop kimliği doğrulanamadı.')
         return matches[0]
 
-    def _record_stop_cancellation(self, db, proposal, actual):
+    def _record_protection_cancellation(self, db, proposal, actual):
         cid = proposal['params']['clientAlgoId']
         body = json.dumps([proposal['path'], {'clientAlgoId': cid}], sort_keys=True)
         key = digest(body)
@@ -989,7 +1025,7 @@ class SingleRunner(ExecutionRunner):
             AND EXISTS (SELECT 1 FROM control WHERE name=? AND value=?)""",
             (key, body, 'cancel_account:'+key, self.account_ref))
         if updated.rowcount != 1:
-            raise ValueError('Önceki stop iptali kalıcı kapsamla uyuşmuyor.')
+            raise ValueError('Önceki koruma iptali kalıcı kapsamla uyuşmuyor.')
         db.execute('UPDATE intents SET state=?,response=? WHERE client_id=?',
                    (actual['algoStatus'], json.dumps(raw_order(actual)), cid))
 
@@ -1012,10 +1048,10 @@ class SingleRunner(ExecutionRunner):
                 raise ValueError('Önceki stop iptali kayıtlı borsa kimliğiyle uyuşmuyor.')
             conditional_child(self, previous, terminal=True)
             with transaction(self.store) as db:
-                self._record_stop_cancellation(db, proposal, previous)
+                self._record_protection_cancellation(db, proposal, previous)
 
     def _trailing(self, s, entry, amount, mark, algos, execute, info=None):
-        policy = s['plan']['management'].get('trailing')
+        policy = target_revision.policy(s)['trailing']
         if policy is None:
             return None
         from agentrader.bot.trailing import advance_trailing
@@ -1287,6 +1323,28 @@ class SingleRunner(ExecutionRunner):
         restoring = review_required(self.store.path, self.store.db)
         s = self._session(sid)
         sync_for_reads(self.x)
+        if s.get('pending_target'):
+            pending_id=s['pending_target']['proposal']['params']['clientAlgoId']
+            saved=self.store.intent(pending_id)
+            if not saved or definitely_unsent(saved) or target_revision.rejected(saved):
+                if restoring or not execute:
+                    raise RestoreReviewRequired()
+                return target_revision.resume(self,s)
+        transitions = s.get('stop_transitions', [])
+        if execute and not restoring and transitions:
+            last = transitions[-1]
+            if last.get('reason') == 'manual' and last['state']=='PREPARED' and not last.get('restore_nonce'):
+                cid = last['proposal']['params']['clientAlgoId']
+                if self.store.intent(cid) is None and not self._protection_journal(s).order(cid):
+                    # The worker stopped before creating the durable send intent.
+                    # Verify absence and discard the consumed approval, never dispatch it.
+                    self._scope(s)
+                    self._require_absent(s,last['proposal'])
+                    transitions.pop()
+                    with transaction(self.store) as db:
+                        db.execute('DELETE FROM control WHERE name=?',('manual-stop:'+cid,))
+                        db.execute('UPDATE managed_sessions SET body=? WHERE session_id=? AND active=1',
+                                   (json.dumps(s),sid))
         if not restoring and (original := s.get('sl_repair')) is not None:
             prior = intent_for(self.store, original, observe_conflict=True)
             if prior is not None and prior['state'] == 'UNKNOWN':
@@ -1552,7 +1610,7 @@ class SingleRunner(ExecutionRunner):
                         if db.execute("""SELECT 1 FROM v2_cancellations WHERE command_id=?
                                       AND state IN ('ACKNOWLEDGED','UNKNOWN','SUBMITTING')""",
                                       (digest(body),)).fetchone():
-                            self._record_stop_cancellation(db, proposal, actual)
+                            self._record_protection_cancellation(db, proposal, actual)
                         elif intent and intent['state'] in ('NEW', 'SUBMITTING', 'UNKNOWN'):
                             self.store.update(cid, actual['algoStatus'], raw_order(actual), transaction=db)
                 self.book.close_session(s,flat_verified=True,orders_terminal=True,_db=db)
@@ -1577,6 +1635,8 @@ class SingleRunner(ExecutionRunner):
                 raise RestoreReviewRequired()
         retired = [item['proposal'] for item in s.get('restore_retired_protections', [])]
         all_protections = s['protections'] + retired + [t['proposal'] for t in transitions]
+        if s.get('pending_target'):
+            all_protections.append(s['pending_target']['proposal'])
         restore_protections = s['protections'] + retired
         absent_protections = []
         failed_sl = None
@@ -1783,6 +1843,10 @@ class SingleRunner(ExecutionRunner):
         if amount == 0:
             return self._settle_flat(s, execute, restoring, amount, transitions, algos,
                                      observed_orders, all_protections)
+        if s.get('pending_target'):
+            if restoring or not execute:
+                raise RestoreReviewRequired()
+            return target_revision.resume(self,s)
         observed_mark = self._strategy_mark(s, strategy_marks[0]()) if strategy_marks else self._read_strategy_mark(s)
         if failed_sl is not None:
             return self._sl_recovery_action(s, amount, observed_mark, algos, observed_orders,

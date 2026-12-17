@@ -15,6 +15,8 @@ def _protection_intents(store, session, owner):
                  *(row['proposal'] for row in session.get('stop_transitions',[])),
                  *(row['proposal'] for row in session.get('restore_retired_protections',[]))]
     if session.get('engine')=='v2' and owner is not None:
+        if session.get('pending_target'):
+            proposals.append(session['pending_target']['proposal'])
         from agentrader.bot.native_trailing import session_proposals
         proposals.extend(session_proposals(store,session,session['account_ref'],owner,include_rejected=True))
     declared={p['params']['clientAlgoId']:p['params'] for p in proposals}

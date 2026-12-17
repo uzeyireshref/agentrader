@@ -12,6 +12,7 @@ from agentrader.bot.grid_runner import GridRunner
 from agentrader.bot.plans import PlanService
 from agentrader.bot.risk import number
 from agentrader.shared.state import StateStore
+from helpers.clock import stable_wall_clock
 from test_grid_plan import grid_plan, grid_snapshot, limits
 from helpers.atomic_opening import assert_atomic_opening
 from test_v2_runner import ExecutionExchange
@@ -160,6 +161,7 @@ class GridRunnerTests(unittest.TestCase):
         self.assertFalse(self.x.calls);self.assertFalse(self.store.sessions())
         self.assertEqual(self.store.db.execute('SELECT count(*) FROM risk_reservations').fetchone()[0],0)
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path);self.service=PlanService(self.store,'local:test')
         self.plan=grid_plan();self.snap=grid_snapshot()
@@ -167,7 +169,11 @@ class GridRunnerTests(unittest.TestCase):
         self.x=GridExchange();self.runner=GridRunner(self.service,self.x,limits())
         self.mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a:copy.deepcopy(self.snap));self.mock.start()
 
-    def tearDown(self):self.mock.stop();self.store.close();self.temp.cleanup()
+    def tearDown(self):
+        self.mock.stop()
+        self.store.close()
+        self.temp.cleanup()
+        self.doCleanups()
 
     def authorize(self):
         created=self.service.create(self.plan,'local:test')
@@ -332,6 +338,31 @@ class GridRunnerTests(unittest.TestCase):
         self.assertIsNone(self.store.pending_stream_observation(sid))
         self.assertFalse(self.store.unresolved_account_command())
 
+    def test_grid_performance_uses_reconciled_fills_only(self):
+        sid=self.start()
+        first=self.runner.manage(sid,False)['grid']
+        self.assertEqual((first['pending'], first['filled_exits']), (4,0))
+        self.assertIsNone(first['net'])
+        self.x.fill(self.cell(1,'OPEN'))
+        self.assertEqual(self.runner.manage(sid,True)['kind'],'REDUCE')
+        self.x.fill(self.cell(1,'REDUCE'))
+        self.assertEqual(self.runner.manage(sid,True)['kind'],'OPEN')
+        for trade in self.x.trades:
+            trade.update(realizedPnl='0.30' if trade['side']=='SELL' else '0',commission='0.01',commissionAsset='USDT')
+        before=len(self.x.calls)
+        report=self.runner.manage(sid,False)
+        metrics=report['grid']
+        self.assertEqual((metrics['pending'],metrics['filled_exits']), (4,1))
+        self.assertEqual((metrics['gross'],metrics['commission'],metrics['net']),('0.30','0.03','0.27'))
+        self.assertEqual(metrics['legs'][0]['cells'],4)
+        self.store.runtime_health(sid,report,time.time())
+        self.assertEqual(json.loads(self.store.db.execute('SELECT value FROM control WHERE name=?',
+            ('runtime_health:'+sid,)).fetchone()[0])['grid'],metrics)
+        next(t for t in self.x.trades if number(t['qty']))['commissionAsset']='BNB'
+        self.assertIsNone(self.runner.manage(sid,False)['grid']['net'])
+        self.assertEqual(len(self.x.calls),before)
+        self.assertEqual(self.runner.book.state(sid),'COMMITTED')
+
     def test_fill_sell_refill_cycle_preserves_slot_capacity(self):
         sid=self.start();buy=self.cell(1,'OPEN');self.x.fill(buy)
         r=self.runner.manage(sid,True);self.assertEqual(r['kind'],'REDUCE')
@@ -369,6 +400,7 @@ class GridRunnerTests(unittest.TestCase):
         self.runner.manage(sid,True)
         self.assertEqual(self.runner.manage(sid,True)['kind'],'REDUCE')
         self.assert_cell(3, 'REDUCE', 78000, '0.0005')
+        self.assertEqual(self.runner.manage(sid,False)['grid']['filled_exits'],0)
         self.assertEqual(self.x.orders[cid]['status'], 'CANCELED')
         self.assertEqual(self.x.amount, number('.0005'))
         self.assertEqual({o['clientOrderId'] for o in self.x.get('/fapi/v1/openOrders')},

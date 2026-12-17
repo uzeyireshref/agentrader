@@ -4,6 +4,33 @@ import {JSDOM} from 'jsdom';
 import {act} from 'react';
 import BotPlanForm from '../src/trading/BotPlanForm';
 import {createLiveBotDraft, previewBotDraft} from '../src/trading/orderDraft';
+test('quantity previews use nominal USDT and balance shortcuts only change a fresh draft',async t=>{
+ const dom=new JSDOM('<div id="root"></div>');
+ Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,IS_REACT_ACT_ENVIRONMENT:true});
+ const {createRoot}=await import('react-dom/client');
+ const host=document.getElementById('root')!,root=createRoot(host);
+ const drafts:typeof previewBotDraft[]=[],previews:typeof previewBotDraft[]=[];
+ const draft={...previewBotDraft,sizing:'QUANTITY' as const,amount:'0.001'};
+ const render=(expires:number)=>root.render(<BotPlanForm draft={draft} balance="830.20" balanceExpiresAt={expires}
+  onDraft={d=>drafts.push(d)} onPreview={(_,d)=>previews.push(d)}/>);
+ const share=()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='%25')!;
+ try{
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  await act(async()=>render(2000));
+  assert.equal(host.querySelector('[name="targets.0.price"]'),null);
+  assert.ok(host.querySelector('[name="execution.driftBps"]')!.closest('details'));
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[type=submit]')!.click());
+  assert.deepEqual(previews.map(d=>[d.sizing,d.amount]),[['NOTIONAL','90']]);
+  await act(async()=>share().click());
+  assert.deepEqual(drafts.map(d=>[d.sizing,d.amount]),[['MARGIN','207.55']]);
+  t.mock.timers.tick(1001);
+  await act(async()=>share().click());
+  assert.equal(drafts.length,1);
+  await act(async()=>render(2000));
+  assert.ok(share().disabled);
+  assert.equal(previews.length,1);
+ }finally{await act(async()=>root.unmount());dom.window.close();}
+});
 test('invalid preview and save focus the first field and never submit; corrected form can preview',async()=>{
  const dom=new JSDOM('<html><body><div id="root"></div></body></html>');
  Object.assign(globalThis,{window:dom.window,document:dom.window.document,HTMLElement:dom.window.HTMLElement,HTMLDetailsElement:dom.window.HTMLDetailsElement,IS_REACT_ACT_ENVIRONMENT:true,requestAnimationFrame:(fn:()=>void)=>setTimeout(fn,0)});

@@ -19,6 +19,7 @@ from agentrader.shared.state import StateStore
 from test_cancel_scope_commands import CancelExchange
 from test_plan_v2 import plan_v2
 from test_position_commands import fixed_trade_clock
+from helpers.clock import stable_wall_clock
 
 
 class BatchExchange(CancelExchange):
@@ -58,7 +59,52 @@ class BatchExchange(CancelExchange):
 
 
 class BatchCommandTests(unittest.TestCase):
+    def test_open_order_display_binds_the_original_limit_and_rejects_collisions(self):
+        import os
+        from agentrader.application.bot_engine import BotEngine
+        from agentrader.application.settings import WebSettings
+        request = self.amend_request()
+        change, = request['parameters']['changes']
+        cid = change['client_id']
+        root = self.path.parent
+        settings = WebSettings(application_database=root/'app.db', execution_database=self.path,
+                               market_database=root/'market.db', owner=self.owner, token='a'*40, bot_enabled=True)
+        engine = BotEngine(settings, self.x, self.store, RiskLimits())
+        before = list(self.x.calls)
+        def rows():
+            return engine.snapshot('BTCUSDT')['orders']
+        snapshot = engine.snapshot('BTCUSDT')
+        order, = snapshot['orders']
+        assert order['management'] == dict(session_id=request['parameters']['session_id'], role='ENTRY',
+                                           amend='PRICE_QUANTITY', cancel=True)
+        original = self.x.get
+        for patch in ({'orderId':999}, {'symbol':'ETHUSDT'}, {'price':'1'}, {'clientOrderId':'foreign'},
+                      {'executedQty':None}, {'executedQty':'0.0001','status':'NEW'}):
+            def changed(path, params=None):
+                if path.endswith('/openOrders'):
+                    return [{k:v for k,v in (order | patch).items() if v is not None}]
+                return original(path,params)
+            self.x.get = changed
+            assert 'management' not in rows()[0], patch
+        self.x.get = lambda path, params=None: [order, order] if path.endswith('/openOrders') else original(path,params)
+        assert not any('management' in row for row in rows())
+        self.x.get = original
+        cancel = engine.prepare_command(dict(operation='CANCEL_SELECTED_ORDERS',scope={'symbol':order['symbol']},
+            parameters=dict(targets=[dict(namespace='NORMAL',client_id=cid)],include_foreign=False)), 'cancel-row')
+        target, = cancel['prepared_details']['cancellation']['targets']
+        assert target['broker_id'] == order['orderId'] and target['session_id'] == order['management']['session_id']
+        request['parameters']['row_observation'] = dict(order_id=order['orderId'], filled=order['executedQty'])
+        preview = engine.prepare_command({k:request[k] for k in ('operation','scope','parameters')}, 'edit-row')
+        member, = preview['prepared_details']['batch']['commands']
+        assert member['client_id'] == cid and member['order_id'] == order['orderId']
+        assert member['before_filled'] == order['executedQty']
+        assert self.x.calls == before
+        export = os.environ.get('AGENTRADER_PROTECTION_SNAPSHOT_DIR')
+        if export:
+            (Path(export)/'open-orders.json').write_text(json.dumps(dict(snapshot=snapshot, amend=preview, cancel=cancel)))
+
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db';self.store=StateStore(self.path)
         self.x=BatchExchange();self.owner='local:g08';self.commands=ExchangeCommands(self.x,self.store,self.owner);self.service=PlanService(self.store,self.owner)
     def tearDown(self):self.store.close();self.temp.cleanup()
@@ -299,6 +345,33 @@ class BatchCommandTests(unittest.TestCase):
         request=self.amend_request();p=self.commands.prepare(request);self.x.fill(request['parameters']['changes'][0]['client_id'])
         result=self.commands.apply(p['command_id'],p['digest'],execute=True)
         self.assertEqual(result['state'],'NOT_SENT');self.assertEqual(self.batches('PUT'),[])
+    def test_row_amend_requires_current_observation_and_sends_once(self):
+        request = self.amend_request()
+        order, = self.x.orders.values()
+        oid = order['orderId']
+        for key, observation in [('wrong-id', dict(order_id=oid+1, filled='0')),
+                                 ('wrong-fill', dict(order_id=oid, filled='0.0001'))]:
+            request['parameters']['row_observation'] = observation
+            with self.assertRaisesRegex(ValueError, 'Emir veya dolum değişti'):
+                self.commands.prepare(dict(request, client_command_id=key))
+        self.assertEqual(self.batches('PUT'), [])
+        request['parameters']['row_observation'] = dict(order_id=oid, filled='0.00')
+        prepared, result = self.execute(request)
+        self.assertEqual(result['state'], 'APPLIED', result)
+        self.commands.apply(prepared['command_id'], prepared['digest'], execute=True)
+        batch, = self.batches('PUT')
+        self.assertEqual(json.loads(batch['batchOrders'])[0]['orderId'], oid)
+        self.assertEqual(number(self.x.orders[order['clientOrderId']]['price']), 79800)
+
+    def test_amend_partial_fill_after_preview_requires_new_review(self):
+        request = self.amend_request()
+        order = self.x.orders[request['parameters']['changes'][0]['client_id']]
+        request['parameters']['row_observation'] = dict(order_id=order['orderId'], filled=order['executedQty'])
+        prepared = self.commands.prepare(request)
+        self.x.fill(request['parameters']['changes'][0]['client_id'], cumulative='.0001')
+        result = self.commands.apply(prepared['command_id'], prepared['digest'], execute=True)
+        self.assertEqual(result['state'], 'NOT_SENT')
+        self.assertEqual(self.batches('PUT'), [])
     def test_expired_parent_retires_amend_children(self):
         request=self.amend_request();p=self.commands.prepare(request,ttl=1)
         with patch('agentrader.bot.exchange_commands.time.time',return_value=p['expires_at']+1):r=self.commands.apply(p['command_id'],p['digest'],execute=True)

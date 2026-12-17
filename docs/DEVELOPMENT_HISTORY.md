@@ -1,5 +1,71 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 18 Aralık 2026 · Terminalin birleşik kabulü
+
+Yanlış ortam ve ürün bilgisi taşıyan hesap yanıtları Demo etiketiyle gösterilebiliyordu. Önbellek ve iş yanıtları artık aynı doğrulamadan geçiyor. Eski kayıtlarda iki alanın birlikte bulunmaması destekleniyor. Hücreleri olmayan grid analizinde teminat özeti korunuyor.
+
+Tarayıcı deneyi oturumun stop kaydını ve sentetik borsadaki stopu ayrı doğruluyor. Tarayıcı kurulumu sırasında eskiyen sabit hesap verisi yalnız yeni okuma isteyen deneylerde yenileniyor. Taşıma bütçesi için değiştirilen saat artık sentetik borsanın zamanını geriye almıyor. Üretim zaman sınırları değişmedi. [Kabul kanıtı](VERIFICATION_STATUS.md#terminalin-birleşik-kabulü).
+
+## 18 Aralık 2026 · Hesap geçmişi ve gezinme
+
+Gelir hareketleri yalnız gelişmiş sorgu ve teknik kayıtlar üzerinden incelenebiliyordu. Bağlı terminalde Geçmiş mevcut hesap sorgusunu kullanıyor. Hesap ve Emirler aynı yönetim formunu ilgili kategorilerle açıyor. Geri bildirim Kayıtlar altına alındı. Yinelenen sekme listesi ve yalnız iki sekmede gösterilen başlıktaki erişilemeyen dallar kaldırıldı. Eski bağlantılar ve belirsiz sonuç makbuzları korundu. [Yerel kabul](VERIFICATION_STATUS.md#geçmiş-ve-gezinme).
+
+## 18 Aralık 2026 · Grid ekranları
+
+Yönlü ve nötr oturumların izleme sonuçlarında gerçekleşen kâr ve komisyon eksikti. İki yürütücünün zaten uzlaştırdığı gerçekleşmeleri kullanan ortak özet eklendi. Hesaplama, ön kontrol ve izleme hücre miktarlarını aynı derlenmiş plandan okuyor. Yinelenen durdurma düğmesi kodu birleştirildi. Kapatma tercihi ve ayrı onay akışı korundu. [Yerel kabul](VERIFICATION_STATUS.md#grid-kurulumu-ve-izleme).
+
+## 18 Aralık 2026 · Tek işlem formu
+
+İlk hedef iki ayrı alanda düzenlenebiliyordu. Fiyat silinince kademeli hedef listesi eski değeri tutabiliyordu. İlk fiyat artık ana alandan güncelleniyor. Hesap farklarının işlemleri ve teknik ayarlar ayrıntılara taşındı. Mevcut taslak ve ondalık hesap yardımcılarıyla bakiye payı ve sabit Limit miktarı USDT bütçesine bağlandı. Hesaptan güncel sonuç gelince tahmini yerel miktarın yerini plan miktarı alıyor. [Kabul sonuçları](VERIFICATION_STATUS.md#tek-işlem-formu).
+
+## 18 Aralık 2026 · Ara hedef sonrası koruma
+
+İlk karşı örnekte satırda tamamlanan hedef bilgisi yoktu. Giriş ile açık miktarın eşitliği aranıyordu. Motor da hedefleri ilk giriş miktarına göre bölüyordu. Artık önceki hedef emirleri gerçekleşme kayıtlarıyla eşleştiriliyor. Yeni dağılım kalan miktarı ve tamamlanan hedeflerin kimliğini koruyor. İlk takip testinde ikinci ara hedef sonrasında beklenen izleme yerine miktar güncellemesi görüldü. Yeni stopun fiyatını ve küçülen miktarını doğrulayan kontrol eklendi. [Yerel kabul](VERIFICATION_STATUS.md#kalan-pozisyon-koruması).
+
+## 18 Aralık 2026 · Açık pozisyonda giriş stopu ve takip
+
+Hesap ekranında maliyete çekme ve otomatik stop ayarları ayrı onaylara bağlandı. İlk denemede yeni işlemler kuyrukta reddedildi. Ardından ayar onayı, ön kontrolde eksik hedef miktarları nedeniyle başarısız oldu. Aynı lot dağılımı ön kontrol ve onayda doğrulanıyor. Farklı yazılan eşit mesafelerin yeni ayar sayılması sayısal karşılaştırmayla giderildi. Mevcut stop geçişleri, hedef sürüm kaydı ve tek kullanımlık onay mekanizması yeniden kullanıldı. [Yerel doğrulama](VERIFICATION_STATUS.md#açık-stop-politikası).
+
+## 18 Aralık 2026 · SINGLE hedef devri
+
+Sabit korumalı oturumlarda hedef fiyatı ve pay değişikliği için ayrı onay eklendi. Ara hedefler mevcut lot bölümü ve çıkış yürütücüsünü kullanıyor. Stop iptalinin terminal kaydı TP ile ortaklaştırıldı. Yeni TP'nin yanıtı kaybolduğunda ve bu sırada pozisyon kapandığında temizliğin her iki hedefi de kapsaması [yerel senaryolarda](VERIFICATION_STATUS.md#hedef-devri) denetlendi.
+
+## 18 Aralık 2026 · Manuel stop sıkılaştırma
+
+[SINGLE stop devri](VERIFICATION_STATUS.md#manuel-stop-devri) karşılaştırmadan ayrı onaya bağlandı. Mevcut emir gönderimi, kanıt günlüğü, iptal ve yeniden başlatma yolları kullanılıyor. İlk plan, TP ve rezerv korunuyor. Kayıp iptal testi yanlış sebeple durabildiği için beklenen kimlik hatası açıkça sınanıyor. Ortak test saati stop reddi yardımcısından bütün SINGLE V2 testlerinin kurulumuna taşındı.
+
+## 18 Aralık 2026 · Açık pozisyonun koruma taslağı
+
+Tam dolmuş SINGLE pozisyonunun iki doğrulanmış koruması için Hesap sekmesine [salt okunur karşılaştırma](VERIFICATION_STATUS.md#açık-koruma-taslağı) eklendi. Aynı plan doğrulaması, fiyat adımı ve hedef lot bölümü kullanılıyor. Kuyruktaki okuma işlemi filtre sorgusundan sonra miktarı yeniden doğruluyor. Mevcut korumaların yönetimi, GRID ve NEUTRAL yürütmesi değişmedi. Stop kurtarma deneylerinde ortak sentetik saat kullanılıyor.
+
+## 18 Aralık 2026 · Açık emir yönetimi
+
+Emirler sekmesindeki eski listeyi [OpenOrders](../frontend/src/trading/OpenOrders.tsx) devraldı. Normal ve koşullu emirler ayrı gösteriliyor. Satırdan düzenleme ve iptal mevcut komut incelemesini kullanıyor. Sahiplik için iptal akışındaki oturum emirleri ve kayıtlı emir koşulları ortaklaştırıldı. Satırdan düzenlemede sonradan gelen dolum yeniden inceleme gerektiriyor. Doğrudan düzenlemenin birikimli dolum davranışı korundu. [Karşı örnekler ve yerel kontroller](VERIFICATION_STATUS.md#açık-emirler).
+
+## 18 Aralık 2026 · Hesap satırından azaltma ve kapatma
+
+Doğrulanmış SINGLE pozisyonu Yönetim sekmesindeki komut hazırlığını ve mevcut onay sürecini kullanıyor. Satır seçimi ayrı bir emir gönderim yolu oluşturmaz. Kayıtlı komut ayrıntısında dolum miktarı ve kalan pozisyon, komut sonucundan ayrı gösteriliyor. [Yerel kabul](VERIFICATION_STATUS.md#pozisyon-satırından-ön-kontrol).
+
+## 18 Aralık 2026 · Sentetik terminal saatleri
+
+BotEngine, BotInbox ve ReservationBook varsayılan saati modül yüklenirken bağlıyordu. Testin daha sonra kurduğu saati kaçırıyorlardı. Varsayılan artık nesne oluşturulurken belirleniyor. Açık saat girdisi korunuyor. Terminal, grid ve koruma deneyleri aynı sentetik saat yardımcısını kullanıyor. İstek bütçesi deneyleri broker zamanını bağımsız tutuyor. Boşta bekleme deneyi kesirli başlangıçtan doğan sanal adım hatasını tam saniye başlangıcıyla önlüyor. Önceki 242/244 bulgusunun [yerel kapanışı](VERIFICATION_STATUS.md#terminal-test-saatleri).
+
+## 18 Aralık 2026 · Pozisyon sahipliği ve koruma
+
+`aa456e4` tabanındaki yerel terminal çalışmasının ikinci aşamasında açık pozisyon satırına nominal, başlangıç teminatı, sembol ayarları ve izleme bilgileri eklendi. Normal SINGLE izlemesi her zaman kapanış kaydı oluşturmadığı için sahiplik son başarılı izleme miktarıyla eşleştirildi. Gridin tek yönlü ve nötr izleme miktarları mevcut sağlık kaydında saklanıyor. Geçiş ve duraklama kayıtlarında eşleşme yapılmıyor.
+
+Birden fazla sembol açıkken aynı ayar sorgusu tüm sembolleri kapsar. Çift kaydı olan sembolde ayar gösterilmez. [Görünümün kapsamı](PROJECT_CONTEXT.md#web-işlem-alanı) ve [yerel kontroller](VERIFICATION_STATUS.md#pozisyon-sahipliği-ve-koruma).
+
+## 17 Aralık 2026 · Bağlı terminalde açık pozisyonlar
+
+`aa456e4` tabanında negatif BOTH miktarı yön sütununda BOTH görünüyordu. Mobilde 356 piksel alana 756 piksel genişliğinde tablo geliyordu. [AccountPositions](../frontend/src/trading/AccountPositions.tsx) yönü miktarla karşılaştırır ve aynı satırı dar alanda kart olarak düzenler. Sayım, boş durum ve satırlar artık aynı filtreyi kullanır. Grafik bağlantısı ile kesin değerlerin başlıkları korundu.
+
+Eski görüntüde Mark ve toplam açık sonuç kalıyordu. Ayrıca 15 saniye sınırı geçilince sonraki sorguya kadar değerler görünüyordu. BotConnected tek seferlik zamanlayıcıyla yeni hesap sorgusu yapmadan gösterimi günceller. [Yerel kontroller](VERIFICATION_STATUS.md#bağlı-terminalde-açık-pozisyonlar).
+
+## 17 Aralık 2026 · 76. tur Demo doğrulaması
+
+`aa456e4` sürümünde aynı iptal yolu ilk kez iki kimlik kaydını müdahalesiz sonuçlandırdı. [Kabul ve kapsam](VERIFICATION_STATUS.md#76-tur--iptal-günlüğü).
+
 ## 16 Aralık 2026 · 76. tur iptal günlüğü
 
 [İptal mutabakatı](../agentrader/bot/cancel_commands.py) yanıt kaybında kimlik kayıtlarını kapatıyor, normal yanıtta aynı kesin borsa sonucuna rağmen açık bırakıyordu. Yerel düzeltme mevcut koşula RESPONSE_RECEIVED ekledi. Sağlık denetimi ve sahiplik kontrolleri korundu. [Yayın sınırı ve karşı örnekler](VERIFICATION_STATUS.md#76-tur--iptal-günlüğü).

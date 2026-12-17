@@ -161,7 +161,11 @@ def summarize(plan, snapshot, compiled):
                   isolated_risk=risk['risk_with_fee_reserve'] if plan.get('stop', '') is None else None,notional_ceiling=compiled['notional_ceiling'],
                   liquidation=risk['positions'],margin_mode=plan['execution']['margin_mode'],
                   collateral=snapshot['collateral'],strategy=plan['execution']['strategy'])
-    if plan['execution']['strategy']!='SINGLE':return result
+    if plan['execution']['strategy']!='SINGLE':
+        if compiled.get('slots'):
+            from agentrader.bot.grid_cells import grid_layout
+            result['grid']=grid_layout(plan,compiled)
+        return result
     qty=number(compiled['quantity'])
     result['quantity']=str(qty)
     entry=number(compiled['entry']['params'].get('price',str(mark)))

@@ -28,6 +28,8 @@ test('only explicit calculations use the server, edits hide old values',async(t)
   await calculate();assert.equal(actions.length,0);readGate.current=false;
   await act(async()=>render());await tick(60000);assert.equal(actions.length,0);await calculate();
   assert.deepEqual(actions,['ANALYZE_PLAN']);assert.match(host.textContent!,/39,6/);assert.match(host.textContent!,/70.000/);assert.match(host.textContent!,/Pozitif eşik hesaplanmadı/);
+  assert.match(host.querySelector('[aria-label="Hesaplanan işlem"]')!.textContent!,/Plan miktarı · BTC0,001/);
+  assert.equal(host.querySelector('.ticket-estimate'),null);
   const changed={...previewBotDraft,entry:'90001'};await act(async()=>render(true,true,changed));
   assert.doesNotMatch(host.textContent!,/39,6/);await tick(2000);assert.equal(actions.length,1);await calculate();assert.equal(actions.length,2);
   await act(async()=>render(false,true,changed));await tick(30000);assert.equal(actions.length,2);
@@ -131,7 +133,29 @@ test('a rejected or incomplete nominal draft retains only independently priced o
  const paper=(sizing:'MARGIN'|'MAX_LOSS')=>new JSDOM(renderToStaticMarkup(<TicketEstimate draft={{...draft,sizing,amount:'50'}} mark="50000"/>)).window.document.body.textContent!;
  assert.match(paper('MARGIN'),/4.000,00 USDT/);
  assert.match(paper('MAX_LOSS'),/250,00 USDT/);
+ const insufficient=renderToStaticMarkup(<TicketEstimate draft={draft} mark="50000" balance="49.99"/>);
+ assert.match(insufficient,/kullanılabilir bakiyeyi aşıyor/);
  assert.match(render({...draft,side:'Short',stop:'48000',target:'40000'},'46666.50'),/Brüt getiri \/ risk/);
+});
+
+test('fixed limit quantity and balance share use the existing USDT plan contract',async()=>{
+ const {draftForServer}=await import('../src/trading/botApi');
+ const {updateBotDraft,marginShare}=await import('../src/trading/orderDraft');
+ const {draftValidation}=await import('../src/trading/orderValidation');
+ const input={...previewBotDraft,entry:'90000.1',amount:'0.0007',sizing:'QUANTITY' as const,
+  source:{drawingId:'d',revision:2,workspace:'w'}};
+ const server=draftForServer(input);
+ assert.equal(server.sizing,'NOTIONAL');
+ assert.equal(server.amount,'63.00007');
+ assert.deepEqual(server.source,input.source);
+ assert.ok(draftValidation(input,'1').message);
+ assert.equal(draftValidation(input,'0.1').message,'');
+ assert.equal(marginShare('830.20',25),'207.55');
+ assert.equal(marginShare('0.00000001',10),'0.000000001');
+ for(const value of ['','0','-2','NaN']) assert.equal(marginShare(value,25),null);
+ for(const patch of [{symbol:'ETHUSDT'},{orderType:'MARKET' as const},{sizing:'MARGIN' as const}])
+  assert.equal(updateBotDraft(input,patch).amount,'');
+ assert.equal(updateBotDraft({...input,targets:[{price:input.target,percent:'100'}]},{target:''}).targets![0].price,'');
 });
 
 test('analysis and preview serialize the visible stop after a protection dependency changes',async()=>{

@@ -16,7 +16,7 @@ from agentrader.bot.batch_cancel import OwnedBatchCancel
 from agentrader.bot.batch_create import NativeBatchCreate
 from agentrader.bot.single_recovery import close_all_reduce_only_echo
 from agentrader.bot.grid_plan import compile_grid
-from agentrader.bot.grid_cells import CellOrders
+from agentrader.bot.grid_cells import CellOrders, grid_performance
 from agentrader.bot.order_rules import validate_order
 from agentrader.bot.order_revisions import effective_params
 from agentrader.shared.records import digest
@@ -439,7 +439,7 @@ class GridRunner(ExecutionRunner):
                 result[cid]=a
         return result
 
-    def _owned_grid(self,s,results,algos,*,verified_trades=None):
+    def _owned_grid(self,s,results,algos,*,verified_trades=None,monitor_fills=None):
         observed=time.time()
         mode, settings = read_many(self.x, (('/fapi/v1/accountConfig', None),
                                             ('/fapi/v1/symbolConfig', {'symbol':s['symbol']})))
@@ -454,6 +454,8 @@ class GridRunner(ExecutionRunner):
         normal_ids={str(v['orderId']) for v in normal_orders}
         algo_ids={str(child['orderId']) for child in children}
         trades, checkpoint = checked_session_trades(self,s,normal_orders + children)
+        if monitor_fills is not None:
+            monitor_fills[:] = trades
         def total(rows):return sum((number(t['qty'])*(1 if t['side']=='BUY' else -1) for t in rows),number(0))
         if total(t for t in trades if str(t['orderId'])in normal_ids)!=self.journal.inventory(s['id'],s['symbol']):
             raise ValueError('Grid kümülatif gerçekleşme ve işlem geçmişi uyuşmuyor.')
@@ -660,7 +662,8 @@ class GridRunner(ExecutionRunner):
                 return self._cleanup(s, results, algos, None, None, False)
             return {'state': 'RESTORE_RECONCILIATION_REQUIRED', 'session_id': sid, 'executed': False}
         try:
-            amount=self._owned_grid(s,results,algos)
+            fills=[]
+            amount=self._owned_grid(s,results,algos,monitor_fills=fills)
         except PendingTradeHistory:
             if not self._bad_grid_algos(s,algos):
                 raise
@@ -702,7 +705,7 @@ class GridRunner(ExecutionRunner):
             if pending:
                 if not execute:return {'state':'GRID_ENTRY_CANCEL_REQUIRED','session_id':sid,'executed':False}
                 self._cancel_regular(s,pending)
-            results=self._results(s);amount=self._owned_grid(s,results,algos)
+            results=self._results(s);amount=self._owned_grid(s,results,algos,monitor_fills=fills)
             if any(r['kind']in('OPEN','SEED')and results[r['proposal']['params']['newClientOrderId']]['status']not in NORMAL_TERMINAL for r in s['orders']):
                 raise ValueError('Grid giriş iptali terminal değil; yeni eylem üretilmedi.')
             if not amount:return self._cleanup(s,results,algos,mark,info,execute)
@@ -763,4 +766,5 @@ class GridRunner(ExecutionRunner):
             self.service.outcome(s['plan_ref']['plan_id'],s['plan_ref']['version'],'MANAGING')
             return {'state':'GRID_ORDER_SUBMITTED','kind':kind,'cell':slot['index'],'session_id':sid,'executed':True}
         return {'state':'GRID_DRAINING'if s['phase']=='DRAINING'else'GRID_RUNNING','session_id':sid,'executed':False,'position':str(amount),
+                'grid':grid_performance(s,results,fills),
                 'bot_stop':str(self._grid_stop(s)),'trailing_active':s.get('grid_trailing_state',{}).get('active',False)}

@@ -1,8 +1,12 @@
+import AccountPositions from './AccountPositions';
+import {sameProtection} from './ProtectionEditor';
+import OpenOrders, {type OrderCheck} from './OpenOrders';
 import {useMarkStream} from './markStream';
 import BotPlanAnalytics from './BotPlanAnalytics';
 import { useVisiblePolling } from "../useVisiblePolling";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import BotPlanForm from "./BotPlanForm";
+import {GridMonitor} from "./GridTicket";
 import BotFeedback from "./BotFeedback";
 import BotLiveReview from "./BotLiveReview";
 import BotLiveCommands from "./BotLiveCommands";
@@ -23,9 +27,9 @@ import {
   type CommandInput,
   type CommandResult,
 } from "./botApi";
-import { parseBotSnapshot, parseCachedBotSnapshot, validSnapshotCommand } from "./botSnapshot";
+import { parseBotSnapshot, parseCachedBotSnapshot, validSnapshotCommand, snapshotLifetimeMs, positionEvidenceLifetimeMs } from "./botSnapshot";
 import {firstMonitorPending, cancellationText, jobNames, jobReceipts} from "./botOutcome";
-import {JobRecords, CommandRecords} from "./BotRecords";
+import {JobRecords, CommandRecords, IncomeHistory} from "./BotRecords";
 import {pairIntentHeaders,isProtectiveOperation,workerCanExecute,workerCanPreviewNewRisk,workerCanRead,workerIssue} from "./botConnection";
 import type {OrderPriceFilter} from "./botReferencePrice";
 import type { BotDraft } from "./orderDraft";
@@ -47,21 +51,12 @@ function trackedPositions(rows: NonNullable<BotStatus['monitors']>, previous: Ma
   return current;
 }
 
-const positionDecimals = new Intl.NumberFormat('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2});
-const smallDecimals = new Intl.NumberFormat('tr-TR',{maximumSignificantDigits:6});
-function PositionValue({value,price=false}:{value?:string|null;price?:boolean}) {
-  if (value==null||!Number.isFinite(Number(value))) return <>—</>;
-  const number=Number(value);
-  const format=number!==0&&Math.abs(number)<(price?100:0.01)?smallDecimals:positionDecimals;
-  return <span title={value}>{format.format(number)}</span>;
-}
-
-
 type Props = {
   draft: BotDraft;
   onDraft: (d: BotDraft) => void;
   onChart: (s: string) => void;
   symbols?: string[];
+  markets?: import('../types').Market[];
   priceFilter?: OrderPriceFilter;
   sourceChanged?: boolean;
   compact?: boolean;
@@ -71,11 +66,14 @@ type Props = {
 type SessionStatus = { enabled: boolean; authenticated: boolean; local_auto_login?: boolean; session_owner?: string };
 type SessionWork = AbortController & { owner: string };
 
+const sections = ["Hesap", "Yeni işlem", "Emirler", "Geçmiş", "Yönetim", "Kayıtlar"];
+
 export default function BotConnected({
   draft,
   onDraft,
   onChart,
   symbols,
+  markets,
   priceFilter,
   sourceChanged,
   compact,
@@ -101,16 +99,7 @@ export default function BotConnected({
       const section = new URLSearchParams(window.location.search).get(
         "section",
       );
-      return [
-        "Hesap",
-        "Yeni işlem",
-        "Emirler",
-        "Yönetim",
-        "Kayıtlar",
-        "Geri bildirim",
-      ].includes(section ?? "")
-        ? section!
-        : "Hesap";
+      return section && (sections.includes(section) || section === "Geri bildirim") ? section : "Hesap";
     }),
     [review, setReview] = useState<{
       job: BotJob;
@@ -118,6 +107,7 @@ export default function BotConnected({
       opener?: HTMLElement | null;
       automaticReference?: boolean;
       ticketSetting?: boolean;
+      positionNote?: string;
     } | null>(null),
     [now, setNow] = useState(Date.now());
   const [confirmationAttempt,setConfirmationAttempt] = useState<{reviewId:string;jobId?:string}|null>(null);
@@ -486,13 +476,45 @@ export default function BotConnected({
 
   const analyticsWork = sessionWork.current;
   const refresh = () => { void refreshAccount(true); };
-  const preview = (command: CommandInput) =>
-    task<BotReviewResult>("PREVIEW_COMMAND", command, (j) =>
-      setReview({ job: j, value: j.result, opener: j.opener }),
-    );
-  const read = (command: CommandInput) => task("READ_COMMAND", command);
-  const snapshotAge=snapshot?now/1000-snapshot.observed_at:Infinity;
-  const stale = !snapshot || !!snapshotIssue || snapshotAge<0 || snapshotAge>15;
+  const preview = (command: CommandInput, positionNote?: string, checkOrder?: OrderCheck) =>
+    task<BotReviewResult>("PREVIEW_COMMAND", command, (j) => {
+      if (positionNote) {
+        const request = j.result.kind === 'COMMAND' ? j.result.data.request : undefined;
+        const expected = command.parameters.reduction as {kind:string; value:string} | undefined;
+        const actual = request?.parameters?.reduction as typeof expected;
+        if (!request || j.result.account_ref !== snapshot?.account_ref || request.operation !== command.operation ||
+            !('account_ref' in request) || request.account_ref !== snapshot?.account_ref ||
+            !('product' in request) || request.product !== 'USD-M' ||
+            !('environment' in request) || request.environment !== 'demo' ||
+            !('exchange' in request) || request.exchange !== 'binance' ||
+            request.scope?.symbol !== command.scope.symbol || request.parameters?.session_id !== command.parameters.session_id ||
+            actual?.kind !== expected?.kind || actual?.value !== expected?.value ||
+            (checkOrder && (j.result.kind !== 'COMMAND' || !checkOrder(j.result.data)))) {
+          setError(checkOrder ? 'Emir veya dolum bilgisi değişti. Hesabı yenileyin.' :
+            'Ön kontrol seçilen pozisyonla eşleşmedi. Hesabı yenileyin.');
+          return;
+        }
+      }
+      setReview({job:j, value:j.result, opener:j.opener, positionNote});
+    });
+  const read = (command: CommandInput, done?: (result: CommandResult) => void) =>
+    task<CommandResult>("READ_COMMAND", command, job => done?.(job.result));
+  const observedMs = snapshot ? snapshot.observed_at * 1000 : null;
+  const stale = observedMs === null || !!snapshotIssue || now < observedMs || now - observedMs > snapshotLifetimeMs;
+  const expiresAt = snapshot && [
+    ...snapshot.positions.map(p=>p.management?.observed_at),
+    ...snapshot.sessions.map(s=>s.runtime_health?.grid ? s.runtime_health.observed_at : undefined),
+  ].reduce<number>((next, stamp) => {
+    const expiry = stamp && stamp * 1000 + positionEvidenceLifetimeMs;
+    return expiry && expiry >= now ? Math.min(next, expiry) : next;
+  }, snapshot.observed_at * 1000 + snapshotLifetimeMs);
+  // Expire the displayed values even when polling is slow or manual refresh is selected.
+  useEffect(() => {
+    if (!active || expiresAt == null || stale) return;
+    const delay = Math.max(0, Math.ceil(expiresAt - Date.now()) + 1);
+    const expiry = window.setTimeout(() => setNow(Date.now()), delay);
+    return () => window.clearTimeout(expiry);
+  }, [active, expiresAt, stale]);
   const workerReady = session?.authenticated === true && workerCanRead(status);
   useEffect(() => {
     if (active && workerReady && initialRead.current && !review && !analyticsReading.current) void refreshAccount();
@@ -508,6 +530,8 @@ export default function BotConnected({
         !(Number(data.mark_price)>0 && Number.isFinite(Number(data.mark_price)))) return;
     rememberMark({symbol:data.symbol,price:data.mark_price,time:data.mark_time,observed_at:data.mark_local_time!/1000});
   }
+  const balance = !stale && snapshot?.symbol===draft.symbol && snapshot.product==='USD-M' && snapshot.environment==='demo'
+    ? snapshot.account.availableBalance : undefined;
   const entryAvailable = !snapshotIssue && !snapshot?.entry_halted;
   const newRiskPreview = workerReady && entryAvailable && workerCanPreviewNewRisk(status);
   const canProtect = workerReady && workerCanExecute(status,true);
@@ -724,7 +748,7 @@ export default function BotConnected({
             {[
               ["Cüzdan", snapshot?.account.totalWalletBalance],
               ["Kullanılabilir", snapshot?.account.availableBalance],
-              ["Açık kâr / zarar", snapshot?.account.totalUnrealizedProfit],
+              ["Açık kâr / zarar", stale ? undefined : snapshot?.account.totalUnrealizedProfit],
             ].map(([label, value]) => (
               <div key={label}>
                 <small>{label} · USDT</small>
@@ -758,14 +782,7 @@ export default function BotConnected({
             hidden={compact}
             aria-label="Demo hesap bölümleri"
           >
-            {[
-              "Hesap",
-              "Yeni işlem",
-              "Emirler",
-              "Yönetim",
-              "Kayıtlar",
-              "Geri bildirim",
-            ].map((t) => (
+            {sections.map((t) => (
               <button
                 key={t}
                 aria-pressed={tab === t}
@@ -778,31 +795,11 @@ export default function BotConnected({
           {!compact && ["Hesap", "Yeni işlem"].includes(tab) && (
             <div className="bot-live-context">
               <div>
-                <strong>
-                  {tab === "Hesap"
-                    ? "Hesaba genel bakış"
-                    : tab === "Yeni işlem"
-                      ? "Yeni işlem oluştur"
-                      : tab === "Emirler"
-                        ? "Açık emirler"
-                        : tab === "Yönetim"
-                          ? "İşlem ve hesap yönetimi"
-                          : tab === "Kayıtlar"
-                            ? "İşlem geçmişi ve sonuçlar"
-                            : "Geri bildirim"}
-                </strong>
+                <strong>{tab === "Hesap" ? "Hesaba genel bakış" : "Yeni işlem oluştur"}</strong>
                 <span>
                   {tab === "Hesap"
                     ? "Pozisyonları ve botun yönettiği oturumları buradan takip edin."
-                    : tab === "Yeni işlem"
-                      ? "Planı oluşturun, hesap ön kontrolünü inceleyin ve ayrı adımda onaylayın."
-                      : tab === "Emirler"
-                        ? "Açık normal ve koşullu emirleri inceleyin."
-                        : tab === "Yönetim"
-                          ? "Önce işlem grubunu, ardından yapmak istediğiniz işlemi seçin."
-                          : tab === "Kayıtlar"
-                            ? "Gönderilen talepleri ve borsa sonuçlarını kimlikleriyle takip edin."
-                            : "Sorunu veya önerinizi kaydedin."}
+                    : "Planı oluşturun, hesap ön kontrolünü inceleyin ve ayrı adımda onaylayın."}
                 </span>
               </div>
               {tab === "Hesap" && (
@@ -858,73 +855,38 @@ export default function BotConnected({
                     Hesabı yalnızca elle yenile
                   </label>
                   <p className="bot-note">Bu tercih tüm bot sekmeleri ve grafik işlem paneli için geçerlidir. Canlı Mark, pozisyon takibi ve emir öncesi kontroller devam eder.</p>
-                  <h2>
-                    Açık pozisyonlar{" "}
-                    <small>
-                      {snapshot?.positions.filter(
-                        (p) => Number(p.positionAmt) !== 0,
-                      ).length ?? "—"}
-                    </small>
-                  </h2>
-                  {snapshot && (
-                    <p className="bot-account-caption">
-                      {snapshot.entry_halted
-                        ? "Yeni girişler durdurulmuş"
-                        : "USD-M vadeli işlemler hesabı"}
-                    </p>
-                  )}
-                  <div className="bot-table-scroll">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Sembol</th>
-                          <th>Yön</th>
-                          <th>Miktar</th>
-                          <th>Giriş</th>
-                          <th>Mark</th>
-                          <th>Açık kâr / zarar</th><th>ROE · %</th><th>Likidasyon · borsa</th><th>Likidasyon mesafesi · %</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {snapshot?.positions
-                          .filter((p) => Number(p.positionAmt) !== 0)
-                          .map((p, i) => (
-                            <tr key={i}>
-                              <td>
-                                <button onClick={() => onChart(p.symbol)}>
-                                  {p.symbol}
-                                </button>
-                              </td>
-                              <td>{p.positionSide}</td>
-                              <td>{p.positionAmt}</td>
-                              <td><PositionValue price value={p.entryPrice}/></td>
-                              <td><PositionValue price value={p.markPrice}/></td>
-                              <td><PositionValue value={stale?null:p.unRealizedProfit ?? p.unrealizedProfit}/></td>
-                              <td><PositionValue value={stale?null:p.analytics?.roe_percent}/></td>
-                              <td><PositionValue price value={stale||Number(p.liquidationPrice)<=0?null:p.liquidationPrice}/></td>
-                              <td><PositionValue value={stale?null:p.analytics?.liquidation_distance_percent}/></td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {!snapshot && (
-                    <p>
-                      Hesap verisi yok. Hesabı yenile düğmesiyle güncel verileri alabilirsiniz.
-                    </p>
-                  )}
-                  {snapshot &&
-                    !snapshot.positions.some(
-                      (p) => Number(p.positionAmt) !== 0,
-                    ) && (
-                      <div className="bot-empty-state">
-                        <strong>Açık pozisyon yok</strong>
-                        <p>
-                          Hesabınızdaki pozisyonlar burada listelenir. Yeni bir
-                          plan oluşturmak için işlem panelini kullanın.
-                        </p>
-                      </div>
-                    )}
+                  <AccountPositions snapshot={snapshot} stale={stale} now={now} markets={markets} onChart={onChart}
+                    analyzeProtection={(payload,done)=>task('ANALYZE_PROTECTION',payload,j=>done(j.result))}
+                    reviewProtection={protectiveDisabled ? undefined : (target,basis,change,comparison)=>{
+                      const session_id=target.session_id;
+                      const payload={...change,session_id,basis,close_position:false};
+                      task<BotReviewResult>('PREVIEW_CONTROL',payload,j=>{
+                        const r=j.result;
+                        if (r.kind!=='CONTROL' || r.account_ref!==snapshot?.account_ref ||
+                            !sameProtection(r.payload,payload) ||
+                            r.data.session_id!==session_id || r.data.symbol!==target.symbol || r.data.engine!=='v2' ||
+                            r.data.plan_ref?.digest!==target.plan_ref.digest || r.data.plan_ref.version!==target.plan_ref.version ||
+                            r.data.plan_ref.plan_id!==target.plan_ref.plan_id ||
+                            r.data.old_stop!==comparison.old_stop || r.data.old_pnl!==comparison.old_pnl ||
+                            r.data.new_pnl!==comparison.new_pnl || r.data.quantity!==comparison.quantity ||
+                            r.data.completed_targets!==(comparison.completed_targets??undefined) ||
+                            r.data.closed_quantity!==(comparison.closed_quantity??undefined) ||
+                            r.data.target!==target.plan.targets?.at(-1)?.price ||
+                            ((change.kind==='MOVE_TO_ENTRY'||change.kind==='CHANGE_STOP_POLICY') &&
+                              (r.data.entry_stop!==comparison.entry_stop || r.data.new_stop!==comparison.new_stop ||
+                              !sameProtection(r.data.levels,target.plan.targets) ||
+                              !sameProtection(r.data.stages,comparison.targets) ||
+                              !sameProtection(r.data.old_policy,{trailing:target.plan.management?.trailing??null,
+                                break_even_after_target:target.plan.management?.break_even_after_target??null}))) ||
+                            (change.kind==='CHANGE_TARGETS' && (!sameProtection(r.data.old_targets,target.plan.targets) ||
+                              !sameProtection(r.data.stages,comparison.targets)))) {
+                          setError('Koruma ön kontrolü karşılaştırmayla eşleşmedi. Hesabı yenileyin.');
+                          return;
+                        }
+                        setReview({job:j,value:r,opener:j.opener});
+                      });
+                    }}
+                    preview={preview} disabled={commandDisabled} pending={refreshing || !!review || !jobsReady}/>
                   <h2>
                     Botun yönettiği oturumlar{" "}
                     <small>{snapshot?.sessions.length ?? "—"}</small>
@@ -935,12 +897,14 @@ export default function BotConnected({
                   {snapshot?.sessions.map((s) => (
                     <article className="bot-live-session" key={s.session_id}>
                       <strong>
-                        {s.symbol} · {s.engine} · {s.state==='MANAGING_WITHOUT_STOP'?'İzleniyor · Stop Loss kapalı':s.state}
+                        {s.symbol} · {s.engine==='grid-v2'?'Yönlü grid':s.engine==='neutral-v2'?'Nötr grid':s.engine} · {s.state==='MANAGING_WITHOUT_STOP'?'İzleniyor · Stop Loss kapalı':s.state}
                       </strong>
                       <details className="bot-technical">
                         <summary>Oturum kimliği</summary>
                         <small>{s.session_id}</small>
                       </details>
+                      {['grid-v2','neutral-v2'].includes(s.engine) &&
+                        <GridMonitor session={s} now={now} stale={stale}/>}
                       {s.entry_observation && <p>
                         Giriş gerçekleşmesi {s.entry_observation.filled} / {s.entry_observation.quantity}
                         {" · "}{s.entry_observation.status === 'CANCELED' ? 'Kalan giriş iptal edildi' : s.entry_observation.status}
@@ -957,7 +921,7 @@ export default function BotConnected({
                         ? <p role="alert">Son kontrolde çıkış seviyesi aşıldı. {s.state==='PROTECTED'
                             ? 'Son gözlemde stop emri açık görünüyor.'
                             : 'Etkin stop doğrulanmadı.'} Kapanış henüz doğrulanmadı.</p>
-                        : s.state === 'PROTECTED' && <p>Son doğrulamada stop koruması etkin.</p>)}
+                        : s.state === 'PROTECTED' && <p>Son oturum kaydında stop etkin. Güncel emir durumunu açık pozisyonlardan kontrol edin.</p>)}
                       {s.monitor_paused && (
                         <p role="alert">
                           Otomatik izleme durduruldu; oturumu inceleyin ve salt
@@ -1053,146 +1017,29 @@ export default function BotConnected({
                       >
                         Yeni girişleri durdur
                       </button>
-                      {["grid-v2", "neutral-v2"].includes(s.engine) && (
-                        <>
-                          <button
-                            disabled={protectiveDisabled}
-                            onClick={() =>
-                              task<BotReviewResult>(
-                                "PREVIEW_CONTROL",
-                                {
-                                  session_id: s.session_id,
-                                  kind: "STOP_GRID",
-                                  close_position: false,
-                                },
-                                (j) => setReview({ job: j, value: j.result, opener: j.opener }),
-                              )
-                            }
-                          >
-                            Gridi durdur · korumayı bırak
-                          </button>
-                          <button
-                            disabled={protectiveDisabled}
-                            onClick={() =>
-                              task<BotReviewResult>(
-                                "PREVIEW_CONTROL",
-                                {
-                                  session_id: s.session_id,
-                                  kind: "STOP_GRID",
-                                  close_position: true,
-                                },
-                                (j) => setReview({ job: j, value: j.result, opener: j.opener }),
-                              )
-                            }
-                          >
-                            Gridi durdur ve kapat
-                          </button>
-                        </>
-                      )}
+                      {['grid-v2','neutral-v2'].includes(s.engine) && [false,true].map(close_position=>(
+                        <button key={String(close_position)} disabled={protectiveDisabled}
+                          onClick={()=>task<BotReviewResult>('PREVIEW_CONTROL',
+                            {session_id:s.session_id,kind:'STOP_GRID',close_position},
+                            j=>setReview({job:j,value:j.result,opener:j.opener}))}>
+                          {close_position?'Gridi durdur ve kapat':'Gridi durdur · korumayı bırak'}
+                        </button>
+                      ))}
                     </article>
                   ))}
                   {closedSessions}
                 </>
               )}
               {tab === "Emirler" && (
-                <>
-                  <h2>Açık emirler</h2>
-                  <p>
-                    Normal ve algo kimlikleri ayrı tutulur. Koruma iptalleri
-                    sunucuda denetlenir.
-                  </p>
-                  {(["NORMAL", "ALGO"] as const).map((ns) => (
-                    <div key={ns}>
-                      <h3>
-                        {ns === "NORMAL"
-                          ? "Normal emirler"
-                          : "Koşullu emirler · Algo"}{" "}
-                        <small>
-                          {(ns === "NORMAL"
-                            ? snapshot?.orders
-                            : snapshot?.algo_orders
-                          )?.length ?? "—"}
-                        </small>
-                      </h3>
-                      <div className="bot-table-scroll">
-                        <table>
-                          <thead>
-                            <tr>
-                              <th>Sembol</th>
-                              <th>Kimlik</th>
-                              <th>Tür</th>
-                              <th>Yön</th>
-                              <th>Miktar</th>
-                              <th>Fiyat / Tetik</th>
-                              <th>İşlem</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {snapshot &&
-                              (ns === "NORMAL"
-                                ? snapshot.orders
-                                : snapshot.algo_orders
-                              ).length === 0 && (
-                                <tr>
-                                  <td colSpan={7} className="bot-empty-orders">
-                                    Bu grupta açık emir yok.
-                                  </td>
-                                </tr>
-                              )}
-                            {(ns === "NORMAL"
-                              ? snapshot?.orders
-                              : snapshot?.algo_orders
-                            )?.map((o, i) => (
-                              <tr key={i}>
-                                <td>{o.symbol}</td>
-                                <td>
-                                  {o.clientOrderId ??
-                                    o.clientAlgoId ??
-                                    o.orderId ??
-                                    o.algoId}
-                                </td>
-                                <td>{o.type ?? o.orderType}</td>
-                                <td>{o.side}</td>
-                                <td>{o.origQty ?? o.quantity}</td>
-                                <td>{o.triggerPrice ?? o.price}</td>
-                                <td>
-                                  <button
-                                    disabled={
-                                      protectiveDisabled ||
-                                      !(o.clientOrderId ?? o.clientAlgoId)
-                                    }
-                                    onClick={() =>
-                                      preview({
-                                        operation: "CANCEL_SELECTED_ORDERS",
-                                        scope: { symbol: o.symbol },
-                                        parameters: {
-                                          targets: [
-                                            {
-                                              namespace: ns,
-                                              client_id:
-                                                o.clientOrderId ??
-                                                o.clientAlgoId,
-                                            },
-                                          ],
-                                          include_foreign: false,
-                                        },
-                                      })
-                                    }
-                                  >
-                                    İptali incele
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ))}
-                </>
+                <OpenOrders snapshot={snapshot} stale={stale} preview={preview} disabled={commandDisabled}
+                  pending={refreshing || !!review || !jobsReady} onChart={onChart}/>
               )}
-              {tab === "Yönetim" && (
-                <BotLiveCommands
+              {tab === "Geçmiş" && (
+                <IncomeHistory key={snapshot?.account_ref} account={snapshot?.account_ref}
+                  disabled={busy || !workerReady || !!snapshotIssue} read={read} />
+              )}
+              {(tab === "Yönetim" || tab === "Hesap" || tab === "Emirler") && (
+                <BotLiveCommands key={tab} section={tab}
                   snapshot={snapshot}
                   symbol={draft.symbol}
                   disabled={commandDisabled}
@@ -1203,6 +1050,9 @@ export default function BotConnected({
               )}
               {tab === "Kayıtlar" && (
                 <>
+                  <div className="bot-actions">
+                    <button onClick={() => setTab("Geri bildirim")}>Geri bildirim</button>
+                  </div>
                   <h2>Kalıcı iş günlüğü</h2>
                   <p>
                     Emrin gerçekleşmesi ve oturumun kapanması ayrı doğrulanır. Belirsiz talepler otomatik yeniden gönderilmez.
@@ -1249,6 +1099,7 @@ export default function BotConnected({
                 marketPrice={marketPrice}
                 markExpiresAt={quote ? quote.observed_at*1000+15000 : undefined}
                 settingsStale={stale}
+                balance={balance} balanceExpiresAt={observedMs===null?undefined:observedMs+snapshotLifetimeMs}
                 accountSettings={snapshot?.symbol===draft.symbol ? snapshot.settings : undefined}
                 commandDisabled={commandDisabled}
                 onSettingPreview={command=>{if(!commandDisabled(command.operation))void task<BotReviewResult>("PREVIEW_COMMAND",command,j=>setReview({job:j,value:j.result,opener:j.opener,ticketSetting:true}));}}
@@ -1268,7 +1119,7 @@ export default function BotConnected({
                     },
                   );
                 }}
-              >{analyticsWork && <BotPlanAnalytics onQuote={data=>acceptAnalysisQuote(analyticsWork,data)} marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!snapshotIssue&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
+              >{analyticsWork && <BotPlanAnalytics balance={balance} onQuote={data=>acceptAnalysisQuote(analyticsWork,data)} marketPrice={marketPrice} priceTick={priceFilter?.tickSize} key={analyticsWork.owner} owner={analyticsWork.owner} signal={analyticsWork.signal} draft={draft} active={active&&(compact||tab==='Yeni işlem')} enabled={workerReady&&!busy&&!snapshotIssue&&!review} readGate={accountReading} onPending={pending => { if (currentWork(analyticsWork)) analyticsReading.current = pending; }}/>}</BotPlanForm>
               </>
             )}
           </div>
@@ -1294,6 +1145,7 @@ export default function BotConnected({
         <BotLiveReview
           key={review.job.job_id}
           review={review.value}
+          positionNote={review.positionNote}
           error={error}
           confirmationAttempted={confirmationAttempt?.reviewId===review.job.job_id}
           confirmation={confirmationAttempt?.reviewId===review.job.job_id ? jobs.find(j=>j.job_id===confirmationAttempt.jobId) : undefined}

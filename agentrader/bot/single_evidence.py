@@ -19,6 +19,8 @@ TABLE = 'single_protection_evidence'
 
 def declared_protections(session):
     yield from session['protections']
+    if session.get('pending_target'):
+        yield session['pending_target']['proposal']
     if session.get('sl_repair'):
         yield session['sl_repair']
     for group in ('stop_transitions', 'restore_retired_protections'):

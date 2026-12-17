@@ -77,13 +77,14 @@ def _target_deadline(store,row,plan):
 def prepare(commands,request):
     p=request['parameters'];op=request['operation'];s=bound_session(commands.store,p['session_id'],commands.account_ref,commands.owner)
     if not s['active'] or s['symbol']!=request['scope']['symbol']:raise ValueError('Etkin sahip olunan aynı sembollü oturum gerekli.')
-    if (op == INCREASE and len(s['plan']['targets']) != 1 or
-            op == REDUCE and len(s['plan']['targets']) > 1):
+    from agentrader.bot.target_revision import targets, policy
+    if s.get('pending_target') or (op == INCREASE and (s.get('target_revision') or len(targets(s)) != 1) or
+            op == REDUCE and (len(targets(s)) > 1 or s.get('target_revision',{}).get('completed'))):
         raise ValueError('Bu pozisyon komutu kademeli hedeflerle kullanılamaz.')
     if op==INCREASE:
         sign=1 if s['plan']['direction']=='LONG' else -1
         in_protection=lambda value: (s['plan']['stop'] is None or sign*(number(value)-number(s['plan']['stop']))>0) and (not s['plan']['targets'] or sign*(number(s['plan']['targets'][0]['price'])-number(value))>0)
-        if (s['status']!='PROTECTED' or s.get('stop_transitions') or s['plan']['management'].get('trailing') is not None or
+        if (s['status']!='PROTECTED' or s.get('stop_transitions') or policy(s)['trailing'] is not None or
                 not s['prepared'].get('exposures') or
                 not in_protection(p['price_floor']) or not in_protection(p['price_ceiling'])):
             raise ValueError('Artırma için tam Close-All koruması, ilk risk zarfı ve onaylı fiyat aralığı gerekli.')
@@ -240,6 +241,8 @@ def _protections(runner,session,*,include_native=False,prove_unsent=False,detail
     from agentrader.bot.single_recovery import definitely_unsent, intent_for
 
     proposals=session['protections']+[t['proposal'] for t in session.get('stop_transitions',[])]
+    if session.get('pending_target'):
+        proposals.append(session['pending_target']['proposal'])
     retired = [t['proposal'] for t in session.get('restore_retired_protections',[])]
     retired_ids = {p['params']['clientAlgoId'] for p in retired}
     proposals += retired

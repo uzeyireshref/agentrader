@@ -328,7 +328,7 @@ tempfile.tempdir = str(target.parent)
 case=V2RunnerTests()
 case.setUp()
 sid=case.break_even_plan()
-record=case.runner._record_stop_cancellation
+record=case.runner._record_protection_cancellation
 def pause():
     temporary=target.with_suffix('.tmp')
     temporary.write_text(json.dumps([str(case.path),sid]))
@@ -345,7 +345,7 @@ def after_commit(store):
     if case.runner._session(sid)['stop_transitions'][-1]['state'] == 'APPLIED':
         pause()
 if stage == 'before_commit':
-    with patch.object(case.runner, '_record_stop_cancellation', side_effect=before_commit):
+    with patch.object(case.runner, '_record_protection_cancellation', side_effect=before_commit):
         case.runner.manage(sid,True)
 else:
     with patch.object(runner, 'transaction', after_commit):

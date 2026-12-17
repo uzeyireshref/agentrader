@@ -23,9 +23,16 @@ def validate(op,p):
         if len({(r['plan_id'],r['version']) for r in p['plans']})!=len(p['plans']):raise ValueError('Tekrarlı toplu plan.')
         risk_limits(p['risk_limits'])
     elif op==AMEND:
-        exact_fields(p,'session_id changes','Toplu amend')
+        observed = 'row_observation' in p
+        exact_fields(p,'session_id changes row_observation' if observed else 'session_id changes','Toplu amend')
         if not isinstance(p['session_id'],str) or not 1<=len(p['session_id'])<=128:raise ValueError('Toplu amend oturumu gerekli.')
         if not isinstance(p['changes'],list) or not 1<=len(p['changes'])<=5:raise ValueError('Toplu amend 1–5 üye gerektirir.')
+        if observed:
+            row = p['row_observation']
+            exact_fields(row, 'order_id filled', 'Açık emir')
+            if (len(p['changes']) != 1 or type(row['order_id']) is not int or row['order_id'] <= 0
+                    or not isinstance(row['filled'], str) or number(row['filled']) < 0):
+                raise ValueError('Tek bir açık emir ve geçerli dolum gerekli.')
         ids=[]
         for c in p['changes']:
             exact_fields(c,'client_id quantity price','Toplu amend üyesi')
@@ -90,7 +97,7 @@ def prepare(commands,request,command_id,ttl):
     if op==AMEND:
         service=_amend_service(commands);s,_=service._session(p['session_id'])
         if s['symbol']!=request['scope']['symbol']:raise ValueError('Toplu amend sembolü uyuşmuyor.')
-        return service.prepare_batch(p['session_id'],p['changes'],ttl)
+        return service.prepare_batch(p['session_id'],p['changes'],ttl,row_observation=p.get('row_observation'))
     if commands.store.sessions():raise ValueError('İlk toplu giriş adaptörü boş hesap ve etkin oturumsuz journal gerektirir.')
     _,rows=_plans(commands,request);_,prepared,_=_inputs(commands,request,rows)
     return {'members':[{'plan_id':r['plan']['plan_id'],'version':r['plan']['version'],'prepared':p} for r,p in zip(rows,prepared)]}

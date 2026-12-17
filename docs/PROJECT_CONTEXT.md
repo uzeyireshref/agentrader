@@ -4,6 +4,20 @@ AgentTrader kişisel grafik, planlama ve kontrollü işlem terminalidir. Ürün 
 
 ## Bileşenler ve durum sahipliği
 
+[Geçmiş](../frontend/src/trading/BotRecords.tsx) eldeki hesap kimliğiyle elle istenen INCOME yanıtını gösterir. [Geçmiş sorgusu](../agentrader/bot/query_history.py) sayfalama, kayıt kimliği ve iki okumanın tutarlılığından sorumludur. Teknik makbuzlar Kayıtlar altında kalır.
+
+[Grid hücreleri](../agentrader/bot/grid_cells.py) derlenmiş bant ve miktar özetini hesaplama, ön kontrol ve izlemeye sağlar. Yürütücüler doğrulanmış gerçekleşmeleri başarılı izleme raporuna özetler. [Grid görünümü](../frontend/src/trading/GridTicket.tsx) bu bilgiyi Hesap sekmesinde aynı oturuma ait güncel izleme süresince gösterir.
+
+[Tek işlem formu](../frontend/src/trading/BotPlanForm.tsx) güncel bakiye payını teminat bütçesine aktarır. [Taslak](../frontend/src/trading/orderDraft.ts) sabit Limit referans miktarını nominal USDT tutarına dönüştürür. Analiz ve ön kontrol aynı dönüşümü kullanır. Uygulanabilir miktarı motorun fiyat ve lot kontrolleri belirler.
+
+Ara hedeflerden sonra [pozisyon görünümü](../agentrader/application/position_view.py) giriş miktarı, tamamlanan hedef emirleri ve açık miktarı karşılaştırır. Kalan paylar [hedef sürümüyle](../agentrader/bot/target_revision.py) hesaplanır. Hesap ekranında kapanan ve kalan miktar ayrılır. Ön kontrolde yalnız kalan miktara ait brüt sonuç gösterilir. Sonraki hedefler ekranda birden başlar, motor emir kimliklerinde oturumun özgün sırasını sürdürür.
+
+Hesap satırı SINGLE için geçerli takip ve hedef sonrası stop ayarlarını gösterir. Düzenleyici, analizden sonra maliyete çekme ve ayar değişikliği için ayrı ön kontrol ister. [Oturum sürümleri](../agentrader/bot/target_revision.py) ilk planı korur. SingleRunner ara hedef dolumlarını, güncel stopu ve takip durumunu değerlendirir. Takibi kapatmak son doğrulanan stopu korur.
+
+[Koruma taslağı](../frontend/src/trading/ProtectionEditor.tsx) Hesap sekmesinden yalnız `ANALYZE_PROTECTION` okumasını ister. [Karşılaştırma](../agentrader/application/protection_analysis.py) kayıtlı planı ve borsa teyidini yeniden eşleştirir. Hedef miktarları mevcut lot bölücüsünden gelir. Girişten stopa ve her hedefe brüt sonuç USDT olarak gösterilir. Karşılaştırma plan deposuna yazılmaz ve onaylanamaz.
+
+Stop sıkılaştırması ve hedef düzenlemesi ayrı PREVIEW_CONTROL işlemleridir. BotConnected işlem kapsamını karşılaştırır. Onayda BotEngine riski ve sahipliği tekrar kontrol eder. [SingleRunner](../agentrader/bot/single_runner.py) otomatik stop geçişiyle aynı miktarlı stop devir mekanizmasını kullanır. [Hedef sürümü](../agentrader/bot/target_revision.py) oturumda tutulur. Hesap ve ara hedef işlemleri güncel dağılımı kullanır. Borsanın izlediği son TP ve stop ayrıca gösterilir.
+
 Üç strateji [ortak yürütücüyü](../agentrader/bot/execution_runner.py) doğrudan kullanır. SINGLE giriş ve düz pozisyona dönüş mantığı [SingleRunner](../agentrader/bot/single_runner.py) içindedir. [BotEngine](../agentrader/application/bot_engine.py) kapalı oturumların geç bildirimlerini [terminal_recovery](../agentrader/application/terminal_recovery.py) üzerinden ele alır. Demo hazırlık araçları `acceptance/`, ortak kayıt ve alan doğrulama kuralları `shared/records.py` ve `shared/validation.py` altındadır.
 
 | Bileşen | Sorumluluk ve gerçek giriş |
@@ -32,6 +46,14 @@ AgentTrader kişisel grafik, planlama ve kontrollü işlem terminalidir. Ürün 
 | [Alarmlar](../frontend/src/alerts/) | [Kaynak seçimi](../frontend/src/alerts/OperandField.tsx) geçerli çizim ve gösterge ayarlarının kopyasını alır. [Editör](../frontend/src/alerts/Alerts.tsx) koşulları ve kayıt akışını yönetir. |
 
 ### Web işlem alanı
+
+Bağlı Hesap sekmesinde [AccountPositions](../frontend/src/trading/AccountPositions.tsx) pozisyon listesini gösterir. BotConnected hesap görüntüsünün yaşını izler. Gösterilen yön tek başına sahiplik veya işlem yetkisi sağlamaz.
+
+[Emir görünümü](../agentrader/application/order_view.py) aynı hesap görüntüsündeki açık emirleri oturum, kayıtlı emir ve borsa kimliğiyle eşleştirir. [OpenOrders](../frontend/src/trading/OpenOrders.tsx) düzenleme için tek üyeli BATCH_AMEND_ORDERS, iptal için yabancı emirleri dışlayan CANCEL_SELECTED_ORDERS ön kontrolünü açar. Komut hizmeti her iki işlemde yetkiyi yeniden denetler.
+
+Uygun SINGLE satırında Azalt ve Kapat, [Yönetim ile aynı komut hazırlığını](../frontend/src/trading/BotLiveCommands.tsx) kullanır. BotConnected dönen ön kontrolü hesap, ürün, sembol, oturum ve istekle karşılaştırır. Uygulama için ayrıca onay gerekir. Kayıtlar ekranında kayıtlı ayrıntıyı yüklemek yeni emir göndermez.
+
+[Pozisyon görünümü](../agentrader/application/position_view.py) aynı hesapta tek etkin oturumu plan sürümü, ürün, taraf ve son başarılı izlemedeki miktarla eşleştirir. SINGLE için koruma ayrıntısı ve açık liste birlikte denetlenir. Gridlerde kayıtlı emirle eşleşen açık liste ayrıca etiketlenir. Başlangıç teminatı pozisyon kaydından, kaldıraç ve marjin o sembolün hesap ayarından gelir. Plan fiyatları ayrı gösterilir. Bu bilgiler emir gönderme yetkisi vermez.
 
 [App](../frontend/src/App.tsx) grafik, görünüm adresi ve sembolü yönetir. [TradingWorkspace](../frontend/src/trading/TradingWorkspace.tsx) seçili çizimi aktarır, tam ekran ve yan panel arasında aynı taslağı korur. Yalnız `mode=preview` [örnek terminali](../frontend/src/trading/preview/) ve örnek değerleri seçer. Bağlı ekranda fiyat ve bütçe boş başlar.
 

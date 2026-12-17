@@ -1,4 +1,4 @@
-import {canKeepRemainder, effectiveProtectionDraft, type BotDraft} from './orderDraft';
+import {canKeepRemainder, effectivePlanDraft, type BotDraft} from './orderDraft';
 export type BotJob<T = unknown> = {
   duplicate?: boolean;
   job_id: string;
@@ -52,6 +52,8 @@ export type PlanRow = {
     version: number;
     symbol: string;
     direction: string;
+    targets?: {price:string; fraction:string}[];
+    management?: Partial<StopPolicy>;
     expires_at?: string;
     execution?: { strategy: string };
   };
@@ -81,6 +83,13 @@ export type CloseStatus = {
   pending_plan_exit?:{remaining:string;outside_order:string};
   reservation_state:string|null;
 };
+export type GridLayout = {
+  lower:string;upper:string;notional_ceiling:string;fee_reserve:string|null;
+  legs:{side:'LONG'|'SHORT';cells:number;quantity:string}[];
+};
+export type GridPerformance = GridLayout & {
+  pending:number;filled_exits:number;gross:string|null;commission:string|null;net:string|null;
+};
 export type LiveSession = {
   confirmation_id?: string;
   entry_observation?: {status:string; quantity:string; filled:string; unfilled:string; observed_ms:number; cancel_reason?:string|null; cancel_pending?:boolean};
@@ -89,12 +98,33 @@ export type LiveSession = {
   engine: string;
   state: string;
   monitor_paused?: boolean;
-  runtime_health?: { state: string; observed_at: number; last_success_at?:number|null;diagnostic?:{code?:number|null;category?:string};read_attempt?:number;close_status?:CloseStatus[];net_position_amount?:string } | null;
+  runtime_health?: {
+    state:string;observed_at:number;last_success_at?:number|null;
+    diagnostic?:{code?:number|null;category?:string};read_attempt?:number;
+    close_status?:CloseStatus[];net_position_amount?:string;
+    session_id?:string;grid?:GridPerformance;grid_position?:string;grid_positions?:Record<string,string>;
+  } | null;
   monitor_pause?:{reason?:string;observed_at?:number;diagnostic?:{code?:number|null}}|null;
   plan_ref: { plan_id: string; version: number; digest: string };
   plan: PlanRow["plan"];
 };
 export type ExchangePosition = {
+  settings?: BotAccountSettings;
+  management?: {
+    session_id: string;
+    observed_at: number;
+    protections: {type:'STOP_MARKET'|'TAKE_PROFIT_MARKET'; trigger:string; source:'PAIRED'|'OPEN_LIST'}[];
+    planned_stop: string | null;
+    protection_basis?: string;
+    active_targets?: {price:string;fraction:string}[];
+    completed_targets?:number;
+    closed_quantity?:string;
+    exit_pending?:boolean;
+    stop_policy?:StopPolicy;
+    policy_revision?:number;
+    target_revision?:number;
+    planned_targets: string[];
+  };
   symbol: string;
   positionAmt: string;
   positionSide: string;
@@ -110,6 +140,22 @@ export type ExchangePosition = {
 };
 export type ExchangeOrder = {
   symbol: string;
+  positionSide?: string;
+  status?: string;
+  algoStatus?: string;
+  time?: number;
+  createTime?: number;
+  updateTime?: number;
+  executedQty?: string;
+  closePosition?: boolean | string;
+  reduceOnly?: boolean | string;
+  timeInForce?: string;
+  management?: {
+    session_id: string;
+    role: string;
+    amend: 'PRICE_QUANTITY'|'QUANTITY'|null;
+    cancel: boolean;
+  };
   clientOrderId?: string;
   clientAlgoId?: string;
   orderId?: number;
@@ -136,6 +182,8 @@ export type CommandResult = {
   result?: unknown;
 };
 export type BotSnapshot = {
+  product?: string;
+  environment?: string;
   finished_at?:number;
   symbol?:string;
   settings?: BotAccountSettings|null;
@@ -157,7 +205,7 @@ export type BotSnapshot = {
   entry_halted: boolean;
 };
 export type BotAccountSettings={leverage:number;margin:'ISOLATED'|'CROSSED';positionMode:'one-way'|'hedge'};
-export type BotAnalytics={account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string|null;isolated_risk?:string|null;notional_ceiling?:string;risk_notional_limit?:string|null;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
+export type BotAnalytics={grid?:GridLayout;account_leverage?:number;account_margin?:string;account_position_mode?:string;estimate_unavailable?:boolean;constraints?:string[];theoretical?:boolean;requested_budget?:string;theoretical_quantity?:string;rounded_quantity?:string;state:string;symbol:string;observed_at:number;calculated_at?:number;mark_price:string;mark_time:number;mark_local_time?:number;strategy?:string;margin_mode?:string;collateral?:string;initial_margin?:string;fee_reserve?:string;stop_risk?:string|null;isolated_risk?:string|null;notional_ceiling?:string;risk_notional_limit?:string|null;quantity?:string;entry_price?:string;pnl_at_mark?:string;target_gross?:string;target_after_fee_reserve?:string;stop_after_fee_reserve?:string;target_roe_percent?:string|null;target_return_percent?:string|null;pnl_unavailable?:string;reward_risk?:string|null;liquidation?:{direction:string;estimated_liquidation:string}[];execution_authorized:false;order_sent:false};
 type ReviewBase = {
   account_ref: string;
   expires_at: number;
@@ -171,6 +219,7 @@ export type BotReviewResult = ReviewBase &
         payload: { draft: BotDraft; authorize_only?: boolean };
         data: {
           plan?:{expires_at?:string};
+          grid?:GridLayout;
           preflight: {
             state: string;
             quantity?: string;
@@ -185,9 +234,17 @@ export type BotReviewResult = ReviewBase &
       }
     | {
         kind: "CONTROL";
-        payload: { kind: string; close_position?:boolean; authorize_only?: false };
+        payload: { kind: string; close_position?:boolean; authorize_only?: false; basis?:string;stop?:string;session_id?:string;
+          targets?:{price:string;fraction:string}[] } & Partial<StopPolicy>;
         data: {
           request?: never;
+          old_stop?:string;old_pnl?:string;new_pnl?:string;target?:string;quantity?:string;
+          old_targets?:{price:string;fraction:string}[];
+          stages?:{price:string;quantity:string;pnl:string}[];
+          completed_targets?:number;closed_quantity?:string;
+          new_stop?:string;entry_stop?:string;old_policy?:StopPolicy;
+          levels?:{price:string;fraction:string}[];
+          plan_ref?:LiveSession['plan_ref'];
           session_id: string;
           symbol: string;
           engine: string;
@@ -195,6 +252,10 @@ export type BotReviewResult = ReviewBase &
         };
       }
   );
+export type StopPolicy = {
+  break_even_after_target:number|null;
+  trailing:{activation_price:string;distance_bps:string;min_step_bps:string}|null;
+};
 const messages: Record<string, string> = {
   UNAUTHORIZED: "Yerel web erişim anahtarıyla oturum açın.",
   PRIVATE_API_DISABLED: "Web erişim anahtarı yapılandırılmamış.",
@@ -413,7 +474,7 @@ export async function runBotJob<T = unknown>(
   return job;
 }
 export function draftForServer(draft: BotDraft) {
-  const copy = structuredClone(effectiveProtectionDraft(draft));
+  const copy = structuredClone(effectivePlanDraft(draft));
   if (canKeepRemainder(copy)) copy.keepRemainder = copy.keepRemainder ?? true;
   else delete copy.keepRemainder;
   if (copy.options?.tif === "GTD")

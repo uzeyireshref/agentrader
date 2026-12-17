@@ -60,7 +60,7 @@ def main():
     run('frontend-build',npm+['run','build'],ROOT/'frontend')
     before=hashes()
     started = time.monotonic()
-    # Only snapshots from this Python run may feed the two React integration cases.
+    # Only snapshots from this Python run may feed the React integration cases.
     with tempfile.TemporaryDirectory(prefix='agentrader-snapshot-') as folder:
         env = os.environ | {'AGENTRADER_PROTECTION_SNAPSHOT_DIR': folder}
         regression = run_pytest(ROOT, 'tests', env=env)

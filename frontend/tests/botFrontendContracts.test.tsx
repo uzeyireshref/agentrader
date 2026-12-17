@@ -6,7 +6,7 @@ import BotConnected from '../src/trading/BotConnected';
 import BotPlanForm from '../src/trading/BotPlanForm';
 import {previewBotDraft} from '../src/trading/orderDraft';
 import {workerCanExecute} from '../src/trading/botConnection';
-import {parseBotSnapshot} from '../src/trading/botSnapshot';
+import {parseBotSnapshot, parseCachedBotSnapshot} from '../src/trading/botSnapshot';
 import type {BotJob, BotStatus} from '../src/trading/botApi';
 
 const healthy: BotStatus = {
@@ -61,6 +61,114 @@ function button(host:ParentNode,label:string) {
   return value;
 }
 const disabled = (b:HTMLButtonElement) => b.matches(':disabled');
+
+test('account history keeps signed amounts separate and clears unverified results',async()=>{
+  let variant = 'complete';
+  const calls:string[] = [];
+  const ctx = await mount('Geçmiş',async (url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json(readOnly);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
+    if(init?.method!=='POST')return Response.json({jobs:[]});
+    const {action,payload}=JSON.parse(String(init.body));
+    calls.push(action);
+    const {start_ms,end_ms}=payload.parameters;
+    assert.equal(payload.operation,'QUERY_HISTORY');
+    assert.deepEqual(payload.scope,{account_wide:true});
+    assert.equal(end_ms-start_ms+1,7*86400000);
+    const records=variant==='empty'?[]:[
+      ['REALIZED_PNL','0.30','USDT'],['COMMISSION','-.1','USDT'],['FUNDING_FEE','-0.01','USDT'],
+      ['TRANSFER','800','USDT'],['COMMISSION',variant==='invalid'?'NaN':'-0.007','BNB'],
+    ].map(([incomeType,income,asset],i)=>({incomeType,income,asset,time:end_ms-i,tranId:i+1}));
+    return Response.json(job('history','SUCCEEDED',{action,result:{
+      state:variant==='failed'?'READ_FAILED':'APPLIED',
+      request:{...payload,account_ref:variant==='other'?'other':'synthetic',product:'USD-M',environment:'demo'},
+      result:{kind:'INCOME',namespace:'INCOME',requested_start_ms:start_ms,requested_end_ms:variant==='range'?end_ms-1:end_ms,
+        complete:true,pagination_complete:variant!=='partial',stable_reads:variant!=='unstable',
+        records,record_count:records.length},
+    }}));
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    assert.deepEqual(calls,[]);
+    for(variant of ['complete','partial','unstable','invalid','other','range','failed','empty']){
+      await act(async()=>button(ctx.host,'Geçmişi getir').click());
+      const body=ctx.host.textContent!;
+      if(variant==='complete'){
+        assert.match(body,/Net sonuç · 0\.19 USDT/);
+        assert.match(body,/Net sonuç · -0\.007 BNB/);
+        assert.doesNotMatch(body,/800 USDT/);
+      }else{
+        assert.doesNotMatch(body,/Net sonuç ·/);
+        assert.match(body,variant==='empty'?/hareketi yok/:/Geçmiş doğrulanamadı/);
+      }
+    }
+    assert.deepEqual(calls,Array(8).fill('READ_COMMAND'));
+  } finally {await ctx.cleanup();}
+});
+
+test('contextual management and feedback links preserve read-only navigation',async()=>{
+  const posts:string[]=[];
+  const ctx=await mount('Geri bildirim',async (url,init)=>{
+    if(init?.method==='POST')posts.push(String(url));
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json(readOnly);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:snapshot()});
+    return Response.json({jobs:[]});
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    const click=async(label:string)=>act(async()=>button(ctx.host,label).click());
+    assert.ok(ctx.host.querySelector('textarea'));
+    await click('Hesap');
+    assert.match(ctx.host.textContent!,/BTCUSDT/);
+    await click('Pozisyon ve hesap ayarları');
+    await click('Hesap ayarları');
+    assert.equal(ctx.host.querySelectorAll('.bot-command-groups button').length,3);
+    await click('Emirler');
+    await click('Zamanlayıcı ve toplu emirler');
+    assert.equal(ctx.host.querySelectorAll('.bot-command-groups button').length,2);
+    await click('Toplu işlemler');
+    await click('Yönetim');
+    assert.equal(ctx.host.querySelectorAll('.bot-command-groups button').length,6);
+    await click('Kayıtlar');
+    await click('Geri bildirim');
+    assert.ok(ctx.host.querySelector('textarea'));
+    assert.deepEqual(posts,[]);
+  } finally {await ctx.cleanup();}
+});
+
+for (const variant of ['grid','neutral','stale','paused','wrong-owner','inconsistent','missing-fee']) {
+ test('grid account view · '+variant,async()=>{
+  const neutral=variant==='neutral';
+  const ctx=await mount('Hesap',async url=>{
+   if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+   if(url==='/api/bot/status')return Response.json(readOnly);
+   if(!String(url).startsWith('/api/bot/snapshot'))return Response.json({jobs:[]});
+   const base=snapshot(),s=base.sessions[0],observed=base.observed_at-(variant==='stale'?35:0);
+   const legs=(neutral?['LONG','SHORT']:['LONG']).map(side=>({side,cells:neutral?2:4,quantity:'0.0009'}));
+   const grid={legs,lower:'73000',upper:'78000',notional_ceiling:'288.00',fee_reserve:'0.5760',
+    gross:'0.30',commission:variant==='missing-fee'?null:'0.03',net:variant==='missing-fee'?null:variant==='inconsistent'?'0.29':'0.27',
+    pending:4,filled_exits:1};
+   const health={session_id:variant==='wrong-owner'?'other':s.session_id,state:neutral?'NEUTRAL_RUNNING':'GRID_RUNNING',
+    observed_at:observed,last_success_at:observed,grid,grid_position:'0.0009',grid_positions:{LONG:'0',SHORT:'-0.0009'}};
+   return Response.json({snapshot:{...base,sessions:[{...s,engine:neutral?'neutral-v2':'grid-v2',runtime_health:health,
+    plan:{...s.plan,direction:neutral?'NEUTRAL':'LONG',execution:{strategy:neutral?'NEUTRAL_GRID':'GRID'}},monitor_paused:variant==='paused'}]}});
+  });
+  try {
+   await act(async()=>ctx.root.render(terminal));
+   const monitor=ctx.host.querySelector('.grid-monitor');
+   if(!['grid','neutral','missing-fee'].includes(variant)){
+    assert.equal(monitor,null);
+    assert.match(ctx.host.textContent!,/Güncel grid sonuçları doğrulanamadı/);
+    return;
+   }
+   assert.match(monitor!.textContent!,neutral?/SHORT · 2 hücre/:/LONG · 4 hücre/);
+   assert.match(monitor!.textContent!,/Bekleyen emir4Tam dolan çıkış1/);
+   assert.equal(monitor!.querySelector('strong')!.textContent,variant==='missing-fee'?'—':'0,27');
+  } finally {await ctx.cleanup();}
+ });
+}
 
 test('proof-only failure keeps terminal read and protective preview, fails closed for increase and recovers', async () => {
   let status = proofFault;
@@ -326,6 +434,19 @@ test('fine tick at an ordinary price keeps the exact terminal draft through prev
   } finally {await ctx.cleanup();}
 });
 
+test('cached and worker snapshots reject mismatched or partial product identity',()=>{
+  const base=snapshot(), demo={...base,product:'USD-M',environment:'demo'};
+  for(const value of [base,demo]){
+    assert.equal(parseBotSnapshot(value,'BTCUSDT'),value);
+    assert.equal(parseCachedBotSnapshot({snapshot:value},'BTCUSDT'),value);
+  }
+  for(const value of [{...demo,product:'COIN-M'},{...demo,environment:'live'},
+    {...base,product:'USD-M'},{...base,environment:'demo'}]){
+    assert.throws(()=>parseBotSnapshot(value,'BTCUSDT'));
+    assert.throws(()=>parseCachedBotSnapshot({snapshot:value},'BTCUSDT'));
+  }
+});
+
 test('account snapshots accept unset risk limits and reject unset freshness',()=>{
   const risk_limits = {
     max_notional: null, max_positions: null, max_trade_loss: null,
@@ -376,6 +497,272 @@ test('a pending account refresh leaves fresh controls usable and an invalid resu
     assert.equal(disabled(prepare()), true);
   } finally { await ctx.cleanup(); }
 });
+
+for (const age of [0, 90, -60]) {
+  test(`position sides, chart target and snapshot freshness at age ${age}s`, async () => {
+    const positions = [['BOTH','-0.02'], ['BOTH','1'], ['LONG','2'], ['SHORT','-3'],
+      ['LONG','-1'], ['UNKNOWN','1'], ['BOTH','-0.000']].map(([positionSide,positionAmt],i)=>({
+      symbol:'PAIR'+i+'USDT', positionSide,positionAmt,entryPrice:'50000',markPrice:'49000',
+      unRealizedProfit:'20',liquidationPrice:'60000',analytics:{roe_percent:'10',liquidation_distance_percent:'22.45'},
+    }));
+    const ctx=await mount('Hesap',async url=>{
+      if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+      if(url==='/api/bot/status')return Response.json(healthy);
+      if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),
+        account:{totalUnrealizedProfit:'93.75'},observed_at:Date.now()/1000-age,positions}});
+      return Response.json({jobs:[]});
+    });
+    try {
+      let chart='';
+      await act(async()=>ctx.root.render(<BotConnected draft={previewBotDraft} onDraft={()=>{}} onChart={s=>{chart=s;}}/>));
+      const rows=[...ctx.host.querySelectorAll('tbody tr:first-child')].map(row=>[...row.querySelectorAll('td')].map(c=>c.textContent));
+      assert.equal(ctx.host.querySelectorAll('.bot-metrics strong')[2].textContent,age===0?'93,75':'—');
+      if (age < 0) {
+        assert.deepEqual(rows, []);
+        assert.match(ctx.host.textContent!, /Hesap verisi yok/);
+        return;
+      }
+      assert.deepEqual(rows.map(r=>r[1]),['Short','Long','Long','Short','Doğrulanamadı','Doğrulanamadı']);
+      assert.deepEqual(rows[0].slice(2,4),['0.02','50.000,00']);
+      assert.equal(rows[4][2],'-1');
+      assert.deepEqual(rows[0].slice(4),age===0?['49.000,00','20,00','10,00','60.000,00','22,45']:Array(5).fill('—'));
+      button(ctx.host,'PAIR3USDT').click();
+      assert.equal(chart,'PAIR3USDT');
+    } finally {await ctx.cleanup();}
+  });
+}
+
+test('position risk keeps account settings and plans scoped to fresh matching evidence', async()=>{
+  const stamp=Date.now()/1000;
+  const position={symbol:'BTCUSDT',positionSide:'BOTH',positionAmt:'-0.02',markPrice:'49000',
+    positionInitialMargin:'196',management:{session_id:'fixture',observed_at:stamp,planned_stop:'52000',
+      planned_targets:['46000'],protections:[{type:'STOP_MARKET',trigger:'51000',source:'OPEN_LIST'}]}};
+  const base=snapshot();
+  const payload={...base,observed_at:stamp,product:'USD-M',environment:'demo',symbol:'BTCUSDT',
+    settings:{leverage:5,margin:'ISOLATED',positionMode:'one-way'},
+    sessions:[{...base.sessions[0],plan:{...base.sessions[0].plan,direction:'SHORT'},
+      runtime_health:{state:'MANAGING',observed_at:stamp,net_position_amount:'-0.02'}}],
+    positions:[position,{...position,symbol:'ETHUSDT',positionInitialMargin:undefined}]};
+  const ctx=await mount('Hesap',async url=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json(healthy);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:payload});
+    return Response.json({jobs:[]});
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    const [btc,eth]=[...ctx.host.querySelectorAll('.position-risk')].map(el=>el.textContent!);
+    assert.match(btc,/Nominal USDT980,00Başlangıç teminatı USDT196,00/);
+    assert.match(btc,/5× · İzole/);
+    assert.match(btc,/51\.000,00 \(açık listede\)/);
+    assert.match(btc,/Take ProfitDoğrulanamadı/);
+    assert.match(btc,/Plan · Stop 52\.000,00 · Hedef 46\.000,00/);
+    assert.match(eth,/Eşleşen bot oturumu yok/);
+    assert.doesNotMatch(eth,/İzole|Bot izliyor|Plan · Stop|51\.000/);
+  } finally {await ctx.cleanup();}
+});
+
+for (const scenario of ['close','reduce','wrong-session','wrong-account','mismatch','paused','duplicate','grid','multi-target','unknown','stale']) {
+  test('position action from account row · '+scenario, async()=>{
+    const stamp=Date.now()/1000 - (scenario==='stale' ? 60 : 0);
+    const base=snapshot();
+    const id='v2-'+'b'.repeat(28);
+    const session={...base.sessions[0], session_id:id, symbol:'ETHUSDT',monitor_paused:scenario==='paused',
+      engine:scenario==='grid'?'grid-v2':'v2',
+      plan_ref:{plan_id:'fixture-plan',version:1,digest:'test-digest'},
+      plan:{...base.sessions[0].plan,symbol:'ETHUSDT',execution:{strategy:scenario==='grid'?'GRID':'SINGLE'}},
+      runtime_health:{state:'MANAGING',observed_at:stamp,net_position_amount:scenario==='mismatch'?'2.01':'2'},
+      entry_observation:{status:'PARTIALLY_FILLED',quantity:'3',filled:'2',unfilled:'1',observed_ms:stamp*1000}};
+    const position={symbol:'ETHUSDT',positionSide:'LONG',positionAmt:'2.00',
+      management:{session_id:id,observed_at:stamp,planned_stop:'100',planned_targets:scenario==='multi-target'?['200','220']:['200'],protections:[]}};
+    const payload={...base,product:'USD-M',environment:'demo',observed_at:stamp,
+      positions:[position],sessions:scenario==='duplicate'?[session,session]:[session],
+      commands:scenario==='unknown'?[{command_id:'prior',state:'UNKNOWN',request:{operation:'CLOSE_POSITION',parameters:{session_id:id}}}]:[]};
+    const posts:{action:string;payload:Record<string,unknown>}[]=[];
+    const ctx=await mount('Hesap',async(url,init)=>{
+      if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+      if(url==='/api/bot/status')return Response.json(healthy);
+      if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:payload});
+      if(init?.body){
+        const body=JSON.parse(String(init.body));
+        posts.push(body);
+        const request={...structuredClone(body.payload),account_ref:scenario==='wrong-account'?'other':'synthetic',
+          product:'USD-M',environment:'demo',exchange:'binance'};
+        if(scenario==='wrong-session')request.parameters.session_id='other';
+        if(body.action==='CONFIRM')return Response.json(job('confirmation','NEEDS_REVIEW'));
+        return Response.json(job('row-preview','SUCCEEDED',{action:'PREVIEW_COMMAND',result:{
+          kind:'COMMAND',account_ref:'synthetic',review_digest:'original-digest',expires_at:stamp+60,
+          risk_limits:{},payload:{},data:{command_id:'cmd-row',state:'PREPARED',request}}}));
+      }
+      return Response.json({jobs:[]});
+    });
+    try {
+      await act(async()=>ctx.root.render(terminal));
+      const actions=ctx.host.querySelector('.position-actions');
+      if(['paused','duplicate','grid','unknown','stale','mismatch'].includes(scenario)){
+        assert.equal(actions?.querySelector('button')??null,null);
+        assert.equal(posts.length,0);
+        return;
+      }
+      assert.ok(actions);
+      if(scenario==='multi-target'){
+        assert.deepEqual([...actions.querySelectorAll('button')].map(b=>b.textContent),['Kapat']);
+        return;
+      }
+      if(scenario==='reduce'){
+        await act(async()=>button(actions,'Azalt').click());
+        const input=actions.querySelector('input')!;
+        const enter=async(value:string)=>act(async()=>{
+          Object.getOwnPropertyDescriptor(ctx.dom.window.HTMLInputElement.prototype,'value')!.set!.call(input,value);
+          input.dispatchEvent(new ctx.dom.window.Event('input',{bubbles:true}));
+        });
+        await enter('100');
+        await act(async()=>button(actions,'Azaltmayı incele').click());
+        assert.equal(posts.length,0);
+        await enter('25,5');
+        await act(async()=>button(actions,'Azaltmayı incele').click());
+      } else {
+        await act(async()=>{button(actions,'Kapat').click();button(actions,'Kapat').click();});
+      }
+      assert.deepEqual(posts,[{...posts[0],action:'PREVIEW_COMMAND',payload:{
+        operation:scenario==='reduce'?'REDUCE_POSITION':'CLOSE_POSITION',scope:{symbol:'ETHUSDT'},
+        parameters:{session_id:id,...(scenario==='reduce'?{reduction:{kind:'PERCENT',value:'25.5'}}:{})}}}]);
+      if(scenario==='wrong-session'||scenario==='wrong-account'){
+        assert.equal(ctx.host.querySelector('dialog'),null);
+        assert.match(ctx.host.textContent!,/seçilen pozisyonla eşleşmedi/);
+        return;
+      }
+      const dialog=ctx.host.querySelector('dialog')!;
+      assert.match(dialog.textContent!,/Son gözlenen miktar 2.00 · Dolmayan giriş 1/);
+      const send=button(dialog,'Demo hesabında uygula');
+      assert.ok(send.disabled);
+      await act(async()=>dialog.querySelector('input')!.click());
+      await act(async()=>{send.click();send.click();});
+      assert.deepEqual(posts.map(p=>p.action),['PREVIEW_COMMAND','CONFIRM']);
+      assert.deepEqual(posts[1].payload,{review_id:'row-preview',review_digest:'original-digest',account_ref:'synthetic',execute_demo:true});
+    } finally {await ctx.cleanup();}
+  });
+}
+
+test('reopened records read the original reduction receipt without a second command',async()=>{
+  const command={command_id:'cmd-original',state:'UNKNOWN',result_loaded:false,
+    request:{operation:'REDUCE_POSITION',scope:{symbol:'BTCUSDT'},parameters:{session_id:'fixture'}}};
+  const posts:unknown[]=[];
+  const ctx=await mount('Kayıtlar',async(url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json(healthy);
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:{...snapshot(),commands:[command]}});
+    if(init?.body){
+      const {action,payload}=JSON.parse(String(init.body));
+      posts.push({action,payload});
+      return Response.json(job('detail','SUCCEEDED',{action,result:{...command,result_loaded:true,
+        result:{filled_quantity:'0.2',requested_quantity:'0.5',remaining_quantity:'1.8'}}}));
+    }
+    return Response.json({jobs:[]});
+  });
+  try {
+    await act(async()=>ctx.root.render(terminal));
+    await act(async()=>button(ctx.host,'Kayıtlı ayrıntıyı yükle').click());
+    assert.deepEqual(posts,[{action:'COMMAND_DETAIL',payload:{command_id:'cmd-original'}}]);
+    assert.match(ctx.host.textContent!,/Son kayıtta gerçekleşen miktar 0\.2 \/ 0\.5 · Kalan pozisyon 1\.8/);
+    assert.match(ctx.host.textContent!,/Sonuç belirsiz/);
+  } finally {await ctx.cleanup();}
+});
+
+for (const scenario of ['partial','missing','collision','foreign','protection','stale','grid','neutral',
+  'wrong-broker','wrong-session','late-fill','cancel','algo-cancel','edit']) {
+  test('open order row · '+scenario,async()=>{
+    const base=snapshot(), grid=scenario==='grid', neutral=scenario==='neutral';
+    const binding={session_id:'fixture',role:grid||neutral?'OPEN':'ENTRY',
+      amend:grid?'QUANTITY':neutral?null:'PRICE_QUANTITY',cancel:true};
+    const row={symbol:'BTCUSDT',clientOrderId:'same',orderId:71,price:'50000',origQty:'0.03',
+      executedQty:scenario==='missing'?undefined:'0.01',status:'PARTIALLY_FILLED',timeInForce:'GTC',
+      type:'LIMIT',side:'BUY',positionSide:'BOTH',management:scenario==='foreign'?undefined:binding};
+    const algo={symbol:'BTCUSDT',clientAlgoId:'same',algoId:71,orderType:'STOP_MARKET',
+      side:'SELL',algoStatus:'NEW',triggerPrice:'48000',closePosition:true,positionSide:'BOTH',
+      management:{...binding,role:scenario==='algo-cancel'?'OPTIONAL_TRAILING':'CORE_PROTECTION',amend:null}};
+    const payload={...base,environment:'demo',product:'USD-M',observed_at:base.observed_at-(scenario==='stale'?60:0),
+      sessions:[{...base.sessions[0],engine:grid?'grid-v2':neutral?'neutral-v2':'v2',
+        plan:{...base.sessions[0].plan,execution:{strategy:grid?'GRID':neutral?'NEUTRAL_GRID':'SINGLE'}}}],
+      orders:scenario==='collision'?[row,{...row,orderId:72}]:[row],algo_orders:[algo]};
+    const posts:{action:string;payload:Record<string,unknown>}[]=[];
+    const ctx=await mount('Emirler',async(url,init)=>{
+      if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+      if(url==='/api/bot/status')return Response.json(healthy);
+      if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:payload});
+      if(init?.body){
+        const body=JSON.parse(String(init.body));
+        posts.push(body);
+        const request={...body.payload,account_ref:'synthetic',product:'USD-M',environment:'demo',exchange:'binance'};
+        const session_id=scenario==='wrong-session'?'wrong':'fixture';
+        const target={namespace:scenario==='algo-cancel'?'ALGO':'NORMAL',client_id:'same',owned:true,
+          broker_id:scenario==='wrong-broker'?72:71,symbol:'BTCUSDT',session_id};
+        const member={...request.parameters.changes?.[0],order_id:71,symbol:'BTCUSDT',side:'BUY',position_side:'BOTH',
+          before_quantity:'0.030',before_price:'50000',before_filled:scenario==='late-fill'?'0.02':'0.01',session_id};
+        const prepared_details={cancellation:{targets:[target]},batch:{session_id,commands:[member]}};
+        return Response.json(job('order-preview','SUCCEEDED',{action:'PREVIEW_COMMAND',result:{
+          kind:'COMMAND',account_ref:'synthetic',review_digest:'digest',expires_at:Date.now()/1000+60,
+          risk_limits:{},payload:{},data:{command_id:'cmd-row',state:'PREPARED',request,prepared_details}}}));
+      }
+      return Response.json({jobs:[]});
+    });
+    try {
+      await act(async()=>ctx.root.render(terminal));
+      const rows=ctx.host.querySelectorAll('.open-order');
+      const normal=rows[0], conditional=rows[rows.length-1];
+      if (scenario==='partial') {
+        assert.match(normal.textContent!,/0,01 \/ 0,03Kalan 0,02 · %33,33/);
+        assert.match(conditional.textContent!,/Pozisyonun tamamı/);
+        assert.doesNotMatch(conditional.textContent!,/Kalan/);
+        return;
+      }
+      if (['missing','foreign','collision','stale','protection','neutral'].includes(scenario)){
+        if (scenario==='missing')assert.match(normal.textContent!,/Kalan —/);
+        const target=scenario==='protection'?conditional:normal;
+        assert.doesNotMatch(target.textContent!,/Düzenle/);
+        if(scenario!=='neutral')assert.doesNotMatch(target.textContent!,/İptali incele/);
+        assert.equal(posts.length,0);
+        return;
+      }
+      if(['cancel','algo-cancel','wrong-broker'].includes(scenario)){
+        const btn=button(scenario==='algo-cancel'?conditional:normal,'İptali incele');
+        await act(async()=>{btn.click();btn.click();});
+        assert.deepEqual(posts[0].payload,{operation:'CANCEL_SELECTED_ORDERS',scope:{symbol:'BTCUSDT'},
+          parameters:{targets:[{namespace:scenario==='algo-cancel'?'ALGO':'NORMAL',client_id:'same'}],include_foreign:false}});
+      } else {
+        await act(async()=>button(normal,'Düzenle').click());
+        const [quantity,price]=normal.querySelectorAll('input');
+        assert.equal(price.disabled,grid);
+        const change=async(value:string)=>act(async()=>{
+          Object.getOwnPropertyDescriptor(ctx.dom.window.HTMLInputElement.prototype,'value')!.set!.call(quantity,value);
+          quantity.dispatchEvent(new ctx.dom.window.Event('input',{bubbles:true}));
+        });
+        for(const invalid of ['0.01','0.04','0.03']){
+          await change(invalid);
+          await act(async()=>button(normal,'Değişikliği incele').click());
+          assert.equal(posts.length,0);
+        }
+        await change('0,025');
+        await act(async()=>button(normal,'Değişikliği incele').click());
+        assert.deepEqual(posts[0].payload,{operation:'BATCH_AMEND_ORDERS',scope:{symbol:'BTCUSDT'},
+          parameters:{session_id:'fixture',row_observation:{order_id:71,filled:'0.01'},changes:[{client_id:'same',quantity:'0.025',price:'50000'}]}});
+      }
+      assert.deepEqual(posts.map(p=>p.action),['PREVIEW_COMMAND']);
+      if(['wrong-broker','wrong-session','late-fill'].includes(scenario)){
+        assert.equal(ctx.host.querySelector('dialog'),null);
+        assert.match(ctx.host.textContent!,/Emir veya dolum bilgisi değişti/);
+      } else {
+        const dialog=ctx.host.querySelector('dialog')!;
+        if (scenario==='edit' || scenario==='grid')
+          assert.match(dialog.textContent!,/Yeni toplam 0,025 · Yeni kalan 0,015/);
+        if (scenario==='cancel') assert.match(dialog.textContent!,/İptal yalnız kalan miktarı etkiler/);
+        assert.ok(button(dialog,'Demo hesabında uygula').disabled);
+        await act(async()=>button(dialog,'Vazgeç').click());
+        assert.equal(posts.length,1);
+      }
+    } finally {await ctx.cleanup();}
+  });
+}
 
 test('position values use compact Turkish display while retaining exact source values',async()=>{
   const position={symbol:'BTCUSDT',positionSide:'LONG',positionAmt:'0.0123',entryPrice:'41250.7',

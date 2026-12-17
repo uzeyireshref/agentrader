@@ -5,21 +5,48 @@ import ExecutionTicket from './ExecutionTicket';
 import SingleManagement from './SingleManagement';
 import PlanTrailing from './PlanTrailing';
 import LimitTicketOptions from './LimitTicketOptions';
-import {canKeepRemainder, defaultExecution, defaultGrid, effectiveProtectionDraft, requiresInitialStop, usesStop, usesTargets, updateBotDraft, type BotDraft} from './orderDraft';
+import {canKeepRemainder, defaultExecution, defaultGrid, fixedLimit, marginShare, effectivePlanDraft, ticketDraft,
+ requiresInitialStop, usesStop, usesTargets, updateBotDraft, type BotDraft} from './orderDraft';
 import {formatContractPrice,botReferencePrice, orderReferencePrice, type OrderPriceFilter} from './botReferencePrice';
 
 import type {BotAccountSettings,CommandInput} from './botApi';
 import {reportFormFailure} from '../clientDiagnostics';
 
 import { gradualLimitPolicy, partialLimitPolicy } from './botOutcome';
-export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,marketPrice,markExpiresAt,priceTick,priceFilter,marketPending,accountSettings,settingsStale,onSettingPreview,commandDisabled}:{draft:BotDraft;onDraft:(d:BotDraft)=>void;onPreview:(mode:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION'|undefined, draft:BotDraft)=>void;symbols?:string[];pending?:boolean;canPreview?:boolean;canSave?:boolean;children?:ReactNode;marketPrice?:string;markExpiresAt?:number;priceTick?:string;priceFilter?:OrderPriceFilter;marketPending?:boolean;accountSettings?:BotAccountSettings|null;settingsStale?:boolean;onSettingPreview?:(command:CommandInput)=>void;commandDisabled?:(op:string)=>boolean}){
+type Props = {
+ draft:BotDraft;
+ onDraft:(draft:BotDraft)=>void;
+ onPreview:(mode:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION'|undefined,draft:BotDraft)=>void;
+ symbols?:string[];
+ pending?:boolean;
+ canPreview?:boolean;
+ canSave?:boolean;
+ children?:ReactNode;
+ marketPrice?:string;
+ markExpiresAt?:number;
+ priceTick?:string;
+ priceFilter?:OrderPriceFilter;
+ marketPending?:boolean;
+ balance?:string;
+ balanceExpiresAt?:number;
+ accountSettings?:BotAccountSettings|null;
+ settingsStale?:boolean;
+ onSettingPreview?:(command:CommandInput)=>void;
+ commandDisabled?:(op:string)=>boolean;
+};
+
+export default function BotPlanForm({
+ draft,onDraft,onPreview,symbols=[],pending=false,canPreview=true,canSave=true,children,
+ marketPrice,markExpiresAt,priceTick,priceFilter,marketPending,balance,balanceExpiresAt,
+ accountSettings,settingsStale,onSettingPreview,commandDisabled,
+}:Props){
  const [submitted,setSubmitted]=useState(false);
  const formRef=useRef<HTMLFormElement>(null),errorId=useId();
  const single=draft.kind==='SINGLE', market=single&&draft.orderType==='MARKET';
  const automaticMark=market&&!draft.entry;
  const missingMark=()=>automaticMark&&(!marketPrice||(markExpiresAt!==undefined&&Date.now()>markExpiresAt));
  const waitingForMark=missingMark();
- const effectiveDraft=market&&!draft.entry&&marketPrice?{...draft,entry:marketPrice}:draft;
+ const effectiveDraft=ticketDraft(draft,marketPrice);
  const validation=draftValidation(effectiveDraft,priceFilter??priceTick),errors=submitted&&!waitingForMark?validation.fields:{};
  const submit=(mode?:'SAVE_PLAN'|'PREVIEW_PLAN_AUTHORIZATION')=>{
   if (missingMark() || pending || (mode==='SAVE_PLAN' ? !canSave : !canPreview)) return;
@@ -36,7 +63,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
    });
    return;
   }
-  onPreview(mode,effectiveProtectionDraft(effectiveDraft));
+  onPreview(mode,effectivePlanDraft(effectiveDraft));
  };
  const referencePrice=marketPrice?(priceFilter?orderReferencePrice(marketPrice,priceFilter):botReferencePrice(marketPrice,priceTick)):null;
  const update=(patch:Partial<BotDraft>)=>onDraft(updateBotDraft(draft,patch));
@@ -44,6 +71,10 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
  const stopRequired=requiresInitialStop(draft);
  const stopEnabled=usesStop(draft);
  const targetEnabled=usesTargets(draft);
+ const unit=draft.symbol.replace(/USDT$/,'');
+ const freshBalance=()=>balance!==undefined && !settingsStale && balanceExpiresAt!==undefined && Date.now()<=balanceExpiresAt;
+ const budgetLabel=draft.sizing==='QUANTITY'?'Referans miktar · '+unit:draft.sizing==='MARGIN'?'Teminat bütçesi · USDT':
+   draft.sizing==='MAX_LOSS'?'Azami kayıp bütçesi · USDT':'Nominal bütçe · USDT';
  const changes:{label:string;command:CommandInput}[]=[];
  if(accountSettings){
   const scope={symbol:draft.symbol};
@@ -55,7 +86,7 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
    changes.push({label:draft.symbol+' · Kaldıraç → '+execution.leverage+'×',command:{operation:'SET_LEVERAGE',scope,parameters:{leverage:Number(execution.leverage)}}});
  }
  const field=(name:'entry'|'amount'|'stop'|'target',label:string)=><label>{label}
-   <input name={name} autoComplete="off" inputMode="decimal" required value={draft[name]}
+   <input name={name} autoComplete="off" inputMode="decimal" required value={effectiveDraft[name]}
      aria-invalid={Boolean(errors[name])} aria-describedby={errors[name]?errorId+'-'+name:undefined}
      onChange={e=>update({[name]:e.target.value})}/>
    {errors[name]&&<small className="bot-field-error" id={errorId+'-'+name}>{errors[name]}</small>}
@@ -78,20 +109,19 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        {!market&&marketPrice&&<button type="button" disabled={!referencePrice} onClick={()=>{if(referencePrice)update({entry:referencePrice});}}>Referans fiyatına aktar</button>}
       </div>
      </div>
-     {single&&!market&&<p className="bot-note">{canKeepRemainder(draft)&&!draft.options?.priceMatch
-       ? <>{draft.options?.tif==='GTX'?'GTX yalnız deftere yazılır.':'Emir hemen eşleşebilir.'} Mark’ın altında alış veya üstünde satış için fiyat mesafesi sapma sınırına takılmaz. Stop, hedef ve borsa filtreleri geçerlidir.</>
-       : 'Mark ile limit fiyatı arasındaki izin verilen fark '+execution.driftBps+' baz puan.'}</p>}
     </section>
     <section className="bot-plan-step" aria-label="Yön ve ayarlar">
+     <div className={single?'bot-single-direction':undefined}>
       {draft.kind!=='NEUTRAL'&&<div className="bot-direction" role="group" aria-label="Demo işlem yönü">
        {(['Long','Short'] as const).map(side=><button type="button" key={side} aria-pressed={draft.side===side} onClick={()=>update({side})}>{side}</button>)}
       </div>}
      <div className="bot-ticket-settings">{executionFields('settings')}</div>
+     </div>
      <div className="bot-account-comparison">
       <span>{accountSettings?(settingsStale?'Son kayıtta ':'Hesapta ')+accountSettings.leverage+'× · '+(accountSettings.margin==='ISOLATED'?'Isolated':'Cross')+' · '+(accountSettings.positionMode==='hedge'?'Hedge':'One-way'):'Güncel hesap ayarları bekleniyor.'}</span>
-      {accountSettings&&<button type="button" disabled={draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge'} onClick={()=>update({execution:{...execution,leverage:String(accountSettings.leverage),margin:accountSettings.margin,positionMode:accountSettings.positionMode}})}>Hesaptaki ayarları taslağa aktar</button>}
+      {accountSettings&&changes.length>0&&<button type="button" disabled={settingsStale||draft.kind==='NEUTRAL'&&accountSettings.positionMode!=='hedge'} onClick={()=>update({execution:{...execution,leverage:String(accountSettings.leverage),margin:accountSettings.margin,positionMode:accountSettings.positionMode}})}>Hesaptaki ayarları taslağa aktar</button>}
      </div>
-     {accountSettings&&(Number(execution.leverage)!==accountSettings.leverage||execution.margin!==accountSettings.margin||execution.positionMode!==accountSettings.positionMode)&&<p className="bot-warning">Plan ve hesap ayarları farklı. İşlem onayı için eşleşmeleri gerekir.</p>}
+     {changes.length>0&&<p className="bot-warning">Taslak {execution.leverage}× · {execution.margin==='ISOLATED'?'Isolated':'Cross'} · {execution.positionMode}. İşlem onayı için hesap ayarlarıyla eşleşmeli.</p>}
     </section>
     <section className="bot-plan-step" aria-label="Emir ve korumalar">
      <div className="bot-field-grid">
@@ -102,17 +132,27 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
       <label>Emir türü<select name="order-type" value={draft.orderType??'LIMIT'} onChange={e=>update({orderType:e.target.value as BotDraft['orderType']})}>
        <option value="LIMIT">Limit</option><option value="MARKET">Market</option>
       </select></label>
-      <label>Büyüklük hesabı<select value={draft.sizing??'NOTIONAL'} onChange={e=>update({sizing:e.target.value as BotDraft['sizing']})}>
+      <label>Büyüklük hesabı<select name="sizing" value={draft.sizing??'NOTIONAL'} onChange={e=>update({sizing:e.target.value as BotDraft['sizing']})}>
+       {fixedLimit(draft)&&<option value="QUANTITY">Miktardan bütçe ({unit})</option>}
        <option value="NOTIONAL">Nominal</option><option value="MARGIN">Teminat</option><option value="MAX_LOSS">Azami kayıp</option>
       </select></label>
      </>}
      </div>
      {single?<><div className="bot-field-grid">
       {!market&&field('entry',draft.options?.priceMatch?'Risk referans fiyatı · USDT':'Limit fiyatı · USDT')}
-      {field('amount',draft.sizing==='MARGIN'?'Teminat bütçesi · USDT':draft.sizing==='MAX_LOSS'?'Azami kayıp bütçesi · USDT':'Nominal bütçe · USDT')}
+      {field('amount',budgetLabel)}
      </div>
+     <div className="bot-account-comparison bot-margin-share" role="group" aria-label="Bakiyeden teminat seç">
+      <span>{balance && freshBalance()?'Teminat için kullanılabilir '+balance.replace('.',',')+' USDT':'Bakiye payı için hesabı yenileyin.'}</span>
+      {[10,25,50,75].map(percent=>{
+       const amount=balance && marginShare(balance,percent);
+       return <button type="button" key={percent} disabled={!freshBalance()||!amount}
+         onClick={()=>{if(amount&&freshBalance())update({sizing:'MARGIN',amount});}}>%{percent}</button>;
+      })}
+     </div>
+     {draft.sizing==='QUANTITY'&&<small>Limit fiyatı × miktar nominal bütçeyi verir. Fiyat sapması ve lot adımı nedeniyle ön kontroldeki emir miktarı daha düşük olabilir.</small>}
+     {market&&draft.entry&&<small>Sabit risk referansı {draft.entry} USDT · Güncel Mark’ı kullanmak için ileri ayarlarda bu alanı temizleyin.</small>}
      {waitingForMark&&<p role="status" className="bot-note">Binance Demo’dan güncel Mark fiyatı bekleniyor. Fiyat geldiğinde ön kontrol yapabilirsiniz.</p>}
-     {market&&executionFields('trigger')}
      <fieldset className="bot-grid-fields"><legend>Korumalar</legend>
       <div className="bot-field-grid">
        <label className="bot-check"><input type="checkbox" checked={stopEnabled} disabled={stopRequired}
@@ -122,17 +162,21 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
        {stopEnabled&&field('stop','Stop fiyatı · USDT')}
        {targetEnabled&&field('target','İlk hedef · USDT')}
       </div>
-      {single&&(stopEnabled||targetEnabled)&&<p className="bot-note">Pozisyon açıkken bot, borsada iptal edilen veya sona eren koruma emirlerini plana göre yeniden kurabilir.</p>}
       {stopRequired&&<p className="bot-note">{draft.sizing==='MAX_LOSS'?'Azami kayıp hesabı stop fiyatını gerektirir.':execution.margin==='CROSSED'?'AgentTrader, Cross modunda ortak teminattan karşılanacak kaybı bütçelemek için stop gerektirir.':'Seçilen stop yönetimi başlangıç stopu gerektirir.'}</p>}
       {single&&!stopEnabled&&!stopRequired&&<p className="bot-note">Stop Loss kapalı. İzole teminat ve masraflar risk hesabına katılır. Otomatik teminat ekleme kapalı olmalıdır. Başka bir sembolde giriş için açık pozisyonun riski doğrulanır.</p>}
-      <PlanTrailing draft={effectiveDraft} onChange={update} errors={errors} errorId={errorId}/>
       {targetEnabled&&<SingleManagement draft={draft} onChange={update} errors={errors} errorId={errorId}/>}
      </fieldset>
-     </>:<><GridTicket draft={draft} onChange={update} errors={errors} errorId={errorId}/>
-       {executionFields('trigger')}<PlanTrailing draft={draft} onChange={update} errors={errors} errorId={errorId}/></>}
+     </>:<GridTicket draft={draft} onChange={update} errors={errors} errorId={errorId}/>}
+     {(market||!single)&&execution.condition!=='IMMEDIATE'&&<p className="bot-note">Koşullu giriş · Mark {execution.condition==='MARK_AT_OR_BELOW'?'≤':'≥'} {execution.trigger}</p>}
     </section>
     <details className="bot-plan-advanced"><summary>İleri ayarlar</summary>
      {executionFields('advanced')}
+     {(market||!single)&&executionFields('trigger')}
+     <PlanTrailing draft={effectiveDraft} onChange={update} errors={errors} errorId={errorId}/>
+     {single&&(stopEnabled||targetEnabled)&&<p className="bot-note">Bot, borsada iptal edilen veya sona eren koruma emirlerini plana göre yeniden kurabilir.</p>}
+     {single&&!market&&<p className="bot-note">{canKeepRemainder(draft)&&!draft.options?.priceMatch
+       ? <>{draft.options?.tif==='GTX'?'GTX yalnız deftere yazılır.':'Emir hemen eşleşebilir.'} Mark’ın altında alış veya üstünde satış için fiyat mesafesi sapma sınırına takılmaz. Stop, hedef ve borsa filtreleri geçerlidir.</>
+       : 'Mark ile limit fiyatı arasındaki izin verilen fark '+execution.driftBps+' baz puan.'}</p>}
      <div className="bot-field-grid">
       <label>Yeni giriş süresi<select value={draft.entryWindowMinutes??5} onChange={e=>update({entryWindowMinutes:e.target.value==='60'?60:5})}>
        <option value={5}>5 dakika</option><option value={60}>60 dakika</option>
@@ -157,9 +201,11 @@ export default function BotPlanForm({draft,onDraft,onPreview,symbols=[],pending=
     <div className="bot-ticket-summary">
     {children}
     <div className="bot-ticket-submit">
-     <small>{draft.symbol} · {draft.kind==='NEUTRAL'?'Nötr grid':draft.side} · {single?(market?'Market':'Limit'):'Grid'} · {execution.leverage}× · {single?draft.amount||'—':draft.grid?.budget||'—'} USDT</small>
+     <small>{draft.symbol} · {draft.kind==='NEUTRAL'?'Nötr grid':draft.side} · {single?(market?'Market':'Limit'):'Grid'} · {execution.leverage}× · {single?draft.amount||'—':draft.grid?.budget||'—'} {single&&draft.sizing==='QUANTITY'?unit:'USDT'}</small>
      <small>{stopEnabled?'Stop Loss açık':'Stop Loss kapalı'} · {draft.kind==='NEUTRAL'?'Hücre çıkışları':targetEnabled?'Take Profit açık':'Take Profit kapalı'} · {draft.trailing?'Takip stopu açık':'Takip stopu kapalı'}</small>
-     {onSettingPreview&&changes.map(({label,command})=><button key={command.operation} type="button" disabled={commandDisabled?.(command.operation)} onClick={()=>onSettingPreview(command)}>{label} · Değişikliği incele</button>)}
+     {onSettingPreview&&changes.length>0&&<details><summary>Hesap ayarı farkları ({changes.length})</summary>
+      {changes.map(({label,command})=><button key={command.operation} type="button" disabled={settingsStale||commandDisabled?.(command.operation)} onClick={()=>onSettingPreview(command)}>{label} · Değişikliği incele</button>)}
+     </details>}
      <button disabled={!canPreview||waitingForMark} type="submit" className="bot-primary">{pending?'Ön kontrol bekleniyor…':'Hesapta ön kontrol yap'}</button>
     </div>
     </div>

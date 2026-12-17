@@ -71,6 +71,7 @@ export default function TradingWorkspace({
     onDraft: setBotDraft,
     onChart: openBotChart,
     symbols: markets.map(m => m.symbol),
+    markets,
     priceFilter: markets.find(m => m.symbol === botDraft.symbol)?.order_price_filter,
     sourceChanged: botSourceChanged,
   };

@@ -2,10 +2,16 @@
 
 ## Açık kabuller
 
-16 Aralık 2026 itibarıyla son kayıtlar aşağıdadır. Yeni gözlemde bu özeti güncelle. Çalışılan revizyonu Git üzerinden doğrula.
+18 Aralık 2026 itibarıyla son kayıtlar aşağıdadır. Yeni gözlemde bu özeti güncelle. Çalışılan revizyonu Git üzerinden doğrula.
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
+| Bot terminali | [Birleşik yerel kabul](#terminalin-birleşik-kabulü) geçti. Kaynak sabitlemesi ve dış kabul açık. |
+| Geçmiş ve gezinme | [Bağlı terminal](#geçmiş-ve-gezinme) sentetik yanıtlarla sınandı. |
+| Grid ekranları | [Kurulum ve izleme](#grid-kurulumu-ve-izleme) yerelde sınandı. NEUTRAL dış kabulü açık. |
+| Koruma | [SINGLE taslağı](#açık-koruma-taslağı), [manuel stop](#manuel-stop-devri), [hedef devri](#hedef-devri), [otomatik stop](#açık-stop-politikası) ve [kalan miktar](#kalan-pozisyon-koruması) yerel testlerden geçti. Dış kabul açık. |
+| Emirler | [Açık emir yönetimi](#açık-emirler) yerelde doğrulandı. Kaynak sabitlemesi açık. |
+| Bağlı Hesap | [Terminal test saatleri](#terminal-test-saatleri) düzeltmesiyle 244 testlik grup art arda iki kez geçti. |
 | Öncelikli denetim | [76. tur](#76-tur--iptal-günlüğü) paket kabulü geçti. Aşama 8 dış kabul açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
 | Geliştirme | [Konsolidasyon kabulü](#konsolidasyon-kabulü) PASS. Yerel kaynak sabitlendi. Tam ürün kabulü açık. |
@@ -13,8 +19,135 @@
 | Betik ve doğrulama araçları | [Teslim 6](#teslim-6-yerel-kabul) yerel regresyon ve seçili tarayıcı kontrolleri. Dış kabul açık. |
 | Web işlem alanı | [64. tur](#64-tur--limit-fiyatı) yerel Chrome 29/29. Aralıklı önizleme reddi izleniyor. |
 | SINGLE | 61 ve 62. turlarda BotInbox üzerinden ikişer, 63. turda Chrome üzerinden bir Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
-| Demo VPS | 76. turda `da0d8cc` etkin. API ve sağlık kontrolü geçti. İki MARKET kapanışından sonra yalnız önceki BTC, izleme FRESH, Guardian ARMED, işçi READY. |
+| Demo VPS | 76. turda `aa456e4` etkin. GTC iptali sonrası sağlık kontrolü geçti. Yalnız önceki BTC, izleme FRESH, Guardian ARMED, işçi READY. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## Terminalin birleşik kabulü
+
+Son tam Python koşusu 2798/2798 geçti. Starlette test istemcisinin httpx kullanımı için bir kullanımdan kaldırma uyarısı var. Son kopyanın test öncesi dosya listesi ve SHA-256 değerlerini içeren manifestin özeti `c2ab206dfb8be04bbfd6d8471fba89bab813fe85b5708b66a2b330cb2c1f603c`. Chrome grubu aynı ürün koduyla, test saati yardımcısının son sadeleştirmesinden önce çalıştı. Önceki iki tarayıcı hatası ayrıca yeni okumanın açıkça seçildiği sürümle geçti. Test sonrası kaynak baytlarının karşılaştırması açık.
+
+18 Aralık 2026 · aa456e40 üzerindeki yerel çalışma ağacı. Ubuntu 24.04 ağ izolasyonunda 30 Chrome senaryosu birlikte geçti. İlk denemede eski stop metni, sonraki toplu denemede iki eski hesap görüntüsü ön kontrolü durdurdu. Gecikmiş yeni okuma ve bilerek eski bırakılan kayıt birlikte doğrulandı. İlk 2796 Python testinde hücresiz grid ve 11 koruma bütçesi hatası görüldü. Hedefli tekrarlar 14/14 ve 25/25 geçti. İlk saat düzeltmesi eski kayıt testini bozdu, kapsam daraltılınca 277 testlik grup geçti.
+
+Üretim derlemesi ve yeni sentetik koruma çıktılarıyla 667 arayüz testi geçti. Chromium’da 390 ve 1440 pikselde üç plan türünün fiyatı grafik geçişinde korundu. İşçiden gelen 33 hareketin biri transferdi. Ekrandaki 32 hareket ve 15,1 USDT net sonuç beklenenle eşleşti. Bağlama kanıtı aynı baytları üretti. Grafik tekrarında 36 sonucun tamamı eşleşti, çalışmaya özgü kimlikler farklıydı. Kaynak sabitlemesi, paket ve dış yürütme ayrı kabullerdir.
+
+| Sıra | Beklenen sonuç | Karşı örnek |
+| --- | --- | --- |
+| 1–3 | Açık oturumun pozisyonunu ve tarafını göster, doğru oturumda azaltma ve kapanış makbuzunu izle | Eski veri, farklı sahip veya kayıp yanıtta yanlış yetki ve çift gönderim yok |
+| 4–5 | Normal ve koşullu emirleri ayır, dolumdan sonra kalan korumayı yeniden yükle | Yabancı kimlik, değişmiş hedef ve eksik kanıtla değişiklik yapılmaz |
+| 6–7 | Grafik ve terminal arasında geçişte taslak, miktar ve grid sonuçları korunur | Eski fiyat, eksik ücret ve kısmi dolum kesin sonuç sayılmaz |
+| 8 | Birden çok varlığı ve sayfayı göster, eski bağlantıyı aç | Yanlış hesap, eksik yanıt ve yenileme hatasında eski toplam gösterilmez |
+| Ortak veri sınırı | Demo USD-M ve iki alanı da olmayan eski kayıtlar okunur | Kısmi veya çelişen ürün ve ortam önbellekten veya iş yanıtından kabul edilmez. Hücresiz grid özetinde teminat korunur, hücre ve tek işlem kârı üretilmez. |
+
+## Geçmiş ve gezinme
+
+| Yerel kabul | Olumlu | Olumsuz |
+| --- | --- | --- |
+| Hesap geçmişi | Elle okuma, işaretli gerçekleşmiş sonuç, komisyon ve fonlama, varlık bazında tam ondalık toplam | Transfer ve açık sonuç dışarıda. Boş küme ayrı. Eksik, bozuk, farklı hesaba veya zaman aralığına ait yanıtta toplam yok. |
+| Gezinme | Hesap ve Emirler üzerinden ilgili araçlar, eski Yönetim ve geri bildirim bağlantıları, klavye ve dar ekran | Bölüm açmak komut göndermez. Belirsiz makbuzlar Kayıtlar altında kalır. |
+
+18 Aralık 2026 · aa456e40 üzerindeki çalışma ağacı. Ubuntu 24.04 ağ izolasyonunda sorgu, terminal ve çoklu oturum testleri 169/169 geçti. Bot arayüzü 158/158, koruma entegrasyonu 10/10 geçti. TypeScript ve geçici üretim derlemesi başarılı. Chromium’da sentetik salt okunur hesapla 320, 390, 768 ve 1440 pikselde geçmiş ekranında yatay taşma görülmedi. Klavye ile sorgu ve araç açma, eski bağlantılar ve grafik yan paneli kontrol edildi. Gezinme ek komut üretmedi. Gerçek hesap, Demo ve dağıtım denenmedi.
+
+## Grid kurulumu ve izleme
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. Ağ yalıtımlı Ubuntu 24.04, geçici SQLite ve sentetik broker ile grid planı, yönlü ve nötr yürütücüler, terminal, çoklu oturum ve SINGLE için 342/342 geçti. Starlette test istemcisi uyarısı sürüyor. Bot arayüzü 156/156, koruma entegrasyonu 10/10, TypeScript ve Vite geçti.
+
+İlk testlerde iki izleme çıktısında da grid özeti eksikti. Farklı komisyon varlığı deneyi ilk koşuda sıfır miktarlı test kaydını değiştirdiği için anlamlı değildi. Pozitif gerçekleşmeyle tekrarda net sonuç gizlendi. İlk TypeScript kontrollerinde görünüm türü ve boş zamanlayıcı değeri düzeltildi.
+
+Chromium’da sentetik oturumların uzlaştırılmış izleme ve derlenmiş hesaplama verileriyle 320, 390, 768 ve 1440 pikselde taşma görülmedi. Yönlü örnekte 0,30 USDT brüt, 0,03 USDT komisyon, 0,27 USDT komisyon sonrası sonuç vardı. Nötr örnekte dört bekleyen emir ve sıfır tam çıkış vardı. Eski izleme gizlendi. Tarayıcıda ön kontrol yanıtları sentetikti. İki durdurma seçeneği iki oturumda ayrı ayrı denetlendi. Onay ve borsa yazımı yapılmadı. Bağımsız kabul, kaynak sabitlemesi ve dış yürütme açık.
+
+Kabul matrisi. İki grid türünde bant, hücre sayısı, yön başına miktar, toplam nominal tavan ve ücret rezervi derlenmiş plana uymalı. Yalnız sahipliği uzlaştırılan gerçekleşmelerden brüt sonuç ve komisyon sonrası sonuç gösterilmeli. Kısmi ve bekleyen emirler tam dolum sayılmamalı. Yabancı emir, eski izleme, eksik ücret ve farklı komisyon varlığı yanlış net sonuç üretmemeli. Emir ve rezerv davranışı korunmalı.
+
+## Tek işlem formu
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. İlk karşı örnekte miktar birimi doğrudan sunucuya gidiyordu. Dönüşümden sonra 149/149 bot arayüzü testi, 10/10 koruma entegrasyonu, TypeScript ve Vite geçti. Ağsız Ubuntu 24.04 üzerinde terminal, çoklu oturum ve SINGLE motoru için 226/226 geçti. Starlette istemcisi kullanım uyarısı sürüyor.
+
+Chromium’da sentetik hesapla 320, 390, 768 ve 1440 pikselde kademeli hedefler ve ileri ayarlar açıkken yatay taşma görülmedi. 830,20 USDT bakiyenin %25'i 207,55 USDT teminata aktarıldı. Veri eskidiğinde düğmeler kapandı ve elle girilen tutar korundu. 90.000,1 fiyat × 0,0007 BTC için analiz ve ön kontrol isteklerinin gövdeleri aynı 63,00007 USDT nominal bütçeyi taşıdı. İstekler tarayıcıda yakalandı. Emir gönderilmedi.
+
+Kabul matrisi. Sabit Limit miktarı ile eşdeğer nominal bütçe analiz ve ön kontrolde aynı sonucu üretmeli. Bakiye payı güncel kullanılabilir bakiyeden teminat tutarına tek seferde çevrilmeli. Eski, eksik veya başka sembolün bakiyesi kullanılmamalı. Geçersiz fiyat adımı, eksik Mark, ayar uyuşmazlığı, yetersiz bakiye ve çok hedefli taslakta hatalı uygunluk gösterilmemeli. Birim ve sembol değişiminde miktar yanlış yorumlanmamalı. Grafik bağlantısı ve teknik seçenekler korunmalı.
+
+## Kalan pozisyon koruması
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. Ubuntu 24.04 ağ yalıtımında geçici SQLite ve sentetik broker ile 727/727 geçti. Starlette istemcisi kullanım uyarısı devam ediyor. Pay hassasiyeti ve doğrulanamayan çıkış görünümü için son değişikliklerden sonra ilgili koruma dosyası 40/40 geçti. Geniş grup bu son düzenlemelerden sonra tekrarlanmadı.
+
+0,0007 girişten 0,0003 kapandıktan sonra 0,0004 korundu. Yeni iki hedef 0,0002'şer ayrıldı. TP yanıtı kaybında tekrar gönderim olmadı. İkinci çıkışta 0,0002 stop teyit edildi. Farklı paylarla aynı lotlara ulaşılması, tekrarlı ondalık oranlar, eski miktarlı stopun sıkılaştırılması ve çelişkili dolumda ön kontrolün reddi sınandı.
+
+Servis çıktılarıyla React entegrasyonu 10/10, bot arayüzü 147/147, TypeScript ve Vite geçti. Chromium’da 320, 390, 768 ve 1440 pikselde miktarlar, yeni paylar, salt okunur onay ve doğrulanamayan çıkışta düzenleyicinin gizlenmesi denetlendi. Kısmi veya birden fazla denemeyle gerçekleşen hedef, manuel azaltma ve açık çıkış için düzenleme kapalıdır. Bağımsız kabul, kaynak sabitlemesi ve dış yürütme açık.
+
+Kabul matrisi. İlk ara hedef tamamen dolduğunda açık miktar giriş eksi gerçekleşen miktarla eşleşir. Yeni stop, takip ve hedef payları kalan miktara uygulanır. Yeniden başlatma tamamlanan hedefi tekrarlamaz. Yeni hedefin kimliği önceki hedeften ayrılır. Eski onay, eksik veya çelişkili gerçekleşme, açık çıkış, manuel azaltma ve değişmiş miktar düzenleme yetkisi vermez. Önceki koruma ve rezerv korunur.
+
+## Açık stop politikası
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. Ağsız Ubuntu 24.04 üzerinde sentetik broker ve geçici SQLite ile geniş grup 722/722 geçti. Starlette test istemcisi kullanım uyarısı sürüyor. Ardından aynı mesafenin farklı yazımı için eklenen karşı örnek başarısız oldu. Sayısal karşılaştırma düzeltmesinden sonra etkilenen koruma dosyası 34/34 geçti. Geniş grup bu son düzeltmeden sonra tekrarlanmadı.
+
+Ortalama giriş 80.000 iken doğrudan stop 80.000 oldu. Ara hedef dolumu sonrasında kalan 0,0004 için aynı seviyeye taşındı. Takipte 80.190 olan stop, mesafe değişince 80.595 oldu ve takip kapatılınca orada kaldı. Yeniden açılan oturum, eski onay, miktar uyuşmazlığı, LONG ve SHORT yuvarlaması denetlendi.
+
+Gerçek yerel servis çıktılarıyla 8/8 React entegrasyonu, 147/147 bot testi, TypeScript ve Vite geçti. Chromium’da 320, 390, 768 ve 1440 pikselde iki ön kontrol ile yeniden yüklenen takip formunda yatay taşma görülmedi. Salt okunur uygulama düğmesi kapalı kaldı. İlk çıkış sonrası düzenleme, bağımsız kabul, kaynak sabitlemesi ve dış yürütme açık.
+
+Yerel kabul matrisi. Tam dolmuş SINGLE için girişe hemen taşıma, ilk ara hedef dolduktan sonra kalan miktarı girişe çekme, takip açma, mesafe düzenleme ve kapatma. İlk plan, etkin TP ve rezerv korunmalı. Kapatma son stopu gevşetmemeli. Yeniden başlatma eski geçişleri ve yeni politikayı doğrulamalı. Eski onay, geç dolum, geçersiz hedef sırası, hatalı mesafe veya aşılmış stopta yanlış emir ve piyasa kapanışı olmamalı.
+
+## Hedef devri
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. İlk deneyde kuyruk hedef alanını reddetti. İlk geniş koşuda 716/717 geçti. Geçici kopyada scripts modülü bulunmadığı için hesap yetkisi testi başlayamadı. Kaynak kopyasına ilgili betikler eklendi. Ağsız Ubuntu 24.04, geçici SQLite ve sentetik broker ile 717/717 geçti. Starlette test istemcisi uyarısı sürüyor.
+
+Son görünüm çıktısıyla 29/29 koruma, 5/5 React entegrasyonu, 147/147 bot testi, TypeScript ve Vite geçti. Chromium'da 320, 390, 768 ve 1440 pikselde düzenleyici ve ön kontrol yatay taşmadı. Salt okunur onay kapalı kaldı. Kayıp yanıttan sonra yeniden açılan oturumun iki hedefi, payları ve doğrulanan TP hem satırda hem düzenleyicide kontrol edildi.
+
+Dokuz hedef senaryosunda yalnız pay değişimi, art arda sürümler, yeni TP, POST ve DELETE yanıt kaybı, eksik liste, değişen pozisyon, ret, kesinti ve stopla kapanış denetlendi. Pay değişiminde aynı borsa hedefi korundu. Son hedef değişimindeki başarılı örneklerde tek POST ve tek DELETE gözlendi. Ara hedefin yeni lot miktarı bir kez gönderildi. Yeni TP açık listede yoksa önceki TP kaldırılmadı. Çelişkili veya belirsiz teslimatta inceleme gerekebilir. Binance Demo'da iki tam kapanış TP emrinin geçici olarak birlikte kabul edilmesi sınanmadı. Bağımsız kabul, kaynak sabitlemesi ve yayın açık.
+
+Tek ve tam dolmuş sabit korumalı SINGLE için ayrı ön kontrol ve onay. Yalnız ara hedef veya pay değişiminde borsa yazımı yok. Son TP değişiminde yeni emrin ayrıntı ve liste teyidinden önce iptal yok. Stop, ilk plan ve rezerv korunur. Yeniden başlatmada aynı kimlikler ve yeni paylarla yürütme doğrulanır. Hatalı toplam, lot altı miktar, geç dolum, eski inceleme, eksik liste ve kayıp yanıtta yanlış veya çift gönderim yok.
+
+## Manuel stop devri
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. İlk denemede kuyruk yeni alanları reddetti. Ayrı kontrol tanımlandı. Sekiz yerel senaryo normal ve ardışık değişimi, iki kayıp yanıtı, gönderim öncesi kesintiyi, miktar değişimini, eksik listeyi, aşılmış tetiği ve reddi kapsıyor. Kayıp yanıtta yeniden açılan SQLite üzerinden tek POST ve tek DELETE gözlendi. Yeni liste kanıtı eksikse ve emir reddedilirse eski stop iptal edilmedi. Bu iki durumun otomatik çözümü doğrulanmadı. Yeniden inceleme gerekebilir.
+
+İlk geniş koşu 617/618. Kayıp Limit iptalinde COMMITTED yerine RESERVED gözlendi. Gönderim öncesi test saatini 1 ms geriye almak aynı belirtiyi SNAPSHOT_STALE ile üretti. İlk koşunun hatası genel ValueError denetiminde yakalandığı için özgün nedeni kesin değil. Ortak saat ve özgül kimlik hatası denetimi sonrasında odak grubu üç kez 7/7, iki ek kurtarma testi içeren ağsız Ubuntu grubu 621/621 geçti. Üretim saat sınırı değişmedi.
+
+Ön yüz bot testleri 147/147. JSDOM için pencere desteği eklendikten sonra motor çıktılı entegrasyon 4/4. TypeScript ve Vite geçti. Chromium'da 320, 390, 768 ve 1440 pikselde taşma görülmedi. Salt okunur onay kapalıydı. Starlette ve Node MockTimers uyarıları sürüyor. Bağımsız kabul, kaynak sabitleme, Demo ve VPS kapsam dışı.
+
+Yerel yürütme matrisi. Tam dolmuş, tek hedefli, sabit korumalı SINGLE için açık onayla risk azaltan stop devri. Yeni stopun ayrıntı ve açık liste teyidinden sonra yalnız önceki stop kalkmalı. TP, pozisyon, giriş planı ve rezerv korunmalı. Eski kapsam, gevşetme, hedef değişimi, geç dolum, aşılmış tetik ve yinelenen onay yeni emir üretemez. POST veya iptal yanıtı kaybında aynı kimliklerle yeniden başlatma ve izleme çift gönderim yapamaz.
+
+## Açık koruma taslağı
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. İlk karşı örnekte koruma anahtarı yoktu. İlk geniş koşuda 423/424 geçti. Stop kurtarmanın permanent-read senaryosu amaçlanan hatadan önce SNAPSHOT_STALE ile durdu. Ortak test saatini stop_rejection kurulumundan önce başlatıp kapanışta geri aldık. Üretim yaş sınırı korunarak tüm ilgili tüketicilerle ağsız Ubuntu, geçici SQLite ve sentetik broker grubunda 610/610 geçti. Starlette test istemcisi uyarısı sürüyor.
+
+İlk TypeScript koşusunda kesin ondalık dönüşümün boş sonucu, ilk React entegrasyonunda DOM kurulmadan yüklenen olay desteği düzeltildi. Son durumda 147/147 bot testi, 4/4 motor çıktılı React testi, TypeScript ve Vite geçti. Chromium'da 320, 390, 768 ve 1440 pikselde yatay taşma yok. Süre dolunca girişler tutuldu, sonuç gizlendi ve yeniden inceleme kapandı. Tek gönderilen iş analizdi.
+
+Kapsam iki doğrulanmış koruması olan, girişinin tamamı dolmuş ve miktarı değişmemiş SINGLE pozisyonudur. Long ve Short brüt sonuç, hedef lotları, sonraki dolum, eski Mark, eksik koruma, yeniden okuma ve onay reddi sınandı. Yeni plan sürümü kaydedilmez. Canlı koruma değişimi, bağımsız yürütme kabulü, kaynak sabitlemesi ve dış ortamlar açık.
+
+5. aşama yerel kabul matrisi. Tek ve dolmuş SINGLE pozisyonunda aynı hesap, plan sürümü, emir kimlikleri ve miktar doğrulanınca stop, hedefler, paylar, maliyet ve takip ayarları incelenir. Eski ve yeni stopta brüt sonuç ile lotlara ayrılan hedefler gösterilir. Eksik teyit, farklı sürüm, geç dolum, yanlış yön, hatalı pay, geçersiz adım ve eski fiyat sonuç üretemez. Kayıp yanıt ve yeniden başlatmada inceleme emir oluşturamaz, iptal edemez ve planı değiştiremez. Yürütme ayrı kabul gerektirir.
+
+## Açık emirler
+
+18 Aralık 2026 · `aa456e4` tabanlı çalışma ağacı. İlk grupta 102/103 geçti. Portföy verisi test saatiyle aynı kaynaktan beslenince 103/103 geçti. Satır ön kontrolünden sonra ek dolum geldiğinde ilk deneyde değişiklik uygulandı. İlk düzeltmede doğrudan düzenlemenin birikimli envanter testi başarısız oldu (103/104). Dolum koşulu yalnız satır gözlemi taşıyan komuta bağlandı. Önceki test korunarak 104/104 geçti. Ek testte yanlış emir kimliği ve eski dolum hazırlıkta reddedildi. Geçerli isteğin tekrar uygulanması tek sentetik değişiklik üretti.
+
+Son birleşik koşuda ağsız Ubuntu 24.04, geçici SQLite ve sentetik borsa ile 338/338 Python testi geçti. Ön yüzde 147/147 bot testi, 3/3 hesap entegrasyonu, TypeScript ve Vite derlemesi geçti. Starlette test istemcisi ve Node MockTimers uyarıları sürüyor. Chromium'da sentetik motor çıktısı ile 320, 390, 768, 1024 ve 1440 pikselde düzenleme satırı taşmadı. İncelemede yeni kalan miktar doğrulandı. Yalnız düzenleme ve iptal ön kontrolleri istendi. Salt okunur ekranda uygulama kapalı kaldı. Binance Demo, VPS, bağımsız kabul ve kaynak sabitlemesi kapsam dışı.
+
+4. aşama kabul matrisi. Açık normal emirde toplam, gerçekleşen, kalan, durum ve zaman aynı kayda bağlı olmalı. Eksik veya çelişkili dolumda kalan miktar hesaplanmamalı. SINGLE Limit girişinde fiyat ve toplam miktar, yönlü GRID hücresinde yalnız toplam miktar ön kontrole gidebilir. NEUTRAL düzenleme, yabancı emir, tekrarlı kimlik, eski veri, geç dolum ve koruma iptalinde yanlış gönderim olmamalı. Normal ve koşullu emir kimlikleri ayrı doğrulanmalı. Onay öncesinde hiçbir borsa yazımı olmamalı.
+
+## Pozisyon satırından ön kontrol
+
+18 Aralık 2026, `aa456e4` üzerinde yerel çalışma. Windows Node 22.12.0 ile 133 bot testi, TypeScript ve son 244 testlik koşunun Python çıktısından üç React kontrolü geçti. Hesap satırında seçili taslaktan farklı sembol, kısmi giriş, yüzdeyle azaltma, kapatma, çift tıklama ve ayrı onay denendi. Yanlış hesap veya oturum yanıtı onay açmadı. Eski, duraklatılmış, belirsiz, miktarı uyuşmayan, çoklu eşleşen ve grid kayıtlarında SINGLE işlem düğmesi yok. Çok hedefte yalnız kapatma var. Yeniden açılan Kayıtlar ilk komut kimliğiyle dolumu okudu ve belirsizliği korudu.
+
+Chromium 320, 390, 768 ve 1440 pikselde işlem alanı taşmadı. Sentetik API ile miktar ön kontrolünden vazgeçip kapatma ön kontrolüne geçildi. İlk tarayıcı seçicisi onay etiketi ve düğmesine birlikte eşleşti. Düğme rolüyle tekrarlandığında onaysız uygulama kapalıydı. Gerçek gönderim, bağımsız uçtan uca kabul ve dış ortam kapsam dışı.
+
+## Terminal test saatleri
+
+Kabul matrisi. Sentetik saat altında iş kuyruğu, motor ve rezerv aynı zamanı okumalı. Açıkça verilen saat değişmemeli. Sistem saati geriye giderken sentetik broker ile plan saati birlikte ilerlemeli. Süresi geçen onay yine reddedilmeli. Boşta izleme sanal 12. saniyede stopu, 13. saniyede yeni işi görmeli. Doğrudan kapatılan testler saati geri yüklemeli. Aynı 244 test tek kesintisiz koşuda geçmeli.
+
+`aa456e4` üzerinde 18 Aralık yerel değişiklikleri. İlk saat testi üç nesnenin de eski saati kullandığını gösterdi. Düzenlemeden sonra [saat ve temizlik](../tests/test_fixture_clock_cleanup.py) 5/5. Önceki 242/244 koşularıyla aynı beş dosya, ağsız Ubuntu 24.04 WSL ve geçici SQLite üzerinde iki kesintisiz koşuda 244/244 geçti (107,51 ve 73,42 saniye). Her koşunun ürettiği koruma görüntüleriyle React 3/3 geçti. Sonuç yerel test tutarlılığıyla sınırlı. İşletim sistemi saatinin düzeltilmesi veya sürelerin uzatılması söz konusu değil.
+
+## Pozisyon sahipliği ve koruma
+
+18 Aralık 2026, `aa456e4` tabanında sabitlenmemiş yerel kaynak. Ubuntu 24.04 WSL, Python 3.12.3, pytest 8.4.2, ağsız alt süreçler ve geçici SQLite ile [koruma senaryoları](../tests/protection/test_protection_snapshot.py) 11/11. Depodaki sürüm kilidi ve yerel wheel dosyalarından üretilen geçici hash listesi kullanıldı. Bu liste bağımsız paket doğrulaması sağlamaz. Windows Node 22.12.0 ile 121 bot testi, TypeScript ve aynı Python koşusundan gelen [üç React senaryosu](../frontend/tests/integration/protectionSnapshot.tsx) geçti.
+
+İlk SINGLE karşı örneğinde sahiplik alanı yoktu. İlk grid deneyinde yanlış test değişkeni ve henüz sonuçlanmamış işlem vardı. Düzeltilen senaryo geçişte eşleşme olmadığını, başarılı izlemede miktar ve yön eşleşmesini denetler. Tekil olmayan kayıt, eksik açık liste, farklı miktar, duraklatma ve eski izleme olumsuz örneklerdir. React ilk olumlu koşusundaki çift boşluk düzeltildi. Chromium'da 320, 390, 768, 1024 ve 1440 pikselde taşma görülmedi. İzleme 30 saniyeyi aşınca sahiplik ve korumalar, hesap 15 saniyeyi aşınca güncel tutarlar gizlendi.
+
+İlk paralel denemelerde izleme devam onayı ve koruma süre kontrolleri başarısız oldu. Linux dosya sistemindeki ilk 233 testte iki grid senaryosu kaldı. Son kaynakta terminal, çoklu oturum, iki grid ve koruma grubunu kapsayan iki ayrı koşu 242/244 sonuçlandı. İlkinde geçmiş aralığı ve portföy güncelliği, ikincisinde emir önizlemesi ve boşta bekleme süresi takıldı. Son önizlemenin bitiş saati başlangıçtan yaklaşık 0,59 saniye önceydi. Ayrı tekrarlar geçti. Hepsinin aynı kök nedene bağlı olduğu kanıtlanmadı. Kesintisiz geniş kabul, bağımsız doğrulama, kaynak sabitlemesi ve dış ortam açık.
+
+## Bağlı terminalde açık pozisyonlar
+
+[Terminal planı](ROADMAP.md#bot-terminali-uygulama-planı) 1. aşama, `aa456e4` üzerine yerel değişiklikler. Windows Node 22.12.0 üzerinde 120 bot testi ve TypeScript kontrolü geçti. İlk yön testi ham BOTH değerinde başarısız oldu. İlk toplu koşuda 51/52 geçti. Gelecek tarihli önbelleğin tamamı reddedildiği için yeni testte satır bekleme hatası düzeltildi. Önceki kontroller korundu.
+
+Chromium ve sentetik salt okunur API ile 320, 390, 768, 1024 ve 1440 pikselde üç satır yatay taşmadan görüntülendi. İlk açık sayfa deneyinde 15 saniye geçince Mark ve açık sonuç görünür kaldı. Zamanlayıcı sonrası aynı deneyde beş hücre ve toplam açık sonuç gizlendi. Üretim paketi, bağımsız kabul, kaynak sabitlemesi ve dış ortam bu kontrolün dışında.
 
 ## 76. tur · İptal günlüğü
 
@@ -24,7 +157,9 @@ Eski sürümde de görülen EXECUTION_REVIEW_REQUIRED tek seçili iptalin iki ka
 
 Yedek sonrasında iki eski kaydın kimliği, hesap bağlantısı ve dolumsuz iptali yeniden doğrulandı. Yalnız bu iki kayıt TERMINAL_OBSERVED yapıldı. Sağlık kontrolü geçti. BotInbox üzerinden iki ardışık korumalı MARKET işlemi manuel müdahalesiz kapandı. İlk makbuzlarda UNKNOWN ile FULL_FILL birlikte görüldü. Aynı komutlar 21,56 ve 19,59 saniyede APPLIED olarak doğrulandı. Rezervler bırakıldı. Yeni kilit ve açık emir yok. Sağlık tekrar geçti. Chrome ve yeni LIMIT bu kabulün dışında.
 
-Kalıcı düzeltme `da0d8cc` paketine dahil değil. Sahipli emir testi önce iki eski durumla başarısız oldu. Geçici kaynakta eksik scripts tamamlandıktan sonra 320 test geçti. Ek kontrolde eksik plan sahibi kurulduktan sonra kesin iptalde sağlık temiz, başka hesapta kayıtlar değişmedi, açık emirde UNKNOWN korundu. Tam paket kabulü bu düzeltme için açık.
+Kalıcı düzeltme `da0d8cc` paketine dahil değil. Sahipli emir testi önce iki eski durumla başarısız oldu. Geçici kaynakta eksik scripts tamamlandıktan sonra 320 test geçti. Ek kontrolde eksik plan sahibi kurulduktan sonra kesin iptalde sağlık temiz, başka hesapta kayıtlar değişmedi, açık emirde UNKNOWN korundu. [Kalıcı düzeltme](https://github.com/uzeyireshref/agentrader/actions/runs/49933641424) `aa456e4` ile yayımlandı. 2.755 Python, 617 ön yüz, 317 güvenilirlik ve 34 dağıtım kontrolü geçti. Tek değişen ürün dosyası [iptal mutabakatı](../agentrader/bot/cancel_commands.py).
+
+17 Aralık 2026, Bakü saatiyle. BotInbox üzerinden tek ETHUSDT GTC LIMIT, Mark fiyatının yaklaşık yüzde iki altında NEW oldu. Seçili iptal APPLIED, borsa CANCELED, dolum sıfır, oturum CLOSED ve rezerv RELEASED. İki kimlik kaydı da kendiliğinden TERMINAL_OBSERVED oldu. Bakü saatiyle 03.47.41 ve otomatik 03.52.44 sağlık kontrollerinde uyarı yoktu. Ardından ayrı Demo sorgusu önceki BTC dışında pozisyon veya açık emir bulmadı. Çözümsüz ve tanınmayan kayıt sayıları sıfırdı. Eski ve yeni iptalde çalışan sürümün ekran sorgusu OPERATOR verdi. Chrome bağlantısı kurulamadı. Dolan LIMIT ve uzun süreli çalışma bu deneyin dışında.
 
 ## 75. tur · İşçi durduğunda kapanış kaydı
 

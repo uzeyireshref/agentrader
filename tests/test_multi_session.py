@@ -252,7 +252,9 @@ class MultiSessionTests(unittest.TestCase):
         self.x.get=read
         stop=next(a for a in self.x.algos.values() if a['symbol']=='BTCUSDT' and a['type']=='STOP_MARKET')
         before=len(self.x.calls)
-        start,now=time.monotonic(),0
+        # Integer ticks must stay exact across binary exponent boundaries.
+        from math import ceil
+        start,now=ceil(time.monotonic()),0
         def wait(seconds):
             nonlocal now
             now+=seconds

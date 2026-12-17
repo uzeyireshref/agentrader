@@ -115,7 +115,9 @@ def fingerprint(compiled):
 
 
 class BotEngine:
-    def __init__(self,settings,exchange,store,limits,clock=time.time):
+    def __init__(self,settings,exchange,store,limits,clock=None):
+        if clock is None:
+            clock = time.time
         self.settings,self.x,self.store,self.limits,self.clock=settings,exchange,store,limits,clock
         if not exchange.config.api_key or not exchange.config.api_secret:raise BotError('DEMO_CREDENTIALS_REQUIRED',503)
         self.plans=PlanService(store,settings.owner);self.commands=ExchangeCommands(exchange,store,settings.owner)
@@ -174,14 +176,28 @@ class BotEngine:
         except (ValueError,KeyError,TypeError,ExchangeError):pass
         settings = None
         try:
+            symbols = {p['symbol'] for p in positions if number(p['positionAmt'])} | {symbol}
             configs, mode = read_many(self.x, (
-                ('/fapi/v1/symbolConfig', {'symbol': symbol}), ('/fapi/v1/accountConfig', None)))
-            selected = [row for row in configs if row['symbol'] == symbol]
-            if (len(selected) == 1 and type(selected[0]['leverage']) is int and selected[0]['leverage'] > 0
-                    and selected[0]['marginType'] in ('ISOLATED', 'CROSSED')
-                    and type(mode['dualSidePosition']) is bool):
-                settings = dict(leverage=selected[0]['leverage'], margin=selected[0]['marginType'],
-                                positionMode='hedge' if mode['dualSidePosition'] else 'one-way')
+                ('/fapi/v1/symbolConfig', None if len(symbols) > 1 else {'symbol': symbol}),
+                ('/fapi/v1/accountConfig', None)))
+            by_symbol, seen = {}, set()
+            for config in configs:
+                name = config['symbol']
+                if name not in symbols:
+                    continue
+                if name in seen:
+                    by_symbol.pop(name, None)
+                    continue
+                seen.add(name)
+                if (type(config.get('leverage')) is int and config['leverage'] > 0
+                        and config.get('marginType') in ('ISOLATED', 'CROSSED')
+                        and type(mode['dualSidePosition']) is bool):
+                    by_symbol[name] = dict(leverage=config['leverage'], margin=config['marginType'],
+                                           positionMode='hedge' if mode['dualSidePosition'] else 'one-way')
+            settings = by_symbol.get(symbol)
+            for position in positions:
+                if position['symbol'] in by_symbol:
+                    position['settings'] = by_symbol[position['symbol']]
         except (ValueError, KeyError, TypeError, ExchangeError):
             pass
         if not 0<=self.clock()-started<=15:raise BotError('ACCOUNT_SNAPSHOT_STALE')
@@ -189,6 +205,7 @@ class BotEngine:
         from agentrader.bot.uncertainty import pending_entry_cancel
         has_projection = self.store.db.execute("SELECT 1 FROM sqlite_schema WHERE name='order_projection'").fetchone()
         sessions=[]
+        bindings = {}
         for s in self.store.sessions():
             ref=s.get('plan_ref',{});row=self.plans.show(ref['plan_id'],ref['version'])
             if row['owner']!=self.settings.owner or s.get('account_ref')!=self.account_ref or row['digest']!=ref.get('digest'):raise BotError('SESSION_OWNERSHIP_UNVERIFIED')
@@ -197,6 +214,9 @@ class BotEngine:
             pause_data=json.loads(pause[0]) if pause else None
             pause_data={k:v for k,v in pause_data.items() if k in ('reason','observed_at','diagnostic')} if isinstance(pause_data,dict) else None
             sessions.append(dict(session_id=s['id'],symbol=s['symbol'],engine=s.get('engine'),state=projected_status(self.store.db,s),plan_ref=ref,plan=row['plan'],monitor_paused=bool(pause),monitor_pause=pause_data,runtime_health=json.loads(health[0]) if health else None))
+            if (row.get('session_id') == s['id'] and s.get('entry_id') and row.get('action_id') == s['entry_id']
+                    and digest(s['plan']) == row['digest']):
+                bindings[s['id']] = s
             if s.get('engine') == 'v2' and has_projection and row['session_id'] == s['id'] and row['action_id'] == s.get('entry_id'):
                 if s.get('confirmation_id'):
                     sessions[-1]['confirmation_id'] = s['confirmation_id']
@@ -211,6 +231,14 @@ class BotEngine:
                     if 0 <= remaining <= number(entry['quantity']):
                         sessions[-1]['entry_observation'] = dict(entry, unfilled=str(remaining),
                             cancel_pending=bool(pending_entry_cancel(self.store, s, self.account_ref)))
+        from .position_view import attach_management
+        attach_management(self.store, self.settings.owner, self.account_ref, positions, sessions, bindings, algos, started,
+                          lambda: self.x.get('/fapi/v1/exchangeInfo')['symbols'])
+        if orders or algos:
+            from .order_view import attach_order_management
+            attach_order_management(self.store, self.settings.owner, bindings, sessions, orders, algos)
+            from .protection_analysis import attach_basis
+            attach_basis(positions, sessions, orders, algos, self.account_ref)
         plans=self.plans.recent()
         closed = [plan for plan in plans if plan['state'] == 'CLOSED' and plan.get('session_id')
                   and plan['plan'].get('execution', {}).get('strategy') == 'SINGLE']
@@ -305,6 +333,9 @@ class BotEngine:
         data = dict(plan=plan, preflight=compiled, fingerprint=fingerprint(compiled))
         if plan['execution']['strategy'] == 'SINGLE':
             data['preflight_mark'] = snapshot['mark']['markPrice']
+        elif compiled['state']=='READY':
+            from agentrader.bot.grid_cells import grid_layout
+            data['grid']=grid_layout(plan,compiled)
         self.plans.create(plan,self.settings.owner)  # plaintext local approval token is intentionally discarded
         return self.review('PLAN',dict(plan_id=plan['plan_id'],version=1,plan_digest=digest(plan),draft=draft,authorize_only=authorize_only),data,jid)
 
@@ -604,6 +635,11 @@ class BotEngine:
                 return self.commands.apply(payload['command_id'],payload['digest'],execute=True,
                                            defer_close_cleanup=review_gate is not None)
         if r['kind']=='CONTROL':
+            if payload['kind'] in ('TIGHTEN_STOP','CHANGE_TARGETS','MOVE_TO_ENTRY','CHANGE_STOP_POLICY'):
+                from agentrader.shared.locking import mutation_lock
+                from .protection_analysis import protection_control
+                with mutation_lock(self.store.path), execution_authority(deadline):
+                    return protection_control(self, payload, review=r, deadline=deadline)
             from agentrader.bot.history import IncompleteHistory
             from agentrader.bot.single_recovery import ProtectionEvidenceError
 
@@ -693,6 +729,9 @@ class BotEngine:
         if action=='CONTEXT':
             return dict(account_ref=self.account_ref,environment='demo',product='USD-M',risk_limits=self.risk(),operations=[op for op in OPERATIONS if op not in ('EXECUTE_V1_PLAN','RUN_SINGLE_PLAN')])
         if action=='SNAPSHOT':return self.snapshot(p['symbol'])
+        if action=='ANALYZE_PROTECTION':
+            from .protection_analysis import analyze
+            return analyze(self, p)
         if action=='COMMAND_DETAIL':return self._web_command(self.commands.show(p['command_id']))
         if action=='ANALYZE_PLAN':return self.analyze_plan(p['draft'],job['job_id'])
         if action=='SAVE_PLAN':return self.save_plan(p['draft'],job['job_id'])
@@ -708,6 +747,9 @@ class BotEngine:
         if action=='CONFIRM':return self.confirm(inbox,p,execute)
         if action=='RECONCILE':return self.commands.reconcile(p['command_id'])
         if action=='PREVIEW_CONTROL':
+            if p['kind'] in ('TIGHTEN_STOP','CHANGE_TARGETS','MOVE_TO_ENTRY','CHANGE_STOP_POLICY'):
+                from .protection_analysis import protection_control
+                return self.review('CONTROL',p,protection_control(self,p),job['job_id'])
             if p['kind'] not in ('HALT_ENTRY','STOP_GRID','RESUME_MONITOR','REVIEW_ENTRY_HALT') or type(p['close_position']) is not bool:raise BotError('INVALID_CONTROL')
             s=self.owned_session(p['session_id'],terminal_recovery=p['kind'] in ('RESUME_MONITOR','REVIEW_ENTRY_HALT'))
             if p['kind']=='STOP_GRID' and s.get('engine') not in ('grid-v2','neutral-v2'):raise BotError('GRID_SESSION_REQUIRED')

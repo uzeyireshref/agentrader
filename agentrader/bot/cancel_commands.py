@@ -36,6 +36,17 @@ def schema(db):
     db.execute(V2_CANCELLATIONS_DDL)
 
 
+def session_orders(session):
+    """Declared normal orders with their strategy role, before any price revisions."""
+    if session['engine'] == 'v2':
+        yield session['prepared']['entry']['params'], 'ENTRY'
+        for proposal in session['exits']:
+            yield proposal['params'], 'EXIT'
+    else:
+        for row in session['orders']:
+            yield row['proposal']['params'], row['kind']
+
+
 def owned_index(commands):
     """Local immutable authority only; a client prefix/intent alone is not ownership."""
     from agentrader.bot.plans import PlanService
@@ -68,9 +79,10 @@ def owned_index(commands):
         if s.get('account_ref')!=commands.account_ref:continue
         runner={'v2':SingleRunner,'grid-v2':GridRunner,'neutral-v2':NeutralGridRunner}[engine](service,commands.x,RiskLimits())
         runner._scope(s)
-        proposals=([s['prepared']['entry']]+s['exits'] if engine=='v2' else [r['proposal'] for r in s['orders']])
-        for proposal in proposals:add(s,proposal['params'],'SESSION_ORDER')
+        for params, _ in session_orders(s):add(s,params,'SESSION_ORDER')
         protections=s['protections']+[t['proposal'] for t in s.get('stop_transitions',[])]
+        if s.get('pending_target'):
+            protections.append(s['pending_target']['proposal'])
         if engine=='grid-v2':protections=runner._grid_algos(s)
         for proposal in protections:add(s,proposal['params'],'CORE_PROTECTION')
         from agentrader.bot.native_trailing import session_proposals
@@ -140,10 +152,15 @@ def _owned(target,index,commands,actual):
     key=(target['symbol'],target['namespace'],target['client_id']);entry=index.get(key)
     if entry is None:return None
     if entry['role']=='CORE_PROTECTION':return entry
-    intent=commands.store.intent(target['client_id'])
+    verify_owned_terms(commands.store, target, actual)
+    return entry
+
+
+def verify_owned_terms(store, target, actual):
+    intent=store.intent(target['client_id'])
     if not intent:raise ValueError('Sahip olunan emrin kalıcı niyeti eksik.')
     from agentrader.bot.order_revisions import effective_params
-    expected=effective_params(commands.store,target['client_id']) if target['namespace']=='NORMAL' else json.loads(intent['params'])
+    expected=effective_params(store,target['client_id']) if target['namespace']=='NORMAL' else json.loads(intent['params'])
     if (any(actual.get(k)!=expected[k] for k in ('symbol','side','positionSide')) or
             actual.get('orderType',actual.get('type'))!=expected['type'] or
             number(actual.get('origQty' if target['namespace']=='NORMAL' else 'quantity'))!=number(expected.get('quantity',0)) or
@@ -152,7 +169,7 @@ def _owned(target,index,commands,actual):
     prior=(json.loads(intent['response']) or {}) if intent['response'] else {}
     id_field='orderId' if target['namespace']=='NORMAL' else 'algoId'
     if prior.get(id_field) is not None and prior[id_field]!=target['broker_id']:raise ValueError('İstemci kimliği yeni borsa emrinde kullanılmış.')
-    return entry
+    return expected, prior
 
 
 def prepare(commands,request):

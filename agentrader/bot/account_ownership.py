@@ -255,7 +255,8 @@ class AccountOwnership:
                 own_orders[cid]=actual;own_brokers.add(bid);broker_sides[bid]=actual['positionSide']
             journal = SingleProtectionEvidence(self.store, s) if s['engine'] == 'v2' else None
             retired = [item['proposal'] for item in s.get('restore_retired_protections', [])]
-            for proposal in s['protections']+retired+[t['proposal'] for t in s.get('stop_transitions',[])]:
+            pending = [s['pending_target']['proposal']] if s.get('pending_target') else []
+            for proposal in s['protections']+retired+pending+[t['proposal'] for t in s.get('stop_transitions',[])]:
                 p=proposal['params'];cid=p['clientAlgoId'];saved=self.store.intent(cid)
                 if saved is None:
                     if external and any(o.get('clientAlgoId') == cid for o in read_algos()):

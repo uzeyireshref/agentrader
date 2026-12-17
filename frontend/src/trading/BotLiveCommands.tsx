@@ -84,9 +84,10 @@ const sessionOperations = new Set([
   "INCREASE_POSITION", "REDUCE_POSITION", "CLOSE_POSITION",
   "REVERSE_POSITION", "CREATE_NATIVE_TRAILING", "BATCH_AMEND_ORDERS",
 ]);
-const commandSessions = (op: string, snapshot: BotSnapshot | null) => {
+export const commandSessions = (op: string, snapshot: BotSnapshot | null) => {
   if (!sessionOperations.has(op)) return null;
-  return snapshot?.sessions.filter(s => s.engine === "v2" && s.plan.execution?.strategy === "SINGLE"
+  return snapshot?.sessions.filter(s => ((s.engine === "v2" && s.plan.execution?.strategy === "SINGLE")
+    || (op === 'BATCH_AMEND_ORDERS' && s.engine === 'grid-v2' && s.plan.execution?.strategy === 'GRID'))
     && !["CLOSED", "REJECTED", "FAILED"].includes(s.state)) ?? [];
 };
 
@@ -233,7 +234,14 @@ export function liveCommand(
   }
   return { operation: op, scope, parameters: p };
 }
+const categories = {
+  Hesap: ["Pozisyon", "Takip stopu", "Hesap ayarları"],
+  Emirler: ["Emir ve zamanlayıcı", "Toplu işlemler"],
+  Yönetim: Object.keys(groups),
+};
+
 export default function BotLiveCommands({
+  section = "Yönetim",
   snapshot,
   symbol,
   disabled,
@@ -241,6 +249,7 @@ export default function BotLiveCommands({
   preview,
   read,
 }: {
+  section?: keyof typeof categories;
   snapshot: BotSnapshot | null;
   symbol: string;
   disabled: (operation: string) => boolean;
@@ -248,8 +257,9 @@ export default function BotLiveCommands({
   preview: (c: CommandInput) => void;
   read: (c: CommandInput) => void;
 }) {
-  const [group, setGroup] = useState("Pozisyon");
-  const [op, setOp] = useState("REDUCE_POSITION"),
+  const [expanded, setExpanded] = useState(section === "Yönetim");
+  const [group, setGroup] = useState(categories[section][0]);
+  const [op, setOp] = useState(section === "Emirler" ? "QUERY_CANCEL_TIMER" : "REDUCE_POSITION"),
     [v, setV] = useState<Values>({
       leverage: "3",
       margin: "ISOLATED",
@@ -310,7 +320,12 @@ export default function BotLiveCommands({
   const session = sessions?.find(s => s.session_id === v.session);
   return (
     <section className="bot-live-commands">
-      <h2>Hesap ve bot yönetimi</h2>
+      {section === "Yönetim" ? <h2>Hesap ve bot yönetimi</h2> : (
+        <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {section === "Hesap" ? "Pozisyon ve hesap ayarları" : "Zamanlayıcı ve toplu emirler"}
+        </button>
+      )}
+      {expanded && <>
       <p>
         Her değişiklik önce hazırlanır; borsaya gönderilmesi ayrı onay
         gerektirir. Hesap ve sembol çapında işlemler diğer işlemleri de
@@ -336,7 +351,7 @@ export default function BotLiveCommands({
           role="group"
           aria-label="Yönetim kategorisi"
         >
-          {Object.keys(groups).map((g) => (
+          {categories[section].map((g) => (
             <button
               type="button"
               aria-pressed={group === g}
@@ -392,7 +407,7 @@ export default function BotLiveCommands({
                         </option>
                       ))}
                   </select>
-                  {!sessions.length && <small>Bu işlem için uygun tek işlem oturumu yok. Önce Hesap sekmesindeki bot oturumlarını kontrol edin.</small>}
+                  {!sessions.length && <small>{op==='BATCH_AMEND_ORDERS' ? 'Uygun SINGLE veya yönlü grid oturumu yok.' : 'Bu işlem için uygun tek işlem oturumu yok.'} Önce Hesap sekmesindeki bot oturumlarını kontrol edin.</small>}
                 </label>
               )}
               {op === "SET_LEVERAGE" && field("leverage", "Kaldıraç", "number")}
@@ -629,6 +644,7 @@ export default function BotLiveCommands({
           {error && <p role="alert">{error}</p>}
         </div>
       </form>
+      </>}
     </section>
   );
 }

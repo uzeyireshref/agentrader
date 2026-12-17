@@ -56,6 +56,8 @@ class AmendExchange(GridExchange):
 
 class OrderAmendTests(unittest.TestCase):
     def setUp(self):
+        from helpers.clock import stable_wall_clock
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path);self.service=PlanService(self.store,'owner');self.x=AmendExchange()
         self.plan=plan_v2();self.plan['entry'].update(condition='LIMIT',trigger_price='79900')

@@ -1,4 +1,4 @@
-import {usesStop, usesTargets, defaultExecution, priceMatches, type BotDraft, type GridDraft} from './orderDraft';
+import {usesStop, usesTargets, defaultExecution, effectivePlanDraft, priceMatches, type BotDraft, type GridDraft} from './orderDraft';
 import {decimalRational, add, rational, subtract, divide, multiply, onTick, type Rational} from '../exactGeometry';
 import {orderPriceAllowed,orderPriceFilter,type OrderPriceFilter} from './botReferencePrice';
 
@@ -37,6 +37,8 @@ function draftFields(d: BotDraft): Record<string, string> {
  }
  if (d.kind === 'SINGLE') {
   positive('amount', d.amount);
+  if (d.sizing==='QUANTITY' && !errors.entry && !errors.amount && planDecimalError(effectivePlanDraft(d).amount))
+   errors.amount='Miktar ve sabit limit fiyatından geçerli bir USDT bütçesi hesaplanamadı.';
   for (const [index, target] of (usesTargets(d)?d.targets??[]:[]).entries()) {
    if (index !== 0 || target.price !== d.target) positive(`targets.${index}.price`, target.price);
   }

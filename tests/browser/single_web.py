@@ -39,7 +39,7 @@ def test_browser_single(tmp_path, exit_path):
     assert {name for _, name in socket.if_nameindex()} == {'lo'}
     case = terminal.BotTerminalTests()
     case.setUp()
-    _, snap = case.plan_fixture()
+    _, snap = case.plan_fixture(fresh_reads=True)
     snap.update(position_mode='hedge', multi_assets=False)
     snap['settings'].update(leverage=3, marginType='ISOLATED')
     case.x.symbol_settings.update(leverage=3, marginType='ISOLATED')
@@ -375,7 +375,11 @@ def test_browser_single(tmp_path, exit_path):
                 assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
                 assert_account(2)
                 return
-        wait("document.body.innerText.includes('Giriş gerçekleşmesi') && document.body.innerText.includes('Son doğrulamada stop koruması etkin.')")
+        protected_session = """Array.from(document.querySelectorAll('article.bot-live-session')).some(a =>
+            a.innerText.includes('BTCUSDT · v2 · PROTECTED') &&
+            a.innerText.includes('Giriş gerçekleşmesi') &&
+            a.innerText.includes('Son oturum kaydında stop etkin.'))"""
+        wait(protected_session)
         assert case.x.amount > 0 and any(a['algoStatus']=='NEW' and a['type']=='STOP_MARKET' for a in case.x.algos.values())
         case.x.partial=False
         if cancels:
@@ -387,8 +391,8 @@ def test_browser_single(tmp_path, exit_path):
             thread.start()
         cdp('Page.reload')
         time.sleep(1)
-        wait("document.body.innerText.includes('Giriş gerçekleşmesi')")
-        assert js("document.body.innerText.includes('v2 · PROTECTED') && document.body.innerText.includes('stop koruması etkin')")
+        wait(protected_session)
+        assert any(a['algoStatus']=='NEW' and a['type']=='STOP_MARKET' for a in case.x.algos.values())
         if exit_path in ('overlap_manual','overlap_close','overlap_expired'):
             wait("document.body.innerText.includes('Bu emirlerin dışında kalan pozisyon 0.0005')")
             assert case.x.amount==Decimal('0.0007') and len(case.x.orders)==2
@@ -444,7 +448,7 @@ def test_browser_single(tmp_path, exit_path):
             cdp('Page.reload')
             time.sleep(1)
             click('Hesap')
-            wait("document.body.innerText.includes('Son doğrulamada stop koruması etkin.') && document.body.innerText.includes('Doğrulanan net miktar 0.0004')")
+            wait(protected_session + " && document.body.innerText.includes('Doğrulanan net miktar 0.0004')")
             assert len(case.x.orders)==2 and case.x.amount==Decimal('0.0004')
             assert case.store.db.execute('select state from risk_reservations').fetchone()[0]=='COMMITTED'
             # A separate user close must still work after renewal.

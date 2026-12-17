@@ -1,8 +1,46 @@
 """Index one reconciled grid order snapshot for cell decisions."""
 from collections import defaultdict
+from decimal import DecimalException, localcontext
 
 from agentrader.bot.risk import number
 from agentrader.bot.history import TERMINAL_ORDER_STATES as NORMAL_TERMINAL
+
+
+def grid_layout(plan, compiled):
+    """Summarize the compiler's actual lot sizes and gross exposure ceiling."""
+    legs = {}
+    for slot in compiled['slots']:
+        side = slot.get('position_side', plan['direction'])
+        leg = legs.setdefault(side, dict(side=side, cells=0, quantity=slot['quantity']))
+        leg['cells'] += 1
+    return dict(lower=plan['grid']['lower'], upper=plan['grid']['upper'], legs=list(legs.values()),
+                notional_ceiling=compiled['notional_ceiling'],
+                fee_reserve=compiled.get('risk',{}).get('fee_reserve'))
+
+
+def grid_performance(session, results, fills):
+    """Called only after order ownership and trade quantities agree."""
+    summary = grid_layout(session['plan'], session['compiled'])
+    exits = (results[r['proposal']['params']['newClientOrderId']] for r in session['orders']
+             if r['kind']=='REDUCE')
+    summary.update(filled_exits=sum(o['status']=='FILLED' and number(o['executedQty'])==number(o['origQty']) for o in exits),
+                   pending=sum(o['status'] not in NORMAL_TERMINAL for o in results.values()))
+
+    def total(key):
+        try:
+            values=(number(t[key]) for t in fills)
+            return sum(values, number(0))
+        except (KeyError, ValueError, DecimalException):
+            return None
+
+    with localcontext() as ctx:
+        ctx.prec = 80
+        gross = total('realizedPnl')
+        fees = total('commission') if all(t.get('commissionAsset')=='USDT' for t in fills) else None
+        summary.update(gross=str(gross) if gross is not None else None,
+                       commission=str(fees) if fees is not None else None,
+                       net=str(gross-fees) if gross is not None and fees is not None else None)
+    return summary
 
 
 class CellOrders:

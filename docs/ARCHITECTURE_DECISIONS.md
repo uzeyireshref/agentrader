@@ -1,5 +1,21 @@
 # Mimari kararlar ve mühendislik invariantları
 
+## Açık oturumun koruma taslağı
+
+MOVE_TO_ENTRY, ortalama giriş fiyatını LONG için yukarı, SHORT için aşağı fiyat adımına yuvarlar. Yalnız stopu sıkılaştırabilir. Net başabaş garantisi vermez. CHANGE_STOP_POLICY, tam dolmuş SINGLE girişinde, çıkış öncesinde veya doğrulanmış ara hedeflerden sonra ara hedef kuralını ve botun izlediği takip ayarlarını değiştirir. Ayar değişikliği mevcut stopu iptal etmez. Her sürümün ilk geçerli stop hareketi dizini ve onayı oturumun hedefleriyle aynı bütünlük kontrolünde saklanır. Önceki geçişler kendi dönemindeki kuralla doğrulanır. Takip parametreleri sayısal olarak değişirse takip yeniden başlar. Yalnız hedef sonrası kuralı değişirse takip geçmişi korunur.
+
+CHANGE_TARGETS tam dolmuş SINGLE girişinde, ilk çıkıştan önce otomatik stop politikası kapalıyken kullanılabilir. Tamamlanmış ara hedeflerden sonra takip korunabilir. İlerideki hedefe bağlı giriş stopu kuralı önce ayrı onayla kapatılmalıdır. Oturumun hedef sürümü ilk planı, giriş yetkisini ve rezervi değiştirmez. Pay toplamı, fiyat yönü, adımlar ve lot dağılımı onayda yeniden doğrulanır. Son fiyat aynıysa yalnız hedef sürümü değişir. Son fiyat farklıysa yeni TP kimliği önce kaydedilir. Önceki TP ancak yeni TP ayrıntı ve açık listede eşleştiğinde, miktar ve stop doğrulandığında iptal edilebilir. Eski TP terminal olunca güncel hedefler ve iptal kanıtı aynı işlemde saklanır. Süreç yeniden başlatıldığında kayıtlı kimlikler okunur. Hedef güncellemesi sonrası pozisyon artırılamaz, çoklu hedefte manuel azaltma kapalıdır.
+
+Aktif oturum ilk onayındaki plan sürümüne bağlı kalır. Karşılaştırma anahtarı hesap, oturum, sürüm özeti, pozisyon yönü ve miktarı, giriş fiyatı ve doğrulanmış iki korumanın kimlik ve seviyelerini kapsar. Mark ve filtreler incelemede yeniden okunur. Taslakta gösterilen sonraki sürüm numarası ayrılmaz. Analiz işi CONFIRM için geçerli bir ön kontrol değildir.
+
+Ara hedeflerden sonra düzenleme için her çıkış sıradaki hedefin tek, tam dolmuş emri olmalıdır. Açık miktar girişten bu gerçekleşmeler çıkarılarak doğrulanır. Yeni dağılım, başlangıç miktarını ve tamamlanan emirlerin özetini oturum sürümüne bağlar. Lot bölücüsü kalan paylardan aynı miktarları üretemezse düzenleme açılmaz. Manuel kısmi azaltma kademeli çıkış sonrasında kapalı kalır.
+
+Tek hedefli sabit SINGLE korumasında ve tam doğrulanmış ara hedeflerden sonra manuel sıkılaştırma ayrı TIGHTEN_STOP ön kontrolü kullanır. Ön kontrol makbuzu tek kullanımlıktır. Onay özeti, önceki stop, yeni miktarlı stop, plan ve hesap kapsamı geçişle birlikte kaydedilir. Yeni stopun eşleşen ayrıntı ve liste kanıtı olmadan eski emir iptal edilemez. Aşılmış tetik piyasa kapanışına yetki vermez. Kayıp yanıtta mevcut kimlikler izlenir. Gönderim niyeti oluşmadan kesilen geçiş, yokluk doğrulandıktan sonra yeni onay gerektirir. Miktarlı stop sonrasında pozisyon artırma kısıtı korunur.
+
+## Açık emir satırında düzenleme
+
+Satırdan gelen tek üyeli düzenleme isteğinde `row_observation` borsa emir kimliğini ve kullanıcının gördüğü birikimli dolumu taşır. Hazırlık bu değerleri borsadan doğrular ve alt komut özetine bağlar. Gönderim öncesi yeniden okumada uyuşmazlık varsa işlem durur. Bu alanı taşımayan mevcut komutlar toplam miktar üzerinden doğrulanmaya devam eder. Yeni dolumlar birikimli envanterde korunur.
+
 ## REST kota hesabı ve boşta izleme
 
 Uygun GET okumasının yerel ağırlığı yalnız aynı havuzda ve dakikada kendisine ayrılan kayıtla düşülebilir. Bildirilen sayaç aralığı önceki bir okumayla kesişemez. Eşleşmeyen gözlem, bekleyen okumaların alt sınırını yükseltir. Dakika içinde gözlenen en yüksek değer geriye alınmaz.
@@ -13,6 +29,8 @@ Yalnız giriş kilidi, izleme başarısızlığı anlamına gelmez. Kilit korunu
 43. tur kararı uyarınca [risk motoru denetimi](ROADMAP.md#güncel-sıra) diğer emir sadeleştirme aşamalarından önce gelir. [Tek girişte altı çağrı](VERIFICATION_STATUS.md#risk-motoru-denetim-girdisi) gözlemi tek başına kontrolleri birleştirmeye yetmez. Önizleme, kalıcı rezerv ve gönderim sınırlarındaki veri tazeliği, hesap kapsamı ve hata davranışı ayrı doğrulanmalıdır.
 
 ## SINGLE web kararları · 13 Aralık 2026
+
+18 Aralık ek kararı. QUANTITY yalnız sabit Limit formunun giriş birimidir. Plan sözleşmesine fiyat ve miktar çarpımı NOTIONAL olarak gider. Bakiye payı seçildiği anda güncel kullanılabilir bakiyeden MARGIN tutarına çevrilir. Sonraki hesap yenilemeleri bu tutarı değiştirmez. Birim değişiminde önceki sayı başka birimde kullanılmaz. Hesap ayarlarının uygulanması ayrı ön kontrol ve onay gerektirir.
 
 * [68. tur](VERIFICATION_STATUS.md#68-tur--eş-oturumlar). [69. tur](VERIFICATION_STATUS.md#69-tur--karma-oturumlar) ile aynı hesapta farklı sembollerde GRID ve NEUTRAL eşleri de kapsanır. Hedef SINGLE girişi terminal ise işçi izlemesi ile açıkça istenen azaltma ve kapatma hedef oturumun emir, dolum, pozisyon ve rezervini doğrular. GRID ve NEUTRAL için bağımsız doğrulama DRAINING, STOPPING ve [kilit altında duraklatılmış](VERIFICATION_STATUS.md#70-tur--kilitte-geç-dolum) ACTIVE oturumun risk kontrolünü kapsar. Son durumda hesap giriş kilidi ve hedefin duraklama kaydı birlikte gerekir. DRAINING sırasında giriş kilidi tek başına kapanış başlatmaz. Fiyat stopu ve koruma kontrolleri geçerlidir. Hesap taraması atanmamış sembolleri korur. Giriş, artış, ters işlem ve kurtarmada bu kapsam daraltılmaz. Kritik koruma sırasında ancak izleme tamamlandıktan sonra, süre ve zamanlayıcılar uygunsa kapalı ve rezervi çözülmüş komutun sonucu uzlaştırılabilir. Yeni koruma kurulumu önceliklidir.
 
@@ -78,6 +96,10 @@ Kullanıcı tarafından belirlenen ürün çerçevesi tek kullanıcı, tek hesap
 | AT-10 · Readiness kanıtının ayrı hata sınırı | Liveness, ilerleme, iş yürütme ve yeni finansal risk izni ayrı ölçülür. Finansal hazırlık otoritesi proof commit’inden sonra kurulur. [Readiness](../agentrader/application/worker_readiness.py) · [Terminal](../agentrader/application/bot_engine.py) | Yalnız proof yazımı kesilirse yeni risk kapatılır. Salt okunur işler ve izinli risk azaltıcı işlemler kendi guard, owner ve onaylarını uygular. Genel persistence veya restore arızası ayrı engeldir. 6.4 R.2 PASS. |
 
 ## Kalıcı mühendislik invariantları
+
+Hesap geçmişinde yalnız istenen hesaba ve aralığa ait eksiksiz, kararlı okumada varlık başına REALIZED_PNL, COMMISSION ve FUNDING_FEE işaretleri korunarak toplanır. Sonuç bot dışı hareketleri de içerir. Oturum performansı, risk muhasebesi veya emir teyidi olarak kullanılmaz.
+
+Grid performansı için ek borsa okuması yapılmaz. İzlemede sahipliği ve miktarı uzlaştırılmış gerçekleşmeler kullanılır. Tam çıkış sayısı yalnız tüm miktarı dolmuş hücre azaltma emirlerini içerir. Komisyon sonrası sonuç, gerçekleşmiş brüt sonuçtan aynı oturumun USDT komisyonları düşülerek bulunur. Fonlama ve açık pozisyon sonucu hariçtir. Derlenmiş masraf rezervi gerçekleşen komisyon yerine kullanılamaz. Bu görünüm emir veya rezerv kararı vermez.
 
 İşçi güncel değilken son 100 kullanıcı işinde doğrulanmış CLOSE_POSITION kapanışı salt okunur geçmiş olarak gösterilebilir. İlk makbuz değişmez. Yalnız eşleşen onay, önizleme, hesap, sahip, komut, plan, kapalı oturum, tam dolum ve bırakılmış rezerv birlikte geçerlidir. Geri yükleme incelemesi bu gösterimi engeller. Bu kanıt hesap bağlantısı veya emir yetkisi sağlamaz.
 

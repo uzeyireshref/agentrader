@@ -17,6 +17,7 @@ from agentrader.application.bot_worker import process_bot_once
 from agentrader.bot.risk import RiskLimits
 from agentrader.shared.state import StateStore
 from test_exchange_commands import CommandExchange
+from helpers.clock import stable_wall_clock
 
 
 class BotTerminalTests(unittest.TestCase):
@@ -180,6 +181,7 @@ class BotTerminalTests(unittest.TestCase):
         self.assertLess(sum(s.startswith('SELECT') for s in statements),100)
         self.assertTrue(all('token_hash' not in p and 'body' not in p for p in plans))
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
         self.settings=WebSettings(application_database=self.root/'app.db',execution_database=self.root/'exec.db',market_database=self.root/'market.db',token='a'*40,owner='owner',bot_enabled=True)
         ApplicationService(self.settings).initialize();self.inbox=BotInbox(self.settings)
@@ -417,14 +419,40 @@ class BotTerminalTests(unittest.TestCase):
         self.job('READ_COMMAND',dict(operation='SET_LEVERAGE',scope={'symbol':'BTCUSDT'},parameters={'leverage':20}))
         self.assertEqual(self.process()['error_code'],'READ_ONLY_OPERATION_REQUIRED');self.assertEqual(self.x.calls,[])
 
-    def plan_fixture(self):
+    def plan_fixture(self, *, fresh_reads=False):
         from test_v2_runner import ExecutionExchange
         from test_v2_preflight import snapshot
         self.x=ExecutionExchange();self.engine=BotEngine(self.settings,self.x,self.store,RiskLimits())
-        snap=snapshot();snap.update(observed_at=time.time(),finished_at=time.time(),now_ms=int(time.time()*1000))
-        mock=patch('agentrader.bot.execution_runner.collect_flat_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(snap));mock.start();self.addCleanup(mock.stop)
-        analytics_mock=patch('agentrader.application.bot_analytics.collect_snapshot',side_effect=lambda *a,**kw:copy.deepcopy(snap));analytics_mock.start();self.addCleanup(analytics_mock.stop)
+        def observe(data):
+            now = time.time()
+            data.update(observed_at=now, finished_at=now, now_ms=int(now*1000))
+            data['mark']['time'] = data['now_ms']
+            return data
+
+        snap = observe(snapshot())
+
+        def collect(*args, **kwargs):
+            data = copy.deepcopy(snap)
+            return observe(data) if fresh_reads else data
+
+        self.enterContext(patch('agentrader.bot.execution_runner.collect_flat_snapshot', side_effect=collect))
+        self.enterContext(patch('agentrader.application.bot_analytics.collect_snapshot', side_effect=collect))
         return dict(symbol='BTCUSDT',kind='SINGLE',side='Long',entry='80000',stop='78000',target='84000',amount='80',orderType='MARKET',execution=dict(leverage='20',margin='CROSSED',positionMode='one-way',condition='IMMEDIATE',trigger='80000',driftBps='50')),snap
+
+    def test_delayed_preview_uses_a_new_read_but_rejects_an_old_snapshot(self):
+        draft, old = self.plan_fixture(fresh_reads=True)
+        draft['orderType'] = 'LIMIT'
+        clock = time.time
+        with patch.object(time, 'time', lambda: clock() + self.engine.limits.max_age_seconds + 2):
+            self.job('PREVIEW_PLAN', dict(draft=draft))
+            self.assertEqual(self.process()['state'], 'SUCCEEDED')
+            with patch('agentrader.bot.execution_runner.collect_flat_snapshot', return_value=old):
+                self.job('PREVIEW_PLAN', dict(draft=draft), 'stale')
+                rejected = self.process()
+                self.assertEqual(rejected['state'], 'FAILED')
+                self.assertEqual(rejected['error_code'], 'BOT_VALIDATION_OR_PREFLIGHT_REJECTED')
+                self.assertEqual(rejected['result']['diagnostic']['reason'], 'SNAPSHOT_STALE')
+        self.assertFalse(self.x.calls)
 
     def test_optional_web_protections_survive_preview_and_worker_monitoring(self):
         from types import SimpleNamespace

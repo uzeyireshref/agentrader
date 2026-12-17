@@ -14,6 +14,7 @@ from agentrader.bot.risk import RiskLimits, number
 from agentrader.shared.state import StateStore
 from agentrader.bot.single_runner import SingleRunner
 from helpers.atomic_opening import assert_atomic_opening
+from helpers.clock import stable_wall_clock
 from test_plan_v2 import plan_v2
 from test_v2_preflight import SnapshotExchange, snapshot
 
@@ -152,6 +153,7 @@ class V2RunnerTests(unittest.TestCase):
             with self.assertRaises(ExchangeError):self.runner.manage(sid,True)
         self.assertIsNotNone(self.store.halt_reason())
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.temp=tempfile.TemporaryDirectory()
         self.path=Path(self.temp.name)/'state.db'
         self.store=StateStore(self.path)
@@ -166,9 +168,12 @@ class V2RunnerTests(unittest.TestCase):
         self.mock.start()
 
     def tearDown(self):
-        self.mock.stop()
-        self.store.close()
-        self.temp.cleanup()
+        try:
+            self.mock.stop()
+            self.store.close()
+            self.temp.cleanup()
+        finally:
+            self.doCleanups()
 
     def authorize(self):
         created=self.service.create(self.plan,'local:test')
@@ -1074,7 +1079,7 @@ class V2RunnerTests(unittest.TestCase):
                 raise ExchangeError('lost', delivery_status='UNKNOWN')
             return result
 
-        with patch.object(self.x, 'request', side_effect=replace_order), self.assertRaises(ValueError):
+        with patch.object(self.x, 'request', side_effect=replace_order), self.assertRaisesRegex(ValueError,'başka borsa emri'):
             self.open()
         session, = self.store.sessions()
         self.assertEqual(self.runner.book.state(session['id']), 'COMMITTED')

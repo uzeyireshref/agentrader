@@ -16,6 +16,7 @@ from agentrader.bot import cancel_commands
 from agentrader.shared.state import StateStore
 from test_multi_session import MultiExchange
 from test_plan_v2 import plan_v2
+from helpers.clock import stable_wall_clock
 
 
 class CancelExchange(MultiExchange):
@@ -66,9 +67,13 @@ class CancelExchange(MultiExchange):
 
 class CancelScopeTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(stable_wall_clock())
         self.folder=tempfile.TemporaryDirectory();self.path=Path(self.folder.name)/'state.db';self.store=StateStore(self.path)
         self.x=CancelExchange();self.owner='local:g07';self.commands=ExchangeCommands(self.x,self.store,self.owner)
-    def tearDown(self):self.store.close();self.folder.cleanup()
+    def tearDown(self):
+        self.store.close()
+        self.folder.cleanup()
+        self.doCleanups()
     def request(self,op=SELECTED,key='cancel',foreign=True,targets=None,symbol='BTCUSDT'):
         return dict(schema_version=1,client_command_id=key,environment='demo',exchange='binance',product='USD-M',account_ref=self.commands.account_ref,
             operation=op,scope={'account_wide':True} if op==ACCOUNT else {'symbol':symbol},

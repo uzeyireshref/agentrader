@@ -139,6 +139,7 @@ class AnalyticsMathTests(unittest.TestCase):
         self.assertNotIn('initial_margin',waiting);self.assertEqual(waiting['calculated_at'],101)
         ready=summarize(plan,snap,{'state':'READY','notional_ceiling':'200','risk':{'initial_margin':'20','fee_reserve':'.4','risk_with_fee_reserve':'5','positions':[]}})
         self.assertEqual(ready['initial_margin'],'20');self.assertNotIn('target_gross',ready)
+        self.assertNotIn('grid',ready)
 
     def test_missing_margin_and_zero_liquidation_never_become_fabricated_percentages(self):
         self.assertEqual(position_metrics({'positionAmt':'1','markPrice':'100','liquidationPrice':'0','unRealizedProfit':'20'}),{'roe_percent':None,'liquidation_distance_percent':None})

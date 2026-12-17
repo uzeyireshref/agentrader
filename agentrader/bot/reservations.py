@@ -10,11 +10,11 @@ from agentrader.bot.risk import number
 
 
 class ReservationBook:
-    def __init__(self, store, account_ref, clock=time.time):
+    def __init__(self, store, account_ref, clock=None):
         if not isinstance(account_ref, str) or not account_ref:
             raise ValueError('Teminat rezervi için hesap kimliği gerekli.')
         self.store, self.account_ref = store, account_ref
-        self.clock = clock
+        self.clock = time.time if clock is None else clock
         with store.db:
             store.db.execute('''CREATE TABLE IF NOT EXISTS risk_reservations (
                 reservation_id TEXT PRIMARY KEY, account_ref TEXT NOT NULL,

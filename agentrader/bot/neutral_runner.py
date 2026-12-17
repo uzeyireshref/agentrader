@@ -7,7 +7,7 @@ from agentrader.shared.errors import ExchangeError, MarketDataDeferred
 from agentrader.bot.strategy_market import EntryPriceDeferred, no_send_reason
 from agentrader.bot.neutral_plan import compile_neutral
 from agentrader.bot.plan_v2 import validate_neutral
-from agentrader.bot.grid_cells import CellOrders
+from agentrader.bot.grid_cells import CellOrders, grid_performance
 from agentrader.bot.single_recovery import read_bound_algo
 from agentrader.bot.order_rules import validate_order
 from agentrader.shared.records import digest
@@ -222,11 +222,11 @@ class NeutralGridRunner(ExecutionRunner):
                         self.store.update(cid,a.get('algoStatus','UNKNOWN'),a)
         return result
 
-    def _owned(self,s,results=None,algos=None,*,verified_trades=None):
+    def _owned(self,s,results=None,algos=None,*,verified_trades=None,monitor_fills=None):
         from agentrader.bot.account_ownership import AccountOwnership, PositionQuantityMismatch
-        observed={} if verified_trades is not None else None
+        observed={} if verified_trades is not None or monitor_fills is not None else None
         ownership = AccountOwnership(self,session_views={s['id']:s})
-        closing = s['id'] if observed is not None else None
+        closing = s['id'] if verified_trades is not None else None
         evidence = (s['id'], results, algos) if results is not None and algos is not None else None
         try:
             proof = ownership.verify(verified_trades=observed, closing_session=closing, neutral_evidence=evidence)
@@ -238,6 +238,7 @@ class NeutralGridRunner(ExecutionRunner):
             # Other decisions in this turn still refer to the old order snapshot.
             raise MarketDataDeferred() from None
         if verified_trades is not None:verified_trades.extend(observed[s['id']])
+        if monitor_fills is not None:monitor_fills[:] = observed[s['id']]
         return {side:proof['positions'].get((s['symbol'],side),number(0)) for side in ('LONG','SHORT')}
 
     def _inventory(self,s,cells,index):
@@ -530,7 +531,8 @@ class NeutralGridRunner(ExecutionRunner):
                     for order in results.values())):
                 return self._cleanup(dict(s, phase='STOPPING'), results, algos, None, None, False)
             return {'state': 'RESTORE_RECONCILIATION_REQUIRED', 'session_id': sid, 'executed': False}
-        amounts = self._owned(s,results,algos)
+        fills=[]
+        amounts = self._owned(s,results,algos,monitor_fills=fills)
         mark_data, exchange_info = read_many(self.x, (
             ('/fapi/v1/premiumIndex', {'symbol': s['symbol']}),
             ('/fapi/v1/exchangeInfo', None),
@@ -559,7 +561,7 @@ class NeutralGridRunner(ExecutionRunner):
                 for cid in pending:self._cancel('/fapi/v1/order',{'symbol':s['symbol'],'origClientOrderId':cid})
                 results=self._results(s)
                 if any(results[c]['status'] not in NORMAL_TERMINAL for c in pending):raise ValueError('Neutral açıcı iptali terminal değil.')
-                algos=self._algos(s);amounts=self._owned(s,results,algos)
+                algos=self._algos(s);amounts=self._owned(s,results,algos,monitor_fills=fills)
         protection=self._ensure_protections(s,amounts,algos,mark,info,execute)
         if s['phase']=='STOPPING':return self._cleanup(s,results,self._algos(s),mark,info,execute)
         if protection is not None:return protection
@@ -631,4 +633,5 @@ class NeutralGridRunner(ExecutionRunner):
             return {'state':'NEUTRAL_ORDER_SUBMITTED','kind':kind,'position_side':side,'cell':slot['index'],'session_id':sid,'executed':True}
         s['status']='PROTECTED' if any(amounts.values()) else 'RUNNING';self._save(s)
         return {'state':'NEUTRAL_DRAINING' if s['phase']=='DRAINING' else 'NEUTRAL_RUNNING',
+                'grid':grid_performance(s,results,fills),
                 'session_id':sid,'positions':{k:str(v) for k,v in amounts.items()},'executed':False}

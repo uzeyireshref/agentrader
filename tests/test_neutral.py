@@ -449,6 +449,23 @@ class NeutralTests(unittest.TestCase):
         self.assertEqual(self.x.legs['BTCUSDT','LONG'],0)
         self.assertNotEqual(self.order(0),original)
 
+    def test_neutral_grid_reports_both_legs_without_counting_open_orders(self):
+        sid=self.start()
+        before=len(self.x.calls)
+        metrics=self.runner.manage(sid,False)['grid']
+        self.assertEqual([(row['side'],row['cells']) for row in metrics['legs']],[('LONG',2),('SHORT',2)])
+        self.assertEqual((metrics['pending'],metrics['filled_exits'],metrics['net']),(4,0,'0'))
+        self.assertEqual(len(self.x.calls),before)
+        self.x.fill(self.order(3))
+        self.until_order(sid,3)
+        for _ in range(10):
+            report=self.runner.manage(sid,True)
+            if report['state']=='NEUTRAL_RUNNING':
+                break
+        self.assertLess(Decimal(report['positions']['SHORT']),0)
+        self.assertEqual(report['grid']['filled_exits'],0)
+        self.assertIsNone(report['grid']['net'])
+
     def test_short_fill_reduces_with_buy_on_short_position_side(self):
         sid=self.start();self.x.fill(self.order(3));reduction=self.x.orders[self.until_order(sid,3)]
         self.assertLess(self.x.legs['BTCUSDT','SHORT'],0)

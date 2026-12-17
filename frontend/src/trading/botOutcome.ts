@@ -16,6 +16,11 @@ const outcomes: Record<string, string> = {
   EXPIRED: "Süresi doldu",
   CANCELED: "İptal edildi",
   MANAGING: "Pozisyon yönetiliyor",
+  STOP_MOVED: "Yeni stop doğrulandı ve önceki stop kaldırıldı",
+  TARGETS_UPDATED: "Hedefler güncellendi",
+  STOP_POLICY_UPDATED: "Stop ayarları güncellendi",
+  STOP_MOVE_REQUIRED: "Stop değişmedi · güncel korumayı kontrol edin",
+  PROTECTION_REQUIRED: "Koruma eksik · pozisyonu kontrol edin",
   ENTRY_SUBMITTED: "Giriş gönderildi · koruma doğrulanıyor",
   CLOSED: "Kapandı",
   AUTHORIZED: "Plan yetkilendirildi",
@@ -109,6 +114,7 @@ export function firstMonitorPending(row: MonitorRow, now: number, status?: BotSt
 
 export const jobNames: Record<string, string> = {
   SNAPSHOT: "Hesap yenileme",
+  ANALYZE_PROTECTION: "Koruma karşılaştırması",
   CONTEXT: "Bağlantı kontrolü",
   PREVIEW_PLAN: "Plan ön kontrolü",
   PREVIEW_COMMAND: "İşlem ön kontrolü",

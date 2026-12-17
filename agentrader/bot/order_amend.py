@@ -27,7 +27,9 @@ BUSY={'SUBMITTING','UNKNOWN','ACKNOWLEDGED'}
 
 
 class OrderAmendments:
-    def __init__(self,service,exchange,limits,clock=time.time):
+    def __init__(self,service,exchange,limits,clock=None):
+        if clock is None:
+            clock = time.time
         self.service,self.x,self.limits,self.clock=service,exchange,limits,clock
         self.store=service.store
         self.account_ref=hashlib.sha256(exchange.config.api_key.encode()).hexdigest()
@@ -85,7 +87,7 @@ class OrderAmendments:
         a=self.x.get('/fapi/v1/order',{'symbol':p['symbol'],'origClientOrderId':cid})
         if not isinstance(a,dict):raise ValueError('Normal emir yanıtı nesne olmalı.')
         identity={'before_params':p,'order_id':a.get('orderId')}
-        self._read(identity)
+        # Reuse the second bound read after the account and price checks below.
         if a['status']in FINAL:raise ValueError('Terminal emir değiştirilemez.')
         if number(a['origQty'])!=number(p['quantity'])or number(a['price'])!=number(p['price']):
             raise ValueError('Emir parametreleri doğrulanmış değişiklik zincirinden farklı.')
@@ -123,9 +125,20 @@ class OrderAmendments:
         if s['engine']=='v2':
             filters={f['filterType']:f for f in info['filters']}
             split_targets(str(q),s['plan']['targets'],{'lot':filters['LOT_SIZE'],'market':filters.get('MARKET_LOT_SIZE',filters['LOT_SIZE'])})
-        return p,a,desired
+        current = self._read(identity)
+        if (current['status'] != a['status'] or any(number(current[k]) != number(a[k])
+                                                   for k in ('origQty', 'price', 'executedQty'))):
+            raise ValueError('Ön kontrol sırasında emir veya dolum değişti.')
+        return p,current,desired
 
-    def prepare(self,sid,cid,quantity,price,ttl=120):
+    def _revalidate(self, body, session, runner):
+        before, actual, _ = self._validate(session, runner, body['client_id'], body['quantity'], body['price'])
+        if before != body['before_params'] or str(actual['orderId']) != str(body['order_id']):
+            raise ValueError('Amend öncesi emir sürümü değişti.')
+        if 'before_filled' in body and number(actual['executedQty']) != number(body['before_filled']):
+            raise ValueError('Emir dolumu yeniden doğrulanmalı. Yeni ön kontrol oluşturun.')
+
+    def prepare(self,sid,cid,quantity,price,ttl=120,*,row_observation=None):
         if type(ttl)is not int or not 1<=ttl<=600:raise ValueError('Amend geçerliliği 1–600 saniye olmalı.')
         if not isinstance(sid,str)or not sid or not isinstance(cid,str)or not re.fullmatch(r'[.A-Za-z:/0-9_-]{1,36}',cid):
             raise ValueError('Amend oturum/emir kimliği geçersiz.')
@@ -145,15 +158,22 @@ class OrderAmendments:
         now=self.clock()
         b={'command_id':uuid.uuid4().hex,'account_ref':self.account_ref,'owner':self.service.owner,
            'environment':'demo','session_id':sid,'plan_ref':s['plan_ref'],'client_id':cid,'order_id':a['orderId'],
-           'before_params':before,'quantity':desired['quantity'],'price':desired['price'],'modify_id':mid,
+           'before_params':before,
+           'quantity':desired['quantity'],'price':desired['price'],'modify_id':mid,
            'created_ms':int(now*1000)+getattr(self.x,'offset_ms',0),'expires_at':now+ttl,
            'authority_clock':capture_authority(sample,now,now+ttl)}
+        if row_observation is not None:
+            if (a['orderId'] != row_observation['order_id']
+                    or number(a['executedQty']) != number(row_observation['filled'])):
+                raise ValueError('Emir veya dolum değişti. Listeyi yenileyin.')
+            b['before_filled'] = a['executedQty']
         h=digest(b)
         with self.store.db:self.store.db.execute('INSERT INTO order_modifications(command_id,client_id,modify_id,body,digest,state)VALUES(?,?,?,?,?,?)',
                                                 (b['command_id'],cid,mid,canonical(b),h,'PREPARED'))
         return {'command_id':b['command_id'],'digest':h,'state':'PREPARED','client_id':cid,
                 'session_id':sid,'symbol':before['symbol'],'side':before['side'],'position_side':before['positionSide'],
                 'before_quantity':before['quantity'],'before_price':before['price'],
+                'order_id':a['orderId'],'before_filled':a['executedQty'],
                 'quantity':b['quantity'],'price':b['price'],'expires_at':b['expires_at']}
 
     def _row(self,cid):
@@ -231,8 +251,7 @@ class OrderAmendments:
         if runner is None:return self._state(cid,'SUPERSEDED',{'reason':'Oturum kapanmış; PUT gönderilmedi.'})
         if command_deadline(b,self.clock).remaining()<=0:return self._state(cid,'EXPIRED')
         start=self.clock();self.x.sync_time()
-        before,a,_=self._validate(s,runner,b['client_id'],b['quantity'],b['price'])
-        if before!=b['before_params']or str(a['orderId'])!=str(b['order_id']):raise ValueError('Amend öncesi emir sürümü değişti.')
+        self._revalidate(b,s,runner)
         if command_deadline(b,self.clock).remaining()<=0:return self._state(cid,'EXPIRED')
         if not 0<=self.clock()-start<=self.limits.max_age_seconds:raise ValueError('Amend gönderim görünümü eskidi.')
         p=self._wire(b)
@@ -277,14 +296,17 @@ class OrderAmendments:
         deadline=MutationDeadline(cutoff,self.clock,proofs=proofs)
         return deadline if deadline.remaining()>0 else None
 
-    def prepare_batch(self,sid,changes,ttl=120):
+    def prepare_batch(self,sid,changes,ttl=120,*,row_observation=None):
         if not isinstance(changes,list)or not 1<=len(changes)<=5:raise ValueError('Toplu amend 1–5 alt emir gerektirir.')
         if any(not isinstance(c,dict)or set(c)!={'client_id','quantity','price'}for c in changes):raise ValueError('Toplu amend alanları geçersiz.')
         if any(not isinstance(c['client_id'],str)for c in changes):raise ValueError('Toplu amend istemci kimliği metin olmalı.')
         if len({c['client_id']for c in changes})!=len(changes):raise ValueError('Toplu amend aynı emri iki kez içeremez.')
         prepared=[]
         try:
-            for c in changes:prepared.append(self.prepare(sid,c['client_id'],c['quantity'],c['price'],ttl))
+            if row_observation is not None and len(changes) != 1:
+                raise ValueError('Satırdan yalnız bir emir düzenlenebilir.')
+            for c in changes:
+                prepared.append(self.prepare(sid,c['client_id'],c['quantity'],c['price'],ttl,row_observation=row_observation))
             bid=uuid.uuid4().hex
             body={'batch_id':bid,'session_id':sid,'owner':self.service.owner,'account_ref':self.account_ref,
                   'commands':[p['command_id']for p in prepared],'expires_at':min(p['expires_at']for p in prepared)}
@@ -337,8 +359,7 @@ class OrderAmendments:
         start=self.clock();self.x.sync_time()
         for r,c,s,runner in members:
             if r['state']!='PREPARED'or runner is None:raise ValueError('Toplu amend üyeleri hazır/etkin değil.')
-            before,a,_=self._validate(s,runner,c['client_id'],c['quantity'],c['price'])
-            if before!=c['before_params']or str(a['orderId'])!=str(c['order_id']):raise ValueError('Toplu amend öncül emir sürümü değişti.')
+            self._revalidate(c,s,runner)
         if not 0<=self.clock()-start<=self.limits.max_age_seconds:raise ValueError('Toplu amend görünümü eskidi.')
         with transaction(self.store)as db:
             for r,c,_,_ in members:
