@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 18 Aralık 2026 · Terminal paketinin sabitlenmesi
+
+Sekiz aşamanın 71 dosyalık kapsamı 77f0872 içinde sabitlendi. İlk deneyin kaynak baytları doğrulandı ve Git arşivinden yerel kabul tekrarlandı. İki temiz kurulumda paket içeriği, bağımlılıklar ve kurulu grafik doğrulaması geçti. [Paket özetleri ve sınırlar](VERIFICATION_STATUS.md#terminal-kaynak-ve-paket-doğrulaması). Demo dağıtımı ve finansal yürütme yapılmadı.
+
 ## 18 Aralık 2026 · Terminalin birleşik kabulü
 
 Yanlış ortam ve ürün bilgisi taşıyan hesap yanıtları Demo etiketiyle gösterilebiliyordu. Önbellek ve iş yanıtları artık aynı doğrulamadan geçiyor. Eski kayıtlarda iki alanın birlikte bulunmaması destekleniyor. Hücreleri olmayan grid analizinde teminat özeti korunuyor.

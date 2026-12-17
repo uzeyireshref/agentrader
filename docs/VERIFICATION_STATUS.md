@@ -6,11 +6,11 @@
 
 | Kapsam | Kanıt ve sınırı |
 | --- | --- |
-| Bot terminali | [Birleşik yerel kabul](#terminalin-birleşik-kabulü) geçti. Kaynak sabitlemesi ve dış kabul açık. |
+| Bot terminali | [Birleşik yerel kabul](#terminalin-birleşik-kabulü) ve [kaynak ve paket doğrulaması](#terminal-kaynak-ve-paket-doğrulaması) geçti. Dış kabul açık. |
 | Geçmiş ve gezinme | [Bağlı terminal](#geçmiş-ve-gezinme) sentetik yanıtlarla sınandı. |
 | Grid ekranları | [Kurulum ve izleme](#grid-kurulumu-ve-izleme) yerelde sınandı. NEUTRAL dış kabulü açık. |
 | Koruma | [SINGLE taslağı](#açık-koruma-taslağı), [manuel stop](#manuel-stop-devri), [hedef devri](#hedef-devri), [otomatik stop](#açık-stop-politikası) ve [kalan miktar](#kalan-pozisyon-koruması) yerel testlerden geçti. Dış kabul açık. |
-| Emirler | [Açık emir yönetimi](#açık-emirler) yerelde doğrulandı. Kaynak sabitlemesi açık. |
+| Emirler | [Açık emir yönetimi](#açık-emirler) yerelde doğrulandı ve 77f0872 içinde sabitlendi. |
 | Bağlı Hesap | [Terminal test saatleri](#terminal-test-saatleri) düzeltmesiyle 244 testlik grup art arda iki kez geçti. |
 | Öncelikli denetim | [76. tur](#76-tur--iptal-günlüğü) paket kabulü geçti. Aşama 8 dış kabul açık. |
 | SINGLE worker | [Çevrimdışı kapanış](#single-çevrimdışı-kapanış-gecikmesi) yerel Chrome deneylerinde 10 saniye içinde kesinleşti. |
@@ -22,9 +22,22 @@
 | Demo VPS | 76. turda `aa456e4` etkin. GTC iptali sonrası sağlık kontrolü geçti. Yalnız önceki BTC, izleme FRESH, Guardian ARMED, işçi READY. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
 
+## Terminal kaynak ve paket doğrulaması
+
+18 Aralık 2026 · Kaynak `77f08724f033e302276ea3acd275ce509e9deb05`, Git ağacı `56f3b9c0ac9a920a890c8586f2199f5e0810cc15`. Önceki deneyin 1052 dosyası koşum sonrasında ilk manifestle eşleşti. Sabitlenen arşivle o andaki çalışma ağacı arasında 696 dosyada yalnız satır sonları farklıydı. Arşivin sıralı SHA-256 listesinin özeti `a1afd670f08a301cbf170b9210b5b9a929e43af27437ddd46532f04cad959440`.
+
+Ubuntu 24.04, Python 3.12.3, Node 24.21.0, npm 11.19.0 ile ağ yalıtımında Git arşivinden 2798 Python, 667 arayüz, 36 grafik tekrarı ve 34 dağıtım sınırı testi geçti. Yerleşim kontrolü geçti. 46 bağlama girdisi ve 763 yayın girdisi doğrulandı. Değiştirilmiş kaynak özeti SOURCE_EVIDENCE_STALE ile reddedildi. Chrome deneyleri önceki birleşik kabul kapsamındadır.
+
+23 bağımlılık kilitli özetlerle eşleşti. Tekrarlı üretimde aynı wheel alındı. RECORD içindeki 248 yol ve iki boş ortamdaki 252 kurulum kaydı doğrulandı. Her iki ortamda CLI, pip check ve kurulu grafik tekrarı geçti. Paket manifesti 28 dosyayı bağlıyor. Finansal yürütme kapalı, dış kabul yapılmadı.
+
+| Artefakt | SHA-256 |
+| --- | --- |
+| wheel | `ea656ceecb9f7aec228192ac99c2a9d1242ef14220ae38f2c808f6197b13e962` |
+| release.tgz | `eb5cc74d815ec3ce65c9fa8e071071a05b9062dcf75e771d937bc731e6156013` |
+
 ## Terminalin birleşik kabulü
 
-Son tam Python koşusu 2798/2798 geçti. Starlette test istemcisinin httpx kullanımı için bir kullanımdan kaldırma uyarısı var. Son kopyanın test öncesi dosya listesi ve SHA-256 değerlerini içeren manifestin özeti `c2ab206dfb8be04bbfd6d8471fba89bab813fe85b5708b66a2b330cb2c1f603c`. Chrome grubu aynı ürün koduyla, test saati yardımcısının son sadeleştirmesinden önce çalıştı. Önceki iki tarayıcı hatası ayrıca yeni okumanın açıkça seçildiği sürümle geçti. Test sonrası kaynak baytlarının karşılaştırması açık.
+Son tam Python koşusu 2798/2798 geçti. Starlette test istemcisinin httpx kullanımı için bir kullanımdan kaldırma uyarısı var. Son kopyanın test öncesi dosya listesi ve SHA-256 değerlerini içeren manifestin özeti `c2ab206dfb8be04bbfd6d8471fba89bab813fe85b5708b66a2b330cb2c1f603c`. Chrome grubu aynı ürün koduyla, test saati yardımcısının son sadeleştirmesinden önce çalıştı. Önceki iki tarayıcı hatası ayrıca yeni okumanın açıkça seçildiği sürümle geçti.
 
 18 Aralık 2026 · aa456e40 üzerindeki yerel çalışma ağacı. Ubuntu 24.04 ağ izolasyonunda 30 Chrome senaryosu birlikte geçti. İlk denemede eski stop metni, sonraki toplu denemede iki eski hesap görüntüsü ön kontrolü durdurdu. Gecikmiş yeni okuma ve bilerek eski bırakılan kayıt birlikte doğrulandı. İlk 2796 Python testinde hücresiz grid ve 11 koruma bütçesi hatası görüldü. Hedefli tekrarlar 14/14 ve 25/25 geçti. İlk saat düzeltmesi eski kayıt testini bozdu, kapsam daraltılınca 277 testlik grup geçti.
 

@@ -8,7 +8,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 ### Bot terminali uygulama planı
 
-Sekiz aşamanın [birleşik yerel kabulü](VERIFICATION_STATUS.md#terminalin-birleşik-kabulü) geçti. Sıradaki teslimde test sonrası kaynak baytlarını karşılaştır, kapsamı sabitle ve paket kanıtlarını doğrula. Dış yürütme kabulü açık.
+Sekiz aşamanın [birleşik yerel kabulü](VERIFICATION_STATUS.md#terminalin-birleşik-kabulü) ve [kaynak ve paket doğrulaması](VERIFICATION_STATUS.md#terminal-kaynak-ve-paket-doğrulaması) geçti. Kaynak 77f0872 içinde sabitlendi. Sıradaki dış kabul için Demo dağıtımı ve finansal yürütme ayrı yetki gerektirir. Açık NEUTRAL kontrolleri sürüyor.
 
 6. aşamanın [tek işlem formu](VERIFICATION_STATUS.md#tek-işlem-formu), 7. aşamanın [grid ekranları](VERIFICATION_STATUS.md#grid-kurulumu-ve-izleme) ve 8. aşamanın [geçmiş ve gezinme değişiklikleri](VERIFICATION_STATUS.md#geçmiş-ve-gezinme) yerelde uygulandı.
 
