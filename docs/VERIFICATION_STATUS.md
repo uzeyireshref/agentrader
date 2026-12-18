@@ -22,6 +22,16 @@
 | Demo VPS | 76. turda `aa456e4` etkin. GTC iptali sonrası sağlık kontrolü geçti. Yalnız önceki BTC, izleme FRESH, Guardian ARMED, işçi READY. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
 
+## Açık pozisyonların otomatik yenilenmesi
+
+18 Aralık 2026 · c9b965a üzerinde Chromium’da elle yenilemeden 15 saniye sonra sabit pozisyonun Mark, açık sonuç, ROE ve likidasyon değerleri kayboldu. Düzeltmeden sonra sentetik saatte 40 saniye içinde dört otomatik okuma yapıldı. Başka bölüme geçişte okumalar durdu ve dönüşte yeniden başladı. Gecikmiş yanıt sırasında ikinci iş oluşmadı. HTTP 503 sonrasında veriler bir sonraki başarılı okumada geri geldi. 390 ve 1440 pikselde yatay taşma yok. Ubuntu ağ izolasyonunda derleme ve 668 arayüz testi geçti.
+
+| Durum | Beklenen sonuç |
+| --- | --- |
+| Görünür Hesap, sabit miktar ve değişen Mark | Güncellik süresi dolmadan arka planda SNAPSHOT okunur. Fiyat, sonuç ve risk alanları yenilenir. |
+| Elle yenileme, gizli sekme, boş hesap veya başka bölüm | Süreye bağlı yeni hesap işi yok. Mevcut kullanıcı yenilemesi ve değişiklik bildirimleri korunur. |
+| Geciken veya başarısız okuma | Eşzamanlı ikinci okuma yok. Eski risk sonucu gizlenir. Yeni başarılı okumayla kendiliğinden geri gelir. |
+
 ## Terminal kaynak ve paket doğrulaması
 
 18 Aralık 2026 · Kaynak `77f08724f033e302276ea3acd275ce509e9deb05`, Git ağacı `56f3b9c0ac9a920a890c8586f2199f5e0810cc15`. Önceki deneyin 1052 dosyası koşum sonrasında ilk manifestle eşleşti. Sabitlenen arşivle o andaki çalışma ağacı arasında 696 dosyada yalnız satır sonları farklıydı. Arşivin sıralı SHA-256 listesinin özeti `a1afd670f08a301cbf170b9210b5b9a929e43af27437ddd46532f04cad959440`.

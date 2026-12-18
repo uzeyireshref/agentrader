@@ -51,8 +51,8 @@
 .bot-ticket-editor,.bot-ticket-summary{display:grid;gap:12px;align-content:start;min-width:0}
 .terminal .bot-connected .bot-ticket .bot-plan-step{gap:8px}
 .terminal .bot-connected .bot-ticket .bot-field-grid{gap:8px}
-.terminal .bot-connected .bot-ticket label.bot-check{display:flex;align-items:center;justify-content:flex-start;flex-direction:row;gap:7px;min-height:28px}
-.terminal .bot-connected .bot-ticket label.bot-check input[type=checkbox]{width:16px;height:16px;min-width:16px;min-height:16px;margin:0}
+.terminal .bot-connected :is(.bot-ticket label.bot-check,label.account-refresh){display:flex;align-items:center;justify-content:flex-start;flex-direction:row;gap:7px;min-height:28px}
+.terminal .bot-connected :is(.bot-ticket label.bot-check,label.account-refresh) input[type=checkbox]{width:16px;height:16px;min-width:16px;min-height:16px;margin:0}
 .terminal>.bot-view>.bot-connected.bot-live-ticket-only .bot-ticket>header{display:none}
 .terminal .bot-connected .bot-mark-reference strong{font-size:19px;color:var(--text);font-variant-numeric:tabular-nums}
 .terminal .bot-connected .bot-ticket-settings fieldset{border:0;margin:0;padding:0;min-width:0}

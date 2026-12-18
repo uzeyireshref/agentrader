@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 18 Aralık 2026 · Hesap görünümünde otomatik yenileme
+
+Pozisyon miktarı sabitken işçi durumu güncellense de hesap görüntüsü yenilenmiyordu. Hesap sekmesi artık tabloda gösterdiği açık pozisyonlar için aynı durum döngüsünde yeni görüntü istiyor. Elle yenileme tercihi ve 15 saniyelik güvenlik sınırı korunuyor. [Doğrulama](VERIFICATION_STATUS.md#açık-pozisyonların-otomatik-yenilenmesi).
+
 ## 18 Aralık 2026 · Terminal paketinin sabitlenmesi
 
 Sekiz aşamanın 71 dosyalık kapsamı 77f0872 içinde sabitlendi. İlk deneyin kaynak baytları doğrulandı ve Git arşivinden yerel kabul tekrarlandı. İki temiz kurulumda paket içeriği, bağımlılıklar ve kurulu grafik doğrulaması geçti. [Paket özetleri ve sınırlar](VERIFICATION_STATUS.md#terminal-kaynak-ve-paket-doğrulaması). Demo dağıtımı ve finansal yürütme yapılmadı.

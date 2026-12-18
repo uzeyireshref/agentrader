@@ -1,4 +1,4 @@
-import AccountPositions from './AccountPositions';
+import AccountPositions, {isOpenPosition} from './AccountPositions';
 import {sameProtection} from './ProtectionEditor';
 import OpenOrders, {type OrderCheck} from './OpenOrders';
 import {useMarkStream} from './markStream';
@@ -314,6 +314,7 @@ export default function BotConnected({
     }
   }, [active]);
 
+  const watchPositions = !compact && tab === 'Hesap' && !manualAccount && snapshot?.positions.some(isOpenPosition);
   useVisiblePolling(async () => {
     if (!active || pairing) return;
     setNow(Date.now());
@@ -335,10 +336,12 @@ export default function BotConnected({
             Array.isArray(st.settled_reductions) && st.settled_reductions.includes(c.command_id))
         )) needsNewAccountRead.current=true;
       }
-      if (workerCanRead(st) && !gate.current && !analyticsReading.current &&
-          (initialRead.current || needsNewAccountRead.current)) await refreshAccount();
+      if (!workerCanRead(st) || gate.current || analyticsReading.current) return;
+      if (initialRead.current || needsNewAccountRead.current) await refreshAccount();
+      else if (watchPositions && snapshot && !review && Date.now() - snapshot.observed_at * 1000 >= snapshotLifetimeMs / 2)
+        await refreshAccount('positions');
     });
-  }, () => {}, status?.monitors?.length===0 && !busy && !review && !status.queue?.pending &&
+  }, () => {}, !watchPositions && status?.monitors?.length===0 && !busy && !review && !status.queue?.pending &&
       !status.queue?.running && tab!=='Kayıtlar' ? 15000 : 5000, active);
 
   // Only the quote is shared. Account readiness still requires its own evidence.
@@ -348,14 +351,16 @@ export default function BotConnected({
     if (!(age >= 0 && age <= 15)) return;
     setTicketMark(old => old?.symbol === mark.symbol && old.observed_at >= mark.observed_at ? old : mark);
   }
-  async function refreshAccount(force = false) {
+  async function refreshAccount(source: 'initial' | 'manual' | 'positions' = 'initial') {
+    const force = source === 'manual';
+    if (source === 'positions' && manualOnly.current) return;
     const work = sessionWork.current;
     if (!work || !currentWork(work) || accountReading.current || gate.current ||
         document.visibilityState === "hidden") return;
     accountReading.current = true;
     const generation = ++accountSerial.current;
     initialRead.current = false;
-    const skipCache = force || needsNewAccountRead.current;
+    const skipCache = source !== 'initial' || needsNewAccountRead.current;
     needsNewAccountRead.current = false;
     if (skipCache && !force && manualOnly.current) {
       accountReading.current=false;
@@ -403,7 +408,7 @@ export default function BotConnected({
       setNow(Date.now());
     } catch (error) {
       if (currentWork(work) && generation === accountSerial.current && !handleSessionError(error, work)) {
-        if (skipCache) setSnapshot(null);
+        if (skipCache && source !== 'positions') setSnapshot(null);
         setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
       }
     } finally {
@@ -475,7 +480,7 @@ export default function BotConnected({
   }
 
   const analyticsWork = sessionWork.current;
-  const refresh = () => { void refreshAccount(true); };
+  const refresh = () => { void refreshAccount('manual'); };
   const preview = (command: CommandInput, positionNote?: string, checkOrder?: OrderCheck) =>
     task<BotReviewResult>("PREVIEW_COMMAND", command, (j) => {
       if (positionNote) {
@@ -772,8 +777,8 @@ export default function BotConnected({
                 {refreshing && snapshot
                   ? "Yenileniyor · önceki değerler gösteriliyor"
                   : stale
-                  ? "Son kayıt · gerektiğinde yenileyin"
-                  : "Son hesap görüntüsü"}
+                  ? watchPositions ? "Son kayıt · otomatik yenileme bekleniyor" : "Son kayıt · gerektiğinde yenileyin"
+                  : watchPositions ? "Otomatik yenileme açık" : "Son hesap görüntüsü"}
               </small>
             </div>
           </div>
@@ -844,7 +849,7 @@ export default function BotConnected({
               {tab === "Geri bildirim" && <BotFeedback />}
               {tab === "Hesap" && (
                 <>
-                  <label className="bot-check">
+                  <label className="bot-check account-refresh">
                     <input type="checkbox" checked={manualAccount} onChange={event=>{
                       const manual=event.target.checked;
                       accountMode(manual);
@@ -854,7 +859,9 @@ export default function BotConnected({
                     }}/>
                     Hesabı yalnızca elle yenile
                   </label>
-                  <p className="bot-note">Bu tercih tüm bot sekmeleri ve grafik işlem paneli için geçerlidir. Canlı Mark, pozisyon takibi ve emir öncesi kontroller devam eder.</p>
+                  <p className="bot-note">{manualAccount
+                    ? 'Elle yenileme tüm bot sekmelerinde ve grafik panelinde açık. Bot pozisyonları izlemeye devam eder.'
+                    : 'Bu sayfa açıkken pozisyon verileri otomatik yenilenir.'}</p>
                   <AccountPositions snapshot={snapshot} stale={stale} now={now} markets={markets} onChart={onChart}
                     analyzeProtection={(payload,done)=>task('ANALYZE_PROTECTION',payload,j=>done(j.result))}
                     reviewProtection={protectiveDisabled ? undefined : (target,basis,change,comparison)=>{

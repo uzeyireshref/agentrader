@@ -856,6 +856,51 @@ test('settled reduction and a stale session after restart each refresh once with
   } finally {await ctx.cleanup();t.mock.timers.reset();}
 });
 
+test('visible account renews unchanged exposure, recovers from failure and respects manual mode',async t=>{
+  const reads:string[]=[];
+  const view=(markPrice:string,positionAmt='1')=>({...snapshot(),product:'USD-M',environment:'demo',
+    positions:[{symbol:'BTCUSDT',positionSide:'BOTH',positionAmt,markPrice,unRealizedProfit:'12.34'}]});
+  const ctx=await mount('Hesap',async(url,init)=>{
+    if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
+    if(url==='/api/bot/status')return Response.json({...readOnly,monitors:[]});
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:view('49000')});
+    if(!init?.body)return Response.json({jobs:[]});
+    reads.push(JSON.parse(String(init.body)).action);
+    assert.equal(new Headers(init.headers).get('X-Agentrader-Background'),'1');
+    return Response.json(job('read-'+reads.length,reads.length===2?'FAILED':'SUCCEEDED',{
+      action:'SNAPSHOT',result:reads.length===2?null:view(String(49000+reads.length),reads.length===4?'0.00':'1'),
+    }));
+  });
+  const tick=async(ms:number)=>act(async()=>t.mock.timers.tick(ms));
+  const row=()=>ctx.host.querySelector('.account-positions')?.textContent??'';
+  try{
+    t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
+    await act(async()=>ctx.root.render(terminal));
+    await tick(5000);
+    assert.deepEqual(reads,[]);
+    await tick(5000);
+    assert.match(row(),/49\.001/);
+    await tick(10000);
+    assert.match(row(),/BTCUSDT/);
+    assert.doesNotMatch(row(),/49\.001|12,34/);
+    await tick(5000);
+    assert.match(row(),/49\.003/);
+    const manual=ctx.host.querySelector<HTMLInputElement>('.account-refresh input')!;
+    await act(async()=>manual.click());
+    await tick(30000);
+    assert.equal(reads.length,3);
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    await act(async()=>manual.click());
+    await tick(30000);
+    assert.equal(reads.length,3);
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
+    await act(async()=>document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));
+    assert.match(ctx.host.textContent!,/Açık pozisyon yok/);
+    await tick(30000);
+    assert.deepEqual(reads,Array(4).fill('SNAPSHOT'));
+  }finally{await ctx.cleanup();t.mock.timers.reset();}
+});
+
 test('idle status polling does not refresh the account, position changes and manual reads do', async t=>{
   let jobs = 0;
   let cacheReads = 0;

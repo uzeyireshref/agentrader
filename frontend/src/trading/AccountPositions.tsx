@@ -174,8 +174,12 @@ function PositionRisk({p, snapshot, stale, now, markets, ...actions}: Omit<Props
   </div>;
 }
 
+export function isOpenPosition(p: ExchangePosition) {
+  return decimalRational(p.positionAmt).n !== 0n;
+}
+
 export default function AccountPositions({snapshot, stale, now, markets, onChart, ...actions}: Props) {
-  const positions = snapshot?.positions.filter(p => decimalRational(p.positionAmt).n !== 0n);
+  const positions = snapshot?.positions.filter(isOpenPosition);
   return <>
     <h2>Açık pozisyonlar <small>{positions?.length ?? '—'}</small></h2>
     {!snapshot ? <p>Hesap verisi yok. Hesabı yenile düğmesiyle güncel verileri alabilirsiniz.</p> :

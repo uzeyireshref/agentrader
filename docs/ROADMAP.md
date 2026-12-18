@@ -8,6 +8,8 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 ### Bot terminali uygulama planı
 
+Demo’da c9b965a etkinleştirildi. Açık pozisyonların [otomatik yenilenmesi](VERIFICATION_STATUS.md#açık-pozisyonların-otomatik-yenilenmesi) yerelde doğrulandı. Sonraki kontrol, Demo’da açık Hesap sekmesinde elle yenilemeden veri zamanının ilerlemesidir.
+
 Sekiz aşamanın [birleşik yerel kabulü](VERIFICATION_STATUS.md#terminalin-birleşik-kabulü) ve [kaynak ve paket doğrulaması](VERIFICATION_STATUS.md#terminal-kaynak-ve-paket-doğrulaması) geçti. Kaynak 77f0872 içinde sabitlendi. Sıradaki dış kabul için Demo dağıtımı ve finansal yürütme ayrı yetki gerektirir. Açık NEUTRAL kontrolleri sürüyor.
 
 6. aşamanın [tek işlem formu](VERIFICATION_STATUS.md#tek-işlem-formu), 7. aşamanın [grid ekranları](VERIFICATION_STATUS.md#grid-kurulumu-ve-izleme) ve 8. aşamanın [geçmiş ve gezinme değişiklikleri](VERIFICATION_STATUS.md#geçmiş-ve-gezinme) yerelde uygulandı.
