@@ -39,6 +39,8 @@ type Props = Actions & {
   now: number;
   markets?: Market[];
   onChart: (symbol: string) => void;
+  refresh: () => void;
+  refreshDisabled: boolean;
 };
 
 function PositionActions({p, session, snapshot, pending, disabled, preview}: Actions & {
@@ -105,10 +107,10 @@ function PositionActions({p, session, snapshot, pending, disabled, preview}: Act
   </div>;
 }
 
-function PositionRisk({p, snapshot, stale, now, markets, ...actions}: Omit<Props, 'onChart'> & {p: ExchangePosition}) {
+function PositionRisk({p, snapshot, stale, now, markets, ...actions}: Omit<Props, 'onChart' | 'refresh' | 'refreshDisabled'> & {p: ExchangePosition}) {
   const market = markets?.find(m => m.symbol === p.symbol);
   const side = direction(p);
-  const scope = !stale && snapshot?.product === 'USD-M' && snapshot.environment === 'demo';
+  const scope = snapshot?.product === 'USD-M' && snapshot.environment === 'demo';
   const settings = scope ? p.settings ?? (snapshot.symbol === p.symbol ? snapshot.settings : null) : null;
   const mark = scope && p.markPrice && Number(p.markPrice) > 0 ? p.markPrice : null;
   const nominal = mark ? exactDecimal(multiply(decimalRational(p.positionAmt.replace(/^-/, '')), decimalRational(mark))) : null;
@@ -118,7 +120,7 @@ function PositionRisk({p, snapshot, stale, now, markets, ...actions}: Omit<Props
   const linked = snapshot?.product==='USD-M' && snapshot.environment==='demo' && evidence && side && session && !session.monitor_paused &&
     session.session_id === evidence.session_id && session.runtime_health?.observed_at === evidence.observed_at &&
     evidence.observed_at <= snapshot.observed_at ? evidence : null;
-  const managed = scope && linked && now - linked.observed_at * 1000 <= positionEvidenceLifetimeMs ? linked : null;
+  const managed = !stale && linked && now - linked.observed_at * 1000 <= positionEvidenceLifetimeMs ? linked : null;
   const quote = market?.quote_asset ?? (p.symbol.endsWith('USDT') ? 'USDT' : '');
   const observed = session?.runtime_health?.net_position_amount;
   const single = linked && snapshot && session && session.plan.symbol === p.symbol &&
@@ -174,18 +176,19 @@ function PositionRisk({p, snapshot, stale, now, markets, ...actions}: Omit<Props
   </div>;
 }
 
-export function isOpenPosition(p: ExchangePosition) {
+function isOpenPosition(p: ExchangePosition) {
   return decimalRational(p.positionAmt).n !== 0n;
 }
 
-export default function AccountPositions({snapshot, stale, now, markets, onChart, ...actions}: Props) {
+export default function AccountPositions({snapshot, stale, now, markets, onChart, refresh, refreshDisabled, ...actions}: Props) {
   const positions = snapshot?.positions.filter(isOpenPosition);
   return <>
     <h2>Açık pozisyonlar <small>{positions?.length ?? '—'}</small></h2>
+    <button disabled={refreshDisabled} onClick={refresh}>Pozisyonları yenile</button>
     {!snapshot ? <p>Hesap verisi yok. Hesabı yenile düğmesiyle güncel verileri alabilirsiniz.</p> :
       <p className="bot-account-caption">
         {snapshot.entry_halted ? 'Yeni girişler durdurulmuş' : 'USD-M vadeli işlemler hesabı'}
-        {stale && ' · Son kayıt. Güncel fiyat ve risk bilgileri için hesabı yenileyin.'}
+         · {stale ? 'Son kayıt · canlı değil' : 'Veri zamanı'} · {new Date(snapshot.observed_at * 1000).toLocaleString('tr-TR')}
       </p>}
     {positions?.length === 0 && <div className="bot-empty-state">
       <strong>{stale ? 'Son kayıtta açık pozisyon yok' : 'Açık pozisyon yok'}</strong>
@@ -196,17 +199,17 @@ export default function AccountPositions({snapshot, stale, now, markets, onChart
         <thead><tr>{labels.map(label => <th scope="col" key={label}>{label}</th>)}</tr></thead>
         {positions.map((p, i) => {
           const side = direction(p);
-          const current = stale ? null : p;
+
           const cells = [
             <button type="button" onClick={() => onChart(p.symbol)} title="Grafikte göster">{p.symbol}</button>,
             <span data-side={side}>{side ?? 'Doğrulanamadı'}</span>,
             side ? p.positionAmt.replace(/^[-+]/, '') : p.positionAmt,
             <PositionValue price value={p.entryPrice}/>,
-            <PositionValue price value={current?.markPrice}/>,
-            <PositionValue value={current?.unRealizedProfit ?? current?.unrealizedProfit}/>,
-            <PositionValue value={current?.analytics?.roe_percent}/>,
-            <PositionValue price value={Number(current?.liquidationPrice) > 0 ? current?.liquidationPrice : null}/>,
-            <PositionValue value={current?.analytics?.liquidation_distance_percent}/>,
+            <PositionValue price value={p.markPrice}/>,
+            <PositionValue value={p.unRealizedProfit ?? p.unrealizedProfit}/>,
+            <PositionValue value={p.analytics?.roe_percent}/>,
+            <PositionValue price value={Number(p.liquidationPrice) > 0 ? p.liquidationPrice : null}/>,
+            <PositionValue value={p.analytics?.liquidation_distance_percent}/>,
           ];
           const unit = markets?.find(m => m.symbol === p.symbol)?.base_asset ??
             (snapshot?.product === 'USD-M' ? /^([A-Z0-9]{2,20})USDT$/.exec(p.symbol)?.[1] : undefined);

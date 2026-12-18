@@ -2,6 +2,8 @@
 
 ## Açık kabuller
 
+[Hesap önbelleği](#hesap-önbelleği) yerelde doğrulandı. Demo kullanıcı oturumunda dış kabul açık.
+
 18 Aralık 2026 itibarıyla son kayıtlar aşağıdadır. Yeni gözlemde bu özeti güncelle. Çalışılan revizyonu Git üzerinden doğrula.
 
 | Kapsam | Kanıt ve sınırı |
@@ -21,6 +23,10 @@
 | SINGLE | 61 ve 62. turlarda BotInbox üzerinden ikişer, 63. turda Chrome üzerinden bir Demo döngüsü doğrulandı. [Ürün sırası](ROADMAP.md) |
 | Demo VPS | 76. turda `aa456e4` etkin. GTC iptali sonrası sağlık kontrolü geçti. Yalnız önceki BTC, izleme FRESH, Guardian ARMED, işçi READY. |
 | 674-delivery | Açık. SINGLE deneyleri bu hükmü değiştirmez. Kendi kapanış koşullarıyla yeni kaynakta bağımsız nihai kabul ve kaynak sabitlemesi gerekir. |
+
+## Hesap önbelleği
+
+18 Aralık 2026 · e552740 sonrası sentetik Chromium testinde eski kayıtla açılışta bir SNAPSHOT, 60 saniye beklemede sıfır, pozisyon düğmesiyle bir, sonraki 60 saniyede sıfır ek okuma görüldü. Fiyat ve açık sonuç tarihli kaldı. İlk koşuda elle mod başlangıcı ve bozuk yanıtta bakiye temizliği başarısız oldu. Testte güncel açılış ile eski kayıtlı elle mod ayrıldı, geçersiz yanıt görünümü temizledi. Ubuntu ağ izolasyonunda derleme ve 668 test geçti. Güncel kayıt, görünürlük, hata, gelecekteki kayıt, eski veride işlem engeli, tekrarlanan bildirim ve miktar değişimi sınandı.
 
 ## Açık pozisyonların otomatik yenilenmesi
 

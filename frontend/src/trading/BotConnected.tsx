@@ -1,4 +1,4 @@
-import AccountPositions, {isOpenPosition} from './AccountPositions';
+import AccountPositions from './AccountPositions';
 import {sameProtection} from './ProtectionEditor';
 import OpenOrders, {type OrderCheck} from './OpenOrders';
 import {useMarkStream} from './markStream';
@@ -127,6 +127,7 @@ export default function BotConnected({
     analyticsReading.current = false;
     initialRead.current = true;
     positionsSeen.current = null;
+    lastSettlement.current = null;
     gate.current = false;
     setStatus(null);
     setTicketMark(null);
@@ -161,6 +162,7 @@ export default function BotConnected({
   const analyticsReading = useRef(false);
   const initialRead = useRef(true);
   const positionsSeen = useRef<Map<string,string>|null>(null);
+  const lastSettlement = useRef<string | null>(null);
   const [manualAccount,setManualAccount] = useState(manualAccountPreference);
   const manualOnly = useRef(manualAccount);
   function accountMode(manual:boolean) {
@@ -314,7 +316,7 @@ export default function BotConnected({
     }
   }, [active]);
 
-  const watchPositions = !compact && tab === 'Hesap' && !manualAccount && snapshot?.positions.some(isOpenPosition);
+  const openedOwner = useRef<string | null>(null);
   useVisiblePolling(async () => {
     if (!active || pairing) return;
     setNow(Date.now());
@@ -328,20 +330,20 @@ export default function BotConnected({
         positionsSeen.current=after;
         // A cancel or reconciliation can settle without changing net quantity.
         // Only a fresh snapshot may replace the displayed order or close result.
-        if (snapshot && !manualOnly.current && (
-          snapshot.sessions.some(s => s.entry_observation && (!after.has(s.session_id) ||
-            (['NEW','PARTIALLY_FILLED','PENDING_CANCEL'].includes(s.entry_observation.status) &&
-             st.monitors?.some(m => m.session_id === s.session_id && m.terminal_entry)))) ||
-          snapshot.commands.some(c => ['UNKNOWN','SUBMITTING'].includes(c.state) &&
-            Array.isArray(st.settled_reductions) && st.settled_reductions.includes(c.command_id))
-        )) needsNewAccountRead.current=true;
+        const entry = snapshot?.sessions.find(s => s.entry_observation && (!after.has(s.session_id) ||
+          (['NEW','PARTIALLY_FILLED','PENDING_CANCEL'].includes(s.entry_observation.status) &&
+           st.monitors?.some(m => m.session_id === s.session_id && m.terminal_entry))));
+        const reduction = snapshot?.commands.find(c => ['UNKNOWN','SUBMITTING'].includes(c.state) &&
+          Array.isArray(st.settled_reductions) && st.settled_reductions.includes(c.command_id));
+        // The worker may return the same unresolved entry on the next read.
+        const settlement = entry || reduction ? JSON.stringify([entry?.session_id, reduction?.command_id]) : null;
+        if (settlement && settlement !== lastSettlement.current && !manualOnly.current) needsNewAccountRead.current=true;
+        lastSettlement.current = settlement;
       }
       if (!workerCanRead(st) || gate.current || analyticsReading.current) return;
       if (initialRead.current || needsNewAccountRead.current) await refreshAccount();
-      else if (watchPositions && snapshot && !review && Date.now() - snapshot.observed_at * 1000 >= snapshotLifetimeMs / 2)
-        await refreshAccount('positions');
     });
-  }, () => {}, !watchPositions && status?.monitors?.length===0 && !busy && !review && !status.queue?.pending &&
+  }, () => {}, status?.monitors?.length===0 && !busy && !review && !status.queue?.pending &&
       !status.queue?.running && tab!=='Kayıtlar' ? 15000 : 5000, active);
 
   // Only the quote is shared. Account readiness still requires its own evidence.
@@ -351,22 +353,24 @@ export default function BotConnected({
     if (!(age >= 0 && age <= 15)) return;
     setTicketMark(old => old?.symbol === mark.symbol && old.observed_at >= mark.observed_at ? old : mark);
   }
-  async function refreshAccount(source: 'initial' | 'manual' | 'positions' = 'initial') {
-    const force = source === 'manual';
-    if (source === 'positions' && manualOnly.current) return;
+  async function refreshAccount(force = false) {
     const work = sessionWork.current;
     if (!work || !currentWork(work) || accountReading.current || gate.current ||
         document.visibilityState === "hidden") return;
     accountReading.current = true;
     const generation = ++accountSerial.current;
     initialRead.current = false;
-    const skipCache = source !== 'initial' || needsNewAccountRead.current;
+    const opening = !compact && tab === 'Hesap' && openedOwner.current !== work.owner;
+    openedOwner.current = work.owner;
+    const invalidated = needsNewAccountRead.current;
+    const skipCache = force || invalidated;
     needsNewAccountRead.current = false;
     if (skipCache && !force && manualOnly.current) {
       accountReading.current=false;
       setSnapshot(null);
       return;
     }
+    let discardPrevious = invalidated;
     if (force) setRefreshing(true);
     try {
       const current = () => currentWork(work) && generation === accountSerial.current;
@@ -392,23 +396,23 @@ export default function BotConnected({
           setSnapshotIssue(null);
           setNow(Date.now());
         }
-        // Reopening the panel must not turn the age of a valid cache into a broker request.
-        // Stale data remains labelled and cannot authorize position-dependent actions.
-        if (age >= 0) return;
+        if (age >= 0 && (!opening || age * 1000 <= snapshotLifetimeMs)) return;
       }
       if (gate.current || (!force && manualOnly.current)) return;
       setRefreshing(true);
       const job = await runBotJob('SNAPSHOT', { symbol: draft.symbol }, undefined, work.signal, work.owner, force);
       if (!current()) return;
       if (job.state !== 'SUCCEEDED') throw Error('Hesap verisi alınamadı. Hesabı yenile ile tekrar deneyin.');
+      discardPrevious = true;
       const verified = parseBotSnapshot(job.result,draft.symbol);
+      if (verified.observed_at * 1000 > Date.now()) throw Error('Hesap verisinin zamanı doğrulanamadı.');
       rememberMark(verified.mark);
       setSnapshot(verified);
       setSnapshotIssue(null);
       setNow(Date.now());
     } catch (error) {
       if (currentWork(work) && generation === accountSerial.current && !handleSessionError(error, work)) {
-        if (skipCache && source !== 'positions') setSnapshot(null);
+        if (discardPrevious) setSnapshot(null);
         setSnapshotIssue(error instanceof Error ? error.message : 'Hesap görünümü doğrulanamadı.');
       }
     } finally {
@@ -480,7 +484,7 @@ export default function BotConnected({
   }
 
   const analyticsWork = sessionWork.current;
-  const refresh = () => { void refreshAccount('manual'); };
+  const refresh = () => { void refreshAccount(true); };
   const preview = (command: CommandInput, positionNote?: string, checkOrder?: OrderCheck) =>
     task<BotReviewResult>("PREVIEW_COMMAND", command, (j) => {
       if (positionNote) {
@@ -753,7 +757,7 @@ export default function BotConnected({
             {[
               ["Cüzdan", snapshot?.account.totalWalletBalance],
               ["Kullanılabilir", snapshot?.account.availableBalance],
-              ["Açık kâr / zarar", stale ? undefined : snapshot?.account.totalUnrealizedProfit],
+              ["Açık kâr / zarar", snapshot?.account.totalUnrealizedProfit],
             ].map(([label, value]) => (
               <div key={label}>
                 <small>{label} · USDT</small>
@@ -777,8 +781,8 @@ export default function BotConnected({
                 {refreshing && snapshot
                   ? "Yenileniyor · önceki değerler gösteriliyor"
                   : stale
-                  ? watchPositions ? "Son kayıt · otomatik yenileme bekleniyor" : "Son kayıt · gerektiğinde yenileyin"
-                  : watchPositions ? "Otomatik yenileme açık" : "Son hesap görüntüsü"}
+                  ? "Son kayıt · canlı değil"
+                  : "Son hesap görüntüsü"}
               </small>
             </div>
           </div>
@@ -861,8 +865,9 @@ export default function BotConnected({
                   </label>
                   <p className="bot-note">{manualAccount
                     ? 'Elle yenileme tüm bot sekmelerinde ve grafik panelinde açık. Bot pozisyonları izlemeye devam eder.'
-                    : 'Bu sayfa açıkken pozisyon verileri otomatik yenilenir.'}</p>
+                    : 'Hesap açılışında gerekirse ve işlem değişikliklerinde yenilenir. Fiyatlar kayıt anına aittir.'}</p>
                   <AccountPositions snapshot={snapshot} stale={stale} now={now} markets={markets} onChart={onChart}
+                    refresh={refresh} refreshDisabled={busy || refreshing || !workerReady}
                     analyzeProtection={(payload,done)=>task('ANALYZE_PROTECTION',payload,j=>done(j.result))}
                     reviewProtection={protectiveDisabled ? undefined : (target,basis,change,comparison)=>{
                       const session_id=target.session_id;

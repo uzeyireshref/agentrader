@@ -1,5 +1,9 @@
 # AgentTrader teknik gelişim geçmişi
 
+## 18 Aralık 2026 · İstek üzerine hesap yenileme
+
+e552740 görünür pozisyonlar için sabit aralıklı hesap okuması başlatıyordu. Bu yol kaldırıldı. Hesap ve pozisyon düğmeleri aynı okumayı kullanır. Son kayıt zamanıyla görünür kalır. Tekrarlanan sonuç bildirimi yeni okuma başlatmaz. [Kabul kapsamı](VERIFICATION_STATUS.md#hesap-önbelleği).
+
 ## 18 Aralık 2026 · Hesap görünümünde otomatik yenileme
 
 Pozisyon miktarı sabitken işçi durumu güncellense de hesap görüntüsü yenilenmiyordu. Hesap sekmesi artık tabloda gösterdiği açık pozisyonlar için aynı durum döngüsünde yeni görüntü istiyor. Elle yenileme tercihi ve 15 saniyelik güvenlik sınırı korunuyor. [Doğrulama](VERIFICATION_STATUS.md#açık-pozisyonların-otomatik-yenilenmesi).

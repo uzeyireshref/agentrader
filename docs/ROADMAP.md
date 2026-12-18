@@ -8,7 +8,7 @@ Her teslimde değişen alanın dosyalarını, klasörlerini ve mekanizmalarını
 
 ### Bot terminali uygulama planı
 
-Demo’da c9b965a etkinleştirildi. Açık pozisyonların [otomatik yenilenmesi](VERIFICATION_STATUS.md#açık-pozisyonların-otomatik-yenilenmesi) yerelde doğrulandı. Sonraki kontrol, Demo’da açık Hesap sekmesinde elle yenilemeden veri zamanının ilerlemesidir.
+Hesap ekranında süreye bağlı yenilemenin yerini [son kayıt ve istek üzerine yenileme](VERIFICATION_STATUS.md#hesap-önbelleği) aldı. Demo kabulünde değişmeyen pozisyon için hesap okuması sayısını ve elle yenileme sonrası veri zamanını kontrol et.
 
 Sekiz aşamanın [birleşik yerel kabulü](VERIFICATION_STATUS.md#terminalin-birleşik-kabulü) ve [kaynak ve paket doğrulaması](VERIFICATION_STATUS.md#terminal-kaynak-ve-paket-doğrulaması) geçti. Kaynak 77f0872 içinde sabitlendi. Sıradaki dış kabul için Demo dağıtımı ve finansal yürütme ayrı yetki gerektirir. Açık NEUTRAL kontrolleri sürüyor.
 
@@ -22,7 +22,7 @@ Sekiz aşamanın [birleşik yerel kabulü](VERIFICATION_STATUS.md#terminalin-bir
 
 | Sıra ve kullanıcı eylemi | Olumlu kabul | Olumsuz kabul |
 | --- | --- | --- |
-| 1. Hesapta pozisyonu oku | BOTH işaretten Long/Short olur, Hedge yönü korunur. Miktar, giriş, Mark, kâr, ROE ve likidasyon 390 ve 1440 pikselde yatay kaydırmadan okunur. Sembol grafiğe gider. | Sıfır satır yok. Tanımsız veya çelişkili yön tahmin edilmez. 15 saniyeyi aşan, gelecekteki veya sorunlu görüntüde Mark, toplam ve satır açık sonucu, ROE ve likidasyon gizlenir. |
+| 1. Hesapta pozisyonu oku | BOTH işaretten Long/Short olur, Hedge yönü korunur. Miktar, giriş, Mark, kâr, ROE ve likidasyon 390 ve 1440 pikselde yatay kaydırmadan okunur. Sembol grafiğe gider. | Sıfır satır yok. Tanımsız veya çelişkili yön tahmin edilmez. 15 saniyeyi aşan veriler tarihli son kayıt olarak gösterilir. İşlem için yenileme gerekir. Gelecekteki veya geçersiz görüntü kabul edilmez. |
 | 2. Pozisyonun riskini ve sahibini incele | Hesap, ürün, sembol, taraf ve oturum kanıtıyla sahiplik, miktar birimi, nominal, teminat, kaldıraç, teminat modu ve doğrulanmış SL/TP göster. | Sembol tek başına sahiplik sağlamaz. Planlanan koruma ile borsadaki emir ayrılır. Eksik kanıtta risk sıfır görünmez. |
 | 3. Pozisyonu azalt veya kapat | Satırdan mevcut ön kontrole doğru oturumla geç. Miktar, kalan giriş ve onay sonrası gerçekleşen miktarı yenilemede doğrula. | Harici, eski, çoklu eşleşen veya uygunsuz oturumda gönderim yok. Belirsiz yanıtta tekrar yok. GRID ve NEUTRAL durdurma ile kapatma ayrı kalır. |
 | 4. Emirleri yönet | Normal ve koşullu emirlerde amaç, sahiplik, gerçekleşen ve kalan miktar, durum ve zaman göster. Yetkili Limit düzeltme ve iptalini ön izlet. | Eksik dolum sıfır sayılmaz. Kimlik çakışması, yabancı emir, geç dolum ve koruma iptalinde yanlış emir etkilenmez. |

@@ -516,7 +516,7 @@ for (const age of [0, 90, -60]) {
       let chart='';
       await act(async()=>ctx.root.render(<BotConnected draft={previewBotDraft} onDraft={()=>{}} onChart={s=>{chart=s;}}/>));
       const rows=[...ctx.host.querySelectorAll('tbody tr:first-child')].map(row=>[...row.querySelectorAll('td')].map(c=>c.textContent));
-      assert.equal(ctx.host.querySelectorAll('.bot-metrics strong')[2].textContent,age===0?'93,75':'—');
+      assert.equal(ctx.host.querySelectorAll('.bot-metrics strong')[2].textContent,age>=0?'93,75':'—');
       if (age < 0) {
         assert.deepEqual(rows, []);
         assert.match(ctx.host.textContent!, /Hesap verisi yok/);
@@ -525,7 +525,7 @@ for (const age of [0, 90, -60]) {
       assert.deepEqual(rows.map(r=>r[1]),['Short','Long','Long','Short','Doğrulanamadı','Doğrulanamadı']);
       assert.deepEqual(rows[0].slice(2,4),['0.02','50.000,00']);
       assert.equal(rows[4][2],'-1');
-      assert.deepEqual(rows[0].slice(4),age===0?['49.000,00','20,00','10,00','60.000,00','22,45']:Array(5).fill('—'));
+      assert.deepEqual(rows[0].slice(4),['49.000,00','20,00','10,00','60.000,00','22,45']);
       button(ctx.host,'PAIR3USDT').click();
       assert.equal(chart,'PAIR3USDT');
     } finally {await ctx.cleanup();}
@@ -586,6 +586,7 @@ for (const scenario of ['close','reduce','wrong-session','wrong-account','mismat
       if(init?.body){
         const body=JSON.parse(String(init.body));
         posts.push(body);
+        if (body.action==='SNAPSHOT') return Response.json(job('read','SUCCEEDED',{action:'SNAPSHOT',result:payload}));
         const request={...structuredClone(body.payload),account_ref:scenario==='wrong-account'?'other':'synthetic',
           product:'USD-M',environment:'demo',exchange:'binance'};
         if(scenario==='wrong-session')request.parameters.session_id='other';
@@ -601,7 +602,7 @@ for (const scenario of ['close','reduce','wrong-session','wrong-account','mismat
       const actions=ctx.host.querySelector('.position-actions');
       if(['paused','duplicate','grid','unknown','stale','mismatch'].includes(scenario)){
         assert.equal(actions?.querySelector('button')??null,null);
-        assert.equal(posts.length,0);
+        assert.deepEqual(posts.map(p=>p.action),scenario==='stale'?['SNAPSHOT']:[]);
         return;
       }
       assert.ok(actions);
@@ -785,11 +786,11 @@ test('position values use compact Turkish display while retaining exact source v
 });
 
 test('manual mode stays local on reopen, symbol switches and monitor changes', async t=>{
-  let jobs=0,amount='1';
+  let jobs=0,amount='1',age=0;
   const ctx=await mount('Hesap',async(url,init)=>{
     if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json({...healthy,monitors:[{session_id:'s',symbol:'BTCUSDT',monitor:{health:'FRESH',last_position:{amount,observed_at:Date.now()/1000}}}]});
-    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:String(url).includes('BTCUSDT')?{...snapshot(),observed_at:Date.now()/1000-600}:null});
+    if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:String(url).includes('BTCUSDT')?{...snapshot(),observed_at:Date.now()/1000-age}:null});
     if(init?.body){
       const body=JSON.parse(String(init.body));
       assert.equal(body.action,'SNAPSHOT');jobs++;
@@ -803,6 +804,7 @@ test('manual mode stays local on reopen, symbol switches and monitor changes', a
     assert.equal(jobs,0);
     const checkbox=()=>[...ctx.host.querySelectorAll('label')].find(l=>l.textContent?.includes('Hesabı yalnızca elle yenile'))!.querySelector('input')!;
     await act(async()=>checkbox().click());
+    age=600;
     await act(async()=>ctx.root.render(null));
     await act(async()=>ctx.root.render(terminal));
     assert.equal(checkbox().checked,true);
@@ -832,7 +834,7 @@ test('settled reduction and a stale session after restart each refresh once with
     if(init?.body){
       assert.equal(JSON.parse(String(init.body)).action,'SNAPSHOT');
       reads++;
-      const sessions=reads===3 ? [{...snapshot().sessions[0],entry_observation:{
+      const sessions=reads>=3 ? [{...snapshot().sessions[0],entry_observation:{
         status:'PARTIALLY_FILLED',quantity:'0.0009',filled:'0.0004',unfilled:'0.0005',observed_ms:Date.now()}}] : [];
       const result={...snapshot(),sessions,commands:[{command_id:'original',operation:'CLOSE_POSITION',
         request:{operation:'CLOSE_POSITION',parameters:{session_id:'fixture'}},state:reads===1?'UNKNOWN':'APPLIED'}]};
@@ -856,48 +858,43 @@ test('settled reduction and a stale session after restart each refresh once with
   } finally {await ctx.cleanup();t.mock.timers.reset();}
 });
 
-test('visible account renews unchanged exposure, recovers from failure and respects manual mode',async t=>{
+test('open positions reuse the last read through expiry, visibility changes and a failed manual refresh',async t=>{
   const reads:string[]=[];
-  const view=(markPrice:string,positionAmt='1')=>({...snapshot(),product:'USD-M',environment:'demo',
-    positions:[{symbol:'BTCUSDT',positionSide:'BOTH',positionAmt,markPrice,unRealizedProfit:'12.34'}]});
+  const view=(markPrice:string)=>({...snapshot(),product:'USD-M',environment:'demo',
+    positions:[{symbol:'BTCUSDT',positionSide:'BOTH',positionAmt:'1',markPrice,unRealizedProfit:'12.34'}]});
   const ctx=await mount('Hesap',async(url,init)=>{
     if(url==='/api/session')return Response.json({authenticated:true,session_owner:'terminal-fixture',enabled:true});
     if(url==='/api/bot/status')return Response.json({...readOnly,monitors:[]});
     if(String(url).startsWith('/api/bot/snapshot'))return Response.json({snapshot:view('49000')});
     if(!init?.body)return Response.json({jobs:[]});
     reads.push(JSON.parse(String(init.body)).action);
-    assert.equal(new Headers(init.headers).get('X-Agentrader-Background'),'1');
-    return Response.json(job('read-'+reads.length,reads.length===2?'FAILED':'SUCCEEDED',{
-      action:'SNAPSHOT',result:reads.length===2?null:view(String(49000+reads.length),reads.length===4?'0.00':'1'),
+    return Response.json(job('read-'+reads.length,reads.length===1?'FAILED':'SUCCEEDED',{
+      action:'SNAPSHOT',result:reads.length===1?null:view('49002'),
     }));
   });
   const tick=async(ms:number)=>act(async()=>t.mock.timers.tick(ms));
   const row=()=>ctx.host.querySelector('.account-positions')?.textContent??'';
+  const refresh=()=>act(async()=>button(ctx.host,'Pozisyonları yenile').click());
   try{
     t.mock.timers.enable({apis:['Date','setInterval'],now:Date.now()});
     await act(async()=>ctx.root.render(terminal));
-    await tick(5000);
-    assert.deepEqual(reads,[]);
-    await tick(5000);
-    assert.match(row(),/49\.001/);
-    await tick(10000);
-    assert.match(row(),/BTCUSDT/);
-    assert.doesNotMatch(row(),/49\.001|12,34/);
-    await tick(5000);
-    assert.match(row(),/49\.003/);
-    const manual=ctx.host.querySelector<HTMLInputElement>('.account-refresh input')!;
-    await act(async()=>manual.click());
-    await tick(30000);
-    assert.equal(reads.length,3);
+    await tick(60000);
+    assert.match(ctx.host.textContent!,/Son kayıt · canlı değil/);
+    assert.match(row(),/49\.000.*12,34/);
     Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
-    await act(async()=>manual.click());
     await tick(30000);
-    assert.equal(reads.length,3);
     Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});
     await act(async()=>document.dispatchEvent(new ctx.dom.window.Event('visibilitychange')));
-    assert.match(ctx.host.textContent!,/Açık pozisyon yok/);
-    await tick(30000);
-    assert.deepEqual(reads,Array(4).fill('SNAPSHOT'));
+    assert.deepEqual(reads,[]);
+    await refresh();
+    await tick(60000);
+    assert.deepEqual(reads,['SNAPSHOT']);
+    assert.match(row(),/49\.000.*12,34/);
+    await refresh();
+    assert.match(row(),/49\.002/);
+    await tick(60000);
+    assert.match(row(),/49\.002/);
+    assert.deepEqual(reads,['SNAPSHOT','SNAPSHOT']);
   }finally{await ctx.cleanup();t.mock.timers.reset();}
 });
 
